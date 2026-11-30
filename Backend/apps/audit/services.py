@@ -8,11 +8,13 @@ def log_admin_action(
     action: str,
     entity_type: str,
     entity_id: str,
+    organization=None,
     before_data: dict | None = None,
     after_data: dict | None = None,
     ip_address: str | None = None,
 ) -> AdminAuditLog:
     return AdminAuditLog.objects.create(
+        organization=organization,
         actor=actor,
         action=action,
         entity_type=entity_type,

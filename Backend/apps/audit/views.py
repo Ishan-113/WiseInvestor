@@ -10,11 +10,17 @@ from common.permissions import IsAdminRole
 
 class AdminAuditLogSerializer(serializers.ModelSerializer):
     actor_email = serializers.EmailField(source="actor.email", read_only=True, default=None)
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
 
     class Meta:
         model = AdminAuditLog
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "actor_email",
             "action",
             "entity_type",
@@ -31,7 +37,10 @@ class AdminAuditLogListView(APIView):
 
     @extend_schema(tags=["Admin - Audit"], summary="List admin audit logs")
     def get(self, request):
-        qs = AdminAuditLog.objects.select_related("actor").all()
+        qs = AdminAuditLog.objects.select_related("actor", "organization").all()
+        org = getattr(request, "organization", None)
+        if org is not None:
+            qs = qs.filter(organization=org)
         paginator = StandardCursorPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         return paginator.get_paginated_response(

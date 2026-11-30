@@ -181,4 +181,8 @@ class AdminBrokerListCreateView(APIView):
 
     @extend_schema(tags=["Admin - Brokers"], summary="List all brokers (Admin)")
     def get(self, request):
-        return success_response(data=BrokerSerializer(Broker.objects.all(), many=True).data)
+        qs = Broker.objects.select_related("organization").all()
+        org = getattr(request, "organization", None)
+        if org is not None:
+            qs = qs.filter(organization=org)
+        return success_response(data=BrokerSerializer(qs, many=True).data)

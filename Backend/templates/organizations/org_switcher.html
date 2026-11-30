@@ -1,0 +1,36 @@
+{% extends "organizations/base.html" %}
+{% block title %}Dashboard — Select Organization{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="wi-page-title">Dashboard</h1>
+  <p class="text-muted mb-0 small">Select an organization workspace to manage</p>
+</div>
+
+<div class="wi-card p-4">
+  {% if no_access %}
+    <h2 class="h6 fw-bold mb-2">No Organization Admin Access</h2>
+    <p class="text-muted small mb-0">
+      Your account (<code>{{ request.user.email }}</code>) does not hold an Admin, Research Analyst, or Support role in any active organization.
+    </p>
+  {% else %}
+    <div class="row g-3">
+      {% for m in memberships %}
+      <div class="col-12 col-md-6">
+        <div class="wi-card wi-card-hover p-3">
+          <div class="d-flex justify-content-between align-items-center gap-3">
+            <div>
+              <div class="fw-bold">{{ m.organization.name }}</div>
+              <div class="text-muted small mt-1">
+                Code: {{ m.organization.code }}
+                <span class="wi-badge wi-badge-blue ms-1">{{ m.role.role_name }}</span>
+              </div>
+            </div>
+            <a class="btn btn-primary btn-sm rounded-3" href="{% url 'org_ui:org-detail-ui' m.organization.id %}">Open →</a>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

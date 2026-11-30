@@ -28,7 +28,7 @@ from apps.accounts.serializers import (
     VerifyOTPSerializer,
 )
 from common.exceptions import NotFoundError
-from common.permissions import IsAdminRole, IsVerifiedUser
+from common.permissions import IsAdminRole, IsPlatformSuperAdmin, IsVerifiedUser
 from common.utilities import mask_email, success_response
 
 
@@ -383,9 +383,9 @@ class RoleListView(APIView):
 
 
 class UserRoleAssignView(APIView):
-    """Assign an RBAC role to a user (ADMIN only)."""
+    """Assign a global RBAC role to a user (Platform Super Admin only)."""
 
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsPlatformSuperAdmin]
 
     @extend_schema(
         tags=["Auth - RBAC"],
@@ -412,9 +412,9 @@ class UserRoleAssignView(APIView):
 
 
 class UserRoleRevokeView(APIView):
-    """Revoke an RBAC role from a user (ADMIN only)."""
+    """Revoke a global RBAC role from a user (Platform Super Admin only)."""
 
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsPlatformSuperAdmin]
 
     @extend_schema(
         tags=["Auth - RBAC"],

@@ -14,6 +14,13 @@ class ResearchArticle(models.Model):
         ARCHIVED = "ARCHIVED", "Archived"
 
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="research_articles",
+    )
     title = models.CharField(max_length=255)
     summary = models.TextField(blank=True, default="")
     body = models.TextField()
@@ -35,6 +42,12 @@ class ResearchArticle(models.Model):
     class Meta:
         db_table = "research_articles"
         ordering = ["-published_at", "-created_at"]
+        indexes = [
+            models.Index(
+                fields=["organization", "status"],
+                name="idx_research_org_status",
+            )
+        ]
 
 
 class ResearchAttachment(models.Model):

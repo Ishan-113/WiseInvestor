@@ -11,6 +11,37 @@ from common.exceptions import NotFoundError, PermissionDeniedError, ValidationEr
 from integrations.brokers.factory import BrokerAdapterFactory
 
 
+def _resolve_active_broker(user, broker_code: str) -> Broker | None:
+    """Resolve active Broker preferring the user's active organizations."""
+    from apps.organizations.models import OrganizationMembership
+
+    cleaned_code = broker_code.strip()
+    user_org_ids = list(
+        OrganizationMembership.objects.filter(
+            user=user, is_active=True, organization__is_active=True
+        )
+        .order_by("-is_default")
+        .values_list("organization_id", flat=True)
+    )
+    if user_org_ids:
+        org_broker = (
+            Broker.objects.filter(
+                organization_id__in=user_org_ids,
+                broker_code__iexact=cleaned_code,
+                is_active=True,
+            )
+            .order_by("id")
+            .first()
+        )
+        if org_broker is not None:
+            return org_broker
+    return (
+        Broker.objects.filter(broker_code__iexact=cleaned_code, is_active=True)
+        .order_by("id")
+        .first()
+    )
+
+
 def initiate_broker_connection(
     *,
     user,
@@ -22,9 +53,7 @@ def initiate_broker_connection(
     Generate an OAuth/login state token and authorization URL for the user
     to authenticate with the requested broker.
     """
-    broker = Broker.objects.filter(
-        broker_code__iexact=broker_code.strip(), is_active=True
-    ).first()
+    broker = _resolve_active_broker(user, broker_code)
     if broker is None:
         raise NotFoundError(
             message=f"Active broker '{broker_code}' not found.",
@@ -98,9 +127,7 @@ def complete_broker_callback(
             code="MISSING_BROKER_CODE",
         )
 
-    broker = Broker.objects.filter(
-        broker_code__iexact=broker_code.strip(), is_active=True
-    ).first()
+    broker = _resolve_active_broker(user, broker_code)
     if broker is None:
         raise NotFoundError(
             message=f"Active broker '{broker_code}' not found.",

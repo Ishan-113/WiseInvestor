@@ -1,0 +1,153 @@
+"""Request-level organization context resolution and tenant membership helpers."""
+from apps.organizations.models import Organization, OrganizationMembership
+from common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
+
+_UNSET = object()
+
+
+def get_raw_organization_id(request) -> str | None:
+    """Read explicit organization ID from `X-Organization-ID` header or `organization_id` param."""
+    header_val = None
+    if hasattr(request, "headers"):
+        header_val = request.headers.get("X-Organization-ID")
+    elif hasattr(request, "META"):
+        header_val = request.META.get("HTTP_X_ORGANIZATION_ID")
+
+    if header_val is not None and str(header_val).strip() != "":
+        return str(header_val).strip()
+
+    query_params = getattr(request, "query_params", None)
+    if query_params is None:
+        query_params = getattr(request, "GET", None)
+    if query_params is not None:
+        param_val = query_params.get("organization_id")
+        if param_val is not None and str(param_val).strip() != "":
+            return str(param_val).strip()
+
+    return None
+
+
+def resolve_request_organization(
+    request, *, required: bool = False, auto_single: bool = True
+) -> Organization | None:
+    """
+    Resolve and authorize the active `Organization` for `request`.
+    Caches `request.organization` and `request.organization_membership`.
+    """
+    from common.permissions import get_global_user_roles, is_platform_super_admin
+
+    user = getattr(request, "user", None)
+    if not user or not getattr(user, "is_authenticated", False):
+        request.organization = None
+        request.organization_membership = None
+        return None
+
+    cached = getattr(request, "_resolved_organization", _UNSET)
+    if cached is not _UNSET:
+        if required and cached is None:
+            raise ValidationError(
+                message=(
+                    "Organization context is required. Provide `X-Organization-ID` header "
+                    "or `organization_id` query parameter."
+                ),
+                code="ORGANIZATION_CONTEXT_REQUIRED",
+            )
+        return cached
+
+    super_admin = is_platform_super_admin(user)
+    raw_org_id = get_raw_organization_id(request)
+
+    if raw_org_id is not None:
+        try:
+            org_id = int(raw_org_id)
+            if org_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValidationError(
+                message="Organization ID must be a positive integer.",
+                code="INVALID_ORGANIZATION_ID",
+            )
+
+        org = Organization.objects.filter(id=org_id).first()
+        if org is None:
+            raise NotFoundError(
+                message="Organization not found.",
+                code="ORGANIZATION_NOT_FOUND",
+            )
+
+        membership = (
+            OrganizationMembership.objects.select_related("role", "organization")
+            .filter(organization=org, user=user, is_active=True)
+            .first()
+        )
+        if not super_admin:
+            if not org.is_active:
+                raise PermissionDeniedError(
+                    message="This organization is currently inactive.",
+                    code="ORGANIZATION_INACTIVE",
+                )
+            if membership is None:
+                raise PermissionDeniedError(
+                    message="You do not belong to the requested organization.",
+                    code="ORGANIZATION_ACCESS_DENIED",
+                )
+
+        request._resolved_organization = org
+        request.organization = org
+        request.organization_membership = membership
+        return org
+
+    if super_admin:
+        request._resolved_organization = None
+        request.organization = None
+        request.organization_membership = None
+        if required:
+            raise ValidationError(
+                message=(
+                    "Organization context is required. Provide `X-Organization-ID` header "
+                    "or `organization_id` query parameter."
+                ),
+                code="ORGANIZATION_CONTEXT_REQUIRED",
+            )
+        return None
+
+    global_staff_roles = get_global_user_roles(user) & {
+        "ADMIN",
+        "RESEARCH_ANALYST",
+        "SUPPORT",
+    }
+    memberships = list(
+        OrganizationMembership.objects.select_related("role", "organization").filter(
+            user=user, is_active=True, organization__is_active=True
+        )
+    )
+
+    if auto_single and not global_staff_roles:
+        if len(memberships) == 1:
+            membership = memberships[0]
+            request._resolved_organization = membership.organization
+            request.organization = membership.organization
+            request.organization_membership = membership
+            return membership.organization
+        if len(memberships) > 1 and required:
+            raise ValidationError(
+                message=(
+                    "Multiple organizations found for your account. Specify `X-Organization-ID` "
+                    "header or `organization_id` query parameter."
+                ),
+                code="ORGANIZATION_CONTEXT_REQUIRED",
+            )
+
+    request._resolved_organization = None
+    request.organization = None
+    request.organization_membership = None
+    if required:
+        raise ValidationError(
+            message=(
+                "Organization context is required. Provide `X-Organization-ID` header "
+                "or `organization_id` query parameter."
+            ),
+            code="ORGANIZATION_CONTEXT_REQUIRED",
+        )
+    return None
+

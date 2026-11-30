@@ -1,10 +1,16 @@
 """Admin URL routing mounted under `/api/v1/admin/`."""
 from django.urls import path
 
+from apps.audit.views import AdminAuditLogListView
 from apps.brokers.views import AdminBrokerListCreateView
 from apps.configuration.views import AdminSystemSettingsView
-from apps.audit.views import AdminAuditLogListView
 from apps.instruments.views import AdminInstrumentCreateView
+from apps.organizations.views import (
+    AdminOrganizationDetailView,
+    AdminOrganizationListCreateView,
+    AdminOrganizationMemberDetailView,
+    AdminOrganizationMemberListCreateView,
+)
 from apps.recommendations.views import (
     AdminHistoricalBulkImportView,
     AdminRecommendationDetailView,
@@ -19,6 +25,26 @@ from apps.users.views import AdminUserListView, AdminUserToggleActiveView
 app_name = "admin_api"
 
 urlpatterns = [
+    path(
+        "organizations/",
+        AdminOrganizationListCreateView.as_view(),
+        name="admin-organizations-list",
+    ),
+    path(
+        "organizations/<int:org_id>/",
+        AdminOrganizationDetailView.as_view(),
+        name="admin-organizations-detail",
+    ),
+    path(
+        "organizations/<int:org_id>/members/",
+        AdminOrganizationMemberListCreateView.as_view(),
+        name="admin-organizations-members",
+    ),
+    path(
+        "organizations/<int:org_id>/members/<int:user_id>/",
+        AdminOrganizationMemberDetailView.as_view(),
+        name="admin-organizations-member-detail",
+    ),
     path("users/", AdminUserListView.as_view(), name="admin-users-list"),
     path(
         "users/<int:user_id>/toggle-active/",

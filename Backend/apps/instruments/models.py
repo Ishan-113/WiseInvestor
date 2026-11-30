@@ -14,6 +14,13 @@ class Exchange(models.Model):
         NFO = "NFO", "NFO"
 
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="exchanges",
+    )
     exchange_code = models.CharField(
         max_length=16, choices=ExchangeCode.choices, unique=True
     )
@@ -43,6 +50,13 @@ class Instrument(models.Model):
         PE = "PE", "Put (PE)"
 
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="instruments",
+    )
     exchange = models.ForeignKey(
         Exchange,
         on_delete=models.PROTECT,

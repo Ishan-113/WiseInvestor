@@ -68,6 +68,7 @@ THIRD_PARTY_APPS = [
 # Enable apps incrementally as each domain batch is added.
 LOCAL_APPS = [
     "apps.accounts",
+    "apps.organizations",
     "apps.users",
     "apps.brokers",
     "apps.instruments",

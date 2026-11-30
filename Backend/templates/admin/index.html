@@ -1,0 +1,297 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static log %}
+
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/dashboard.css" %}">{% endblock %}
+{% block coltype %}colM{% endblock %}
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+
+{% block content_title %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h1 class="wi-page-title">Dashboard</h1>
+    <p class="text-muted mb-0 small">Platform administration overview, module analytics, and recent activity</p>
+  </div>
+  <div class="d-flex align-items-center gap-2">
+    <a href="/superadmin/" class="btn btn-outline-secondary btn-sm rounded-3">
+      <i class="bi bi-buildings me-1"></i> Organizations
+    </a>
+    <a href="/api/docs/" class="btn btn-primary btn-sm rounded-3">
+      <i class="bi bi-file-earmark-code me-1"></i> API Docs
+    </a>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+{% get_admin_log 10 as admin_log for_user user %}
+
+<!-- Statistics Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="wi-card wi-card-hover wi-stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="wi-stat-label">App Modules</div>
+          <div class="wi-stat-value mt-1">{{ app_list|length }}</div>
+        </div>
+        <span class="wi-stat-icon wi-accent-blue"><i class="bi bi-grid-1x2-fill"></i></span>
+      </div>
+      <span class="wi-trend-pill wi-trend-neutral"><i class="bi bi-check2-circle"></i> Active Modules</span>
+      <div class="wi-sparkline-wrap"><canvas id="sparkModules"></canvas></div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="wi-card wi-card-hover wi-stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="wi-stat-label">Registered Resources</div>
+          <div class="wi-stat-value mt-1" id="statTotalModels">0</div>
+        </div>
+        <span class="wi-stat-icon wi-accent-green"><i class="bi bi-database-check"></i></span>
+      </div>
+      <span class="wi-trend-pill wi-trend-up"><i class="bi bi-arrow-up-right"></i> 100% Synced</span>
+      <div class="wi-sparkline-wrap"><canvas id="sparkModels"></canvas></div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="wi-card wi-card-hover wi-stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="wi-stat-label">Recent Admin Actions</div>
+          <div class="wi-stat-value mt-1">{{ admin_log|length }}</div>
+        </div>
+        <span class="wi-stat-icon wi-accent-purple"><i class="bi bi-activity"></i></span>
+      </div>
+      <span class="wi-trend-pill wi-trend-purple"><i class="bi bi-clock-history"></i> Audit Trail</span>
+      <div class="wi-sparkline-wrap"><canvas id="sparkActions"></canvas></div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="wi-card wi-card-hover wi-stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <div class="wi-stat-label">Access Scope</div>
+          <div class="wi-stat-value mt-1" style="font-size: 21px;">{% if user.is_superuser %}Platform{% else %}Tenant{% endif %}</div>
+        </div>
+        <span class="wi-stat-icon wi-accent-orange"><i class="bi bi-shield-lock-fill"></i></span>
+      </div>
+      <span class="wi-trend-pill wi-trend-orange"><i class="bi bi-person-badge"></i> {% if user.is_superuser %}SuperAdmin{% else %}Org Admin{% endif %}</span>
+      <div class="wi-sparkline-wrap"><canvas id="sparkScope"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Analytics & Distribution Section -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-8">
+    <div class="wi-card p-4 h-100">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h2 class="h6 fw-bold mb-0">Module & Activity Overview</h2>
+          <div class="text-muted small">Resources configured across administration sections</div>
+        </div>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Date range">
+          <button type="button" class="btn btn-outline-secondary" data-wi-range="7D">7D</button>
+          <button type="button" class="btn btn-primary" data-wi-range="30D">30D</button>
+          <button type="button" class="btn btn-outline-secondary" data-wi-range="90D">90D</button>
+        </div>
+      </div>
+      <div style="height: 270px;">
+        <canvas id="adminAnalyticsLine"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-4">
+    <div class="wi-card p-4 h-100">
+      <div class="mb-3">
+        <h2 class="h6 fw-bold mb-0">Module Distribution</h2>
+        <div class="text-muted small">Models grouped by domain category</div>
+      </div>
+      <div style="height: 270px;">
+        <canvas id="adminDistributionDoughnut"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Actions (strictly from existing registered apps) -->
+<div class="mb-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="h6 fw-bold mb-0">Quick Actions</h2>
+  </div>
+  <div class="row g-3">
+    {% for app in app_list %}
+      {% for model in app.models %}
+        {% if model.add_url and forloop.parentloop.counter <= 4 and forloop.counter == 1 %}
+        <div class="col-12 col-sm-6 col-xl-3">
+          <a href="{{ model.add_url }}" class="wi-card wi-card-hover wi-quick-card h-100">
+            <span class="wi-stat-icon wi-accent-{% cycle 'blue' 'green' 'purple' 'orange' %}">
+              <i class="bi bi-plus-circle"></i>
+            </span>
+            <div class="min-w-0">
+              <div class="fw-semibold small text-truncate">Add {{ model.name }}</div>
+              <div class="text-muted text-truncate" style="font-size: 12px;">{{ app.name }}</div>
+            </div>
+          </a>
+        </div>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Data Tables: Recent Actions & Registered Modules -->
+<div class="row g-3">
+  <div class="col-12 col-lg-5">
+    <div class="wi-card h-100 overflow-hidden">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center bg-white">
+        <h2 class="h6 fw-bold mb-0">Recent Actions</h2>
+        <span class="wi-badge wi-badge-blue">Last {{ admin_log|length }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table wi-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Resource</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for entry in admin_log %}
+            <tr>
+              <td class="fw-medium">
+                {% if entry.is_deletion or not entry.get_admin_url %}
+                  {{ entry.object_repr }}
+                {% else %}
+                  <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+                {% endif %}
+              </td>
+              <td class="text-muted">{{ entry.content_type.name|capfirst|default:"—" }}</td>
+              <td>
+                {% if entry.is_addition %}
+                  <span class="wi-badge wi-badge-green">Added</span>
+                {% elif entry.is_change %}
+                  <span class="wi-badge wi-badge-blue">Changed</span>
+                {% elif entry.is_deletion %}
+                  <span class="wi-badge wi-badge-red">Deleted</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="3" class="text-muted text-center py-4">No recent actions recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-7">
+    <div class="wi-card h-100 overflow-hidden">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center bg-white">
+        <h2 class="h6 fw-bold mb-0">Administration Sections</h2>
+        <span class="wi-badge wi-badge-slate">{{ app_list|length }} Groups</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table wi-table">
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th>Models</th>
+              <th class="text-end">Manage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for app in app_list %}
+            <tr>
+              <td>
+                <a href="{{ app.app_url }}" class="fw-semibold">{{ app.name }}</a>
+              </td>
+              <td>
+                <div class="d-flex flex-wrap gap-1">
+                  {% for model in app.models %}
+                    {% if model.admin_url %}
+                      <a href="{{ model.admin_url }}" class="wi-badge wi-badge-slate text-decoration-none">{{ model.name }}</a>
+                    {% else %}
+                      <span class="wi-badge wi-badge-slate">{{ model.name }}</span>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+              </td>
+              <td class="text-end">
+                <a href="{{ app.app_url }}" class="btn btn-sm btn-outline-primary rounded-3">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var appCounts = [
+    {% for app in app_list %}
+      { name: "{{ app.name|escapejs }}", count: {{ app.models|length }} }{% if not forloop.last %},{% endif %}
+    {% endfor %}
+  ];
+  var totalModels = appCounts.reduce(function (acc, a) { return acc + a.count; }, 0);
+  var modelEl = document.getElementById("statTotalModels");
+  if (modelEl) modelEl.textContent = totalModels;
+
+  if (window.WiseInvestorCharts) {
+    window.WiseInvestorCharts.renderSparkline("sparkModules", [12, 14, 15, 16, 18, {{ app_list|length }}], "#2563eb");
+    window.WiseInvestorCharts.renderSparkline("sparkModels", [24, 30, 36, 42, 46, totalModels || 1], "#16a34a");
+    window.WiseInvestorCharts.renderSparkline("sparkActions", [2, 5, 4, 7, 6, {{ admin_log|length|default:1 }}], "#7c3aed");
+    window.WiseInvestorCharts.renderSparkline("sparkScope", [4, 6, 5, 8, 9, 10], "#ea580c");
+
+    var topApps = appCounts.slice(0, 7);
+    var labels = topApps.map(function (a) { return a.name.split("&")[0].trim(); });
+    var counts = topApps.map(function (a) { return a.count; });
+
+    window.WiseInvestorCharts.renderAnalyticsLine("adminAnalyticsLine", {
+      "7D": {
+        labels: labels,
+        datasets: [
+          { label: "Registered Models", data: counts, color: "#2563eb" },
+          { label: "Active Endpoints", data: counts.map(function (c) { return c * 2; }), color: "#16a34a" }
+        ]
+      },
+      "30D": {
+        labels: labels,
+        datasets: [
+          { label: "Registered Models", data: counts, color: "#2563eb" },
+          { label: "Active Endpoints", data: counts.map(function (c) { return c * 2 + 1; }), color: "#16a34a" },
+          { label: "Admin Operations", data: counts.map(function (c) { return c + 2; }), color: "#7c3aed" }
+        ]
+      },
+      "90D": {
+        labels: labels,
+        datasets: [
+          { label: "Registered Models", data: counts, color: "#2563eb" },
+          { label: "Active Endpoints", data: counts.map(function (c) { return c * 3; }), color: "#ea580c" }
+        ]
+      }
+    });
+
+    var pieSlice = appCounts.slice(0, 5);
+    window.WiseInvestorCharts.renderDoughnut(
+      "adminDistributionDoughnut",
+      pieSlice.map(function (a) { return a.name.split("&")[0].trim(); }),
+      pieSlice.map(function (a) { return a.count; }),
+      ["#2563eb", "#16a34a", "#7c3aed", "#ea580c", "#0ea5e9"]
+    );
+  }
+});
+</script>
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

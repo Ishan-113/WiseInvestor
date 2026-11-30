@@ -5,19 +5,37 @@ from apps.instruments.models import BrokerInstrument, Exchange, Instrument
 
 
 class ExchangeSerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
+
     class Meta:
         model = Exchange
-        fields = ["id", "exchange_code", "exchange_name", "is_active"]
+        fields = [
+            "id",
+            "organization_id",
+            "organization_code",
+            "exchange_code",
+            "exchange_name",
+            "is_active",
+        ]
         read_only_fields = fields
 
 
 class InstrumentSerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
     exchange_code = serializers.CharField(source="exchange.exchange_code", read_only=True)
 
     class Meta:
         model = Instrument
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "exchange",
             "exchange_code",
             "instrument_token",
