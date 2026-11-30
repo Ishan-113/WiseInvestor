@@ -1,4 +1,5 @@
 """Subscriber and Admin/Analyst API views for recommendations."""
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -7,6 +8,8 @@ from rest_framework.views import APIView
 from apps.audit.services import log_admin_action
 from apps.executions import services as execution_services
 from apps.executions.serializers import ExecuteRecommendationSerializer, TradeExecutionSerializer
+from apps.organizations.context import resolve_request_organization
+from apps.organizations.models import OrganizationMembership
 from apps.recommendations import services
 from apps.recommendations.models import Recommendation, RecommendationOutcome
 from apps.recommendations.serializers import (
@@ -37,6 +40,45 @@ def _check_rec_access(user, rec: Recommendation) -> bool:
     )
 
 
+def _get_subscriber_recommendations_qs(request):
+    qs = (
+        Recommendation.objects.exclude(
+            status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
+        )
+        .select_related("exchange", "organization")
+        .prefetch_related("legs")
+    )
+    org = resolve_request_organization(request, required=False, auto_single=False)
+    if org is not None:
+        return qs.filter(organization=org)
+
+    org_ids = list(
+        OrganizationMembership.objects.filter(
+            user=request.user, is_active=True, organization__is_active=True
+        ).values_list("organization_id", flat=True)
+    )
+    if org_ids:
+        return qs.filter(Q(organization_id__in=org_ids) | Q(organization__isnull=True))
+    return qs.filter(organization__isnull=True)
+
+
+def _get_admin_recommendations_qs(request):
+    qs = Recommendation.objects.select_related(
+        "exchange", "organization"
+    ).prefetch_related("legs__instrument__exchange", "outcomes")
+    org = getattr(request, "organization", None)
+    if org is not None:
+        qs = qs.filter(organization=org)
+    return qs
+
+
+def _get_admin_recommendation(request, rec_id: int) -> Recommendation:
+    rec = _get_admin_recommendations_qs(request).filter(id=rec_id).first()
+    if rec is None:
+        raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+    return rec
+
+
 class RecommendationListView(APIView):
     """Browse, search, and filter live & historical recommendations."""
 
@@ -48,13 +90,7 @@ class RecommendationListView(APIView):
         responses={200: RecommendationSummarySerializer(many=True)},
     )
     def get(self, request):
-        qs = (
-            Recommendation.objects.exclude(
-                status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
-            )
-            .select_related("exchange")
-            .prefetch_related("legs")
-        )
+        qs = _get_subscriber_recommendations_qs(request)
         rec_type = request.query_params.get("recommendation_type")
         category = request.query_params.get("category")
         strategy_type = request.query_params.get("strategy_type")
@@ -97,10 +133,7 @@ class RecommendationDetailView(APIView):
     )
     def get(self, request, rec_id: int):
         rec = (
-            Recommendation.objects.exclude(
-                status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
-            )
-            .select_related("exchange")
+            _get_subscriber_recommendations_qs(request)
             .prefetch_related("legs__instrument__exchange", "outcomes")
             .filter(id=rec_id)
             .first()
@@ -130,7 +163,7 @@ class RecommendationExecuteView(APIView):
         responses={201: TradeExecutionSerializer},
     )
     def post(self, request, rec_id: int):
-        rec = Recommendation.objects.filter(id=rec_id).first()
+        rec = _get_subscriber_recommendations_qs(request).filter(id=rec_id).first()
         if rec is None:
             raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
 
@@ -162,7 +195,7 @@ class RecommendationExecuteView(APIView):
 
 
 # ==============================================================================
-# Admin & Research Analyst Views (BR-010)
+# Admin & Research Analyst Views (BR-010, Multi-Organization Scoped)
 # ==============================================================================
 
 
@@ -175,9 +208,7 @@ class AdminRecommendationListCreateView(APIView):
         responses={200: RecommendationDetailSerializer(many=True)},
     )
     def get(self, request):
-        qs = Recommendation.objects.select_related("exchange").prefetch_related(
-            "legs__instrument__exchange", "outcomes"
-        )
+        qs = _get_admin_recommendations_qs(request)
         paginator = StandardPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         return paginator.get_paginated_response(
@@ -196,14 +227,17 @@ class AdminRecommendationListCreateView(APIView):
         data = dict(serializer.validated_data)
         legs_data = data.pop("legs", [])
         data.pop("change_reason", None)
+        org = getattr(request, "organization", None)
 
         rec = services.create_recommendation(
             created_by=request.user,
             validated_data=data,
             legs_data=legs_data,
+            organization=org,
         )
         log_admin_action(
             actor=request.user,
+            organization=org,
             action="RECOMMENDATION_CREATE",
             entity_type="Recommendation",
             entity_id=str(rec.id),
@@ -226,14 +260,7 @@ class AdminRecommendationDetailView(APIView):
         responses={200: RecommendationDetailSerializer},
     )
     def get(self, request, rec_id: int):
-        rec = (
-            Recommendation.objects.select_related("exchange")
-            .prefetch_related("legs__instrument__exchange", "outcomes")
-            .filter(id=rec_id)
-            .first()
-        )
-        if rec is None:
-            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        rec = _get_admin_recommendation(request, rec_id)
         return success_response(data=RecommendationDetailSerializer(rec).data)
 
     @extend_schema(
@@ -243,9 +270,7 @@ class AdminRecommendationDetailView(APIView):
         responses={200: RecommendationDetailSerializer},
     )
     def put(self, request, rec_id: int):
-        rec = Recommendation.objects.filter(id=rec_id).first()
-        if rec is None:
-            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        rec = _get_admin_recommendation(request, rec_id)
         serializer = AdminRecommendationWriteSerializer(
             rec, data=request.data, partial=True
         )
@@ -264,6 +289,7 @@ class AdminRecommendationDetailView(APIView):
         )
         log_admin_action(
             actor=request.user,
+            organization=rec.organization or getattr(request, "organization", None),
             action="RECOMMENDATION_UPDATE",
             entity_type="Recommendation",
             entity_id=str(rec.id),
@@ -287,9 +313,7 @@ class AdminRecommendationTransitionView(APIView):
         responses={200: RecommendationDetailSerializer},
     )
     def post(self, request, rec_id: int):
-        rec = Recommendation.objects.filter(id=rec_id).first()
-        if rec is None:
-            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        rec = _get_admin_recommendation(request, rec_id)
         serializer = RecommendationTransitionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         before = services.serialize_recommendation_snapshot(rec)
@@ -302,6 +326,7 @@ class AdminRecommendationTransitionView(APIView):
         )
         log_admin_action(
             actor=request.user,
+            organization=rec.organization or getattr(request, "organization", None),
             action=f"RECOMMENDATION_STATUS_{rec.status}",
             entity_type="Recommendation",
             entity_id=str(rec.id),
@@ -324,9 +349,7 @@ class AdminRecommendationHistoryView(APIView):
         responses={200: RecommendationHistorySerializer(many=True)},
     )
     def get(self, request, rec_id: int):
-        rec = Recommendation.objects.filter(id=rec_id).first()
-        if rec is None:
-            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        rec = _get_admin_recommendation(request, rec_id)
         history = rec.history.select_related("changed_by")
         return success_response(
             data=RecommendationHistorySerializer(history, many=True).data
@@ -343,9 +366,7 @@ class AdminRecommendationOutcomeView(APIView):
         responses={201: RecommendationOutcomeSerializer},
     )
     def post(self, request, rec_id: int):
-        rec = Recommendation.objects.filter(id=rec_id).first()
-        if rec is None:
-            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        rec = _get_admin_recommendation(request, rec_id)
         serializer = RecommendationOutcomeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         outcome = RecommendationOutcome.objects.create(
@@ -375,11 +396,13 @@ class AdminHistoricalBulkImportView(APIView):
                 message="Multipart file field `file` (.csv or .xlsx) is required.",
                 code="MISSING_IMPORT_FILE",
             )
+        org = getattr(request, "organization", None)
         result = services.bulk_import_historical_recommendations(
-            uploaded_file=uploaded_file, actor=request.user
+            uploaded_file=uploaded_file, actor=request.user, organization=org
         )
         log_admin_action(
             actor=request.user,
+            organization=org,
             action="HISTORICAL_RECOMMENDATIONS_IMPORT",
             entity_type="Recommendation",
             entity_id="BULK",

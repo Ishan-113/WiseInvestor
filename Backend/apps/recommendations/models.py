@@ -45,6 +45,13 @@ class Recommendation(models.Model):
         CANCELLED = "CANCELLED", "Cancelled"
 
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="recommendations",
+    )
     recommendation_code = models.CharField(max_length=40, unique=True)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, default="")
@@ -114,6 +121,10 @@ class Recommendation(models.Model):
             models.Index(fields=["recommendation_type"], name="idx_rec_type"),
             models.Index(fields=["visibility"], name="idx_rec_visibility"),
             models.Index(fields=["underlying_symbol"], name="idx_rec_underlying"),
+            models.Index(
+                fields=["organization", "status", "published_at"],
+                name="idx_rec_org_status_pub",
+            ),
         ]
 
     def __str__(self) -> str:

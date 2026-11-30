@@ -36,3 +36,17 @@ SPECTACULAR_SETTINGS["SERVE_PERMISSIONS"] = [  # noqa: F405
     "rest_framework.permissions.AllowAny",
 ]
 
+# Enable SessionAuthentication in local dev so browser users logged into
+# /django-admin/ or /api-auth/login/ can browse & test DRF API links directly.
+LOGIN_URL = "/api-auth/login/"
+LOGIN_REDIRECT_URL = "/api/v1/auth/me/"
+LOGOUT_REDIRECT_URL = "/api/docs/"
+
+REST_FRAMEWORK = {  # noqa: F405
+    **REST_FRAMEWORK,  # noqa: F405
+    "DEFAULT_AUTHENTICATION_CLASSES": (
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ),
+}
+

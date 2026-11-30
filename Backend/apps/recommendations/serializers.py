@@ -80,6 +80,10 @@ class RecommendationHistorySerializer(serializers.ModelSerializer):
 
 
 class RecommendationSummarySerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
     exchange_code = serializers.CharField(source="exchange.exchange_code", read_only=True)
     leg_count = serializers.IntegerField(source="legs.count", read_only=True)
     is_historical = serializers.SerializerMethodField()
@@ -89,6 +93,8 @@ class RecommendationSummarySerializer(serializers.ModelSerializer):
         model = Recommendation
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "recommendation_code",
             "title",
             "strategy_type",
@@ -122,6 +128,10 @@ class RecommendationSummarySerializer(serializers.ModelSerializer):
 
 
 class RecommendationDetailSerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
     exchange_code = serializers.CharField(source="exchange.exchange_code", read_only=True)
     legs = RecommendationLegSerializer(many=True, read_only=True)
     outcomes = RecommendationOutcomeSerializer(many=True, read_only=True)
@@ -131,6 +141,8 @@ class RecommendationDetailSerializer(serializers.ModelSerializer):
         model = Recommendation
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "recommendation_code",
             "title",
             "description",

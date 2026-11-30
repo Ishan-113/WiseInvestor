@@ -1,6 +1,7 @@
 """Broker, encrypted UserBrokerAccount, and BrokerAuthSession models."""
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from common.utilities import decrypt_secret, encrypt_secret
 
@@ -9,7 +10,14 @@ class Broker(models.Model):
     """Supported broker providers configured on WiseInvestor."""
 
     id = models.BigAutoField(primary_key=True)
-    broker_code = models.CharField(max_length=32, unique=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="brokers",
+    )
+    broker_code = models.CharField(max_length=32)
     broker_name = models.CharField(max_length=120)
     api_base_url = models.URLField(max_length=500, blank=True, default="")
     login_url = models.URLField(max_length=500, blank=True, default="")
@@ -24,6 +32,18 @@ class Broker(models.Model):
     class Meta:
         db_table = "brokers"
         ordering = ["broker_name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "broker_code"],
+                condition=Q(organization__isnull=False),
+                name="uq_broker_org_code",
+            ),
+            models.UniqueConstraint(
+                fields=["broker_code"],
+                condition=Q(organization__isnull=True),
+                name="uq_broker_global_code",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.broker_name} ({self.broker_code})"

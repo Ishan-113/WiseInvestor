@@ -69,7 +69,8 @@ class AdminInstrumentCreateView(APIView):
     def post(self, request):
         serializer = InstrumentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        inst = serializer.save()
+        org = getattr(request, "organization", None)
+        inst = serializer.save(organization=org)
         return success_response(
             data=InstrumentSerializer(inst).data,
             message="Instrument created.",

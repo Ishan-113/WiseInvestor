@@ -51,13 +51,21 @@ ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
 DEFAULT_MAX_RECOMMENDATION_LEGS = 10
 
 
-def _get_max_legs() -> int:
+def _get_max_legs(organization=None) -> int:
     try:
         from apps.configuration.models import SystemSetting
 
-        setting = SystemSetting.objects.filter(
-            setting_key="max_recommendation_legs"
-        ).first()
+        setting = None
+        if organization is not None:
+            setting = SystemSetting.objects.filter(
+                organization=organization,
+                setting_key="max_recommendation_legs",
+            ).first()
+        if setting is None:
+            setting = SystemSetting.objects.filter(
+                organization__isnull=True,
+                setting_key="max_recommendation_legs",
+            ).first()
         if setting and isinstance(setting.setting_value, dict):
             return int(setting.setting_value.get("value", DEFAULT_MAX_RECOMMENDATION_LEGS))
     except Exception:
@@ -123,13 +131,13 @@ def serialize_recommendation_snapshot(rec: Recommendation) -> dict:
     }
 
 
-def _validate_legs_payload(legs_data: list[dict]) -> None:
+def _validate_legs_payload(legs_data: list[dict], organization=None) -> None:
     if not legs_data:
         raise ValidationError(
             message="Every recommendation must contain at least one leg (BR-001).",
             code="EMPTY_LEGS",
         )
-    max_legs = _get_max_legs()
+    max_legs = _get_max_legs(organization=organization)
     if len(legs_data) > max_legs:
         raise ValidationError(
             message=f"Recommendation cannot exceed {max_legs} legs (BR-002).",
@@ -158,8 +166,9 @@ def create_recommendation(
     created_by,
     validated_data: dict,
     legs_data: list[dict],
+    organization=None,
 ) -> Recommendation:
-    _validate_legs_payload(legs_data)
+    _validate_legs_payload(legs_data, organization=organization)
 
     rec_type = validated_data.get(
         "recommendation_type", Recommendation.RecommendationType.LIVE
@@ -179,6 +188,7 @@ def create_recommendation(
 
     with transaction.atomic():
         rec = Recommendation.objects.create(
+            organization=organization,
             recommendation_code=code,
             created_by=created_by,
             published_at=now
@@ -219,7 +229,7 @@ def update_recommendation(
             setattr(recommendation, field, value)
 
         if legs_data is not None:
-            _validate_legs_payload(legs_data)
+            _validate_legs_payload(legs_data, organization=recommendation.organization)
             recommendation.legs.all().delete()
             for idx, leg_item in enumerate(legs_data, start=1):
                 leg_fields = dict(leg_item)
@@ -349,7 +359,7 @@ def _read_tabular_rows(uploaded_file) -> list[dict]:
     return [dict(row) for row in reader]
 
 
-def bulk_import_historical_recommendations(*, uploaded_file, actor) -> dict:
+def bulk_import_historical_recommendations(*, uploaded_file, actor, organization=None) -> dict:
     """
     Bulk import historical recommendations and multi-leg outcomes from CSV or XLSX.
     Rows sharing the same `recommendation_code` are grouped into one multi-leg
@@ -392,6 +402,7 @@ def bulk_import_historical_recommendations(*, uploaded_file, actor) -> dict:
             outcome_date = datetime.strptime(outcome_date_raw, "%Y-%m-%d").date()
 
             rec = Recommendation.objects.create(
+                organization=organization,
                 recommendation_code=code,
                 title=str(head.get("title") or code).strip(),
                 description=str(head.get("description") or "").strip(),

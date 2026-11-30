@@ -5,10 +5,17 @@ from apps.brokers.models import Broker, BrokerAuthSession, UserBrokerAccount
 
 
 class BrokerSerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
+
     class Meta:
         model = Broker
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "broker_code",
             "broker_name",
             "is_active",

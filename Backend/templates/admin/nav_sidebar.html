@@ -1,0 +1,56 @@
+{% load i18n %}
+<div class="wi-sidebar-search">
+  <div class="wi-sidebar-search-inner">
+    <i class="bi bi-search"></i>
+    <input type="search" id="nav-filter"
+           placeholder="{% translate 'Filter navigation…' %}"
+           aria-label="{% translate 'Filter navigation items' %}">
+  </div>
+</div>
+
+<nav class="wi-nav-list" id="wiNavSidebar" aria-label="{% translate 'Sidebar' %}">
+  {% for app in available_apps %}
+    {% with app_id=app.app_label|slugify %}
+    <div class="wi-nav-group" data-app-label="{{ app.app_label }}">
+      <button type="button"
+              class="wi-nav-group-btn collapsed"
+              data-bs-toggle="collapse"
+              data-bs-target="#wiNavGroup-{{ app_id }}"
+              aria-expanded="false"
+              aria-controls="wiNavGroup-{{ app_id }}">
+        <span class="wi-nav-group-label text-truncate">
+          <i class="bi wi-app-icon" data-app-icon="{{ app.app_label }}"></i>
+          <span class="text-truncate">{{ app.name }}</span>
+        </span>
+        <span class="d-flex align-items-center gap-1">
+          <span class="wi-nav-count">{{ app.models|length }}</span>
+          <i class="bi bi-chevron-down wi-chevron"></i>
+        </span>
+      </button>
+
+      <div class="collapse wi-nav-collapse" id="wiNavGroup-{{ app_id }}">
+        <div class="wi-nav-sublist">
+          {% for model in app.models %}
+            {% if model.admin_url %}
+              <div class="wi-nav-row {% if model.admin_url in request.path %}is-active{% endif %}">
+                <a href="{{ model.admin_url }}"
+                   class="wi-nav-item {% if model.admin_url in request.path %}active{% endif %}"
+                   {% if model.admin_url == request.path %}aria-current="page"{% endif %}>
+                  <span class="text-truncate">{{ model.name }}</span>
+                </a>
+                {% if model.add_url %}
+                  <a href="{{ model.add_url }}" class="wi-nav-add" title="{% translate 'Add' %} {{ model.name }}">
+                    <i class="bi bi-plus"></i>
+                  </a>
+                {% endif %}
+              </div>
+            {% else %}
+              <span class="wi-nav-item text-muted">{{ model.name }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endwith %}
+  {% endfor %}
+</nav>

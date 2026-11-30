@@ -22,6 +22,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     full_name = serializers.CharField(read_only=True)
     roles = serializers.SerializerMethodField()
+    is_platform_admin = serializers.SerializerMethodField()
+    organizations = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -34,8 +36,10 @@ class UserSerializer(serializers.ModelSerializer):
             "mobile",
             "is_verified",
             "is_active",
+            "is_platform_admin",
             "auth_provider",
             "roles",
+            "organizations",
             "created_at",
             "updated_at",
         ]
@@ -43,6 +47,31 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_roles(self, obj: User) -> list[str]:
         return obj.get_role_names()
+
+    def get_is_platform_admin(self, obj: User) -> bool:
+        from common.permissions import is_platform_super_admin
+
+        return is_platform_super_admin(obj)
+
+    def get_organizations(self, obj: User) -> list[dict]:
+        memberships = (
+            obj.organization_memberships.filter(
+                is_active=True, organization__is_active=True
+            )
+            .select_related("organization", "role")
+            .order_by("-is_default", "organization__name")
+        )
+        return [
+            {
+                "organization_id": m.organization_id,
+                "organization_name": m.organization.name,
+                "organization_slug": m.organization.slug,
+                "organization_code": m.organization.code,
+                "role_name": m.role.role_name,
+                "is_default": m.is_default,
+            }
+            for m in memberships
+        ]
 
 
 class TokenPairSerializer(serializers.Serializer):

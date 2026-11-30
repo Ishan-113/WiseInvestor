@@ -1,4 +1,5 @@
 """Root URL configuration for WiseInvestor API."""
+from django.conf import settings
 from django.contrib import admin
 from django.db import connections
 from django.http import JsonResponse
@@ -31,6 +32,8 @@ def health_check_view(request):
 
 
 urlpatterns = [
+    path("", RedirectView.as_view(url="/superadmin/", permanent=False), name="api-root"),
+    path("", include("apps.organizations.ui_urls")),
     path("django-admin/", admin.site.urls),
     path("admin/", RedirectView.as_view(url="/django-admin/", permanent=False)),
     path("admin", RedirectView.as_view(url="/django-admin/", permanent=False)),
@@ -49,6 +52,7 @@ urlpatterns = [
     # API v1
     path("api/v1/health/", health_check_view, name="health-check"),
     path("api/v1/auth/", include("apps.accounts.urls")),
+    path("api/v1/organizations/", include("apps.organizations.urls")),
     path("api/v1/users/", include("apps.users.urls")),
     path("api/v1/brokers/", include("apps.brokers.urls")),
     path("api/v1/instruments/", include("apps.instruments.urls")),
@@ -66,3 +70,8 @@ urlpatterns = [
     path("api/v1/config/", include("apps.configuration.urls")),
     path("api/v1/admin/", include("apps.recommendations.admin_urls")),
 ]
+
+if settings.DEBUG:
+    urlpatterns += [
+        path("api-auth/", include("rest_framework.urls")),
+    ]

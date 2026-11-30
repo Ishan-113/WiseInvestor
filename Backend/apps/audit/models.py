@@ -5,6 +5,13 @@ from django.db import models
 
 class AdminAuditLog(models.Model):
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -27,7 +34,11 @@ class AdminAuditLog(models.Model):
             models.Index(
                 fields=["entity_type", "entity_id"],
                 name="idx_audit_entity",
-            )
+            ),
+            models.Index(
+                fields=["organization", "created_at"],
+                name="idx_audit_org_created",
+            ),
         ]
 
 

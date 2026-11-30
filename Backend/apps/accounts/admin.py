@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from apps.accounts.models import Role, User, UserRole
+from apps.organizations.models import OrganizationMembership
 
 
 class UserRoleInline(admin.TabularInline):
@@ -10,6 +11,13 @@ class UserRoleInline(admin.TabularInline):
     fk_name = "user"
     extra = 0
     autocomplete_fields = ["role", "assigned_by"]
+
+
+class OrganizationMembershipInline(admin.TabularInline):
+    model = OrganizationMembership
+    fk_name = "user"
+    extra = 0
+    autocomplete_fields = ["organization", "role", "invited_by"]
 
 
 @admin.register(User)
@@ -29,7 +37,7 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ["is_verified", "is_active", "is_staff", "auth_provider"]
     search_fields = ["email", "first_name", "last_name", "mobile"]
     readonly_fields = ["created_at", "updated_at", "last_login"]
-    inlines = [UserRoleInline]
+    inlines = [UserRoleInline, OrganizationMembershipInline]
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),

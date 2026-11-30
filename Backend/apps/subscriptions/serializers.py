@@ -5,10 +5,17 @@ from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 
 
 class SubscriptionPlanSerializer(serializers.ModelSerializer):
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
+
     class Meta:
         model = SubscriptionPlan
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "plan_name",
             "plan_code",
             "billing_cycle",

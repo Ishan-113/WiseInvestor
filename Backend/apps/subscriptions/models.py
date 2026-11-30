@@ -11,6 +11,13 @@ class SubscriptionPlan(models.Model):
         LIFETIME = "LIFETIME", "Lifetime"
 
     id = models.BigAutoField(primary_key=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="subscription_plans",
+    )
     plan_name = models.CharField(max_length=120)
     plan_code = models.CharField(max_length=50, unique=True)
     billing_cycle = models.CharField(

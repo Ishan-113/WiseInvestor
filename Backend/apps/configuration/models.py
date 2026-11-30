@@ -1,11 +1,19 @@
 """SystemSetting, RiskDisclosure, and UserDisclosureAcceptance models."""
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class SystemSetting(models.Model):
     id = models.BigAutoField(primary_key=True)
-    setting_key = models.CharField(max_length=100, unique=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="system_settings",
+    )
+    setting_key = models.CharField(max_length=100)
     setting_value = models.JSONField(default=dict)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -19,11 +27,30 @@ class SystemSetting(models.Model):
     class Meta:
         db_table = "system_settings"
         ordering = ["setting_key"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "setting_key"],
+                condition=Q(organization__isnull=False),
+                name="uq_sys_setting_org_key",
+            ),
+            models.UniqueConstraint(
+                fields=["setting_key"],
+                condition=Q(organization__isnull=True),
+                name="uq_sys_setting_global_key",
+            ),
+        ]
 
 
 class RiskDisclosure(models.Model):
     id = models.BigAutoField(primary_key=True)
-    version = models.CharField(max_length=32, unique=True)
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="risk_disclosures",
+    )
+    version = models.CharField(max_length=32)
     title = models.CharField(max_length=200, default="Market Risk Disclosure")
     content = models.TextField(blank=True, default="")
     document_reference = models.CharField(max_length=255)
@@ -34,6 +61,18 @@ class RiskDisclosure(models.Model):
     class Meta:
         db_table = "risk_disclosures"
         ordering = ["-effective_from"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "version"],
+                condition=Q(organization__isnull=False),
+                name="uq_disclosure_org_version",
+            ),
+            models.UniqueConstraint(
+                fields=["version"],
+                condition=Q(organization__isnull=True),
+                name="uq_disclosure_global_version",
+            ),
+        ]
 
 
 class UserDisclosureAcceptance(models.Model):
