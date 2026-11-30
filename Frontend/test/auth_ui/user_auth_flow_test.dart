@@ -24,7 +24,7 @@ void main() {
       await pumpAuthFrame(tester);
 
       expect(find.text('Sign in to your account'), findsOneWidget);
-      expect(find.text('WiseInvestor User Application'), findsNothing);
+      expect(find.text('Investment Dashboard'), findsNothing);
       expect(find.text('Sign in with OTP'), findsOneWidget);
       expect(find.text('Create an account'), findsOneWidget);
     },
@@ -49,14 +49,14 @@ void main() {
 
       expect(auth.call('login')?.values['email'], 'user@example.com');
       expect(auth.call('login')?.values['password'], 'Str0ngPass!');
-      expect(find.text('WiseInvestor User Application'), findsOneWidget);
+      expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
 
       await tapAuth(tester, find.text('Sign out'));
 
       expect(auth.didCall('logout'), isTrue);
       expect(find.text('Sign in to your account'), findsOneWidget);
-      expect(find.text('WiseInvestor User Application'), findsNothing);
+      expect(find.text('Investment Dashboard'), findsNothing);
     },
   );
 
@@ -93,7 +93,7 @@ void main() {
 
       expect(auth.call('verifyOtp')?.values['purpose'], 'REGISTER_VERIFY');
       expect(auth.call('verifyOtp')?.values['otp'], '224466');
-      expect(find.text('WiseInvestor User Application'), findsOneWidget);
+      expect(find.text('Investment Dashboard'), findsOneWidget);
     },
   );
 
@@ -141,7 +141,7 @@ void main() {
       await tapAuthNavigation(tester, find.text('Verify and sign in'));
 
       expect(auth.call('verifyLoginOtp')?.values['otp'], '654321');
-      expect(find.text('WiseInvestor User Application'), findsOneWidget);
+      expect(find.text('Investment Dashboard'), findsOneWidget);
     },
   );
 
@@ -183,7 +183,7 @@ void main() {
         find.text('Password updated. Sign in with your new password.'),
         findsOneWidget,
       );
-      expect(find.text('WiseInvestor User Application'), findsNothing);
+      expect(find.text('Investment Dashboard'), findsNothing);
     },
   );
 
@@ -207,7 +207,7 @@ void main() {
       await tapAuth(tester, find.text('Sign in'));
 
       expect(find.text('The email or password is incorrect.'), findsOneWidget);
-      expect(find.text('WiseInvestor User Application'), findsNothing);
+      expect(find.text('Investment Dashboard'), findsNothing);
       expect(auth.didCall('login'), isTrue);
     },
   );
@@ -228,7 +228,7 @@ void main() {
       );
       await pumpAuthFrame(tester);
 
-      expect(find.text('WiseInvestor User Application'), findsOneWidget);
+      expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
     },
   );
@@ -253,12 +253,12 @@ void main() {
       await pumpAuthFrame(tester);
 
       expect(find.text('Restoring your session'), findsOneWidget);
-      expect(find.text('WiseInvestor User Application'), findsNothing);
+      expect(find.text('Investment Dashboard'), findsNothing);
 
       auth.updateSession(FakeAuthService.authenticatedSession());
       await pumpAuthFrame(tester);
 
-      expect(find.text('WiseInvestor User Application'), findsOneWidget);
+      expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Restoring your session'), findsNothing);
     },
   );
