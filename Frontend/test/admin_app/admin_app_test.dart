@@ -44,6 +44,20 @@ void main() {
       );
     });
 
+    testWidgets('AdminApp System mode uses dark theme when platform brightness is dark', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      await tester.pumpWidget(AdminApp());
+      await tester.pumpAndSettle();
+
+      final context = tester.element(find.text('WiseInvestor Admin Application'));
+      expect(Theme.of(context).brightness, Brightness.dark);
+    });
+
     testWidgets('AdminApp restores the saved Light preference', (
       WidgetTester tester,
     ) async {
