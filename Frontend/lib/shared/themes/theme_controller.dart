@@ -30,6 +30,7 @@ class ThemeController extends ChangeNotifier {
   /// stored values during initialization.
   static Future<ThemeController> create({
     Future<SharedPreferences> Function()? preferencesLoader,
+    void Function(ThemeController controller)? onCreated,
   }) async {
     SharedPreferences? preferences;
     var restoredMode = ThemeMode.system;
@@ -43,10 +44,12 @@ class ThemeController extends ChangeNotifier {
       restoredMode = ThemeMode.system;
     }
 
-    return ThemeController(
+    final controller = ThemeController(
       initialMode: restoredMode,
       preferences: preferences,
     );
+    onCreated?.call(controller);
+    return controller;
   }
 
   /// Updates the active [ThemeMode], notifies listeners, and persists the
