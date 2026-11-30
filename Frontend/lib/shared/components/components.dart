@@ -19,3 +19,14 @@ export 'layout/app_card.dart';
 export 'layout/app_divider.dart';
 export 'layout/app_page_header.dart';
 export 'layout/app_section_header.dart';
+
+// Part 4C: Financial Data and Feedback Components
+export 'display/app_gain_loss_indicator.dart';
+export 'display/app_percentage_display.dart';
+export 'display/app_price_display.dart';
+export 'feedback/app_empty_state.dart';
+export 'feedback/app_error_state.dart';
+export 'feedback/app_feedback_banner.dart';
+export 'feedback/app_loading_indicator.dart';
+export 'feedback/app_skeleton.dart';
+export 'table/app_data_table.dart';
