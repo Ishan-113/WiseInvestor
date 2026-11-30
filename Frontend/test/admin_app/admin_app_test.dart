@@ -7,7 +7,7 @@ import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 
 void main() {
-  testWidgets('AdminApp renders Admin placeholder screen and distinct theme', (
+  testWidgets('AdminApp renders Admin placeholder screen and shared brand theme', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(AdminApp());
@@ -23,8 +23,12 @@ void main() {
       AdminTheme.light.colorScheme.primary,
     );
     expect(
+      materialApp.darkTheme?.colorScheme.primary,
+      AdminTheme.dark.colorScheme.primary,
+    );
+    expect(
       AdminTheme.light.colorScheme.primary,
-      isNot(equals(UserTheme.light.colorScheme.primary)),
+      equals(UserTheme.light.colorScheme.primary),
     );
   });
 

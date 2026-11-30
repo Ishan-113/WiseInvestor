@@ -2,16 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/themes/app_theme_foundation.dart';
 
+/// Theme facade for the WiseInvestor User App.
 abstract final class UserTheme {
-  static const Color seedColor = Color(0xFF0F766E);
+  static ThemeData get light => AppThemeFoundation.light;
 
-  static ThemeData get light => AppThemeFoundation.buildTheme(
-        seedColor: seedColor,
-        brightness: Brightness.light,
-      );
-
-  static ThemeData get dark => AppThemeFoundation.buildTheme(
-        seedColor: seedColor,
-        brightness: Brightness.dark,
-      );
+  static ThemeData get dark => AppThemeFoundation.dark;
 }

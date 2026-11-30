@@ -6,7 +6,7 @@ import 'package:wise_investor/apps/user/navigation/user_router.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 
 void main() {
-  testWidgets('UserApp renders User placeholder screen and theme', (
+  testWidgets('UserApp renders User placeholder screen and light/dark themes', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(UserApp());
@@ -20,6 +20,10 @@ void main() {
     expect(
       materialApp.theme?.colorScheme.primary,
       UserTheme.light.colorScheme.primary,
+    );
+    expect(
+      materialApp.darkTheme?.colorScheme.primary,
+      UserTheme.dark.colorScheme.primary,
     );
   });
 
