@@ -1,7 +1,4 @@
-enum AuthStatus {
-  unauthenticated,
-  authenticated,
-}
+enum AuthStatus { unauthenticated, restoring, authenticated }
 
 class AuthSession {
   const AuthSession({
@@ -9,21 +6,54 @@ class AuthSession {
     this.accessToken,
     this.refreshToken,
     this.role,
+    this.roles,
+    this.user,
   });
 
   const AuthSession.unauthenticated()
-      : status = AuthStatus.unauthenticated,
-        accessToken = null,
-        refreshToken = null,
-        role = null;
+    : status = AuthStatus.unauthenticated,
+      accessToken = null,
+      refreshToken = null,
+      role = null,
+      roles = null,
+      user = null;
+
+  /// Stored credentials are available but the profile has not been validated.
+  const AuthSession.restoring({
+    required this.accessToken,
+    required this.refreshToken,
+  }) : status = AuthStatus.restoring,
+       role = null,
+       roles = null,
+       user = null;
 
   final AuthStatus status;
   final String? accessToken;
   final String? refreshToken;
   final String? role;
+  final List<String>? roles;
+  final Map<String, dynamic>? user;
 
   bool get isAuthenticated =>
       status == AuthStatus.authenticated &&
       accessToken != null &&
       accessToken!.isNotEmpty;
+
+  AuthSession copyWith({
+    AuthStatus? status,
+    String? accessToken,
+    String? refreshToken,
+    String? role,
+    List<String>? roles,
+    Map<String, dynamic>? user,
+  }) {
+    return AuthSession(
+      status: status ?? this.status,
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      role: role ?? this.role,
+      roles: roles ?? this.roles,
+      user: user ?? this.user,
+    );
+  }
 }

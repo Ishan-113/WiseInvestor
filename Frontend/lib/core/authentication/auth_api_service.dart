@@ -1,0 +1,214 @@
+import '../network/api_client.dart';
+
+/// Service layer connecting Flutter frontend to Django backend authentication endpoints.
+///
+/// Uses relative endpoint paths combined with [ApiClient].
+class AuthApiService {
+  const AuthApiService({required this.apiClient});
+
+  final ApiClient apiClient;
+
+  /// Register a new user account.
+  Future<Map<String, dynamic>> register({
+    required String firstName,
+    String lastName = '',
+    required String email,
+    required String password,
+    String? mobile,
+  }) async {
+    final body = <String, dynamic>{
+      'first_name': firstName,
+      'last_name': lastName,
+      'email': email,
+      'password': password,
+      'confirm_password': password,
+      if (mobile != null && mobile.isNotEmpty) 'mobile': mobile,
+    };
+
+    final response = await apiClient.post(
+      '/auth/register/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Verify registration or login OTP.
+  Future<Map<String, dynamic>> verifyOtp({
+    required String email,
+    required String otp,
+    String purpose = 'REGISTER_VERIFY',
+  }) async {
+    final body = <String, dynamic>{
+      'email': email,
+      'otp': otp,
+      'purpose': purpose,
+    };
+
+    final response = await apiClient.post(
+      '/auth/verify-otp/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Resend OTP with cooldown enforcement.
+  Future<Map<String, dynamic>> resendOtp({
+    required String email,
+    String purpose = 'REGISTER_VERIFY',
+  }) async {
+    final body = <String, dynamic>{'email': email, 'purpose': purpose};
+
+    final response = await apiClient.post(
+      '/auth/resend-otp/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Email & password login.
+  Future<Map<String, dynamic>> login({
+    required String email,
+    required String password,
+  }) async {
+    final body = <String, dynamic>{'email': email, 'password': password};
+
+    final response = await apiClient.post(
+      '/auth/login/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Request passwordless login OTP.
+  Future<Map<String, dynamic>> requestLoginOtp({required String email}) async {
+    final body = <String, dynamic>{'email': email};
+    final response = await apiClient.post(
+      '/auth/login-otp/request/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Verify passwordless login OTP.
+  Future<Map<String, dynamic>> verifyLoginOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final body = <String, dynamic>{'email': email, 'otp': otp};
+    final response = await apiClient.post(
+      '/auth/login-otp/verify/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Sign in with Google OAuth2 ID token.
+  Future<Map<String, dynamic>> googleAuth({required String idToken}) async {
+    final body = <String, dynamic>{'id_token': idToken};
+    final response = await apiClient.post(
+      '/auth/google/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Retrieve current authenticated user profile and roles.
+  Future<Map<String, dynamic>> fetchMe({bool allowAuthRetry = true}) async {
+    final response = await apiClient.get(
+      '/auth/me/',
+      includeAuth: true,
+      allowAuthRetry: allowAuthRetry,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Refresh JWT access token.
+  Future<Map<String, dynamic>> refreshToken({
+    required String refreshToken,
+  }) async {
+    final body = <String, dynamic>{'refresh': refreshToken};
+    final response = await apiClient.post(
+      '/auth/token/refresh/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Logout and blacklist refresh token.
+  Future<void> logout({required String refreshToken}) async {
+    final body = <String, dynamic>{'refresh': refreshToken};
+    await apiClient.post(
+      '/auth/logout/',
+      body: body,
+      includeAuth: true,
+      allowAuthRetry: false,
+    );
+  }
+
+  /// Request password reset OTP.
+  Future<Map<String, dynamic>> requestPasswordReset({
+    required String email,
+  }) async {
+    final body = <String, dynamic>{'email': email};
+    final response = await apiClient.post(
+      '/auth/password-reset/request/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Confirm password reset with OTP.
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final body = <String, dynamic>{
+      'email': email,
+      'otp': otp,
+      'new_password': newPassword,
+      'confirm_password': newPassword,
+    };
+    await apiClient.post(
+      '/auth/password-reset/confirm/',
+      body: body,
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+  }
+
+  /// Change password for authenticated user.
+  Future<void> changePassword({
+    String currentPassword = '',
+    required String newPassword,
+  }) async {
+    final body = <String, dynamic>{
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      'confirm_password': newPassword,
+    };
+    await apiClient.post(
+      '/auth/change-password/',
+      body: body,
+      includeAuth: true,
+    );
+  }
+}

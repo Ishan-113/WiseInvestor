@@ -16,8 +16,8 @@ class AdminApp extends StatefulWidget {
     this.themeController,
     this.preferencesLoader,
     this.onThemeControllerCreated,
-  }) : bootstrap = bootstrap ??
-            AppBootstrap.initialize(flavor: AppFlavor.admin);
+  }) : bootstrap =
+           bootstrap ?? AppBootstrap.initialize(flavor: AppFlavor.admin);
 
   final AppBootstrap bootstrap;
   final ThemeController? themeController;
@@ -37,6 +37,7 @@ class _AdminAppState extends State<AdminApp> {
   @override
   void initState() {
     super.initState();
+    widget.bootstrap.initializeAuthentication();
     final injectedController = widget.themeController;
     if (injectedController != null) {
       _themeController = injectedController;
@@ -115,16 +116,15 @@ class _AdminAppState extends State<AdminApp> {
     if (_isLoading || _themeController == null) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          body: Center(
-            child: CircularProgressIndicator(),
-          ),
-        ),
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
 
     final controller = _themeController!;
-    final router = AdminRouter(config: widget.bootstrap.config);
+    final router = AdminRouter(
+      config: widget.bootstrap.config,
+      authService: widget.bootstrap.authService,
+    );
 
     return ThemeScope(
       controller: controller,

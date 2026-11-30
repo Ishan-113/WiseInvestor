@@ -1,26 +1,418 @@
 import 'package:flutter/foundation.dart';
 
+import '../network/api_exception.dart';
+import '../storage/secure_storage_service.dart';
+import 'auth_api_service.dart';
 import 'auth_session.dart';
 
 class AuthService extends ChangeNotifier {
+  AuthService({
+    SecureStorageService? secureStorage,
+    AuthApiService? authApiService,
+  }) : _secureStorage = secureStorage ?? SecureStorageService() {
+    _authApiService = authApiService;
+  }
+
+  final SecureStorageService _secureStorage;
+  AuthApiService? _authApiService;
   AuthSession _session = const AuthSession.unauthenticated();
+  int _generation = 0;
+  Future<bool>? _refreshing;
 
   AuthSession get session => _session;
-
   bool get isAuthenticated => _session.isAuthenticated;
-
   String? get accessToken => _session.accessToken;
+  String? get refreshToken => _session.refreshToken;
+  int get sessionGeneration => _generation;
+
+  void setAuthApiService(AuthApiService apiService) {
+    _authApiService = apiService;
+  }
 
   void updateSession(AuthSession nextSession) {
+    _generation++;
     _session = nextSession;
     notifyListeners();
   }
 
-  void clearSession() {
-    if (_session.status == AuthStatus.unauthenticated) {
+  AuthApiService get _api =>
+      _authApiService ??
+      (throw StateError('AuthApiService is not initialized.'));
+
+  Future<void> restoreSession() async {
+    final generation = ++_generation;
+    try {
+      final access = await _secureStorage.getAccessToken();
+      final refresh = await _secureStorage.getRefreshToken();
+      if (generation != _generation) return;
+      if (_empty(access) || _empty(refresh)) {
+        await _clearForGeneration(generation);
+        return;
+      }
+
+      // Credentials are available but must not be presented as a validated
+      // session until the profile request succeeds.
+      _session = AuthSession.restoring(
+        accessToken: access!,
+        refreshToken: refresh!,
+      );
+      notifyListeners();
+
+      await _validateRestoredSession(generation);
+    } catch (_) {
+      await _clearForGeneration(generation);
+    }
+  }
+
+  Future<void> _validateRestoredSession(int generation) async {
+    try {
+      final profile = await _api.fetchMe(allowAuthRetry: false);
+      if (generation == _generation && profile.isNotEmpty) {
+        _applyProfile(profile);
+      }
+      return;
+    } on ApiException catch (error) {
+      if (generation != _generation) return;
+      // Transient failures leave the stored credentials available for retry.
+      if (!_isDefinitiveAuthFailure(error)) return;
+      if (!await refreshSessionToken()) return;
+    } catch (_) {
+      // A network or decoding failure does not prove stored credentials invalid.
       return;
     }
+
+    if (generation != _generation) return;
+    try {
+      final profile = await _api.fetchMe(allowAuthRetry: false);
+      if (generation == _generation && profile.isNotEmpty) {
+        _applyProfile(profile);
+      }
+    } on ApiException catch (error) {
+      if (generation == _generation && _isDefinitiveAuthFailure(error)) {
+        await _clearForGeneration(generation);
+      }
+    } catch (_) {
+      // Keep rotated credentials after a transient profile/network failure.
+    }
+  }
+
+  Future<void> login({required String email, required String password}) async {
+    final generation = ++_generation;
+    final response = await _api.login(email: email, password: password);
+    await _acceptAuthResponse(response, generation);
+  }
+
+  Future<Map<String, dynamic>> register({
+    required String firstName,
+    String lastName = '',
+    required String email,
+    required String password,
+    String? mobile,
+  }) => _api.register(
+    firstName: firstName,
+    lastName: lastName,
+    email: email,
+    password: password,
+    mobile: mobile,
+  );
+
+  Future<void> verifyOtp({
+    required String email,
+    required String otp,
+    String purpose = 'REGISTER_VERIFY',
+  }) async {
+    final generation = ++_generation;
+    final response = await _api.verifyOtp(
+      email: email,
+      otp: otp,
+      purpose: purpose,
+    );
+    if (_hasTokenPair(response)) {
+      await _acceptAuthResponse(response, generation);
+    }
+  }
+
+  Future<void> requestLoginOtp({required String email}) =>
+      _api.requestLoginOtp(email: email);
+
+  Future<void> verifyLoginOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final generation = ++_generation;
+    final response = await _api.verifyLoginOtp(email: email, otp: otp);
+    await _acceptAuthResponse(response, generation);
+  }
+
+  Future<Map<String, dynamic>> resendOtp({
+    required String email,
+    String purpose = 'REGISTER_VERIFY',
+  }) => _api.resendOtp(email: email, purpose: purpose);
+
+  Future<void> googleAuth({required String idToken}) async {
+    final generation = ++_generation;
+    final response = await _api.googleAuth(idToken: idToken);
+    await _acceptAuthResponse(response, generation);
+  }
+
+  Future<Map<String, dynamic>> requestPasswordReset({required String email}) =>
+      _api.requestPasswordReset(email: email);
+
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final generation = ++_generation;
+    await _api.confirmPasswordReset(
+      email: email,
+      otp: otp,
+      newPassword: newPassword,
+    );
+    if (generation == _generation) await clearSession();
+  }
+
+  Future<bool> refreshSessionToken() {
+    final inFlight = _refreshing;
+    if (inFlight != null) return inFlight;
+    final future = _refreshToken();
+    _refreshing = future;
+    return future.whenComplete(() {
+      if (identical(_refreshing, future)) _refreshing = null;
+    });
+  }
+
+  Future<bool> _refreshToken() async {
+    final generation = _generation;
+    try {
+      final refresh =
+          _session.refreshToken ?? await _secureStorage.getRefreshToken();
+      if (_empty(refresh)) {
+        await _clearForGeneration(generation);
+        return false;
+      }
+      final response = await _api.refreshToken(refreshToken: refresh!);
+      final data = _tokenData(response);
+      final access = _stringToken(data?['access']);
+      final rotated = _stringToken(data?['refresh']);
+      if (_empty(access) || _empty(rotated)) {
+        // Never accept a partial or unexpected token pair, but a malformed
+        // response is not proof that the stored refresh token was revoked.
+        return false;
+      }
+      if (generation != _generation) return false;
+      final effectiveRefresh = rotated!;
+      await _secureStorage.saveTokens(
+        accessToken: access!,
+        refreshToken: effectiveRefresh,
+      );
+      if (generation != _generation) return false;
+      _session = _session.copyWith(
+        accessToken: access,
+        refreshToken: effectiveRefresh,
+      );
+      notifyListeners();
+      return true;
+    } on ApiException catch (error) {
+      if (_isDefinitiveAuthFailure(error)) {
+        await _clearForGeneration(generation);
+      }
+      return false;
+    } catch (_) {
+      // Network, timeout, malformed payload or storage failure is not proof
+      // that the stored refresh token is invalid.
+      return false;
+    }
+  }
+
+  Future<void> logout() async {
+    final generation = ++_generation;
+    final refresh = _session.refreshToken ?? await _safeStoredRefresh();
+    // Start request while the current bearer access token is still available.
+    final request = !_empty(refresh) && _authApiService != null
+        ? _api.logout(refreshToken: refresh!)
+        : Future<void>.value();
     _session = const AuthSession.unauthenticated();
     notifyListeners();
+    try {
+      await _secureStorage.clearTokens();
+    } finally {
+      if (generation == _generation) {
+        try {
+          await request;
+        } catch (_) {
+          // Local logout remains effective when the endpoint is unavailable.
+        }
+      }
+    }
   }
+
+  Future<void> clearSession() async {
+    ++_generation;
+    _session = const AuthSession.unauthenticated();
+    notifyListeners();
+    try {
+      await _secureStorage.clearTokens();
+    } catch (_) {
+      // In-memory logout remains effective when platform storage is unavailable.
+    }
+  }
+
+  Future<void> changePassword({
+    String currentPassword = '',
+    required String newPassword,
+  }) async {
+    final generation = ++_generation;
+    await _api.changePassword(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+    );
+    if (generation == _generation) await clearSession();
+  }
+
+  Future<void> _acceptAuthResponse(
+    Map<String, dynamic> response,
+    int generation,
+  ) async {
+    if (generation != _generation) return;
+    final responseData = _responseData(response);
+    final data = responseData?['tokens'] is Map<String, dynamic>
+        ? responseData!['tokens'] as Map<String, dynamic>
+        : responseData;
+    final access = _stringToken(data?['access']);
+    final refresh = _stringToken(data?['refresh']);
+    if (_empty(access) || _empty(refresh)) {
+      throw const FormatException(
+        'Authentication response did not contain a token pair.',
+      );
+    }
+    await _secureStorage.saveTokens(
+      accessToken: access!,
+      refreshToken: refresh!,
+    );
+    if (generation != _generation) return;
+    _session = AuthSession(
+      status: AuthStatus.authenticated,
+      accessToken: access,
+      refreshToken: refresh,
+      role: _roles(responseData?['user']).firstOrNull,
+      roles: _roles(responseData?['user']),
+      user: responseData?['user'] is Map<String, dynamic>
+          ? responseData!['user'] as Map<String, dynamic>
+          : null,
+    );
+    notifyListeners();
+  }
+
+  static Map<String, dynamic>? _responseData(Map<String, dynamic> response) {
+    return response['data'] is Map<String, dynamic>
+        ? response['data'] as Map<String, dynamic>
+        : response;
+  }
+
+  static Map<String, dynamic>? _tokenData(Map<String, dynamic> response) {
+    final data = response['data'] is Map<String, dynamic>
+        ? response['data'] as Map<String, dynamic>
+        : response;
+    return data['tokens'] is Map<String, dynamic>
+        ? data['tokens'] as Map<String, dynamic>
+        : data;
+  }
+
+  static bool _hasTokenPair(Map<String, dynamic> response) {
+    final data = _tokenData(response);
+    return !_empty(_stringToken(data?['access'])) &&
+        !_empty(_stringToken(data?['refresh']));
+  }
+
+  static String? _stringToken(dynamic value) =>
+      value is String && value.isNotEmpty ? value : null;
+
+  static bool _empty(String? value) => value == null || value.isEmpty;
+
+  static List<String> _roles(dynamic user) {
+    final roles = user is Map<String, dynamic> ? user['roles'] : null;
+    return roles is List
+        ? roles.map((role) => role.toString()).toList()
+        : <String>[];
+  }
+
+  void _applyProfile(Map<String, dynamic> profile) {
+    final roles = _roles(profile);
+    _session = _session.copyWith(
+      status: AuthStatus.authenticated,
+      role: roles.firstOrNull,
+      roles: roles,
+      user: profile,
+    );
+    notifyListeners();
+  }
+
+  /// Backend auth failures are definitive only for rejected credentials.
+  /// Infrastructure failures (network, timeout, 5xx, 429) and malformed
+  /// responses must leave stored tokens available for a later retry.
+  static const Set<String> _definitiveAuthCodes = <String>{
+    'AUTHENTICATION_FAILED',
+    'PERMISSION_DENIED',
+    'TOKEN_NOT_VALID',
+    'INVALID_TOKEN',
+    'INVALID_REFRESH_TOKEN',
+    'TOKEN_INVALID',
+    'TOKEN_EXPIRED',
+    'TOKEN_REVOKED',
+    'TOKEN_BLACKLISTED',
+    'REFRESH_TOKEN_INVALID',
+    'REFRESH_TOKEN_EXPIRED',
+    'REFRESH_TOKEN_REVOKED',
+    'REFRESH_TOKEN_BLACKLISTED',
+  };
+
+  static bool _isDefinitiveAuthFailure(ApiException error) {
+    final status = error.statusCode;
+    if (status == 401 || status == 403) return true;
+    return _hasDefinitiveAuthCode(error.code) ||
+        _containsDefinitiveAuthCode(error.details);
+  }
+
+  static bool _hasDefinitiveAuthCode(String? code) =>
+      code != null && _definitiveAuthCodes.contains(code.toUpperCase());
+
+  static bool _containsDefinitiveAuthCode(dynamic value) {
+    if (value == null) return false;
+    if (value is String) return _hasDefinitiveAuthCode(value);
+    if (value is Map) {
+      return value.entries.any(
+        (entry) =>
+            _hasDefinitiveAuthCode(entry.key?.toString()) ||
+            _containsDefinitiveAuthCode(entry.value),
+      );
+    }
+    if (value is Iterable) {
+      return value.any(_containsDefinitiveAuthCode);
+    }
+    return false;
+  }
+
+  Future<void> _clearForGeneration(int generation) async {
+    try {
+      await _secureStorage.clearTokens();
+    } finally {
+      if (generation == _generation) {
+        _session = const AuthSession.unauthenticated();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<String?> _safeStoredRefresh() async {
+    try {
+      return await _secureStorage.getRefreshToken();
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+extension<T> on List<T> {
+  T? get firstOrNull => isEmpty ? null : first;
 }

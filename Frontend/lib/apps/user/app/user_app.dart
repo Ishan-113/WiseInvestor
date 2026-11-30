@@ -16,8 +16,7 @@ class UserApp extends StatefulWidget {
     this.themeController,
     this.preferencesLoader,
     this.onThemeControllerCreated,
-  }) : bootstrap = bootstrap ??
-            AppBootstrap.initialize(flavor: AppFlavor.user);
+  }) : bootstrap = bootstrap ?? AppBootstrap.initialize(flavor: AppFlavor.user);
 
   final AppBootstrap bootstrap;
   final ThemeController? themeController;
@@ -37,6 +36,7 @@ class _UserAppState extends State<UserApp> {
   @override
   void initState() {
     super.initState();
+    widget.bootstrap.initializeAuthentication();
     final injectedController = widget.themeController;
     if (injectedController != null) {
       _themeController = injectedController;
@@ -115,16 +115,15 @@ class _UserAppState extends State<UserApp> {
     if (_isLoading || _themeController == null) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          body: Center(
-            child: CircularProgressIndicator(),
-          ),
-        ),
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
 
     final controller = _themeController!;
-    final router = UserRouter(config: widget.bootstrap.config);
+    final router = UserRouter(
+      config: widget.bootstrap.config,
+      authService: widget.bootstrap.authService,
+    );
 
     return ThemeScope(
       controller: controller,

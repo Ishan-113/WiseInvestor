@@ -1,32 +1,34 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
 import '../authentication/auth_service.dart';
 import '../config/app_environment.dart';
+import '../../shared/utilities/app_logger.dart';
+import 'api_exception.dart';
 
-enum HttpMethod {
-  get,
-  post,
-  put,
-  patch,
-  delete,
-}
+enum HttpMethod { get, post, put, patch, delete }
 
 class ApiClient {
-  const ApiClient({
+  ApiClient({
     required this.config,
-    required this._authService,
-  });
+    required this.authService,
+    http.Client? client,
+  }) : _client = client ?? http.Client();
 
   final AppConfig config;
-  final AuthService _authService;
+  final AuthService authService;
+  final http.Client _client;
 
-  Uri buildUri(
-    String endpoint, {
-    Map<String, String>? queryParameters,
-  }) {
+  Uri buildUri(String endpoint, {Map<String, String>? queryParameters}) {
     final normalizedBase = config.apiBaseUrl.endsWith('/')
         ? config.apiBaseUrl.substring(0, config.apiBaseUrl.length - 1)
         : config.apiBaseUrl;
-    final normalizedEndpoint =
-        endpoint.startsWith('/') ? endpoint : '/$endpoint';
+    final normalizedEndpoint = endpoint.startsWith('/')
+        ? endpoint
+        : '/$endpoint';
 
     final uri = Uri.parse('$normalizedBase$normalizedEndpoint');
     if (queryParameters == null || queryParameters.isEmpty) {
@@ -34,10 +36,7 @@ class ApiClient {
     }
 
     return uri.replace(
-      queryParameters: {
-        ...uri.queryParameters,
-        ...queryParameters,
-      },
+      queryParameters: {...uri.queryParameters, ...queryParameters},
     );
   }
 
@@ -50,7 +49,7 @@ class ApiClient {
       'Content-Type': 'application/json',
     };
 
-    final token = _authService.accessToken;
+    final token = authService.accessToken;
     if (includeAuth && token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
@@ -60,5 +59,357 @@ class ApiClient {
     }
 
     return Map.unmodifiable(headers);
+  }
+
+  static const Set<String> _nonRetryableAuthEndpoints = <String>{
+    'auth/login',
+    'auth/register',
+    'auth/verify-otp',
+    'auth/resend-otp',
+    'auth/login-otp/request',
+    'auth/login-otp/verify',
+    'auth/google',
+    'auth/token/refresh',
+    'auth/logout',
+    'auth/password-reset/request',
+    'auth/password-reset/confirm',
+  };
+
+  static const Set<String> _nonSessionAuthErrorCodes = <String>{
+    'INVALID_CURRENT_PASSWORD',
+    'INVALID_CREDENTIALS',
+    'INVALID_OTP',
+    'INVALID_GOOGLE_TOKEN',
+    'INVALID_GOOGLE_AUDIENCE',
+    'INVALID_GOOGLE_ISSUER',
+    'GOOGLE_EMAIL_UNVERIFIED',
+    'INVALID_GOOGLE_CLAIMS',
+  };
+
+  Future<dynamic> get(
+    String endpoint, {
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+  }) async {
+    return _sendRequest(
+      HttpMethod.get,
+      endpoint,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+      allowAuthRetry: allowAuthRetry,
+    );
+  }
+
+  Future<dynamic> post(
+    String endpoint, {
+    Object? body,
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+  }) async {
+    return _sendRequest(
+      HttpMethod.post,
+      endpoint,
+      body: body,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+      allowAuthRetry: allowAuthRetry,
+    );
+  }
+
+  Future<dynamic> put(
+    String endpoint, {
+    Object? body,
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+  }) async {
+    return _sendRequest(
+      HttpMethod.put,
+      endpoint,
+      body: body,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+      allowAuthRetry: allowAuthRetry,
+    );
+  }
+
+  Future<dynamic> patch(
+    String endpoint, {
+    Object? body,
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+  }) async {
+    return _sendRequest(
+      HttpMethod.patch,
+      endpoint,
+      body: body,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+      allowAuthRetry: allowAuthRetry,
+    );
+  }
+
+  Future<dynamic> delete(
+    String endpoint, {
+    Object? body,
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+  }) async {
+    return _sendRequest(
+      HttpMethod.delete,
+      endpoint,
+      body: body,
+      queryParameters: queryParameters,
+      headers: headers,
+      includeAuth: includeAuth,
+      allowAuthRetry: allowAuthRetry,
+    );
+  }
+
+  Future<dynamic> _sendRequest(
+    HttpMethod method,
+    String endpoint, {
+    Object? body,
+    Map<String, String>? queryParameters,
+    Map<String, String>? headers,
+    bool includeAuth = true,
+    bool allowAuthRetry = true,
+    bool isRetryAfterRefresh = false,
+  }) async {
+    final uri = buildUri(endpoint, queryParameters: queryParameters);
+    final hasExplicitAuth = _hasExplicitAuthorizationHeader(headers);
+    final sentAccessToken = includeAuth && !hasExplicitAuth
+        ? authService.accessToken
+        : null;
+    final requestGeneration = authService.sessionGeneration;
+    final requestHeaders = buildHeaders(
+      extraHeaders: headers,
+      includeAuth: includeAuth,
+    );
+
+    if (config.enableLogging) {
+      final safeHeaders = Map<String, String>.from(requestHeaders);
+      safeHeaders.remove('Authorization');
+      AppLogger.info(
+        'API Request: ${method.name.toUpperCase()} $uri (headers: $safeHeaders)',
+      );
+    }
+
+    try {
+      http.Response response;
+      final encodedBody = body != null ? jsonEncode(body) : null;
+
+      switch (method) {
+        case HttpMethod.get:
+          response = await _client
+              .get(uri, headers: requestHeaders)
+              .timeout(config.requestTimeout);
+          break;
+        case HttpMethod.post:
+          response = await _client
+              .post(uri, headers: requestHeaders, body: encodedBody)
+              .timeout(config.requestTimeout);
+          break;
+        case HttpMethod.put:
+          response = await _client
+              .put(uri, headers: requestHeaders, body: encodedBody)
+              .timeout(config.requestTimeout);
+          break;
+        case HttpMethod.patch:
+          response = await _client
+              .patch(uri, headers: requestHeaders, body: encodedBody)
+              .timeout(config.requestTimeout);
+          break;
+        case HttpMethod.delete:
+          response = await _client
+              .delete(uri, headers: requestHeaders, body: encodedBody)
+              .timeout(config.requestTimeout);
+          break;
+      }
+
+      return _handleResponse(response);
+    } on SocketException catch (exc) {
+      throw ApiException(
+        message:
+            'Network connection error. Please check your internet connection.',
+        code: 'NETWORK_ERROR',
+        details: exc.toString(),
+      );
+    } on TimeoutException catch (exc) {
+      throw ApiException(
+        message: 'The request timed out. Please try again.',
+        code: 'TIMEOUT_ERROR',
+        details: exc.toString(),
+      );
+    } on FormatException catch (exc) {
+      throw ApiException(
+        message: 'Malformed response received from server.',
+        code: 'MALFORMED_RESPONSE',
+        details: exc.toString(),
+      );
+    } on ApiException catch (error) {
+      if (_canAttemptAuthRefresh(
+        endpoint: endpoint,
+        includeAuth: includeAuth,
+        allowAuthRetry: allowAuthRetry,
+        hasExplicitAuth: hasExplicitAuth,
+        sentAccessToken: sentAccessToken,
+        error: error,
+      )) {
+        if (authService.sessionGeneration != requestGeneration) {
+          rethrow;
+        }
+
+        final currentToken = authService.accessToken;
+        bool refreshed;
+        if (currentToken != null &&
+            currentToken.isNotEmpty &&
+            currentToken != sentAccessToken) {
+          // Another concurrent request already rotated the token pair.
+          refreshed = true;
+        } else if (currentToken == null || currentToken.isEmpty) {
+          refreshed = false;
+        } else {
+          refreshed = await authService.refreshSessionToken();
+        }
+
+        if (refreshed &&
+            authService.sessionGeneration == requestGeneration &&
+            authService.accessToken != null &&
+            authService.accessToken!.isNotEmpty) {
+          return _sendRequest(
+            method,
+            endpoint,
+            body: body,
+            queryParameters: queryParameters,
+            headers: headers,
+            includeAuth: includeAuth,
+            allowAuthRetry: false,
+            isRetryAfterRefresh: true,
+          );
+        }
+      } else if (isRetryAfterRefresh &&
+          includeAuth &&
+          !hasExplicitAuth &&
+          authService.sessionGeneration == requestGeneration &&
+          _isAccessTokenAuthFailure(error)) {
+        await authService.clearSession();
+      }
+      rethrow;
+    } catch (exc) {
+      throw ApiException(
+        message: 'Request failed: $exc',
+        code: 'REQUEST_FAILED',
+        details: exc.toString(),
+      );
+    }
+  }
+
+  static bool _hasExplicitAuthorizationHeader(Map<String, String>? headers) {
+    if (headers == null || headers.isEmpty) return false;
+    return headers.keys.any((key) => key.toLowerCase() == 'authorization');
+  }
+
+  static bool _isNonRetryableAuthEndpoint(String endpoint) {
+    final pathOnly = endpoint.split('?').first;
+    final trimmed = pathOnly.replaceAll(RegExp(r'^/+|/+$'), '').toLowerCase();
+    return _nonRetryableAuthEndpoints.any(
+      (candidate) => trimmed == candidate || trimmed.endsWith('/$candidate'),
+    );
+  }
+
+  static bool _isAccessTokenAuthFailure(ApiException error) {
+    if (error.statusCode != 401) return false;
+    return !_nonSessionAuthErrorCodes.contains(error.code.toUpperCase());
+  }
+
+  static bool _canAttemptAuthRefresh({
+    required String endpoint,
+    required bool includeAuth,
+    required bool allowAuthRetry,
+    required bool hasExplicitAuth,
+    required String? sentAccessToken,
+    required ApiException error,
+  }) {
+    if (!allowAuthRetry || !includeAuth || hasExplicitAuth) return false;
+    if (sentAccessToken == null || sentAccessToken.isEmpty) return false;
+    if (_isNonRetryableAuthEndpoint(endpoint)) return false;
+    return _isAccessTokenAuthFailure(error);
+  }
+
+  dynamic _handleResponse(http.Response response) {
+    dynamic decodedBody;
+    try {
+      decodedBody = response.body.isNotEmpty ? jsonDecode(response.body) : null;
+    } catch (_) {
+      decodedBody = response.body;
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (decodedBody is Map<String, dynamic> &&
+          decodedBody.containsKey('success')) {
+        final success = decodedBody['success'];
+        if (success == true) {
+          if (decodedBody.containsKey('data')) {
+            return decodedBody['data'];
+          }
+          return decodedBody;
+        } else if (decodedBody.containsKey('error')) {
+          final error = decodedBody['error'];
+          if (error is Map<String, dynamic>) {
+            throw ApiException(
+              message: error['message']?.toString() ?? 'Request failed.',
+              code: error['code']?.toString() ?? 'API_ERROR',
+              statusCode: response.statusCode,
+              details: error['details'],
+              requestId: error['request_id']?.toString(),
+            );
+          }
+        }
+      }
+      return decodedBody;
+    } else {
+      String message = 'Request failed with status ${response.statusCode}';
+      String code = 'HTTP_${response.statusCode}';
+      dynamic details;
+      String? requestId;
+
+      if (decodedBody is Map<String, dynamic>) {
+        if (decodedBody.containsKey('error')) {
+          final error = decodedBody['error'];
+          if (error is Map<String, dynamic>) {
+            message = error['message']?.toString() ?? message;
+            code = error['code']?.toString() ?? code;
+            details = error['details'];
+            requestId = error['request_id']?.toString();
+          }
+        } else if (decodedBody.containsKey('detail')) {
+          message = decodedBody['detail'].toString();
+        } else if (decodedBody.containsKey('message')) {
+          message = decodedBody['message'].toString();
+        }
+      }
+
+      throw ApiException(
+        message: message,
+        code: code,
+        statusCode: response.statusCode,
+        details: details,
+        requestId: requestId,
+      );
+    }
   }
 }

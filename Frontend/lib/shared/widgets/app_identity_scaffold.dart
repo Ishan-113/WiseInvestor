@@ -11,6 +11,7 @@ class AppIdentityScaffold extends StatelessWidget {
     required this.description,
     required this.environmentLabel,
     required this.icon,
+    this.actions,
   });
 
   final String appBarTitle;
@@ -19,6 +20,7 @@ class AppIdentityScaffold extends StatelessWidget {
   final String description;
   final String environmentLabel;
   final IconData icon;
+  final List<Widget>? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -26,9 +28,7 @@ class AppIdentityScaffold extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(appBarTitle),
-      ),
+      appBar: AppBar(title: Text(appBarTitle), actions: actions),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -49,16 +49,11 @@ class AppIdentityScaffold extends StatelessWidget {
                           child: Icon(icon),
                         ),
                         const SizedBox(width: 12),
-                        Chip(
-                          label: Text(appLabel),
-                        ),
+                        Chip(label: Text(appLabel)),
                       ],
                     ),
                     const SizedBox(height: 16),
-                    Text(
-                      headline,
-                      style: theme.textTheme.headlineSmall,
-                    ),
+                    Text(headline, style: theme.textTheme.headlineSmall),
                     const SizedBox(height: 8),
                     Text(
                       description,
