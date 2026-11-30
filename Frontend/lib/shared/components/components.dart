@@ -30,3 +30,13 @@ export 'feedback/app_feedback_banner.dart';
 export 'feedback/app_loading_indicator.dart';
 export 'feedback/app_skeleton.dart';
 export 'table/app_data_table.dart';
+
+// Part 4D: Navigation and Responsive Components
+export 'navigation/app_bottom_nav.dart';
+export 'navigation/app_nav_item.dart';
+export 'navigation/app_navigation_rail.dart';
+export 'navigation/app_responsive_nav.dart';
+export 'navigation/app_sidebar_nav.dart';
+export 'responsive/app_breakpoints.dart';
+export 'responsive/app_responsive_layout.dart';
+export 'gallery/component_gallery_screen.dart';
