@@ -1,0 +1,38 @@
+"""Development settings for WiseInvestor."""
+from .base import *  # noqa: F401, F403
+from .base import EMAIL_HOST_USER, env
+
+DEBUG = env.bool("DJANGO_DEBUG", default=True)
+ALLOWED_HOSTS = env.list(
+    "DJANGO_ALLOWED_HOSTS",
+    default=["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "testserver"],
+)
+
+CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=True)
+
+# Allow zero-setup local development without requiring a running Redis daemon
+USE_REDIS = env.bool("USE_REDIS", default=False)
+if not USE_REDIS:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        }
+    }
+    OTP_USE_DJANGO_CACHE = env.bool("OTP_USE_DJANGO_CACHE", default=True)
+    CELERY_TASK_ALWAYS_EAGER = env.bool("CELERY_TASK_ALWAYS_EAGER", default=True)
+    CELERY_TASK_EAGER_PROPAGATES = True
+
+# Fall back to console email backend in dev only when Gmail credentials aren't set
+if not EMAIL_HOST_USER and not env("EMAIL_BACKEND", default=None):
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+# Allow browsing OpenAPI docs cleanly in dev
+SPECTACULAR_SETTINGS["SERVE_PERMISSIONS"] = [  # noqa: F405
+    "rest_framework.permissions.AllowAny",
+]
+

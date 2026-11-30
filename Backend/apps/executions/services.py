@@ -1,0 +1,589 @@
+"""
+Multi-leg Trade Execution Engine.
+
+Implements:
+- Idempotency key validation (BR-016)
+- Blocking execution of HISTORICAL recommendations (BR-009)
+- Subscription entitlement verification for PREMIUM/PLAN recommendations (BR-011)
+- Lot size & tick size validation (BR-005)
+- Execution-time immutable snapshots (BR-006)
+- Feature-flag gating of AUTOMATED mode
+- Independent per-leg order submission supporting partial fills & isolated failures (BR-008)
+- Broker order-book & trade-book reconciliation
+"""
+from datetime import datetime, timezone
+from decimal import Decimal
+import logging
+import uuid
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.conf import settings
+from django.db import transaction
+
+from apps.brokers.models import UserBrokerAccount
+from apps.executions.models import TradeExecution, TradeExecutionLeg
+from apps.instruments.models import BrokerInstrument
+from apps.orders.models import BrokerOrder, BrokerOrderEvent, BrokerOrderFill
+from apps.recommendations.models import Recommendation
+from apps.recommendations.services import serialize_recommendation_snapshot
+from apps.subscriptions.services import ensure_user_entitlement
+from common.exceptions import (
+    FeatureDisabledError,
+    IdempotencyConflictError,
+    NotFoundError,
+    ValidationError,
+)
+from common.utilities import generate_idempotency_key, generate_reference_code
+from integrations.brokers.base import OrderRequest
+from integrations.brokers.factory import BrokerAdapterFactory
+
+logger = logging.getLogger(__name__)
+
+
+def _broadcast_order_event(user_id: int, payload: dict) -> None:
+    """Push real-time execution/order updates over Django Channels if available."""
+    try:
+        channel_layer = get_channel_layer()
+        if channel_layer is not None:
+            async_to_sync(channel_layer.group_send)(
+                f"user_orders_{user_id}",
+                {"type": "order.update", "payload": payload},
+            )
+    except Exception as exc:
+        logger.debug("WebSocket broadcast skipped: %s", exc)
+
+
+def _validate_tick_size(price: Decimal | None, tick_size: Decimal, leg_number: int) -> None:
+    if price is None:
+        return
+    if price <= 0:
+        raise ValidationError(
+            message=f"Leg {leg_number}: price must be positive.",
+            code="INVALID_PRICE",
+        )
+    if tick_size > 0 and (price % tick_size) != Decimal("0"):
+        raise ValidationError(
+            message=(
+                f"Leg {leg_number}: price {price} is not a multiple of tick_size {tick_size} (BR-005)."
+            ),
+            code="INVALID_TICK_SIZE",
+        )
+
+
+def _recompute_execution_status(execution: TradeExecution) -> str:
+    # Always query fresh rows from DB rather than potentially stale prefetch cache.
+    legs = list(TradeExecutionLeg.objects.filter(trade_execution=execution))
+    if not legs:
+        return execution.execution_status
+
+    statuses = {leg.execution_status for leg in legs}
+    if statuses == {TradeExecutionLeg.LegExecutionStatus.FILLED}:
+        new_status = TradeExecution.ExecutionStatus.COMPLETED
+        execution.completed_at = execution.completed_at or datetime.now(timezone.utc)
+    elif statuses == {TradeExecutionLeg.LegExecutionStatus.FAILED}:
+        new_status = TradeExecution.ExecutionStatus.FAILED
+    elif statuses == {TradeExecutionLeg.LegExecutionStatus.CANCELLED}:
+        new_status = TradeExecution.ExecutionStatus.CANCELLED
+    elif (
+        TradeExecutionLeg.LegExecutionStatus.FILLED in statuses
+        or TradeExecutionLeg.LegExecutionStatus.PARTIAL in statuses
+    ):
+        new_status = TradeExecution.ExecutionStatus.PARTIAL
+    elif TradeExecutionLeg.LegExecutionStatus.PENDING in statuses:
+        new_status = TradeExecution.ExecutionStatus.SUBMITTED
+    else:
+        new_status = TradeExecution.ExecutionStatus.FAILED
+
+    execution.execution_status = new_status
+    execution.save(update_fields=["execution_status", "completed_at"])
+    return new_status
+
+
+def initiate_execution(
+    *,
+    user,
+    recommendation: Recommendation,
+    idempotency_key: str = "",
+    execution_mode: str = TradeExecution.ExecutionMode.ASSISTED,
+    user_broker_account_id: int | None = None,
+    lots: int = 1,
+    leg_overrides: list[dict] | None = None,
+    manual_fills: list[dict] | None = None,
+) -> tuple[TradeExecution, bool]:
+    """
+    Validate business rules, create an execution batch + leg records inside an
+    atomic transaction, and dispatch assisted broker orders asynchronously.
+    Returns `(execution, created)`.
+    """
+    idem_key = (idempotency_key or "").strip() or generate_idempotency_key()
+
+    existing = (
+        TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
+        .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
+        .first()
+    )
+    if existing is not None:
+        if existing.recommendation_id != recommendation.id or existing.total_lots != lots:
+            raise IdempotencyConflictError(
+                message="Idempotency key already used for a different execution request.",
+                code="IDEMPOTENCY_PARAMETER_MISMATCH",
+            )
+        return existing, False
+
+    # BR-009: Block execution of HISTORICAL recommendations
+    if recommendation.recommendation_type == Recommendation.RecommendationType.HISTORICAL:
+        raise ValidationError(
+            message="Historical recommendations cannot be executed as live trades (BR-009).",
+            code="HISTORICAL_EXECUTION_FORBIDDEN",
+        )
+
+    if recommendation.status not in {
+        Recommendation.Status.PUBLISHED,
+        Recommendation.Status.ACTIVE,
+    }:
+        raise ValidationError(
+            message=f"Recommendation in status '{recommendation.status}' is not open for execution.",
+            code="RECOMMENDATION_NOT_EXECUTABLE",
+        )
+
+    # BR-011: Subscription entitlement check
+    if recommendation.visibility in {
+        Recommendation.Visibility.PREMIUM,
+        Recommendation.Visibility.PLAN,
+    }:
+        required_plan = (
+            recommendation.required_plan_code
+            if recommendation.visibility == Recommendation.Visibility.PLAN
+            else None
+        )
+        ensure_user_entitlement(user, required_plan_code=required_plan)
+
+    if execution_mode == TradeExecution.ExecutionMode.AUTOMATED:
+        if not settings.FEATURE_FLAGS.get("AUTOMATED_EXECUTION_ENABLED", False):
+            raise FeatureDisabledError(
+                message=(
+                    "Automated execution is currently disabled pending regulatory and "
+                    "broker compliance approvals."
+                ),
+                code="AUTOMATED_EXECUTION_DISABLED",
+            )
+
+    broker_account = None
+    if execution_mode in {
+        TradeExecution.ExecutionMode.ASSISTED,
+        TradeExecution.ExecutionMode.AUTOMATED,
+    }:
+        if not user_broker_account_id:
+            raise ValidationError(
+                message="`user_broker_account_id` is required for broker-assisted execution.",
+                code="BROKER_ACCOUNT_REQUIRED",
+            )
+        broker_account = (
+            UserBrokerAccount.objects.filter(
+                id=user_broker_account_id, user=user, is_connected=True
+            )
+            .select_related("broker")
+            .first()
+        )
+        if broker_account is None:
+            raise NotFoundError(
+                message="Connected broker account not found for user (BR-003).",
+                code="BROKER_ACCOUNT_NOT_CONNECTED",
+            )
+    elif user_broker_account_id:
+        broker_account = UserBrokerAccount.objects.filter(
+            id=user_broker_account_id, user=user
+        ).first()
+
+    rec_legs = list(
+        recommendation.legs.select_related("instrument__exchange").order_by("leg_number")
+    )
+    if not rec_legs:
+        raise ValidationError(
+            message="Recommendation has no legs to execute (BR-001).",
+            code="EMPTY_RECOMMENDATION_LEGS",
+        )
+
+    overrides_by_leg = {
+        int(item["leg_number"]): item for item in (leg_overrides or []) if "leg_number" in item
+    }
+    manual_by_leg = {
+        int(item["leg_number"]): item for item in (manual_fills or []) if "leg_number" in item
+    }
+
+    if lots < 1:
+        raise ValidationError(message="`lots` must be >= 1.", code="INVALID_LOTS")
+
+    snapshot = serialize_recommendation_snapshot(recommendation)
+    snapshot_legs_by_num = {l["leg_number"]: l for l in snapshot.get("legs", [])}
+    simulation_modes: dict[str, str] = {}
+
+    prepared_legs: list[dict] = []
+    for leg in rec_legs:
+        inst = leg.instrument
+        override = overrides_by_leg.get(leg.leg_number, {})
+        order_type = override.get("order_type", "MARKET")
+        product_type = override.get("product_type", leg.product_type)
+        limit_price = (
+            Decimal(str(override["limit_price"]))
+            if override.get("limit_price") is not None
+            else None
+        )
+        _validate_tick_size(limit_price, inst.tick_size, leg.leg_number)
+
+        if override.get("quantity") is not None:
+            requested_qty = int(override["quantity"])
+        elif leg.quantity_type == "LOTS":
+            requested_qty = lots * leg.recommended_quantity * inst.lot_size
+        else:
+            requested_qty = lots * leg.recommended_quantity
+
+        if requested_qty < 1 or (requested_qty % inst.lot_size) != 0:
+            raise ValidationError(
+                message=(
+                    f"Leg {leg.leg_number}: quantity {requested_qty} must be a positive "
+                    f"multiple of lot_size {inst.lot_size} (BR-005)."
+                ),
+                code="INVALID_LOT_QUANTITY",
+            )
+
+        if override.get("simulation_mode"):
+            simulation_modes[str(leg.leg_number)] = str(override["simulation_mode"])
+
+        prepared_legs.append(
+            {
+                "leg": leg,
+                "instrument": inst,
+                "order_type": order_type,
+                "product_type": product_type,
+                "limit_price": limit_price,
+                "requested_quantity": requested_qty,
+                "leg_snapshot": snapshot_legs_by_num.get(leg.leg_number, {}),
+            }
+        )
+
+    from apps.executions.tasks import submit_execution_orders_task
+
+    with transaction.atomic():
+        execution = TradeExecution.objects.create(
+            execution_code=generate_reference_code("EXE"),
+            user=user,
+            recommendation=recommendation,
+            user_broker_account=broker_account,
+            execution_mode=execution_mode,
+            total_legs=len(prepared_legs),
+            total_lots=lots,
+            execution_status=TradeExecution.ExecutionStatus.PENDING,
+            recommendation_snapshot=snapshot,
+            idempotency_key=idem_key,
+            remarks="Manual execution recorded"
+            if execution_mode == TradeExecution.ExecutionMode.MANUAL
+            else "",
+        )
+
+        for item in prepared_legs:
+            leg = item["leg"]
+            manual = manual_by_leg.get(leg.leg_number)
+            filled_qty = 0
+            avg_price = Decimal("0.0000")
+            leg_status = TradeExecutionLeg.LegExecutionStatus.PENDING
+            executed_at = None
+            remarks = ""
+
+            if execution_mode == TradeExecution.ExecutionMode.MANUAL and manual:
+                filled_qty = min(
+                    item["requested_quantity"], int(manual.get("filled_quantity", 0))
+                )
+                avg_price = Decimal(str(manual.get("average_fill_price", "0")))
+                if filled_qty == item["requested_quantity"]:
+                    leg_status = TradeExecutionLeg.LegExecutionStatus.FILLED
+                elif filled_qty > 0:
+                    leg_status = TradeExecutionLeg.LegExecutionStatus.PARTIAL
+                executed_at = datetime.now(timezone.utc) if filled_qty > 0 else None
+                remarks = "Manual unverified user entry"
+
+            TradeExecutionLeg.objects.create(
+                trade_execution=execution,
+                recommendation_leg=leg,
+                leg_number=leg.leg_number,
+                instrument=item["instrument"],
+                transaction_type=leg.transaction_type,
+                product_type=item["product_type"],
+                order_type=item["order_type"],
+                requested_quantity=item["requested_quantity"],
+                filled_quantity=filled_qty,
+                average_fill_price=avg_price,
+                limit_price=item["limit_price"],
+                execution_status=leg_status,
+                leg_snapshot=item["leg_snapshot"],
+                executed_at=executed_at,
+                remarks=remarks,
+            )
+
+        if execution_mode == TradeExecution.ExecutionMode.MANUAL:
+            _recompute_execution_status(execution)
+        else:
+            exec_id = execution.id
+            sim_copy = dict(simulation_modes)
+            transaction.on_commit(
+                lambda: submit_execution_orders_task.delay(
+                    exec_id, simulation_modes=sim_copy
+                )
+            )
+
+    execution.refresh_from_db()
+    return execution, True
+
+
+def process_assisted_execution_orders(
+    execution_id: int, simulation_modes: dict | None = None
+) -> dict:
+    """
+    Place broker orders leg-by-leg via `BrokerAdapter`.
+    Partial fills or individual leg rejections do NOT roll back other placed legs.
+    """
+    execution = (
+        TradeExecution.objects.select_related("user_broker_account__broker", "user")
+        .prefetch_related("legs__instrument__exchange")
+        .filter(id=execution_id)
+        .first()
+    )
+    if execution is None or execution.user_broker_account is None:
+        return {"processed": False, "reason": "Execution or broker account missing"}
+
+    account = execution.user_broker_account
+    adapter = BrokerAdapterFactory.get_adapter_for_account(account)
+    sim_map = simulation_modes or {}
+    now = datetime.now(timezone.utc)
+    leg_results = []
+
+    for exec_leg in execution.legs.order_by("leg_number"):
+        if exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
+            continue
+
+        # Idempotency guard against duplicate Celery execution
+        if BrokerOrder.objects.filter(trade_execution_leg=exec_leg).exists():
+            continue
+
+        inst = exec_leg.instrument
+        mapping = BrokerInstrument.objects.filter(
+            broker=account.broker, instrument=inst, is_active=True
+        ).first()
+        broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
+        broker_token = (
+            mapping.broker_instrument_token if mapping else inst.instrument_token
+        )
+
+        sim_mode = sim_map.get(str(exec_leg.leg_number))
+        order_tag = f"WI-{execution.id}-L{exec_leg.leg_number}"
+        if sim_mode:
+            order_tag = f"{order_tag}-SIM:{sim_mode.upper()}"
+
+        order_req = OrderRequest(
+            exchange=inst.exchange.exchange_code,
+            trading_symbol=broker_symbol,
+            broker_instrument_token=broker_token,
+            transaction_type=exec_leg.transaction_type,
+            quantity=exec_leg.requested_quantity,
+            order_type=exec_leg.order_type,
+            product_type=exec_leg.product_type,
+            price=exec_leg.limit_price,
+            order_tag=order_tag,
+            simulation_mode=sim_mode,
+        )
+
+        try:
+            resp = adapter.place_order(order_req)
+            broker_order = BrokerOrder.objects.create(
+                trade_execution_leg=exec_leg,
+                user_broker_account=account,
+                broker_order_id=resp.broker_order_id,
+                exchange_order_id=resp.exchange_order_id or "",
+                order_tag=order_tag,
+                trading_symbol=broker_symbol,
+                transaction_type=exec_leg.transaction_type,
+                order_type=exec_leg.order_type,
+                product_type=exec_leg.product_type,
+                quantity=exec_leg.requested_quantity,
+                filled_quantity=resp.filled_quantity,
+                pending_quantity=resp.pending_quantity,
+                price=exec_leg.limit_price,
+                average_price=resp.average_price,
+                order_status=resp.order_status,
+                rejection_reason=resp.rejection_reason,
+            )
+            BrokerOrderEvent.objects.create(
+                broker_order=broker_order,
+                event_type="ORDER_SUBMITTED",
+                previous_status="",
+                new_status=resp.order_status,
+                raw_response=resp.raw_response,
+            )
+
+            # Record any immediate fills from the broker trade book
+            if resp.filled_quantity > 0:
+                trades = [
+                    t
+                    for t in adapter.get_trade_book()
+                    if t.broker_order_id == resp.broker_order_id
+                ]
+                if trades:
+                    for tr in trades:
+                        BrokerOrderFill.objects.get_or_create(
+                            broker_order=broker_order,
+                            broker_trade_id=tr.broker_trade_id,
+                            defaults={
+                                "fill_quantity": tr.fill_quantity,
+                                "fill_price": tr.fill_price,
+                                "exchange_timestamp": tr.exchange_timestamp,
+                                "brokerage": tr.brokerage,
+                                "charges": tr.charges,
+                            },
+                        )
+                else:
+                    BrokerOrderFill.objects.get_or_create(
+                        broker_order=broker_order,
+                        broker_trade_id=f"FILL-{uuid.uuid4().hex[:10].upper()}",
+                        defaults={
+                            "fill_quantity": resp.filled_quantity,
+                            "fill_price": resp.average_price,
+                            "exchange_timestamp": now,
+                        },
+                    )
+
+            if resp.order_status == BrokerOrder.OrderStatus.COMPLETE:
+                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FILLED
+                exec_leg.executed_at = now
+            elif resp.order_status == BrokerOrder.OrderStatus.PARTIAL:
+                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PARTIAL
+                exec_leg.executed_at = now
+            elif resp.order_status == BrokerOrder.OrderStatus.REJECTED:
+                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
+                exec_leg.remarks = resp.rejection_reason
+            else:
+                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PENDING
+
+            exec_leg.filled_quantity = resp.filled_quantity
+            exec_leg.average_fill_price = resp.average_price
+            exec_leg.save()
+
+            leg_results.append(
+                {
+                    "leg_number": exec_leg.leg_number,
+                    "status": exec_leg.execution_status,
+                    "broker_order_id": resp.broker_order_id,
+                }
+            )
+        except Exception as exc:
+            logger.exception(
+                "Order placement failed for execution %s leg %s",
+                execution.execution_code,
+                exec_leg.leg_number,
+            )
+            exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
+            exec_leg.remarks = str(exc)
+            exec_leg.save(update_fields=["execution_status", "remarks"])
+            leg_results.append(
+                {
+                    "leg_number": exec_leg.leg_number,
+                    "status": TradeExecutionLeg.LegExecutionStatus.FAILED,
+                    "error": str(exc),
+                }
+            )
+
+    final_status = _recompute_execution_status(execution)
+
+    # Recalculate strategy P&L based on actual fills
+    from apps.analytics.services import recalculate_strategy_pnl
+
+    recalculate_strategy_pnl(execution)
+
+    _broadcast_order_event(
+        execution.user_id,
+        {
+            "execution_id": execution.id,
+            "execution_code": execution.execution_code,
+            "execution_status": final_status,
+            "legs": leg_results,
+        },
+    )
+    return {
+        "processed": True,
+        "execution_id": execution.id,
+        "execution_status": final_status,
+        "legs": leg_results,
+    }
+
+
+def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
+    """
+    Reconcile all broker orders in an execution batch against the broker's
+    order book and trade book (BR-016).
+    """
+    if execution.user_broker_account is None:
+        return execution
+
+    adapter = BrokerAdapterFactory.get_adapter_for_account(
+        execution.user_broker_account
+    )
+    order_book = {e.broker_order_id: e for e in adapter.get_order_book()}
+    trades_by_order: dict[str, list] = {}
+    for tr in adapter.get_trade_book():
+        trades_by_order.setdefault(tr.broker_order_id, []).append(tr)
+
+    now = datetime.now(timezone.utc)
+    with transaction.atomic():
+        for exec_leg in execution.legs.prefetch_related("broker_orders"):
+            for order in exec_leg.broker_orders.all():
+                ob_entry = order_book.get(order.broker_order_id)
+                if ob_entry is None:
+                    continue
+                prev_status = order.order_status
+                if ob_entry.order_status != prev_status or ob_entry.filled_quantity != order.filled_quantity:
+                    order.order_status = ob_entry.order_status
+                    order.filled_quantity = ob_entry.filled_quantity
+                    order.pending_quantity = ob_entry.pending_quantity
+                    order.average_price = ob_entry.average_price
+                    order.rejection_reason = ob_entry.rejection_reason
+                    order.save()
+                    BrokerOrderEvent.objects.create(
+                        broker_order=order,
+                        event_type="ORDER_RECONCILED",
+                        previous_status=prev_status,
+                        new_status=ob_entry.order_status,
+                        raw_response=ob_entry.raw_response,
+                    )
+                for tr in trades_by_order.get(order.broker_order_id, []):
+                    BrokerOrderFill.objects.get_or_create(
+                        broker_order=order,
+                        broker_trade_id=tr.broker_trade_id,
+                        defaults={
+                            "fill_quantity": tr.fill_quantity,
+                            "fill_price": tr.fill_price,
+                            "exchange_timestamp": tr.exchange_timestamp,
+                            "brokerage": tr.brokerage,
+                            "charges": tr.charges,
+                        },
+                    )
+                exec_leg.filled_quantity = order.filled_quantity
+                exec_leg.average_fill_price = order.average_price
+                if order.order_status == BrokerOrder.OrderStatus.COMPLETE:
+                    exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FILLED
+                    exec_leg.executed_at = exec_leg.executed_at or now
+                elif order.order_status == BrokerOrder.OrderStatus.PARTIAL:
+                    exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PARTIAL
+                    exec_leg.executed_at = exec_leg.executed_at or now
+                elif order.order_status == BrokerOrder.OrderStatus.REJECTED:
+                    exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
+                elif order.order_status == BrokerOrder.OrderStatus.CANCELLED:
+                    exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.CANCELLED
+                exec_leg.save()
+
+        _recompute_execution_status(execution)
+
+    from apps.analytics.services import recalculate_strategy_pnl
+
+    recalculate_strategy_pnl(execution)
+    execution.refresh_from_db()
+    return execution

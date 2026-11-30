@@ -1,0 +1,137 @@
+"""DRF API views for market indices, quotes, candles, watchlists, and price alerts."""
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.views import APIView
+
+from apps.instruments.models import Instrument
+from apps.marketdata import services
+from apps.marketdata.models import PriceAlert, UserWatchlist, WatchlistInstrument
+from apps.marketdata.serializers import (
+    PriceAlertSerializer,
+    UserWatchlistSerializer,
+    WatchlistInstrumentSerializer,
+)
+from common.exceptions import NotFoundError, ValidationError
+from common.permissions import IsVerifiedUser
+from common.utilities import success_response
+
+
+class MarketIndicesView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="Get major market indices")
+    def get(self, request):
+        return success_response(data=services.get_market_indices())
+
+
+class MarketQuotesView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="Get instrument market quotes")
+    def get(self, request):
+        ids_param = request.query_params.get("instruments", "")
+        symbols_param = request.query_params.get("symbols", "")
+        instrument_ids = [
+            int(x) for x in ids_param.split(",") if x.strip().isdigit()
+        ]
+        symbols = [s.strip() for s in symbols_param.split(",") if s.strip()]
+        quotes = services.get_quotes(
+            instrument_ids=instrument_ids or None,
+            symbols=symbols or None,
+        )
+        return success_response(data=quotes)
+
+
+class MarketCandlesView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="Get OHLCV candles and indicators")
+    def get(self, request):
+        inst_id = request.query_params.get("instrument_id")
+        if not inst_id or not inst_id.isdigit():
+            raise ValidationError(
+                message="Query parameter `instrument_id` (integer) is required.",
+                code="MISSING_INSTRUMENT_ID",
+            )
+        inst = (
+            Instrument.objects.filter(id=int(inst_id))
+            .select_related("exchange")
+            .first()
+        )
+        if inst is None:
+            raise NotFoundError("Instrument not found.", code="INSTRUMENT_NOT_FOUND")
+        timeframe = request.query_params.get("timeframe", "5m")
+        limit = min(200, max(5, int(request.query_params.get("limit", 50))))
+        return success_response(
+            data=services.get_candles_with_indicators(
+                instrument=inst, timeframe=timeframe, limit=limit
+            )
+        )
+
+
+class WatchlistListCreateView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="List user watchlists", responses={200: UserWatchlistSerializer(many=True)})
+    def get(self, request):
+        qs = UserWatchlist.objects.filter(user=request.user).prefetch_related(
+            "items__instrument__exchange"
+        )
+        return success_response(data=UserWatchlistSerializer(qs, many=True).data)
+
+    @extend_schema(tags=["Market Data"], summary="Create watchlist", request=UserWatchlistSerializer, responses={201: UserWatchlistSerializer})
+    def post(self, request):
+        serializer = UserWatchlistSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        wl = UserWatchlist.objects.create(
+            user=request.user, name=serializer.validated_data["name"].strip()
+        )
+        return success_response(
+            data=UserWatchlistSerializer(wl).data,
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class WatchlistInstrumentView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="Add instrument to watchlist", request=WatchlistInstrumentSerializer)
+    def post(self, request, watchlist_id: int):
+        wl = UserWatchlist.objects.filter(id=watchlist_id, user=request.user).first()
+        if wl is None:
+            raise NotFoundError("Watchlist not found.", code="WATCHLIST_NOT_FOUND")
+        serializer = WatchlistInstrumentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item, _ = WatchlistInstrument.objects.get_or_create(
+            watchlist=wl,
+            instrument=serializer.validated_data["instrument"],
+            defaults={"sequence": serializer.validated_data.get("sequence", 1)},
+        )
+        return success_response(
+            data=WatchlistInstrumentSerializer(item).data,
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class PriceAlertListCreateView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Market Data"], summary="List user price alerts", responses={200: PriceAlertSerializer(many=True)})
+    def get(self, request):
+        qs = PriceAlert.objects.filter(user=request.user).select_related("instrument")
+        return success_response(data=PriceAlertSerializer(qs, many=True).data)
+
+    @extend_schema(tags=["Market Data"], summary="Create price alert", request=PriceAlertSerializer, responses={201: PriceAlertSerializer})
+    def post(self, request):
+        serializer = PriceAlertSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        alert = PriceAlert.objects.create(
+            user=request.user,
+            instrument=serializer.validated_data["instrument"],
+            condition=serializer.validated_data["condition"],
+            threshold=serializer.validated_data["threshold"],
+        )
+        return success_response(
+            data=PriceAlertSerializer(alert).data,
+            status_code=status.HTTP_201_CREATED,
+        )

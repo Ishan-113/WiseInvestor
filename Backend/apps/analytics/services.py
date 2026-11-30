@@ -1,0 +1,275 @@
+"""
+Strategy and portfolio P&L calculation services.
+
+BR-012: Actual P&L must be computed from actual broker fills (or manual execution
+entries) and itemized charges, never from indicative recommendation prices.
+"""
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from django.db import transaction
+
+from apps.brokers.models import UserBrokerAccount
+from apps.executions.models import TradeExecution
+from apps.instruments.models import Exchange, Instrument
+from apps.marketdata.models import MarketQuote
+from apps.orders.models import BrokerOrderFill
+from apps.portfolio.models import Holding, PortfolioSnapshot, Position, StrategyPnL
+from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.marketdata.mock import get_market_data_provider
+
+
+def _get_latest_price(instrument: Instrument, fallback: Decimal = Decimal("0")) -> Decimal:
+    quote = MarketQuote.objects.filter(instrument=instrument).first()
+    if quote is not None and quote.last_price > 0:
+        return quote.last_price
+    try:
+        provider = get_market_data_provider()
+        q_map = provider.get_quotes(
+            [
+                {
+                    "exchange": instrument.exchange.exchange_code,
+                    "trading_symbol": instrument.trading_symbol,
+                }
+            ]
+        )
+        if instrument.trading_symbol in q_map:
+            return q_map[instrument.trading_symbol].last_price
+    except Exception:
+        pass
+    return fallback
+
+
+def recalculate_strategy_pnl(execution: TradeExecution) -> StrategyPnL:
+    """
+    Compute strategy-level gross P&L, statutory Indian charges (brokerage,
+    exchange txn charges, STT, GST, stamp duty, SEBI charges), net realized P&L,
+    and unrealized MTM P&L from actual execution fills.
+    """
+    legs = list(
+        execution.legs.select_related("instrument__exchange").prefetch_related(
+            "broker_orders__fills"
+        )
+    )
+
+    total_buy_turnover = Decimal("0.00")
+    total_sell_turnover = Decimal("0.00")
+    brokerage = Decimal("0.00")
+    unrealized_pnl = Decimal("0.00")
+    gross_realized_pnl = Decimal("0.00")
+
+    # Track net open quantities per instrument across strategy legs
+    per_instrument: dict[int, dict] = {}
+
+    for leg in legs:
+        fills = []
+        for bo in leg.broker_orders.all():
+            fills.extend(bo.fills.all())
+
+        if fills:
+            leg_qty = sum(f.fill_quantity for f in fills)
+            leg_value = sum(Decimal(f.fill_quantity) * f.fill_price for f in fills)
+            brokerage += sum(f.brokerage for f in fills)
+        else:
+            # Manual mode or pre-fill leg
+            leg_qty = leg.filled_quantity
+            leg_value = Decimal(leg.filled_quantity) * leg.average_fill_price
+            if leg_qty > 0 and execution.execution_mode == TradeExecution.ExecutionMode.ASSISTED:
+                brokerage += Decimal("20.00")
+
+        if leg_qty <= 0:
+            continue
+
+        entry = per_instrument.setdefault(
+            leg.instrument_id,
+            {
+                "instrument": leg.instrument,
+                "buy_qty": 0,
+                "buy_val": Decimal("0.00"),
+                "sell_qty": 0,
+                "sell_val": Decimal("0.00"),
+                "last_fill_price": leg.average_fill_price,
+            },
+        )
+        if leg.transaction_type == "BUY":
+            entry["buy_qty"] += leg_qty
+            entry["buy_val"] += leg_value
+            total_buy_turnover += leg_value
+        else:
+            entry["sell_qty"] += leg_qty
+            entry["sell_val"] += leg_value
+            total_sell_turnover += leg_value
+
+    for item in per_instrument.values():
+        b_qty = item["buy_qty"]
+        s_qty = item["sell_qty"]
+        matched_qty = min(b_qty, s_qty)
+        avg_buy = (item["buy_val"] / Decimal(b_qty)) if b_qty else Decimal("0.00")
+        avg_sell = (item["sell_val"] / Decimal(s_qty)) if s_qty else Decimal("0.00")
+
+        if matched_qty > 0:
+            gross_realized_pnl += (avg_sell - avg_buy) * Decimal(matched_qty)
+
+        net_open = b_qty - s_qty
+        if net_open != 0:
+            ltp = _get_latest_price(
+                item["instrument"],
+                fallback=avg_buy if net_open > 0 else avg_sell,
+            )
+            if net_open > 0:
+                unrealized_pnl += (ltp - avg_buy) * Decimal(net_open)
+            else:
+                unrealized_pnl += (avg_sell - ltp) * Decimal(abs(net_open))
+
+    turnover = total_buy_turnover + total_sell_turnover
+    exchange_charges = (turnover * Decimal("0.000325")).quantize(Decimal("0.01"))
+    stt = (total_sell_turnover * Decimal("0.00025")).quantize(Decimal("0.01"))
+    stamp_duty = (total_buy_turnover * Decimal("0.00003")).quantize(Decimal("0.01"))
+    other_charges = (turnover * Decimal("0.000001")).quantize(Decimal("0.01"))  # SEBI turnover fee
+    gst = ((brokerage + exchange_charges + other_charges) * Decimal("0.18")).quantize(
+        Decimal("0.01")
+    )
+
+    total_charges = brokerage + exchange_charges + stt + gst + stamp_duty + other_charges
+    gross_realized_q = gross_realized_pnl.quantize(Decimal("0.01"))
+    net_realized_q = (gross_realized_q - total_charges).quantize(Decimal("0.01"))
+    unrealized_q = unrealized_pnl.quantize(Decimal("0.01"))
+
+    strategy_pnl, _ = StrategyPnL.objects.update_or_create(
+        trade_execution=execution,
+        defaults={
+            "gross_realized_pnl": gross_realized_q,
+            "brokerage": brokerage.quantize(Decimal("0.01")),
+            "exchange_charges": exchange_charges,
+            "stt": stt,
+            "gst": gst,
+            "stamp_duty": stamp_duty,
+            "other_charges": other_charges,
+            "net_realized_pnl": net_realized_q,
+            "unrealized_pnl": unrealized_q,
+        },
+    )
+    return strategy_pnl
+
+
+def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
+    """Sync positions & holdings from a connected broker account into WiseInvestor DB."""
+    adapter = BrokerAdapterFactory.get_adapter_for_account(account)
+    now = datetime.now(timezone.utc)
+    positions_data = adapter.get_positions()
+    holdings_data = adapter.get_holdings()
+
+    with transaction.atomic():
+        for pos in positions_data:
+            exch, _ = Exchange.objects.get_or_create(
+                exchange_code=pos.exchange,
+                defaults={"exchange_name": pos.exchange},
+            )
+            inst, _ = Instrument.objects.get_or_create(
+                exchange=exch,
+                trading_symbol=pos.trading_symbol,
+                defaults={"underlying_symbol": pos.trading_symbol},
+            )
+            Position.objects.update_or_create(
+                user_broker_account=account,
+                instrument=inst,
+                product_type=pos.product_type,
+                defaults={
+                    "user": account.user,
+                    "net_quantity": pos.net_quantity,
+                    "average_buy_price": pos.average_buy_price,
+                    "average_sell_price": pos.average_sell_price,
+                    "realized_pnl": pos.realized_pnl,
+                    "unrealized_pnl": pos.unrealized_pnl,
+                    "last_market_price": pos.last_price,
+                    "last_synced_at": now,
+                },
+            )
+
+        for hold in holdings_data:
+            exch, _ = Exchange.objects.get_or_create(
+                exchange_code=hold.exchange,
+                defaults={"exchange_name": hold.exchange},
+            )
+            inst, _ = Instrument.objects.get_or_create(
+                exchange=exch,
+                trading_symbol=hold.trading_symbol,
+                defaults={"underlying_symbol": hold.trading_symbol},
+            )
+            Holding.objects.update_or_create(
+                user_broker_account=account,
+                instrument=inst,
+                defaults={
+                    "user": account.user,
+                    "quantity": hold.quantity,
+                    "average_price": hold.average_price,
+                    "current_price": hold.current_price,
+                    "investment_value": hold.investment_value,
+                    "current_value": hold.current_value,
+                    "unrealized_pnl": hold.unrealized_pnl,
+                    "last_synced_at": now,
+                },
+            )
+
+        account.last_sync_at = now
+        account.save(update_fields=["last_sync_at", "updated_at"])
+
+    summary = get_consolidated_portfolio_summary(account.user)
+    PortfolioSnapshot.objects.update_or_create(
+        user=account.user,
+        snapshot_date=now.date(),
+        defaults={
+            "invested_value": Decimal(summary["invested_value"]),
+            "current_value": Decimal(summary["current_value"]),
+            "realized_pnl": Decimal(summary["realized_pnl"]),
+            "unrealized_pnl": Decimal(summary["unrealized_pnl"]),
+            "total_pnl": Decimal(summary["total_pnl"]),
+            "broker_count": summary["connected_broker_count"],
+        },
+    )
+    return {
+        "account_id": account.id,
+        "broker_code": account.broker.broker_code,
+        "positions_synced": len(positions_data),
+        "holdings_synced": len(holdings_data),
+    }
+
+
+def get_consolidated_portfolio_summary(user) -> dict:
+    """Compute consolidated multi-broker portfolio metrics for `user`."""
+    holdings = list(Holding.objects.filter(user=user))
+    positions = list(Position.objects.filter(user=user))
+    strategies = list(StrategyPnL.objects.filter(trade_execution__user=user))
+    connected_brokers = UserBrokerAccount.objects.filter(
+        user=user, is_connected=True
+    ).count()
+
+    invested = sum((h.investment_value for h in holdings), Decimal("0.00"))
+    current = sum((h.current_value for h in holdings), Decimal("0.00"))
+    holding_unrealized = sum((h.unrealized_pnl for h in holdings), Decimal("0.00"))
+    position_realized = sum((p.realized_pnl for p in positions), Decimal("0.00"))
+    position_unrealized = sum((p.unrealized_pnl for p in positions), Decimal("0.00"))
+    strategy_net_realized = sum(
+        (s.net_realized_pnl for s in strategies), Decimal("0.00")
+    )
+    strategy_unrealized = sum(
+        (s.unrealized_pnl for s in strategies), Decimal("0.00")
+    )
+
+    realized = position_realized if positions else strategy_net_realized
+    unrealized = holding_unrealized + (
+        position_unrealized if positions else strategy_unrealized
+    )
+    total_pnl = (realized + unrealized).quantize(Decimal("0.01"))
+
+    return {
+        "connected_broker_count": connected_brokers,
+        "holdings_count": len(holdings),
+        "positions_count": len(positions),
+        "strategy_executions_count": len(strategies),
+        "invested_value": str(invested.quantize(Decimal("0.01"))),
+        "current_value": str(current.quantize(Decimal("0.01"))),
+        "realized_pnl": str(realized.quantize(Decimal("0.01"))),
+        "unrealized_pnl": str(unrealized.quantize(Decimal("0.01"))),
+        "total_pnl": str(total_pnl),
+    }

@@ -1,0 +1,393 @@
+"""Subscriber and Admin/Analyst API views for recommendations."""
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.views import APIView
+
+from apps.audit.services import log_admin_action
+from apps.executions import services as execution_services
+from apps.executions.serializers import ExecuteRecommendationSerializer, TradeExecutionSerializer
+from apps.recommendations import services
+from apps.recommendations.models import Recommendation, RecommendationOutcome
+from apps.recommendations.serializers import (
+    AdminRecommendationWriteSerializer,
+    RecommendationDetailSerializer,
+    RecommendationHistorySerializer,
+    RecommendationOutcomeSerializer,
+    RecommendationSummarySerializer,
+    RecommendationTransitionSerializer,
+)
+from apps.subscriptions.services import user_has_entitlement
+from common.exceptions import NotFoundError, SubscriptionRequiredError, ValidationError
+from common.pagination import StandardPageNumberPagination
+from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser
+from common.utilities import get_client_ip, success_response
+
+
+def _check_rec_access(user, rec: Recommendation) -> bool:
+    if rec.visibility == Recommendation.Visibility.FREE:
+        return True
+    return user_has_entitlement(
+        user,
+        required_plan_code=(
+            rec.required_plan_code
+            if rec.visibility == Recommendation.Visibility.PLAN
+            else None
+        ),
+    )
+
+
+class RecommendationListView(APIView):
+    """Browse, search, and filter live & historical recommendations."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(
+        tags=["Recommendations"],
+        summary="List recommendations",
+        responses={200: RecommendationSummarySerializer(many=True)},
+    )
+    def get(self, request):
+        qs = (
+            Recommendation.objects.exclude(
+                status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
+            )
+            .select_related("exchange")
+            .prefetch_related("legs")
+        )
+        rec_type = request.query_params.get("recommendation_type")
+        category = request.query_params.get("category")
+        strategy_type = request.query_params.get("strategy_type")
+        rec_status = request.query_params.get("status")
+        visibility = request.query_params.get("visibility")
+        underlying = request.query_params.get("underlying")
+
+        if rec_type:
+            qs = qs.filter(recommendation_type__iexact=rec_type.strip())
+        if category:
+            qs = qs.filter(category__iexact=category.strip())
+        if strategy_type:
+            qs = qs.filter(strategy_type__iexact=strategy_type.strip())
+        if rec_status:
+            qs = qs.filter(status__iexact=rec_status.strip())
+        if visibility:
+            qs = qs.filter(visibility__iexact=visibility.strip())
+        if underlying:
+            qs = qs.filter(underlying_symbol__icontains=underlying.strip())
+
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        serializer = RecommendationSummarySerializer(
+            page,
+            many=True,
+            context={"has_access_fn": lambda r: _check_rec_access(request.user, r)},
+        )
+        return paginator.get_paginated_response(serializer.data)
+
+
+class RecommendationDetailView(APIView):
+    """View full multi-leg strategy details (enforces BR-011 subscription entitlement)."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(
+        tags=["Recommendations"],
+        summary="Get recommendation detail & legs",
+        responses={200: RecommendationDetailSerializer},
+    )
+    def get(self, request, rec_id: int):
+        rec = (
+            Recommendation.objects.exclude(
+                status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
+            )
+            .select_related("exchange")
+            .prefetch_related("legs__instrument__exchange", "outcomes")
+            .filter(id=rec_id)
+            .first()
+        )
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+
+        if not _check_rec_access(request.user, rec):
+            raise SubscriptionRequiredError(
+                message="An active premium subscription is required to view this recommendation (BR-011).",
+                code="PREMIUM_SUBSCRIPTION_REQUIRED",
+            )
+
+        return success_response(data=RecommendationDetailSerializer(rec).data)
+
+
+class RecommendationExecuteView(APIView):
+    """Initiate a multi-leg execution batch for a live recommendation."""
+
+    permission_classes = [IsVerifiedUser]
+    throttle_scope = "order_execute"
+
+    @extend_schema(
+        tags=["Recommendations", "Executions"],
+        summary="Execute a recommendation",
+        request=ExecuteRecommendationSerializer,
+        responses={201: TradeExecutionSerializer},
+    )
+    def post(self, request, rec_id: int):
+        rec = Recommendation.objects.filter(id=rec_id).first()
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+
+        serializer = ExecuteRecommendationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        idem_key = (
+            request.headers.get("Idempotency-Key") or data.get("idempotency_key") or ""
+        ).strip()
+
+        execution, created = execution_services.initiate_execution(
+            user=request.user,
+            recommendation=rec,
+            idempotency_key=idem_key,
+            execution_mode=data["execution_mode"],
+            user_broker_account_id=data.get("user_broker_account_id"),
+            lots=data.get("lots", 1),
+            leg_overrides=data.get("leg_overrides", []),
+            manual_fills=data.get("manual_fills", []),
+        )
+        return success_response(
+            data=TradeExecutionSerializer(execution).data,
+            message="Execution batch initiated."
+            if created
+            else "Idempotent replay: returning existing execution batch.",
+            status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+# ==============================================================================
+# Admin & Research Analyst Views (BR-010)
+# ==============================================================================
+
+
+class AdminRecommendationListCreateView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="List all recommendations (Admin/Analyst)",
+        responses={200: RecommendationDetailSerializer(many=True)},
+    )
+    def get(self, request):
+        qs = Recommendation.objects.select_related("exchange").prefetch_related(
+            "legs__instrument__exchange", "outcomes"
+        )
+        paginator = StandardPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response(
+            RecommendationDetailSerializer(page, many=True).data
+        )
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Create recommendation with legs (Admin/Analyst)",
+        request=AdminRecommendationWriteSerializer,
+        responses={201: RecommendationDetailSerializer},
+    )
+    def post(self, request):
+        serializer = AdminRecommendationWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        legs_data = data.pop("legs", [])
+        data.pop("change_reason", None)
+
+        rec = services.create_recommendation(
+            created_by=request.user,
+            validated_data=data,
+            legs_data=legs_data,
+        )
+        log_admin_action(
+            actor=request.user,
+            action="RECOMMENDATION_CREATE",
+            entity_type="Recommendation",
+            entity_id=str(rec.id),
+            after_data=services.serialize_recommendation_snapshot(rec),
+            ip_address=get_client_ip(request),
+        )
+        return success_response(
+            data=RecommendationDetailSerializer(rec).data,
+            message="Recommendation created.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class AdminRecommendationDetailView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Get recommendation (Admin/Analyst)",
+        responses={200: RecommendationDetailSerializer},
+    )
+    def get(self, request, rec_id: int):
+        rec = (
+            Recommendation.objects.select_related("exchange")
+            .prefetch_related("legs__instrument__exchange", "outcomes")
+            .filter(id=rec_id)
+            .first()
+        )
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        return success_response(data=RecommendationDetailSerializer(rec).data)
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Update recommendation & version history (Admin/Analyst)",
+        request=AdminRecommendationWriteSerializer,
+        responses={200: RecommendationDetailSerializer},
+    )
+    def put(self, request, rec_id: int):
+        rec = Recommendation.objects.filter(id=rec_id).first()
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        serializer = AdminRecommendationWriteSerializer(
+            rec, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        legs_data = data.pop("legs", None)
+        reason = data.pop("change_reason", "")
+        before = services.serialize_recommendation_snapshot(rec)
+
+        rec = services.update_recommendation(
+            recommendation=rec,
+            updated_by=request.user,
+            validated_data=data,
+            legs_data=legs_data,
+            change_reason=reason,
+        )
+        log_admin_action(
+            actor=request.user,
+            action="RECOMMENDATION_UPDATE",
+            entity_type="Recommendation",
+            entity_id=str(rec.id),
+            before_data=before,
+            after_data=services.serialize_recommendation_snapshot(rec),
+            ip_address=get_client_ip(request),
+        )
+        return success_response(
+            data=RecommendationDetailSerializer(rec).data,
+            message="Recommendation updated.",
+        )
+
+
+class AdminRecommendationTransitionView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Transition recommendation lifecycle status",
+        request=RecommendationTransitionSerializer,
+        responses={200: RecommendationDetailSerializer},
+    )
+    def post(self, request, rec_id: int):
+        rec = Recommendation.objects.filter(id=rec_id).first()
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        serializer = RecommendationTransitionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        before = services.serialize_recommendation_snapshot(rec)
+
+        rec = services.transition_recommendation_status(
+            recommendation=rec,
+            target_status=serializer.validated_data["target_status"],
+            actor=request.user,
+            reason=serializer.validated_data.get("reason", ""),
+        )
+        log_admin_action(
+            actor=request.user,
+            action=f"RECOMMENDATION_STATUS_{rec.status}",
+            entity_type="Recommendation",
+            entity_id=str(rec.id),
+            before_data=before,
+            after_data=services.serialize_recommendation_snapshot(rec),
+            ip_address=get_client_ip(request),
+        )
+        return success_response(
+            data=RecommendationDetailSerializer(rec).data,
+            message=f"Recommendation transitioned to {rec.status}.",
+        )
+
+
+class AdminRecommendationHistoryView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Get recommendation version history",
+        responses={200: RecommendationHistorySerializer(many=True)},
+    )
+    def get(self, request, rec_id: int):
+        rec = Recommendation.objects.filter(id=rec_id).first()
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        history = rec.history.select_related("changed_by")
+        return success_response(
+            data=RecommendationHistorySerializer(history, many=True).data
+        )
+
+
+class AdminRecommendationOutcomeView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Record historical/closed outcome for a recommendation",
+        request=RecommendationOutcomeSerializer,
+        responses={201: RecommendationOutcomeSerializer},
+    )
+    def post(self, request, rec_id: int):
+        rec = Recommendation.objects.filter(id=rec_id).first()
+        if rec is None:
+            raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+        serializer = RecommendationOutcomeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        outcome = RecommendationOutcome.objects.create(
+            recommendation=rec,
+            verified_by=request.user,
+            **serializer.validated_data,
+        )
+        return success_response(
+            data=RecommendationOutcomeSerializer(outcome).data,
+            message="Outcome recorded.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class AdminHistoricalBulkImportView(APIView):
+    permission_classes = [IsAdminOrResearchAnalyst]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        tags=["Admin - Recommendations"],
+        summary="Bulk import historical recommendations from CSV or XLSX",
+    )
+    def post(self, request):
+        uploaded_file = request.FILES.get("file")
+        if uploaded_file is None:
+            raise ValidationError(
+                message="Multipart file field `file` (.csv or .xlsx) is required.",
+                code="MISSING_IMPORT_FILE",
+            )
+        result = services.bulk_import_historical_recommendations(
+            uploaded_file=uploaded_file, actor=request.user
+        )
+        log_admin_action(
+            actor=request.user,
+            action="HISTORICAL_RECOMMENDATIONS_IMPORT",
+            entity_type="Recommendation",
+            entity_id="BULK",
+            after_data=result,
+            ip_address=get_client_ip(request),
+        )
+        return success_response(
+            data=result,
+            message=f"Imported {result['imported_count']} historical recommendations.",
+            status_code=status.HTTP_201_CREATED,
+        )

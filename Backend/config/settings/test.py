@@ -1,0 +1,40 @@
+"""
+Isolated test settings for WiseInvestor.
+
+Uses in-memory SQLite, LocMemCache, and eager Celery execution so automated
+tests can run without external PostgreSQL or Redis services.
+"""
+from .base import *  # noqa: F401, F403
+import base64
+
+DEBUG = True
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+ENCRYPTION_MASTER_KEY = base64.urlsafe_b64encode(
+    b"wiseinvestor-test-master-key-32b"
+).decode("ascii")
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": ":memory:",
+    }
+}
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}
+
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer",
+    }
+}
+
+OTP_USE_DJANGO_CACHE = True
+CELERY_TASK_ALWAYS_EAGER = True
+CELERY_TASK_EAGER_PROPAGATES = True
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+GOOGLE_OAUTH_CLIENT_IDS = ["test-client-id.apps.googleusercontent.com"]

@@ -1,0 +1,539 @@
+"""Business logic services for authentication, OTP flows, Google OAuth2, and RBAC."""
+import logging
+
+from django.conf import settings
+from django.contrib.auth.hashers import make_password
+from django.contrib.auth.models import update_last_login
+from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken,
+    OutstandingToken,
+)
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from apps.accounts.constants import DEFAULT_ROLE_DESCRIPTIONS, OTPPurpose
+from apps.accounts.models import AuthProvider, Role, User, UserRole
+from apps.accounts.otp import create_otp, invalidate_otp, verify_otp
+from apps.accounts.tasks import send_otp_email_task
+from common.exceptions import (
+    AuthenticationFailedError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+    WiseInvestorError,
+)
+from common.permissions import clear_user_role_cache, get_user_roles
+from common.utilities import mask_email
+
+logger = logging.getLogger(__name__)
+
+# Pre-computed dummy hash used to prevent user-enumeration via password timing.
+_DUMMY_PASSWORD_HASH = make_password("wiseinvestor-timing-mitigation-secret")
+
+
+def _normalize_email(email: str) -> str:
+    return User.objects.normalize_email(email)
+
+
+def _dispatch_otp_email(email: str, otp: str, purpose: str, user_name: str) -> None:
+    """Enqueue OTP email via Celery task."""
+    send_otp_email_task.delay(
+        email=email,
+        otp=otp,
+        purpose=purpose,
+        user_name=user_name,
+    )
+
+
+def ensure_default_role(role_name: str) -> Role:
+    """Fetch or create a canonical RBAC role record."""
+    role, _ = Role.objects.get_or_create(
+        role_name=role_name,
+        defaults={"description": DEFAULT_ROLE_DESCRIPTIONS.get(role_name, "")},
+    )
+    return role
+
+
+def assign_role(
+    user: User, role_name: str, assigned_by: User | None = None
+) -> UserRole:
+    """Assign an RBAC role to `user` idempotently."""
+    role = ensure_default_role(role_name)
+    user_role, _ = UserRole.objects.get_or_create(
+        user=user,
+        role=role,
+        defaults={"assigned_by": assigned_by},
+    )
+    clear_user_role_cache(user)
+    return user_role
+
+
+def revoke_role(user: User, role_name: str) -> bool:
+    """Revoke an RBAC role from `user`. Prevents removing a user's last role if desired."""
+    deleted_count, _ = UserRole.objects.filter(
+        user=user, role__role_name=role_name
+    ).delete()
+    clear_user_role_cache(user)
+    return deleted_count > 0
+
+
+def issue_tokens_for_user(user: User) -> dict[str, str]:
+    """Generate JWT refresh & access tokens enriched with non-sensitive claims."""
+    refresh = RefreshToken.for_user(user)
+    refresh["email"] = user.email
+    refresh["roles"] = sorted(get_user_roles(user))
+    update_last_login(None, user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+    }
+
+
+def blacklist_all_user_tokens(user: User) -> None:
+    """Blacklist all outstanding refresh tokens belonging to `user`."""
+    tokens = OutstandingToken.objects.filter(user=user)
+    for outstanding in tokens:
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+
+
+def register_user(
+    *,
+    first_name: str,
+    last_name: str = "",
+    email: str,
+    password: str,
+    mobile: str | None = None,
+) -> tuple[User, int]:
+    """
+    Create an unverified user account, assign the default `USER` role, store a
+    hashed OTP in Redis, and asynchronously send it via Gmail SMTP.
+    """
+    normalized_email = _normalize_email(email)
+    cleaned_mobile = mobile.strip() if mobile else None
+
+    existing_user = User.objects.filter(email__iexact=normalized_email).first()
+    if existing_user is not None:
+        if existing_user.is_verified:
+            raise ConflictError(
+                message="An account with this email already exists.",
+                code="EMAIL_ALREADY_REGISTERED",
+            )
+        raise ConflictError(
+            message=(
+                "An account with this email already exists and is pending verification. "
+                "Please verify your OTP or request a new OTP."
+            ),
+            code="ACCOUNT_PENDING_VERIFICATION",
+        )
+
+    if cleaned_mobile and User.objects.filter(mobile=cleaned_mobile).exists():
+        raise ConflictError(
+            message="An account with this mobile number already exists.",
+            code="MOBILE_ALREADY_REGISTERED",
+        )
+
+    candidate = User(
+        first_name=first_name.strip(),
+        last_name=last_name.strip(),
+        email=normalized_email,
+        mobile=cleaned_mobile,
+    )
+    validate_password(password, user=candidate)
+
+    with transaction.atomic():
+        user = User.objects.create_user(
+            email=normalized_email,
+            password=password,
+            first_name=first_name.strip(),
+            last_name=last_name.strip(),
+            mobile=cleaned_mobile,
+            is_active=False,
+            is_verified=False,
+            auth_provider=AuthProvider.EMAIL,
+        )
+        assign_role(user, Role.RoleName.USER)
+        otp_code, expiry_seconds = create_otp(
+            normalized_email, OTPPurpose.REGISTER_VERIFY
+        )
+        transaction.on_commit(
+            lambda: _dispatch_otp_email(
+                email=user.email,
+                otp=otp_code,
+                purpose=OTPPurpose.REGISTER_VERIFY,
+                user_name=user.first_name,
+            )
+        )
+
+    logger.info("Registered new unverified user %s", mask_email(user.email))
+    return user, expiry_seconds
+
+
+def verify_registration_or_login_otp(
+    *,
+    email: str,
+    otp: str,
+    purpose: str = OTPPurpose.REGISTER_VERIFY,
+) -> tuple[User, dict[str, str]]:
+    """
+    Verify OTP for `REGISTER_VERIFY` (activating/verifying user) or `LOGIN_OTP`,
+    then return the user and JWT token pair.
+    """
+    if purpose == OTPPurpose.PASSWORD_RESET:
+        raise ValidationError(
+            message="Use the password reset confirmation endpoint for PASSWORD_RESET OTPs.",
+            code="INVALID_OTP_PURPOSE",
+        )
+
+    normalized_email = _normalize_email(email)
+    user = User.objects.filter(email__iexact=normalized_email).first()
+
+    if purpose == OTPPurpose.REGISTER_VERIFY and user is not None:
+        if user.is_verified and not user.is_active:
+            raise PermissionDeniedError(
+                message="Your account has been disabled. Please contact support.",
+                code="ACCOUNT_DISABLED",
+            )
+        if user.is_verified:
+            raise ConflictError(
+                message="Account is already verified. Please log in.",
+                code="ALREADY_VERIFIED",
+            )
+
+    if purpose == OTPPurpose.LOGIN_OTP:
+        if user is None or not user.is_verified:
+            raise AuthenticationFailedError(
+                message="Invalid or expired OTP.",
+                code="INVALID_OTP",
+            )
+        if not user.is_active:
+            raise PermissionDeniedError(
+                message="Your account has been disabled. Please contact support.",
+                code="ACCOUNT_DISABLED",
+            )
+
+    verify_otp(normalized_email, purpose, otp)
+
+    if user is None:
+        raise NotFoundError(
+            message="Account not found.",
+            code="ACCOUNT_NOT_FOUND",
+        )
+
+    if purpose == OTPPurpose.REGISTER_VERIFY:
+        with transaction.atomic():
+            user.is_verified = True
+            user.is_active = True
+            user.save(update_fields=["is_verified", "is_active", "updated_at"])
+
+    tokens = issue_tokens_for_user(user)
+    logger.info(
+        "OTP verified (purpose=%s) for %s", purpose, mask_email(user.email)
+    )
+    return user, tokens
+
+
+def resend_otp(*, email: str, purpose: str) -> int:
+    """
+    Resend OTP subject to the 60-second Redis cooldown.
+    Uses anti-enumeration behavior for `LOGIN_OTP` and `PASSWORD_RESET`.
+    """
+    normalized_email = _normalize_email(email)
+    expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
+    user = User.objects.filter(email__iexact=normalized_email).first()
+
+    if purpose == OTPPurpose.REGISTER_VERIFY:
+        if user is None:
+            # Avoid revealing whether an email is unregistered during resend
+            return expiry_seconds
+        if user.is_verified and user.is_active:
+            raise ConflictError(
+                message="Account is already verified. Please log in.",
+                code="ALREADY_VERIFIED",
+            )
+        if user.is_verified and not user.is_active:
+            raise PermissionDeniedError(
+                message="Your account has been disabled. Please contact support.",
+                code="ACCOUNT_DISABLED",
+            )
+    else:
+        if user is None or not user.is_verified or not user.is_active:
+            return expiry_seconds
+
+    otp_code, expiry_seconds = create_otp(normalized_email, purpose)
+    _dispatch_otp_email(
+        email=user.email,
+        otp=otp_code,
+        purpose=purpose,
+        user_name=user.first_name,
+    )
+    return expiry_seconds
+
+
+def login_with_password(*, email: str, password: str) -> tuple[User, dict[str, str]]:
+    """
+    Authenticate user with email & password, rejecting unverified or disabled accounts.
+    """
+    normalized_email = _normalize_email(email)
+    user = User.objects.filter(email__iexact=normalized_email).first()
+
+    if user is None:
+        # Constant-time dummy check
+        from django.contrib.auth.hashers import check_password
+
+        check_password(password, _DUMMY_PASSWORD_HASH)
+        raise AuthenticationFailedError(
+            message="Invalid email or password.",
+            code="INVALID_CREDENTIALS",
+        )
+
+    if not user.has_usable_password() or not user.check_password(password):
+        raise AuthenticationFailedError(
+            message="Invalid email or password.",
+            code="INVALID_CREDENTIALS",
+        )
+
+    if not user.is_verified:
+        raise PermissionDeniedError(
+            message=(
+                "Email is not verified. Please verify your account using the OTP "
+                "sent to your email."
+            ),
+            code="EMAIL_NOT_VERIFIED",
+        )
+
+    if not user.is_active:
+        raise PermissionDeniedError(
+            message="Your account has been disabled. Please contact support.",
+            code="ACCOUNT_DISABLED",
+        )
+
+    tokens = issue_tokens_for_user(user)
+    logger.info("User logged in via password: %s", mask_email(user.email))
+    return user, tokens
+
+
+def request_login_otp(*, email: str) -> int:
+    """Issue a `LOGIN_OTP` for active, verified users via Gmail SMTP."""
+    normalized_email = _normalize_email(email)
+    expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
+    user = User.objects.filter(email__iexact=normalized_email).first()
+
+    if user is not None and user.is_verified and user.is_active:
+        otp_code, expiry_seconds = create_otp(normalized_email, OTPPurpose.LOGIN_OTP)
+        _dispatch_otp_email(
+            email=user.email,
+            otp=otp_code,
+            purpose=OTPPurpose.LOGIN_OTP,
+            user_name=user.first_name,
+        )
+
+    return expiry_seconds
+
+
+def verify_login_otp(*, email: str, otp: str) -> tuple[User, dict[str, str]]:
+    """Verify passwordless `LOGIN_OTP` and return JWT tokens."""
+    return verify_registration_or_login_otp(
+        email=email,
+        otp=otp,
+        purpose=OTPPurpose.LOGIN_OTP,
+    )
+
+
+def authenticate_with_google(*, raw_id_token: str) -> tuple[User, dict[str, str], bool]:
+    """
+    Verify a Google ID token from the client, link or create the User account
+    with `is_verified=True`, and issue WiseInvestor JWT tokens.
+    """
+    allowed_client_ids = getattr(settings, "GOOGLE_OAUTH_CLIENT_IDS", []) or []
+    if not allowed_client_ids:
+        raise WiseInvestorError(
+            message="Google Sign-In is not configured on the server.",
+            code="GOOGLE_OAUTH_NOT_CONFIGURED",
+            status_code=503,
+        )
+
+    try:
+        id_info = google_id_token.verify_oauth2_token(
+            raw_id_token,
+            google_requests.Request(),
+            audience=None,
+        )
+    except (ValueError, GoogleAuthError) as exc:
+        logger.warning("Google ID token verification failed: %s", exc)
+        raise AuthenticationFailedError(
+            message="Invalid or expired Google ID token.",
+            code="INVALID_GOOGLE_TOKEN",
+        ) from exc
+
+    if id_info.get("aud") not in allowed_client_ids:
+        raise AuthenticationFailedError(
+            message="Google token audience mismatch.",
+            code="INVALID_GOOGLE_AUDIENCE",
+        )
+
+    if id_info.get("iss") not in (
+        "accounts.google.com",
+        "https://accounts.google.com",
+    ):
+        raise AuthenticationFailedError(
+            message="Invalid Google token issuer.",
+            code="INVALID_GOOGLE_ISSUER",
+        )
+
+    if id_info.get("email_verified") is not True:
+        raise AuthenticationFailedError(
+            message="Google account email is not verified.",
+            code="GOOGLE_EMAIL_UNVERIFIED",
+        )
+
+    google_sub = id_info.get("sub")
+    email = id_info.get("email")
+    if not google_sub or not email:
+        raise AuthenticationFailedError(
+            message="Google token is missing required identity claims.",
+            code="INVALID_GOOGLE_CLAIMS",
+        )
+
+    normalized_email = _normalize_email(email)
+    first_name = (id_info.get("given_name") or normalized_email.split("@")[0])[:100]
+    last_name = (id_info.get("family_name") or "")[:100]
+
+    created = False
+    with transaction.atomic():
+        user = User.objects.filter(google_sub=google_sub).first()
+        if user is None:
+            user = User.objects.filter(email__iexact=normalized_email).first()
+
+        if user is not None:
+            if user.is_verified and not user.is_active:
+                raise PermissionDeniedError(
+                    message="Your account has been disabled. Please contact support.",
+                    code="ACCOUNT_DISABLED",
+                )
+
+            fields_to_update: list[str] = []
+            if not user.google_sub:
+                user.google_sub = google_sub
+                fields_to_update.append("google_sub")
+
+            if not user.is_verified:
+                # Reclaim unverified email squat safely via verified Google identity
+                user.is_verified = True
+                user.is_active = True
+                user.auth_provider = AuthProvider.GOOGLE
+                user.set_unusable_password()
+                fields_to_update.extend(
+                    ["is_verified", "is_active", "auth_provider", "password"]
+                )
+                invalidate_otp(normalized_email, OTPPurpose.REGISTER_VERIFY)
+
+            if not user.first_name and first_name:
+                user.first_name = first_name
+                fields_to_update.append("first_name")
+
+            if fields_to_update:
+                fields_to_update.append("updated_at")
+                user.save(update_fields=list(dict.fromkeys(fields_to_update)))
+
+            assign_role(user, Role.RoleName.USER)
+        else:
+            user = User.objects.create_user(
+                email=normalized_email,
+                password=None,
+                first_name=first_name,
+                last_name=last_name,
+                is_active=True,
+                is_verified=True,
+                auth_provider=AuthProvider.GOOGLE,
+                google_sub=google_sub,
+            )
+            assign_role(user, Role.RoleName.USER)
+            created = True
+
+    tokens = issue_tokens_for_user(user)
+    logger.info(
+        "Google OAuth login succeeded for %s (created=%s)",
+        mask_email(user.email),
+        created,
+    )
+    return user, tokens, created
+
+
+def request_password_reset(*, email: str) -> int:
+    """Issue a `PASSWORD_RESET` OTP via Gmail SMTP for active verified accounts."""
+    normalized_email = _normalize_email(email)
+    expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
+    user = User.objects.filter(email__iexact=normalized_email).first()
+
+    if user is not None and user.is_verified and user.is_active:
+        otp_code, expiry_seconds = create_otp(
+            normalized_email, OTPPurpose.PASSWORD_RESET
+        )
+        _dispatch_otp_email(
+            email=user.email,
+            otp=otp_code,
+            purpose=OTPPurpose.PASSWORD_RESET,
+            user_name=user.first_name,
+        )
+
+    return expiry_seconds
+
+
+def confirm_password_reset(*, email: str, otp: str, new_password: str) -> None:
+    """
+    Verify `PASSWORD_RESET` OTP, update password, and revoke existing refresh tokens.
+    """
+    normalized_email = _normalize_email(email)
+    user = User.objects.filter(email__iexact=normalized_email).first()
+    if user is None or not user.is_verified or not user.is_active:
+        raise ValidationError(
+            message="Invalid or expired OTP.",
+            code="INVALID_OTP",
+        )
+
+    validate_password(new_password, user=user)
+    verify_otp(normalized_email, OTPPurpose.PASSWORD_RESET, otp)
+
+    with transaction.atomic():
+        user.set_password(new_password)
+        user.save(update_fields=["password", "updated_at"])
+        blacklist_all_user_tokens(user)
+
+    logger.info("Password reset completed for %s", mask_email(user.email))
+
+
+def change_password(
+    *, user: User, current_password: str, new_password: str
+) -> None:
+    """Change password for an authenticated user and revoke existing refresh tokens."""
+    if user.has_usable_password() and not user.check_password(current_password):
+        raise AuthenticationFailedError(
+            message="Current password is incorrect.",
+            code="INVALID_CURRENT_PASSWORD",
+        )
+
+    validate_password(new_password, user=user)
+    with transaction.atomic():
+        user.set_password(new_password)
+        user.save(update_fields=["password", "updated_at"])
+        blacklist_all_user_tokens(user)
+
+    logger.info("Password changed for %s", mask_email(user.email))
+
+
+def logout_user(*, refresh_token_str: str) -> None:
+    """Blacklist the provided JWT refresh token."""
+    try:
+        token = RefreshToken(refresh_token_str)
+        token.blacklist()
+    except TokenError as exc:
+        raise ValidationError(
+            message="Refresh token is invalid or already blacklisted.",
+            code="INVALID_REFRESH_TOKEN",
+        ) from exc

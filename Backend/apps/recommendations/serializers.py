@@ -1,0 +1,207 @@
+"""Serializers for recommendations, legs, version history, and outcomes."""
+from rest_framework import serializers
+
+from apps.recommendations.models import (
+    Recommendation,
+    RecommendationHistory,
+    RecommendationLeg,
+    RecommendationOutcome,
+)
+
+
+class RecommendationLegSerializer(serializers.ModelSerializer):
+    trading_symbol = serializers.CharField(source="instrument.trading_symbol", read_only=True)
+    exchange_code = serializers.CharField(
+        source="instrument.exchange.exchange_code", read_only=True
+    )
+    lot_size = serializers.IntegerField(source="instrument.lot_size", read_only=True)
+    tick_size = serializers.DecimalField(
+        source="instrument.tick_size", max_digits=10, decimal_places=4, read_only=True
+    )
+
+    class Meta:
+        model = RecommendationLeg
+        fields = [
+            "id",
+            "leg_number",
+            "instrument",
+            "trading_symbol",
+            "exchange_code",
+            "lot_size",
+            "tick_size",
+            "transaction_type",
+            "product_type",
+            "quantity_type",
+            "recommended_quantity",
+            "entry_price_min",
+            "entry_price_max",
+            "target_price",
+            "stop_loss_price",
+            "leg_status",
+            "notes",
+        ]
+
+
+class RecommendationOutcomeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RecommendationOutcome
+        fields = [
+            "id",
+            "outcome_type",
+            "actual_entry_value",
+            "actual_exit_value",
+            "gross_pnl",
+            "net_pnl",
+            "outcome_date",
+            "verification_status",
+            "source",
+            "notes",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class RecommendationHistorySerializer(serializers.ModelSerializer):
+    changed_by_email = serializers.EmailField(
+        source="changed_by.email", read_only=True, default=None
+    )
+
+    class Meta:
+        model = RecommendationHistory
+        fields = [
+            "id",
+            "version_number",
+            "previous_data",
+            "updated_data",
+            "change_reason",
+            "changed_by_email",
+            "changed_at",
+        ]
+
+
+class RecommendationSummarySerializer(serializers.ModelSerializer):
+    exchange_code = serializers.CharField(source="exchange.exchange_code", read_only=True)
+    leg_count = serializers.IntegerField(source="legs.count", read_only=True)
+    is_historical = serializers.SerializerMethodField()
+    is_locked = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Recommendation
+        fields = [
+            "id",
+            "recommendation_code",
+            "title",
+            "strategy_type",
+            "category",
+            "underlying_symbol",
+            "exchange_code",
+            "expiry_date",
+            "risk_level",
+            "validity",
+            "recommendation_type",
+            "is_historical",
+            "visibility",
+            "required_plan_code",
+            "is_locked",
+            "status",
+            "leg_count",
+            "published_at",
+            "closed_at",
+        ]
+
+    def get_is_historical(self, obj: Recommendation) -> bool:
+        return obj.recommendation_type == Recommendation.RecommendationType.HISTORICAL
+
+    def get_is_locked(self, obj: Recommendation) -> bool:
+        if obj.visibility == Recommendation.Visibility.FREE:
+            return False
+        has_access_fn = self.context.get("has_access_fn")
+        if has_access_fn is None:
+            return True
+        return not has_access_fn(obj)
+
+
+class RecommendationDetailSerializer(serializers.ModelSerializer):
+    exchange_code = serializers.CharField(source="exchange.exchange_code", read_only=True)
+    legs = RecommendationLegSerializer(many=True, read_only=True)
+    outcomes = RecommendationOutcomeSerializer(many=True, read_only=True)
+    is_historical = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Recommendation
+        fields = [
+            "id",
+            "recommendation_code",
+            "title",
+            "description",
+            "strategy_type",
+            "category",
+            "underlying_symbol",
+            "exchange",
+            "exchange_code",
+            "expiry_date",
+            "entry_start",
+            "entry_end",
+            "target_value",
+            "stop_loss_value",
+            "risk_level",
+            "estimated_capital",
+            "capital_source",
+            "capital_updated_at",
+            "validity",
+            "recommendation_type",
+            "is_historical",
+            "visibility",
+            "required_plan_code",
+            "status",
+            "version",
+            "published_at",
+            "closed_at",
+            "created_at",
+            "updated_at",
+            "legs",
+            "outcomes",
+        ]
+
+    def get_is_historical(self, obj: Recommendation) -> bool:
+        return obj.recommendation_type == Recommendation.RecommendationType.HISTORICAL
+
+
+class AdminRecommendationWriteSerializer(serializers.ModelSerializer):
+    legs = RecommendationLegSerializer(many=True)
+    change_reason = serializers.CharField(
+        required=False, allow_blank=True, default="", write_only=True
+    )
+
+    class Meta:
+        model = Recommendation
+        fields = [
+            "recommendation_code",
+            "title",
+            "description",
+            "strategy_type",
+            "category",
+            "underlying_symbol",
+            "exchange",
+            "expiry_date",
+            "entry_start",
+            "entry_end",
+            "target_value",
+            "stop_loss_value",
+            "risk_level",
+            "estimated_capital",
+            "capital_source",
+            "validity",
+            "recommendation_type",
+            "visibility",
+            "required_plan_code",
+            "status",
+            "legs",
+            "change_reason",
+        ]
+        extra_kwargs = {"recommendation_code": {"required": False}}
+
+
+class RecommendationTransitionSerializer(serializers.Serializer):
+    target_status = serializers.ChoiceField(choices=Recommendation.Status.choices)
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
