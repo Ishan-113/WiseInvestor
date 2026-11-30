@@ -1,0 +1,168 @@
+# WiseInvestor
+
+WiseInvestor is a multi-tenant investment advisory and trade-recommendation platform with a **Django REST Framework backend** (`Backend/`) and a **Flutter client architecture** (`Frontend/`).
+
+---
+
+## Repository Structure
+
+```text
+wiseinnvestor/
+├── Backend/                        # Django 5.2 backend API, Admin & Multi-Org Portals
+│   ├── apps/                       # Domain & platform Django apps
+│   ├── common/                     # Shared permissions, pagination, middleware, utilities
+│   ├── config/                     # Settings (base/dev/test/prod), root URLs, ASGI/WSGI
+│   ├── templates/                  # Glassmorphism Admin & Organization Portal HTML templates
+│   ├── requirements.txt            # Python dependencies
+│   ├── .env.example                # Environment variable template
+│   └── manage.py
+└── Frontend/                       # Flutter User & Admin applications
+```
+
+---
+
+## Backend Tech Stack (`Backend/requirements.txt`)
+
+- **Core:** Django `>=5.2,<5.3`, Django REST Framework `>=3.15,<4.0`, `django-filter`, `django-cors-headers`, `django-environ`
+- **Database:** SQLite for zero-setup local dev (`DB_ENGINE=sqlite3`) or PostgreSQL via `psycopg[binary]` (`DB_ENGINE=postgresql` / `DATABASE_URL`)
+- **Auth & Security:** `djangorestframework-simplejwt` (`HS256` JWT + refresh rotation & blacklisting), Google OAuth2 (`google-auth`), `cryptography` (Fernet envelope encryption)
+- **Async & Realtime:** Celery + `django-celery-beat` (database scheduler), Redis, Django Channels + `channels-redis`, `uvicorn`
+- **API Docs & Serving:** `drf-spectacular` (OpenAPI 3, Swagger UI, ReDoc), `gunicorn`, `whitenoise`
+- **Admin UI:** Bootstrap `5.3.3`, Bootstrap Icons `1.11.3`, Chart.js `4.4.4`, and custom Glassmorphism CSS (`Backend/apps/organizations/static/organizations/css/admin_theme.css`)
+
+---
+
+## Backend Apps (`Backend/config/settings/base.py`)
+
+| App | Responsibility |
+| --- | --- |
+| `apps.accounts` | Custom email-based `User` model (`AUTH_USER_MODEL = "accounts.User"`), `Role`, `UserRole`, OTP auth, password reset, Google OAuth2, JWT refresh & logout |
+| `apps.organizations` | Multi-tenant `Organization` (`code`, `slug`, `is_platform_org`), `OrganizationMembership` (user + org + scoped role), SuperAdmin/Org Admin web portals, admin mixins & template tags |
+| `apps.users` | `UserProfile` (1-to-1 personal details, `risk_profile`, `investment_experience`), self-service `/api/v1/users/profile/`, and org-scoped admin user list/activation endpoints |
+| `apps.brokers` | Tenant-scoped `Broker`, `UserBrokerAccount` (encrypted tokens), `BrokerAuthSession`, plus cascading Organization → Admin filter in Django Admin |
+| `apps.instruments` | Tenant-scoped `Exchange` and tradable `Instrument` masters |
+| `apps.marketdata` | Market quotes, candles, and watchlists |
+| `apps.recommendations` | Advisory trade recommendations, lifecycle transitions, outcome tracking, bulk historical import |
+| `apps.executions` | Order execution tasks and broker submission workflows (with `MOCK_BROKER_ENABLED` support) |
+| `apps.orders` | Order records linked to user executions |
+| `apps.portfolio` | Portfolio holdings, positions, and snapshots |
+| `apps.analytics` | Performance & portfolio analytics |
+| `apps.subscriptions` | Tenant-scoped `SubscriptionPlan` and user subscriptions |
+| `apps.payments` | Payment records and webhook handlers |
+| `apps.notifications` | User notifications and preferences |
+| `apps.research` | Tenant-scoped `ResearchArticle` publishing |
+| `apps.reports` | Reporting endpoints |
+| `apps.audit` | Tenant-scoped `AdminAuditLog` and activity logging |
+| `apps.configuration` | Tenant-scoped `RiskDisclosure` and `SystemSetting` |
+
+---
+
+## Authentication, JWT, OTP & RBAC
+
+### Custom User & Roles (`apps.accounts`)
+- Canonical `Role.RoleName` choices: `ADMIN`, `RESEARCH_ANALYST`, `SUPPORT`, `USER` (plus Django `is_superuser` for Platform SuperAdmins).
+- Users can hold global roles (`UserRole`) and per-organization roles (`OrganizationMembership`).
+
+### JWT Configuration (`SIMPLE_JWT`)
+- **Access Token Lifetime:** `15` minutes (`JWT_ACCESS_TOKEN_LIFETIME_MINUTES`)
+- **Refresh Token Lifetime:** `7` days (`JWT_REFRESH_TOKEN_LIFETIME_DAYS`)
+- **Rotation & Blacklisting:** `ROTATE_REFRESH_TOKENS = True`, `BLACKLIST_AFTER_ROTATION = True`, `UPDATE_LAST_LOGIN = True`
+- **Algorithm:** `HS256`
+
+### OTP Policy & Throttles
+- **OTP Settings:** `OTP_LENGTH=6`, `OTP_EXPIRY_SECONDS=300`, `OTP_MAX_ATTEMPTS=5`, `OTP_RESEND_COOLDOWN_SECONDS=60`
+- **DRF Throttles:** `otp_request` (`5/min`), `otp_verify` (`10/min`), `auth_google` (`20/min`), `order_execute` (`30/min`)
+
+### Auth Endpoints (`/api/v1/auth/`)
+| Endpoint | View | Purpose |
+| --- | --- | --- |
+| `POST /api/v1/auth/register/` | `RegisterView` | Register user & send registration verification OTP |
+| `POST /api/v1/auth/verify-otp/` | `VerifyOTPView` | Verify registration OTP |
+| `POST /api/v1/auth/resend-otp/` | `ResendOTPView` | Resend OTP |
+| `POST /api/v1/auth/login/` | `LoginView` | Email/password login returning JWT tokens |
+| `POST /api/v1/auth/login-otp/request/` | `LoginOTPRequestView` | Request passwordless login OTP |
+| `POST /api/v1/auth/login-otp/verify/` | `LoginOTPVerifyView` | Verify login OTP & issue JWT tokens |
+| `POST /api/v1/auth/google/` | `GoogleAuthView` | Google OAuth2 ID-token login |
+| `POST /api/v1/auth/token/refresh/` | `CustomTokenRefreshView` | Refresh & rotate JWT tokens |
+| `POST /api/v1/auth/logout/` | `LogoutView` | Blacklist refresh token |
+| `POST /api/v1/auth/password-reset/request/` | `PasswordResetRequestView` | Request password reset OTP |
+| `POST /api/v1/auth/password-reset/confirm/` | `PasswordResetConfirmView` | Confirm OTP & set new password |
+| `GET /api/v1/auth/me/` | `MeView` | Current authenticated user details |
+| `POST /api/v1/auth/change-password/` | `ChangePasswordView` | Change password for authenticated user |
+| `GET /api/v1/auth/roles/` | `RoleListView` | List platform roles |
+| `POST /api/v1/auth/roles/assign/` | `UserRoleAssignView` | Assign role to user |
+| `POST /api/v1/auth/roles/revoke/` | `UserRoleRevokeView` | Revoke role from user |
+
+---
+
+## Multi-Tenant Organizations & Admin UI
+
+### Tenant Model & Scoping
+- `Organization` holds `name`, `slug`, `code`, `contact_email`, `description`, `is_active`, `is_platform_org`, `settings` (JSON), and `created_by`.
+- `OrganizationMembership` enforces unique `(organization, user)` memberships with scoped `role`, `is_active`, and `is_default`.
+- `TenantAdminMixin` (`Backend/apps/organizations/admin_mixins.py`) scopes Django Admin querysets and permissions for organization staff, while `is_platform_super_admin` grants full cross-tenant access.
+
+### Glassmorphism Admin & Portal UI
+- **Sidebar Preservation:** Django Admin's `available_apps` (`get_django_admin_apps`) is rendered inside a fixed frosted dark-navy sidebar (`admin/nav_sidebar.html`) across both `/django-admin/` and `/superadmin/`.
+- **Broker Admin Filters:** `/django-admin/brokers/broker/` replaces the default right sidebar filter with side-by-side **Organization** (`#brokerOrgDropdownBtn`) and scoped **Organization Admin** (`#brokerAdminDropdownBtn`) dropdown menus (`OrganizationAdminUserFilter`, `parameter_name="org_admin"`).
+- **Cross-Navigation:** Organization portal cards and tables link directly into org-filtered Django Admin views (`?organization__id__exact=<org_id>`), while Django Admin rows link back to `/superadmin/organizations/<org_id>/`.
+
+### Web UI Routes (`Backend/apps/organizations/ui_urls.py` & `Backend/config/urls.py`)
+- `/` → Redirects to `/superadmin/`
+- `/portal/login/`, `/portal/logout/` → Portal authentication
+- `/superadmin/` → SuperAdmin Organizations Dashboard (`"Dashboard"`)
+- `/superadmin/organizations/<org_id>/` → Organization Detail UI (members, brokers, exchanges, instruments, plans, disclosures, settings, audit logs)
+- `/org-admin/` → Organization Admin Portal home
+- `/django-admin/` (`/admin/` redirects here) → Django Admin Console (branded `"Django Admin"`)
+- `/api/docs/`, `/api/redoc/`, `/api/schema/` → Interactive OpenAPI docs
+
+---
+
+## API URL Map (`Backend/config/urls.py`)
+
+- `GET /api/v1/health/` — Liveness/readiness & database connectivity check
+- `/api/v1/auth/` — Authentication, OTP, JWT, roles (`apps.accounts.urls`)
+- `/api/v1/organizations/` — `GET my/`, `POST <org_id>/set-default/` (`apps.organizations.urls`)
+- `/api/v1/users/` — `GET/PUT/PATCH profile/` (`apps.users.urls`)
+- `/api/v1/brokers/` — Broker integrations
+- `/api/v1/instruments/` — Exchanges & instruments
+- `/api/v1/market/` — Market data & watchlists
+- `/api/v1/recommendations/` — Trade recommendations
+- `/api/v1/executions/` — Trade executions
+- `/api/v1/orders/` — Order management
+- `/api/v1/portfolio/` — Portfolio views
+- `/api/v1/analytics/` — Analytics
+- `/api/v1/subscriptions/` — Subscription plans & status
+- `/api/v1/payments/` — Payments & webhooks
+- `/api/v1/notifications/` — Notifications
+- `/api/v1/research/` — Research articles
+- `/api/v1/reports/` — Reports
+- `/api/v1/config/` — Risk disclosures & system settings
+- `/api/v1/admin/` — Admin & Org-Admin API endpoints (`organizations/`, `organizations/<org_id>/`, `organizations/<org_id>/members/`, `users/`, `users/<user_id>/toggle-active/`, `brokers/`, `instruments/`, `recommendations/`, `research/`, `audit-logs/`, `settings/`)
+
+---
+
+## Local Setup & Commands (PowerShell, inside `Backend/`)
+
+1. **Configure Environment:** Copy `Backend/.env.example` to `Backend/.env` and set secrets (`DJANGO_SECRET_KEY`, `ENCRYPTION_MASTER_KEY`, Gmail SMTP credentials, `CORS_ALLOWED_ORIGINS`, etc.).
+2. **Install Dependencies:**
+   ```powershell
+   cd Backend
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+3. **Run Migrations & Seed Platform/Sample Organizations:**
+   ```powershell
+   .\.venv\Scripts\python.exe manage.py migrate
+   .\.venv\Scripts\python.exe manage.py seed_sample_organization
+   ```
+   `seed_sample_organization` ensures the `SUPERADMIN` platform organization and sample tenant organization (default `--name "WiseInvestor Demo Org" --code WISEINV`) exist with a dedicated organization admin and tags existing records.
+4. **Collect Static Assets & Start Server:**
+   ```powershell
+   .\.venv\Scripts\python.exe manage.py collectstatic --noinput
+   .\.venv\Scripts\python.exe manage.py runserver
+   ```
+5. **Run Checks & Tests:**
+   ```powershell
+   .\.venv\Scripts\python.exe manage.py check
+   .\.venv\Scripts\python.exe manage.py test --settings=config.settings.test
+   ```
