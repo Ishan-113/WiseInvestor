@@ -1,10 +1,9 @@
 """Root URL configuration for WiseInvestor API."""
-from django.conf import settings
 from django.contrib import admin
 from django.db import connections
 from django.http import JsonResponse
 from django.urls import include, path
-from django.views.generic import RedirectView, TemplateView
+from django.views.generic import RedirectView
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
@@ -67,12 +66,3 @@ urlpatterns = [
     path("api/v1/config/", include("apps.configuration.urls")),
     path("api/v1/admin/", include("apps.recommendations.admin_urls")),
 ]
-
-if settings.DEBUG:
-    urlpatterns += [
-        path(
-            "dev/otp-test/",
-            TemplateView.as_view(template_name="accounts/dev_otp_test.html"),
-            name="dev-otp-test",
-        ),
-    ]
