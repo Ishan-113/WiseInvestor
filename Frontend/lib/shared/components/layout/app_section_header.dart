@@ -1,0 +1,78 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../themes/app_colors.dart';
+import '../../themes/app_spacing.dart';
+
+/// Reusable section heading component for dashboard modules, tables, cards, and settings.
+class AppSectionHeader extends StatelessWidget {
+  const AppSectionHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.padding = EdgeInsets.zero,
+  });
+
+  /// Section title.
+  final String title;
+
+  /// Optional supporting description.
+  final String? subtitle;
+
+  /// Optional trailing action widget (e.g. "View All" button or filter).
+  final Widget? trailing;
+
+  /// Outer padding. Defaults to [EdgeInsets.zero].
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final titleWidget = Text(
+      title,
+      style: theme.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: palette.textPrimary,
+      ),
+    );
+
+    Widget? subWidget;
+    if (subtitle != null && subtitle!.isNotEmpty) {
+      subWidget = Text(
+        subtitle!,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: palette.textSecondary,
+        ),
+      );
+    }
+
+    final titleColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        titleWidget,
+        if (subWidget != null) ...[
+          const SizedBox(height: 2.0),
+          subWidget,
+        ],
+      ],
+    );
+
+    return Padding(
+      padding: padding,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: titleColumn),
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpacing.s12),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
