@@ -90,6 +90,9 @@ class Role(models.Model):
     """Canonical platform RBAC roles."""
 
     class RoleName(models.TextChoices):
+        SUPER_ADMIN = "SUPER_ADMIN", "Super Admin"
+        ORG_ADMIN = "ORG_ADMIN", "Organization Admin"
+        ORG_MEMBER = "ORG_MEMBER", "Organization Member"
         ADMIN = "ADMIN", "Admin"
         RESEARCH_ANALYST = "RESEARCH_ANALYST", "Research Analyst"
         SUPPORT = "SUPPORT", "Support"

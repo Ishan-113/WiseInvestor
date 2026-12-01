@@ -12,6 +12,9 @@ from drf_spectacular.views import (
 )
 
 
+from apps.organizations.superadmin_views import RootEntryView
+
+
 def health_check_view(request):
     """Lightweight liveness/readiness endpoint checking DB connectivity."""
     db_ok = True
@@ -32,8 +35,9 @@ def health_check_view(request):
 
 
 urlpatterns = [
-    path("", RedirectView.as_view(url="/superadmin/", permanent=False), name="api-root"),
-    path("", include("apps.organizations.ui_urls")),
+    path("", RootEntryView.as_view(), name="api-root"),
+    path("superadmin/", include("apps.organizations.superadmin_urls")),
+    path("o/<slug:organization_slug>/", include("apps.organizations.org_portal_urls")),
     path("django-admin/", admin.site.urls),
     path("admin/", RedirectView.as_view(url="/django-admin/", permanent=False)),
     path("admin", RedirectView.as_view(url="/django-admin/", permanent=False)),

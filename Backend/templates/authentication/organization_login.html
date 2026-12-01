@@ -1,0 +1,66 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ organization.name }} Login — WiseInvestor</title>
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
+  <link rel="stylesheet" href="{% static 'css/authentication.css' %}">
+</head>
+<body class="wi-ambient-bg">
+  <main class="wi-auth-page">
+    <section class="wi-auth-card">
+      <div class="wi-auth-header">
+        {% if org_logo_url %}
+          <img class="wi-auth-logo" src="{{ org_logo_url }}" alt="{{ organization.name }} logo">
+        {% endif %}
+        <span class="wi-auth-org-pill">{{ organization.code }} • Tenant Portal</span>
+        <h1 class="wi-auth-title">{{ organization.name }}</h1>
+        <p class="wi-auth-subtitle">{{ org_welcome_message|default:"Sign in with your organization credentials to continue." }}</p>
+      </div>
+
+      {% if messages %}
+        <div class="wi-alerts" style="margin-bottom:14px;">
+          {% for message in messages %}
+            <div class="wi-alert wi-alert--{{ message.tags|default:'info' }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% if form.non_field_errors %}
+        <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">
+          {{ form.non_field_errors|striptags }}
+        </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'org_portal:login' organization_slug=organization.slug %}" class="wi-auth-form" data-loading>
+        {% csrf_token %}
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.email.id_for_label }}">Email Address</label>
+          {{ form.email }}
+          {% if form.email.errors %}<span class="wi-field-error">{{ form.email.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.password.id_for_label }}">Password</label>
+          {{ form.password }}
+          {% if form.password.errors %}<span class="wi-field-error">{{ form.password.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-auth-row">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            {{ form.remember_me }} Remember me
+          </label>
+          <a href="{% url 'org_portal:forgot_password' organization_slug=organization.slug %}" style="font-size:12.5px;font-weight:600;">Set / Reset Password?</a>
+        </div>
+        <button type="submit" class="wi-btn wi-btn--primary" style="width:100%;">Sign In to {{ organization.name }}</button>
+        <div class="wi-text-muted" style="font-size:12px;text-align:center;">
+          Portal: <span class="wi-font-mono">/o/{{ organization.slug }}/</span> • Sign in using your user email &amp; password
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="{% static 'js/main.js' %}" defer></script>
+</body>
+</html>

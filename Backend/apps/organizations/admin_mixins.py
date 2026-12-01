@@ -1,6 +1,6 @@
 """Django Admin mixin for multi-tenant organization isolation in `/django-admin/`."""
 from apps.organizations.models import Organization, OrganizationMembership
-from common.permissions import ROLE_ADMIN, ROLE_RESEARCH_ANALYST, ROLE_SUPPORT, is_platform_super_admin
+from common.permissions import ORG_ADMIN_ROLES, ORG_STAFF_ROLES, is_platform_super_admin
 
 
 def get_admin_staff_org_ids(user) -> list[int]:
@@ -12,20 +12,20 @@ def get_admin_staff_org_ids(user) -> list[int]:
             user=user,
             is_active=True,
             organization__is_active=True,
-            role__role_name__in=[ROLE_ADMIN, ROLE_RESEARCH_ANALYST, ROLE_SUPPORT],
+            role__role_name__in=ORG_STAFF_ROLES,
         ).values_list("organization_id", flat=True)
     )
 
 
 def format_organization_admins(org) -> str:
-    """Return a readable comma-separated list of active ADMIN emails for `org`."""
+    """Return a readable comma-separated list of active ORG_ADMIN/ADMIN emails for `org`."""
     if org is None:
         return "—"
     emails = list(
         OrganizationMembership.objects.filter(
             organization=org,
             is_active=True,
-            role__role_name=ROLE_ADMIN,
+            role__role_name__in=ORG_ADMIN_ROLES,
         )
         .select_related("user")
         .values_list("user__email", flat=True)

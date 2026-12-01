@@ -144,6 +144,7 @@ class LoginView(APIView):
         user, tokens = services.login_with_password(
             email=data["email"],
             password=data["password"],
+            organization_slug=data.get("organization_slug") or None,
         )
         return success_response(
             data={

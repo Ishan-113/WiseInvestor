@@ -1,0 +1,36 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ organization.name }} — WiseInvestor Portal{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/layout.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
+  <link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tables.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body class="wi-ambient-bg">
+  <div id="wi-shell" class="wi-shell">
+    <div id="wi-backdrop" class="wi-backdrop"></div>
+    {% include "components/sidebar.html" with portal_mode="organization" %}
+    <div class="wi-main">
+      {% include "components/topbar.html" with portal_mode="organization" %}
+      <main class="wi-content">
+        {% if messages %}
+          <div class="wi-alerts">
+            {% for message in messages %}
+              <div class="wi-alert wi-alert--{{ message.tags|default:'info' }}">{{ message }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script src="{% static 'js/main.js' %}" defer></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

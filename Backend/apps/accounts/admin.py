@@ -28,6 +28,7 @@ class UserAdmin(BaseUserAdmin):
         "email",
         "first_name",
         "last_name",
+        "organizations_summary",
         "auth_provider",
         "is_verified",
         "is_active",
@@ -38,6 +39,19 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ["email", "first_name", "last_name", "mobile"]
     readonly_fields = ["created_at", "updated_at", "last_login"]
     inlines = [UserRoleInline, OrganizationMembershipInline]
+
+    @admin.display(description="Organizations & Roles")
+    def organizations_summary(self, obj):
+        memberships = obj.organization_memberships.select_related(
+            "organization", "role"
+        ).all()
+        if memberships:
+            return ", ".join(
+                f"{m.organization.code}: {m.role.role_name}" for m in memberships
+            )
+        if obj.is_superuser:
+            return "SUPER_ADMIN (Global)"
+        return "—"
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),

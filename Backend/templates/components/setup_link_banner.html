@@ -1,0 +1,17 @@
+{% if pending_setup %}
+  <section class="wi-glass-card" style="border-color:rgba(37, 99, 235, 0.35);background:rgba(239, 246, 255, 0.9);">
+    <div class="wi-section-head" style="margin-bottom:8px;">
+      <div>
+        <h3 class="wi-section-title" style="color:#1D4ED8;">One-Time Password Setup Link Ready</h3>
+        <p class="wi-text-muted" style="margin:3px 0 0;font-size:13px;">
+          Open or share this link with <strong>{{ pending_setup.email }}</strong> so they can set their password before logging in.
+        </p>
+      </div>
+    </div>
+    <div class="wi-copy-box">
+      <input id="wi-pending-setup-url" type="text" class="wi-input wi-font-mono" readonly value="{{ pending_setup.url }}" style="max-width:540px;">
+      <button type="button" class="wi-btn wi-btn--primary wi-btn--sm" data-copy-target="wi-pending-setup-url">Copy Setup Link</button>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ pending_setup.url }}" target="_blank" rel="noopener">Open Setup Page</a>
+    </div>
+  </section>
+{% endif %}

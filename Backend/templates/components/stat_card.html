@@ -1,0 +1,12 @@
+<div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
+  <div class="wi-stat-card__top">
+    <span class="wi-stat-card__label">{{ label }}</span>
+    {% if badge %}
+      <span class="wi-badge wi-badge--{{ tone|default:'info' }}">{{ badge }}</span>
+    {% endif %}
+  </div>
+  <div class="wi-stat-card__value">{{ value }}</div>
+  {% if meta %}
+    <div class="wi-stat-card__meta">{{ meta }}</div>
+  {% endif %}
+</div>

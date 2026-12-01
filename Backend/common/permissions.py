@@ -1,17 +1,44 @@
 """Role-Based Access Control (RBAC) and multi-organization DRF permissions."""
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
+ROLE_SUPER_ADMIN = "SUPER_ADMIN"
+ROLE_ORG_ADMIN = "ORG_ADMIN"
+ROLE_ORG_MEMBER = "ORG_MEMBER"
 ROLE_ADMIN = "ADMIN"
 ROLE_RESEARCH_ANALYST = "RESEARCH_ANALYST"
 ROLE_SUPPORT = "SUPPORT"
 ROLE_USER = "USER"
 
+SUPER_ADMIN_ROLES = (ROLE_SUPER_ADMIN, ROLE_ADMIN)
+ORG_ADMIN_ROLES = (ROLE_ORG_ADMIN, ROLE_ADMIN)
+ORG_STAFF_ROLES = (ROLE_ORG_ADMIN, ROLE_ADMIN, ROLE_RESEARCH_ANALYST, ROLE_SUPPORT)
+ORG_MEMBER_ROLES = (
+    ROLE_ORG_MEMBER,
+    ROLE_USER,
+    ROLE_ORG_ADMIN,
+    ROLE_ADMIN,
+    ROLE_RESEARCH_ANALYST,
+    ROLE_SUPPORT,
+)
+
 ALL_ROLES = (
+    ROLE_SUPER_ADMIN,
+    ROLE_ORG_ADMIN,
+    ROLE_ORG_MEMBER,
     ROLE_ADMIN,
     ROLE_RESEARCH_ANALYST,
     ROLE_SUPPORT,
     ROLE_USER,
 )
+
+
+def expand_role_aliases(role_name: str) -> set[str]:
+    """Expand role aliases so ORG_ADMIN/ADMIN and ORG_MEMBER/USER interoperate cleanly."""
+    if role_name in ORG_ADMIN_ROLES:
+        return set(ORG_ADMIN_ROLES)
+    if role_name in (ROLE_ORG_MEMBER, ROLE_USER):
+        return {ROLE_ORG_MEMBER, ROLE_USER}
+    return {role_name}
 
 
 def get_global_user_roles(user) -> set[str]:
@@ -29,6 +56,7 @@ def get_global_user_roles(user) -> set[str]:
         )
     )
     if getattr(user, "is_superuser", False):
+        role_names.add(ROLE_SUPER_ADMIN)
         role_names.add(ROLE_ADMIN)
 
     user._cached_role_names = role_names
@@ -39,12 +67,12 @@ get_user_roles = get_global_user_roles
 
 
 def is_platform_super_admin(user) -> bool:
-    """Return True if `user` is a platform-wide superuser or holds global ADMIN role."""
+    """Return True if `user` is a platform-wide superuser or holds global SUPER_ADMIN/ADMIN role."""
     if not user or not getattr(user, "is_authenticated", False):
         return False
     return bool(
         getattr(user, "is_superuser", False)
-        or ROLE_ADMIN in get_global_user_roles(user)
+        or (set(SUPER_ADMIN_ROLES) & get_global_user_roles(user))
     )
 
 
@@ -110,24 +138,30 @@ class HasRole(IsVerifiedUser):
 
         org = resolve_request_organization(request, required=False, auto_single=True)
 
-        if is_platform_super_admin(request.user) and ROLE_ADMIN in roles:
+        if is_platform_super_admin(request.user) and (set(SUPER_ADMIN_ROLES) & roles):
             return True
 
         if org is not None:
             membership = getattr(request, "organization_membership", None)
-            if membership is not None and membership.role.role_name in roles:
+            if membership is not None and (
+                expand_role_aliases(membership.role.role_name) & roles
+            ):
                 return True
             return False
 
         if get_global_user_roles(request.user) & roles:
             return True
 
+        expanded_required = set()
+        for role in roles:
+            expanded_required |= expand_role_aliases(role)
+
         has_multi_org_role = (
             OrganizationMembership.objects.filter(
                 user=request.user,
                 is_active=True,
                 organization__is_active=True,
-                role__role_name__in=roles,
+                role__role_name__in=expanded_required,
             ).count()
             > 1
         )

@@ -1,0 +1,72 @@
+.wi-auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.wi-auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--wi-border-subtle);
+  border-radius: 22px;
+  box-shadow: var(--wi-shadow-md);
+  padding: 32px;
+}
+
+.wi-auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.wi-auth-logo {
+  height: 44px;
+  max-width: 140px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.wi-auth-org-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--wi-primary-soft);
+  color: var(--wi-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wi-auth-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--wi-text-primary);
+}
+
+.wi-auth-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--wi-text-secondary);
+}
+
+.wi-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wi-auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
