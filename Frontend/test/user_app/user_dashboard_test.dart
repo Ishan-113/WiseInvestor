@@ -501,9 +501,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Allocation'));
       await tester.pumpAndSettle();
       expect(find.text('Category Summary'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Markets'));
+      await tester.pumpAndSettle();
+      expect(find.text('Market Discovery'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('Watchlist'));
@@ -511,6 +518,13 @@ void main() {
       expect(find.text('Infosys Ltd.'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      await tester.tap(find.text('Trade'));
+      await tester.pumpAndSettle();
+      expect(find.text('Equity Order Ticket'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Activity'));
       await tester.pumpAndSettle();
       expect(find.text('Parag Parikh Flexi Cap Fund'), findsOneWidget);

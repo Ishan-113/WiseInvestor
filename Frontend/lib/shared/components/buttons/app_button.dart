@@ -4,19 +4,10 @@ import '../../themes/app_colors.dart';
 import '../../themes/app_spacing.dart';
 
 /// Visual style variants supported by [AppButton].
-enum AppButtonVariant {
-  primary,
-  secondary,
-  outlined,
-  text,
-}
+enum AppButtonVariant { primary, secondary, outlined, text }
 
 /// Pre-configured button size options for [AppButton].
-enum AppButtonSize {
-  small,
-  medium,
-  large,
-}
+enum AppButtonSize { small, medium, large }
 
 /// Reusable, production-grade button component adhering to the WiseInvestor
 /// institutional financial software design system.
@@ -96,14 +87,14 @@ class AppButton extends StatelessWidget {
 
     final textStyle = switch (size) {
       AppButtonSize.small => theme.textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        fontWeight: FontWeight.w600,
+      ),
       AppButtonSize.medium => theme.textTheme.labelLarge?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        fontWeight: FontWeight.w600,
+      ),
       AppButtonSize.large => theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
+        fontWeight: FontWeight.w600,
+      ),
     };
 
     final iconSize = switch (size) {
@@ -114,36 +105,30 @@ class AppButton extends StatelessWidget {
 
     // Color definitions per variant
     final backgroundColor = switch (variant) {
-      AppButtonVariant.primary => _isDisabled
-          ? palette.disabledBackground
-          : palette.interactivePrimary,
-      AppButtonVariant.secondary => _isDisabled
-          ? palette.disabledBackground
-          : palette.surfaceMuted,
+      AppButtonVariant.primary =>
+        _isDisabled ? palette.disabledBackground : palette.interactivePrimary,
+      AppButtonVariant.secondary =>
+        _isDisabled ? palette.disabledBackground : palette.surfaceMuted,
       AppButtonVariant.outlined => Colors.transparent,
       AppButtonVariant.text => Colors.transparent,
     };
 
     final foregroundColor = switch (variant) {
-      AppButtonVariant.primary => _isDisabled
-          ? palette.disabledForeground
-          : palette.onInteractivePrimary,
-      AppButtonVariant.secondary => _isDisabled
-          ? palette.disabledForeground
-          : palette.textPrimary,
-      AppButtonVariant.outlined => _isDisabled
-          ? palette.disabledForeground
-          : palette.textPrimary,
-      AppButtonVariant.text => _isDisabled
-          ? palette.disabledForeground
-          : palette.interactiveLink,
+      AppButtonVariant.primary =>
+        _isDisabled ? palette.disabledForeground : palette.onInteractivePrimary,
+      AppButtonVariant.secondary =>
+        _isDisabled ? palette.disabledForeground : palette.textPrimary,
+      AppButtonVariant.outlined =>
+        _isDisabled ? palette.disabledForeground : palette.textPrimary,
+      AppButtonVariant.text =>
+        _isDisabled ? palette.disabledForeground : palette.interactiveLink,
     };
 
     final borderSide = switch (variant) {
       AppButtonVariant.outlined => BorderSide(
-          color: _isDisabled ? palette.border : palette.borderStrong,
-          width: AppBorderWidth.standard,
-        ),
+        color: _isDisabled ? palette.border : palette.borderStrong,
+        width: AppBorderWidth.standard,
+      ),
       _ => BorderSide.none,
     };
 
@@ -169,9 +154,13 @@ class AppButton extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.s8),
         ],
-        Text(
-          text,
-          style: textStyle?.copyWith(color: foregroundColor),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle?.copyWith(color: foregroundColor),
+          ),
         ),
         if (!isLoading && trailingIcon != null) ...[
           const SizedBox(width: AppSpacing.s8),
@@ -199,10 +188,7 @@ class AppButton extends StatelessWidget {
         borderRadius: AppRadius.mediumAll,
         child: Container(
           height: height,
-          constraints: const BoxConstraints(
-            minWidth: 48.0,
-            minHeight: 44.0,
-          ),
+          constraints: const BoxConstraints(minWidth: 48.0, minHeight: 44.0),
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           alignment: Alignment.center,
           child: buttonContent,
@@ -211,10 +197,7 @@ class AppButton extends StatelessWidget {
     );
 
     if (tooltip != null && tooltip!.isNotEmpty) {
-      child = Tooltip(
-        message: tooltip!,
-        child: child,
-      );
+      child = Tooltip(message: tooltip!, child: child);
     }
 
     return Semantics(

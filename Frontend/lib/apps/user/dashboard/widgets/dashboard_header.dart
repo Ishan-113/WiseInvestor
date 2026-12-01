@@ -79,11 +79,12 @@ class UserDisplayProfile {
 }
 
 /// Top header of the User Dashboard displaying contextual greeting, current date,
-/// authenticated user identity, and functional dashboard controls.
+/// user identity, and functional dashboard controls.
 class DashboardHeader extends StatelessWidget {
   const DashboardHeader({
     super.key,
-    required this.session,
+    this.session,
+    this.profile,
     required this.now,
     required this.environmentLabel,
     required this.isRefreshing,
@@ -91,6 +92,7 @@ class DashboardHeader extends StatelessWidget {
   });
 
   final AuthSession? session;
+  final UserDisplayProfile? profile;
   final DateTime now;
   final String environmentLabel;
   final bool isRefreshing;
@@ -101,14 +103,15 @@ class DashboardHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
-    final profile = UserDisplayProfile.fromSession(session);
+    final resolvedProfile = profile ?? UserDisplayProfile.fromSession(session);
     final themeController = ThemeScope.maybeOf(context);
     final dateText = InrFormatter.formatFullDate(now);
 
-    final greeting = profile.greetingHeadline(now);
+    final greeting = resolvedProfile.greetingHeadline(now);
     final subtitleParts = <String>[
       dateText,
-      if (profile.displayName != null && profile.email != null) profile.email!,
+      if (resolvedProfile.displayName != null && resolvedProfile.email != null)
+        resolvedProfile.email!,
     ];
 
     final identityBadge = Container(
@@ -131,9 +134,9 @@ class DashboardHeader extends StatelessWidget {
             radius: 13,
             backgroundColor: palette.interactiveContainer,
             foregroundColor: palette.onInteractiveContainer,
-            child: profile.initials != null
+            child: resolvedProfile.initials != null
                 ? Text(
-                    profile.initials!,
+                    resolvedProfile.initials!,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: palette.onInteractiveContainer,
                       fontWeight: FontWeight.w700,
@@ -143,7 +146,9 @@ class DashboardHeader extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.s8),
           Text(
-            profile.displayName ?? profile.email ?? 'Investor Account',
+            resolvedProfile.displayName ??
+                resolvedProfile.email ??
+                'Investor Account',
             style: theme.textTheme.labelMedium?.copyWith(
               color: palette.textPrimary,
               fontWeight: FontWeight.w600,

@@ -4,13 +4,7 @@ import '../../themes/app_semantic_colors.dart';
 import '../../themes/app_spacing.dart';
 
 /// Semantic variant options for [AppStatusBadge].
-enum AppStatusVariant {
-  neutral,
-  success,
-  warning,
-  danger,
-  info,
-}
+enum AppStatusVariant { neutral, success, warning, danger, info }
 
 /// Reusable status indicator badge for financial and operational states.
 class AppStatusBadge extends StatelessWidget {
@@ -40,10 +34,14 @@ class AppStatusBadge extends StatelessWidget {
     final semantic = theme.extension<AppSemanticColors>();
 
     final backgroundColor = switch (variant) {
-      AppStatusVariant.neutral => semantic?.neutralSubtle ?? const Color(0xFFF1F5F9),
-      AppStatusVariant.success => semantic?.positiveSubtle ?? const Color(0xFFDCFCE7),
-      AppStatusVariant.warning => semantic?.warningSubtle ?? const Color(0xFFFEF3C7),
-      AppStatusVariant.danger => semantic?.negativeSubtle ?? const Color(0xFFFEE2E2),
+      AppStatusVariant.neutral =>
+        semantic?.neutralSubtle ?? const Color(0xFFF1F5F9),
+      AppStatusVariant.success =>
+        semantic?.positiveSubtle ?? const Color(0xFFDCFCE7),
+      AppStatusVariant.warning =>
+        semantic?.warningSubtle ?? const Color(0xFFFEF3C7),
+      AppStatusVariant.danger =>
+        semantic?.negativeSubtle ?? const Color(0xFFFEE2E2),
       AppStatusVariant.info => semantic?.infoSubtle ?? const Color(0xFFE0F2FE),
     };
 
@@ -57,11 +55,15 @@ class AppStatusBadge extends StatelessWidget {
 
     final borderColor = textColor.withValues(alpha: 0.25);
 
-    final textWidget = Text(
-      label,
-      style: theme.textTheme.labelSmall?.copyWith(
-        color: textColor,
-        fontWeight: FontWeight.w600,
+    final textWidget = Flexible(
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: textColor,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
 

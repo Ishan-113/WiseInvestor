@@ -52,6 +52,9 @@ class AppNavigationRailNav extends StatelessWidget {
         }
       },
       extended: extended,
+      labelType: extended
+          ? NavigationRailLabelType.none
+          : NavigationRailLabelType.all,
       backgroundColor: palette.surface,
       indicatorColor: palette.interactiveContainer,
       selectedIconTheme: IconThemeData(color: palette.onInteractiveContainer),

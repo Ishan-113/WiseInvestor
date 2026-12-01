@@ -122,9 +122,7 @@ class AppDropdown<T> extends StatelessWidget {
       filled: true,
       fillColor: enabled ? palette.surface : palette.disabledBackground,
       hintText: hintText,
-      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-        color: palette.textMuted,
-      ),
+      hintStyle: theme.textTheme.bodyMedium?.copyWith(color: palette.textMuted),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.s16,
         vertical: AppSpacing.s12,
@@ -155,6 +153,7 @@ class AppDropdown<T> extends StatelessWidget {
             ),
           DropdownButtonFormField<T>(
             initialValue: value,
+            isExpanded: true,
             items: items,
             onChanged: enabled ? onChanged : null,
             validator: validator,

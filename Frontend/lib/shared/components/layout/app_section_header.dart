@@ -54,25 +54,39 @@ class AppSectionHeader extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         titleWidget,
-        if (subWidget != null) ...[
-          const SizedBox(height: 2.0),
-          subWidget,
-        ],
+        if (subWidget != null) ...[const SizedBox(height: 2.0), subWidget],
       ],
     );
 
     return Padding(
       padding: padding,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(child: titleColumn),
-          if (trailing != null) ...[
-            const SizedBox(width: AppSpacing.s12),
-            trailing!,
-          ],
-        ],
-      ),
+      child: trailing == null
+          ? titleColumn
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final isNarrow =
+                    constraints.hasBoundedWidth && constraints.maxWidth < 440;
+                if (isNarrow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      titleColumn,
+                      const SizedBox(height: AppSpacing.s8),
+                      trailing!,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: titleColumn),
+                    const SizedBox(width: AppSpacing.s12),
+                    Flexible(flex: 0, child: trailing!),
+                  ],
+                );
+              },
+            ),
     );
   }
 }
