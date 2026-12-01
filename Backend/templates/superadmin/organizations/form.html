@@ -1,0 +1,112 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}{% if mode == 'edit' %}Edit {{ org.name }}{% else %}Create Organization{% endif %} — WiseInvestor{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card" style="max-width:860px;">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{% if mode == 'edit' %}Edit Organization{% else %}Create Organization{% endif %}</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          {% if mode == 'edit' %}
+            Update tenant profile, branding, slug, or active status.
+          {% else %}
+            Automatically provisions the tenant portal URL <span class="wi-font-mono">/o/&lt;slug&gt;/</span> and default brokers.
+          {% endif %}
+        </p>
+      </div>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_list' %}">Back to Organizations</a>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <form method="post" data-loading>
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.name.id_for_label }}">Organization Name</label>
+          {{ form.name }}
+          {% if form.name.errors %}<span class="wi-field-error">{{ form.name.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.slug.id_for_label }}">Organization Slug (Portal Username)</label>
+          {{ form.slug }}
+          {% if form.slug.errors %}<span class="wi-field-error">{{ form.slug.errors|striptags }}</span>{% endif %}
+        </div>
+
+        {% if form.code %}
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.code.id_for_label }}">Organization Code</label>
+            {{ form.code }}
+            {% if form.code.errors %}<span class="wi-field-error">{{ form.code.errors|striptags }}</span>{% endif %}
+          </div>
+        {% endif %}
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.contact_email.id_for_label }}">Contact Email</label>
+          {{ form.contact_email }}
+          {% if form.contact_email.errors %}<span class="wi-field-error">{{ form.contact_email.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.logo_url.id_for_label }}">Logo URL (Optional)</label>
+          {{ form.logo_url }}
+          {% if form.logo_url.errors %}<span class="wi-field-error">{{ form.logo_url.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.welcome_message.id_for_label }}">Portal Welcome Message</label>
+          {{ form.welcome_message }}
+          {% if form.welcome_message.errors %}<span class="wi-field-error">{{ form.welcome_message.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.description.id_for_label }}">Description</label>
+          {{ form.description }}
+          {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group wi-form-group--full">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+            {{ form.is_active }} Organization Active
+          </label>
+        </div>
+
+        {% if mode == 'create' %}
+          <div class="wi-form-group wi-form-group--full" style="margin-top:6px;padding-top:14px;border-top:1px solid var(--wi-border-subtle);">
+            <h3 style="margin:0 0 4px;font-size:15px;">Initial Organization Admin Setup</h3>
+            <p class="wi-text-muted" style="margin:0;font-size:12.5px;">Leave Initial Password empty to send a secure one-time password setup link instead of assigning a password manually.</p>
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.admin_email.id_for_label }}">Admin Email</label>
+            {{ form.admin_email }}
+            {% if form.admin_email.errors %}<span class="wi-field-error">{{ form.admin_email.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.admin_password.id_for_label }}">Initial Password (Optional)</label>
+            {{ form.admin_password }}
+            {% if form.admin_password.errors %}<span class="wi-field-error">{{ form.admin_password.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.admin_first_name.id_for_label }}">Admin First Name</label>
+            {{ form.admin_first_name }}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.admin_last_name.id_for_label }}">Admin Last Name</label>
+            {{ form.admin_last_name }}
+          </div>
+        {% endif %}
+      </div>
+
+      <div style="margin-top:20px;display:flex;gap:10px;">
+        <button type="submit" class="wi-btn wi-btn--primary">
+          {% if mode == 'edit' %}Save Changes{% else %}Create Organization{% endif %}
+        </button>
+        <a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:org_list' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

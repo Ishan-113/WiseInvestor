@@ -2,13 +2,13 @@
 from decimal import Decimal
 
 from django.contrib.admin.sites import AdminSite
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
-from apps.accounts.services import assign_role
+from apps.accounts.services import assign_role, ensure_default_role
 from apps.configuration.models import SystemSetting
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization, OrganizationMembership
@@ -142,7 +142,7 @@ class MultiOrganizationAdminTests(TestCase):
             OrganizationMembership.objects.filter(
                 organization_id=org_alpha["id"],
                 user=self.alice,
-                role__role_name=Role.RoleName.ADMIN,
+                role__role_name=Role.RoleName.ORG_ADMIN,
                 is_active=True,
             ).exists()
         )
@@ -413,22 +413,19 @@ class MultiOrganizationAdminTests(TestCase):
         self.assertEqual(super_qs.count(), 2)
 
     def test_superadmin_ui_creates_org_with_dedicated_admin_and_isolates_portals(self):
-        from django.test import Client
-
+        # Unauthenticated root redirects to /superadmin/login/, which renders 200
         web = Client()
-        # SuperAdmin logs into /portal/login/ -> redirected to /superadmin/
-        login_res = web.post(
-            reverse("org_ui:portal-login"),
-            {"email": self.super_admin.email, "password": "StrongPassword!123"},
-        )
-        self.assertEqual(login_res.status_code, 302)
-        self.assertEqual(login_res.url, reverse("org_ui:superadmin-dashboard"))
+        root_res = web.get("/")
+        self.assertEqual(root_res.status_code, 302)
+        self.assertEqual(root_res.url, "/superadmin/login/")
+        login_res = web.get("/superadmin/login/")
+        self.assertEqual(login_res.status_code, 200)
 
-        # SuperAdmin creates Gamma Org + brand-new dedicated admin account inline
-        create_res = web.post(
-            reverse("org_ui:superadmin-dashboard"),
+        # SuperAdmin creates Gamma Org + brand-new dedicated admin account via API
+        self.client.force_authenticate(user=self.super_admin)
+        gamma_res = self.client.post(
+            reverse("admin_api:admin-organizations-list"),
             {
-                "action": "create_org",
                 "name": "Gamma Wealth",
                 "code": "GAMMA",
                 "contact_email": "contact@gamma.in",
@@ -437,12 +434,10 @@ class MultiOrganizationAdminTests(TestCase):
                 "admin_email": "gamma.admin@gamma.in",
                 "admin_password": "GammaStrongPass!123",
             },
+            format="json",
         )
+        self.assertEqual(gamma_res.status_code, status.HTTP_201_CREATED)
         gamma = Organization.objects.get(code="GAMMA")
-        self.assertEqual(create_res.status_code, 302)
-        self.assertEqual(
-            create_res.url, reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
-        )
 
         # Dedicated admin account was created, verified, staff, and assigned ADMIN in Gamma
         gamma_admin = User.objects.get(email="gamma.admin@gamma.in")
@@ -454,13 +449,12 @@ class MultiOrganizationAdminTests(TestCase):
             OrganizationMembership.objects.filter(
                 organization=gamma,
                 user=gamma_admin,
-                role__role_name=Role.RoleName.ADMIN,
+                role__role_name=Role.RoleName.ORG_ADMIN,
                 is_active=True,
             ).exists()
         )
 
         # Create a second org (Delta) via API with inline admin creation
-        self.client.force_authenticate(user=self.super_admin)
         delta_res = self.client.post(
             reverse("admin_api:admin-organizations-list"),
             {
@@ -474,38 +468,35 @@ class MultiOrganizationAdminTests(TestCase):
         self.assertEqual(delta_res.status_code, status.HTTP_201_CREATED)
         delta_id = delta_res.data["data"]["id"]
 
-        # Log in as Gamma's dedicated Org Admin in browser UI
-        org_web = Client()
-        org_login = org_web.post(
-            reverse("org_ui:portal-login"),
+        # Gamma Admin logs in via JWT endpoint used by Flutter UI
+        anon_client = APIClient()
+        jwt_res = anon_client.post(
+            reverse("accounts:login"),
             {"email": "gamma.admin@gamma.in", "password": "GammaStrongPass!123"},
+            format="json",
         )
-        self.assertEqual(org_login.status_code, 302)
-        self.assertEqual(org_login.url, reverse("org_ui:org-portal-home"))
+        self.assertEqual(jwt_res.status_code, status.HTTP_200_OK)
+        self.assertIn("access", jwt_res.data["data"]["tokens"])
 
-        # /org-admin/ redirects Gamma Admin straight to Gamma's detail UI
-        portal_home = org_web.get(reverse("org_ui:org-portal-home"))
-        self.assertEqual(portal_home.status_code, 302)
-        self.assertEqual(
-            portal_home.url, reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
+        # Gamma Admin accesses Gamma via API but CANNOT access SuperAdmin org creation or Delta
+        self.client.force_authenticate(user=gamma_admin)
+        gamma_api = self.client.get(
+            reverse("admin_api:admin-organizations-detail", kwargs={"org_id": gamma.id})
         )
+        self.assertEqual(gamma_api.status_code, status.HTTP_200_OK)
+        self.assertEqual(gamma_api.data["data"]["name"], "Gamma Wealth")
 
-        # Gamma Admin sees Gamma's detail UI
-        gamma_page = org_web.get(
-            reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
+        delta_api_try = self.client.get(
+            reverse("admin_api:admin-organizations-detail", kwargs={"org_id": delta_id})
         )
-        self.assertEqual(gamma_page.status_code, 200)
-        self.assertContains(gamma_page, "Gamma Wealth")
+        self.assertEqual(delta_api_try.status_code, status.HTTP_403_FORBIDDEN)
 
-        # Gamma Admin CANNOT access SuperAdmin console (redirected) or Delta's detail UI (403)
-        super_try = org_web.get(reverse("org_ui:superadmin-dashboard"))
-        self.assertEqual(super_try.status_code, 302)
-        self.assertEqual(super_try.url, reverse("org_ui:org-portal-home"))
-
-        delta_try = org_web.get(
-            reverse("org_ui:org-detail-ui", kwargs={"org_id": delta_id})
+        create_org_try = self.client.post(
+            reverse("admin_api:admin-organizations-list"),
+            {"name": "Forbidden Org", "code": "FORB"},
+            format="json",
         )
-        self.assertEqual(delta_try.status_code, 403)
+        self.assertEqual(create_org_try.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_django_admin_broker_shows_org_admin_and_scopes_permissions(self):
         from apps.brokers.admin import BrokerAdmin
@@ -537,36 +528,271 @@ class MultiOrganizationAdminTests(TestCase):
         sample_broker = bob_qs.first()
         self.assertIn(self.bob.email, broker_admin.organization_admins(sample_broker))
 
-        # Test side-by-side Organization & Admin dropdown menus + no right filter sidebar
-        from django.test import Client
-
+        # Stock Django Admin changelist + OrganizationAdminUserFilter still filter cleanly
         super_web = Client()
         super_web.force_login(self.super_admin)
         all_res = super_web.get("/django-admin/brokers/broker/")
         self.assertEqual(all_res.status_code, 200)
-        self.assertContains(all_res, 'id="brokerOrgDropdownBtn"')
-        self.assertContains(all_res, 'id="brokerOrgDropdownMenu"')
-        self.assertContains(all_res, 'id="brokerAdminDropdownBtn"')
-        self.assertContains(all_res, 'id="brokerAdminDropdownMenu"')
-        self.assertNotContains(all_res, 'id="changelist-filter"')
         self.assertContains(all_res, self.bob.email)
         self.assertContains(all_res, self.alice.email)
-
-        org_only_res = super_web.get(
-            f"/django-admin/brokers/broker/?organization__id__exact={org_two['id']}"
-        )
-        self.assertEqual(org_only_res.status_code, 200)
-        self.assertContains(org_only_res, "ORG2")
-        self.assertNotContains(org_only_res, f"/superadmin/organizations/{org_one['id']}/")
-        org_only_html = org_only_res.content.decode()
-        admin_menu_html = org_only_html.split('id="brokerAdminDropdownMenu"')[1].split("</div>")[0]
-        self.assertIn(self.bob.email, admin_menu_html)
-        self.assertNotIn(self.alice.email, admin_menu_html)
 
         filtered_res = super_web.get(
             f"/django-admin/brokers/broker/?organization__id__exact={org_two['id']}&org_admin={self.bob.id}"
         )
         self.assertEqual(filtered_res.status_code, 200)
         self.assertContains(filtered_res, "ORG2")
-        self.assertNotContains(filtered_res, f"/superadmin/organizations/{org_one['id']}/")
+        self.assertNotContains(
+            filtered_res,
+            f"/django-admin/organizations/organization/{org_one['id']}/change/",
+        )
+
+
+@override_settings(
+    OTP_USE_DJANGO_CACHE=True,
+    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
+    CELERY_TASK_ALWAYS_EAGER=True,
+)
+class MultiTenantDjangoPortalTests(TestCase):
+    """End-to-end tests for Super Admin UI, dynamic `/o/<slug>/` links, and tenant isolation."""
+
+    def setUp(self):
+        for role_name in (
+            Role.RoleName.ADMIN,
+            Role.RoleName.RESEARCH_ANALYST,
+            Role.RoleName.SUPPORT,
+            Role.RoleName.USER,
+        ):
+            ensure_default_role(role_name)
+
+        self.super_admin = User.objects.create_superuser(
+            email="platform.root@wiseinvestor.in",
+            password="RootPassword!123",
+            first_name="Platform",
+            last_name="Root",
+        )
+
+    def test_superadmin_login_ten_sections_and_logout(self):
+        web = Client()
+        self.assertEqual(web.get("/").url, "/superadmin/login/")
+        self.assertEqual(web.get("/superadmin/").status_code, 302)
+
+        # Invalid password rejected
+        bad = web.post(
+            reverse("superadmin:login"),
+            {"email": "platform.root@wiseinvestor.in", "password": "WrongPassword"},
+        )
+        self.assertEqual(bad.status_code, 200)
+        self.assertContains(bad, "Invalid email or password.")
+
+        # Valid login opens dashboard and all 10 sidebar sections
+        ok = web.post(
+            reverse("superadmin:login"),
+            {"email": "platform.root@wiseinvestor.in", "password": "RootPassword!123"},
+        )
+        self.assertEqual(ok.status_code, 302)
+        self.assertEqual(ok.url, "/superadmin/")
+        self.assertEqual(web.get("/").url, "/superadmin/")
+
+        for route_name in (
+            "superadmin:dashboard",
+            "superadmin:org_list",
+            "superadmin:broker_list",
+            "superadmin:user_list",
+            "superadmin:instrument_list",
+            "superadmin:subscription_list",
+            "superadmin:recommendation_list",
+            "superadmin:research_list",
+            "superadmin:audit_list",
+            "superadmin:settings_list",
+        ):
+            res = web.get(reverse(route_name))
+            self.assertEqual(res.status_code, 200, f"Failed route {route_name}")
+
+        out = web.post(reverse("superadmin:logout"))
+        self.assertEqual(out.status_code, 302)
+        self.assertEqual(web.get("/superadmin/").status_code, 302)
+
+    def test_dynamic_org_link_workflow_and_cross_tenant_isolation(self):
+        from django.core import mail
+        from django.test import override_settings
+
+        # 1. Super Admin logs in and creates ABC Securities (without initial password -> setup invite)
+        super_web = Client()
+        super_web.post(
+            reverse("superadmin:login"),
+            {"email": "platform.root@wiseinvestor.in", "password": "RootPassword!123"},
+        )
+
+        abc_create = super_web.post(
+            reverse("superadmin:org_create"),
+            {
+                "name": "ABC Securities",
+                "slug": "abcsecurities",
+                "code": "ABCSEC",
+                "contact_email": "ops@abcsecurities.in",
+                "is_active": "on",
+                "admin_email": "admin@abcsecurities.in",
+                "admin_first_name": "ABC",
+                "admin_last_name": "Admin",
+            },
+        )
+        self.assertEqual(abc_create.status_code, 302)
+        abc_org = Organization.objects.get(slug="abcsecurities")
+        self.assertTrue(len(mail.outbox) >= 1)
+        self.assertIn("/o/abcsecurities/password-setup/", mail.outbox[-1].body)
+
+        # Organization details displays canonical portal URL AND one-time setup link banner
+        detail_res = super_web.get(reverse("superadmin:org_detail", kwargs={"org_id": abc_org.id}))
+        self.assertContains(detail_res, "/o/abcsecurities/")
+        self.assertContains(detail_res, "/o/abcsecurities/password-setup/")
+        with override_settings(PUBLIC_BASE_URL="https://portal.wiseinvestor.in"):
+            prod_detail = super_web.get(reverse("superadmin:org_detail", kwargs={"org_id": abc_org.id}))
+            self.assertContains(prod_detail, "https://portal.wiseinvestor.in/o/abcsecurities/")
+
+        # Task 4: ABC Admin user appears in Users section with ORG_ADMIN role & ABC Securities org
+        users_res = super_web.get(reverse("superadmin:user_list"))
+        self.assertContains(users_res, "admin@abcsecurities.in")
+        self.assertContains(users_res, "ORG_ADMIN")
+        self.assertContains(users_res, "ABC Securities")
+        self.assertContains(users_res, "Setup Pending")
+
+        # Trying to sign in before setting password shows clear setup-pending message
+        pending_login = Client().post(
+            "/o/abcsecurities/login/",
+            {"email": "admin@abcsecurities.in", "password": "AnyAttemptPassword"},
+        )
+        self.assertEqual(pending_login.status_code, 200)
+        self.assertContains(pending_login, "has not set a password yet")
+
+        super_web.post(
+            reverse("superadmin:org_create"),
+            {
+                "name": "XYZ Brokers",
+                "slug": "xyzbrokers",
+                "code": "XYZBRK",
+                "contact_email": "ops@xyzbrokers.in",
+                "is_active": "on",
+                "admin_email": "admin@xyzbrokers.in",
+                "admin_first_name": "XYZ",
+                "admin_password": "XyzStrongPassword!123",
+            },
+        )
+
+        # Complete password setup via one-time token link for ABC Admin
+        setup_url = [line for line in mail.outbox[-1].body.splitlines() if "/o/abcsecurities/password-setup/" in line][0]
+        setup_path = setup_url.split("://", 1)[1].split("/", 1)[1]
+        abc_setup = Client().post(
+            f"/{setup_path}",
+            {
+                "new_password1": "AbcStrongPassword!123",
+                "new_password2": "AbcStrongPassword!123",
+            },
+        )
+        self.assertEqual(abc_setup.status_code, 302)
+
+        # 2. Fresh logged-out browser opens copied ABC & XYZ URLs -> shows org-branded login
+        abc_browser = Client()
+        abc_landing = abc_browser.get("/o/abcsecurities/")
+        self.assertEqual(abc_landing.status_code, 200)
+        self.assertContains(abc_landing, "ABC Securities")
+
+        # Invalid & inactive org handling
+        self.assertEqual(abc_browser.get("/o/unknown-org/").status_code, 404)
+
+        # XYZ Admin tries logging into ABC's portal -> rejected
+        cross_login = abc_browser.post(
+            "/o/abcsecurities/login/",
+            {"email": "admin@xyzbrokers.in", "password": "XyzStrongPassword!123"},
+        )
+        self.assertEqual(cross_login.status_code, 200)
+        self.assertContains(cross_login, "not an active member of ABC Securities")
+
+        # Task 6: API POST /api/v1/auth/login/ supports optional organization_slug & blocks cross-tenant
+        api_client = APIClient()
+        api_ok = api_client.post(
+            reverse("accounts:login"),
+            {
+                "email": "admin@abcsecurities.in",
+                "password": "AbcStrongPassword!123",
+                "organization_slug": "abcsecurities",
+            },
+            format="json",
+        )
+        self.assertEqual(api_ok.status_code, status.HTTP_200_OK)
+        self.assertIn("access", api_ok.data["data"]["tokens"])
+        api_cross = api_client.post(
+            reverse("accounts:login"),
+            {
+                "email": "admin@xyzbrokers.in",
+                "password": "XyzStrongPassword!123",
+                "organization_slug": "abcsecurities",
+            },
+            format="json",
+        )
+        self.assertEqual(api_cross.status_code, status.HTTP_403_FORBIDDEN)
+
+        # ABC Admin signs in -> redirected to /o/abcsecurities/dashboard/
+        abc_login = abc_browser.post(
+            "/o/abcsecurities/login/",
+            {"email": "admin@abcsecurities.in", "password": "AbcStrongPassword!123"},
+        )
+        self.assertEqual(abc_login.status_code, 302)
+        self.assertEqual(abc_login.url, "/o/abcsecurities/dashboard/")
+
+        # ABC Admin cannot open Super Admin or XYZ Portal
+        self.assertEqual(abc_browser.get("/superadmin/").status_code, 403)
+        self.assertEqual(abc_browser.get("/o/xyzbrokers/dashboard/").status_code, 403)
+
+        # ABC Admin creates an ORG_MEMBER via /o/abcsecurities/members/create/
+        mem_create = abc_browser.post(
+            "/o/abcsecurities/members/create/",
+            {
+                "email": "trader1@abcsecurities.in",
+                "first_name": "Trader",
+                "last_name": "One",
+                "role_name": Role.RoleName.ORG_MEMBER,
+                "is_active": "on",
+                "password": "TraderPassword!123",
+            },
+        )
+        self.assertEqual(mem_create.status_code, 302)
+        abc_trader_mem = OrganizationMembership.objects.get(
+            organization=abc_org, user__email="trader1@abcsecurities.in"
+        )
+        self.assertEqual(abc_trader_mem.role.role_name, Role.RoleName.ORG_MEMBER)
+
+        # New member appears in Super Admin Users section linked to ABC Securities
+        users_after = super_web.get(reverse("superadmin:user_list"))
+        self.assertContains(users_after, "trader1@abcsecurities.in")
+        self.assertContains(users_after, "ORG_MEMBER")
+
+        # XYZ Admin cannot view or edit ABC member ID via URL tampering (IDOR test)
+        xyz_browser = Client()
+        xyz_browser.post(
+            "/o/xyzbrokers/login/",
+            {"email": "admin@xyzbrokers.in", "password": "XyzStrongPassword!123"},
+        )
+        self.assertEqual(
+            xyz_browser.get(f"/o/xyzbrokers/members/{abc_trader_mem.id}/").status_code, 404
+        )
+        self.assertEqual(
+            xyz_browser.post(f"/o/xyzbrokers/members/{abc_trader_mem.id}/edit/").status_code, 404
+        )
+
+        # Regular ABC ORG_MEMBER can view dashboard (200) but not Org Admin members page (403)
+        trader_browser = Client()
+        t_login = trader_browser.post(
+            "/o/abcsecurities/login/",
+            {"email": "trader1@abcsecurities.in", "password": "TraderPassword!123"},
+        )
+        self.assertEqual(t_login.status_code, 302)
+        self.assertEqual(trader_browser.get("/o/abcsecurities/dashboard/").status_code, 200)
+        self.assertEqual(trader_browser.get("/o/abcsecurities/members/").status_code, 403)
+
+        # Deactivating ABC blocks further login & access
+        abc_org.is_active = False
+        abc_org.save(update_fields=["is_active", "updated_at"])
+        self.assertEqual(Client().get("/o/abcsecurities/").status_code, 403)
+        self.assertEqual(abc_browser.get("/o/abcsecurities/dashboard/").status_code, 403)
+
 

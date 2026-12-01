@@ -1,0 +1,87 @@
+:root {
+  --wi-bg: #EEF2F9;
+  --wi-sidebar: #16202E;
+  --wi-sidebar-hover: rgba(255, 255, 255, 0.08);
+  --wi-primary: #2563EB;
+  --wi-primary-soft: rgba(37, 99, 235, 0.14);
+  --wi-glass-border: #8CCBD5E1;
+  --wi-border-subtle: rgba(203, 213, 225, 0.65);
+  --wi-white: #FFFFFF;
+  --wi-glass-surface: rgba(255, 255, 255, 0.72);
+  --wi-glass-surface-strong: rgba(255, 255, 255, 0.88);
+  --wi-text-primary: #0F172A;
+  --wi-text-secondary: #64748B;
+  --wi-success: #16A34A;
+  --wi-warning: #D97706;
+  --wi-danger: #DC2626;
+  --wi-shadow-sm: 0 6px 20px rgba(15, 23, 42, 0.06);
+  --wi-shadow-md: 0 14px 36px rgba(15, 23, 42, 0.09);
+  --wi-radius-md: 12px;
+  --wi-radius-lg: 18px;
+  --wi-transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--wi-bg);
+  color: var(--wi-text-primary);
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.wi-ambient-bg {
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(37, 99, 235, 0.14), transparent 38%),
+    radial-gradient(circle at 88% 14%, rgba(124, 58, 237, 0.10), transparent 34%),
+    radial-gradient(circle at 76% 88%, rgba(22, 163, 74, 0.08), transparent 36%);
+  background-attachment: fixed;
+}
+
+a {
+  color: var(--wi-primary);
+  text-decoration: none;
+  transition: color var(--wi-transition);
+}
+
+a:hover {
+  color: #1D4ED8;
+}
+
+.wi-glass-card {
+  background: var(--wi-glass-surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--wi-border-subtle);
+  border-radius: var(--wi-radius-lg);
+  box-shadow: var(--wi-shadow-sm);
+  padding: 20px;
+  transition: transform var(--wi-transition), box-shadow var(--wi-transition), border-color var(--wi-transition);
+}
+
+.wi-glass-card:hover {
+  border-color: rgba(148, 163, 184, 0.65);
+}
+
+.wi-glass-card--interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--wi-shadow-md);
+}
+
+.wi-text-muted {
+  color: var(--wi-text-secondary);
+}
+
+.wi-font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

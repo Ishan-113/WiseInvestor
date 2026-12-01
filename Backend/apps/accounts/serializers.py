@@ -136,6 +136,9 @@ class ResendOTPSerializer(serializers.Serializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     password = serializers.CharField(write_only=True)
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
+    )
 
 
 class LoginOTPRequestSerializer(serializers.Serializer):

@@ -53,8 +53,8 @@ class UserManager(BaseUserManager):
         from apps.accounts.constants import DEFAULT_ROLE_DESCRIPTIONS
 
         role, _ = Role.objects.get_or_create(
-            role_name=Role.RoleName.ADMIN,
-            defaults={"description": DEFAULT_ROLE_DESCRIPTIONS[Role.RoleName.ADMIN]},
+            role_name=Role.RoleName.SUPER_ADMIN,
+            defaults={"description": DEFAULT_ROLE_DESCRIPTIONS[Role.RoleName.SUPER_ADMIN]},
         )
         UserRole.objects.get_or_create(user=user, role=role)
         return user

@@ -1,0 +1,78 @@
+"""URL routing for `/superadmin/` Super Admin portal."""
+from django.urls import path
+
+from apps.organizations.superadmin_views import (
+    SuperAdminAuditListView,
+    SuperAdminBrokerListView,
+    SuperAdminDashboardView,
+    SuperAdminInstrumentListView,
+    SuperAdminLoginView,
+    SuperAdminLogoutView,
+    SuperAdminOrgCreateView,
+    SuperAdminOrgDetailView,
+    SuperAdminOrgEditView,
+    SuperAdminOrgListView,
+    SuperAdminOrgMembersView,
+    SuperAdminOrgSendSetupView,
+    SuperAdminOrgToggleActiveView,
+    SuperAdminPasswordSetupView,
+    SuperAdminRecommendationListView,
+    SuperAdminResearchListView,
+    SuperAdminSettingsListView,
+    SuperAdminSubscriptionListView,
+    SuperAdminUserCreateView,
+    SuperAdminUserEditView,
+    SuperAdminUserListView,
+    SuperAdminUserToggleActiveView,
+)
+
+app_name = "superadmin"
+
+urlpatterns = [
+    path("login/", SuperAdminLoginView.as_view(), name="login"),
+    path("logout/", SuperAdminLogoutView.as_view(), name="logout"),
+    path(
+        "password-setup/<str:uidb64>/<str:token>/",
+        SuperAdminPasswordSetupView.as_view(),
+        name="password_setup",
+    ),
+    path("", SuperAdminDashboardView.as_view(), name="dashboard"),
+    path("organizations/", SuperAdminOrgListView.as_view(), name="org_list"),
+    path("organizations/create/", SuperAdminOrgCreateView.as_view(), name="org_create"),
+    path("organizations/<int:org_id>/", SuperAdminOrgDetailView.as_view(), name="org_detail"),
+    path("organizations/<int:org_id>/edit/", SuperAdminOrgEditView.as_view(), name="org_edit"),
+    path(
+        "organizations/<int:org_id>/toggle-active/",
+        SuperAdminOrgToggleActiveView.as_view(),
+        name="org_toggle_active",
+    ),
+    path(
+        "organizations/<int:org_id>/members/",
+        SuperAdminOrgMembersView.as_view(),
+        name="org_members",
+    ),
+    path(
+        "organizations/<int:org_id>/members/<int:user_id>/setup-link/",
+        SuperAdminOrgSendSetupView.as_view(),
+        name="org_member_setup_link",
+    ),
+    path("brokers/", SuperAdminBrokerListView.as_view(), name="broker_list"),
+    path("users/", SuperAdminUserListView.as_view(), name="user_list"),
+    path("users/create/", SuperAdminUserCreateView.as_view(), name="user_create"),
+    path("users/<int:user_id>/edit/", SuperAdminUserEditView.as_view(), name="user_edit"),
+    path(
+        "users/<int:user_id>/toggle-active/",
+        SuperAdminUserToggleActiveView.as_view(),
+        name="user_toggle_active",
+    ),
+    path("instruments/", SuperAdminInstrumentListView.as_view(), name="instrument_list"),
+    path("subscriptions/", SuperAdminSubscriptionListView.as_view(), name="subscription_list"),
+    path(
+        "recommendations/",
+        SuperAdminRecommendationListView.as_view(),
+        name="recommendation_list",
+    ),
+    path("research/", SuperAdminResearchListView.as_view(), name="research_list"),
+    path("audit/", SuperAdminAuditListView.as_view(), name="audit_list"),
+    path("settings/", SuperAdminSettingsListView.as_view(), name="settings_list"),
+]

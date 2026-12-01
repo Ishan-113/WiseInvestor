@@ -1,0 +1,132 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}{{ org.name }} — Organization Details{% endblock %}
+
+{% block content %}
+  {% include "components/setup_link_banner.html" %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 class="wi-section-title" style="font-size:20px;">{{ org.name }}</h2>
+          <span class="wi-badge wi-badge--info wi-font-mono">{{ org.code }}</span>
+          {% include "components/status_badge.html" with active=org.is_active %}
+        </div>
+        <p class="wi-text-muted" style="margin:6px 0 0;">
+          ID #{{ org.id }} • Slug: <span class="wi-font-mono">{{ org.slug }}</span>
+          {% if org.contact_email %} • {{ org.contact_email }}{% endif %}
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_edit' org_id=org.id %}">Edit Organization</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_members' org_id=org.id %}">Manage Members</a>
+        <form method="post" action="{% url 'superadmin:org_toggle_active' org_id=org.id %}" style="display:inline;">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{% url 'superadmin:org_detail' org_id=org.id %}">
+          <button type="submit" class="wi-btn wi-btn--sm {% if org.is_active %}wi-btn--danger{% else %}wi-btn--success{% endif %}">
+            {% if org.is_active %}Deactivate{% else %}Activate{% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div style="padding:14px 16px;border-radius:14px;background:rgba(37, 99, 235, 0.06);border:1px solid rgba(37, 99, 235, 0.2);">
+      <div class="wi-label" style="margin-bottom:8px;">Tenant Organization Portal URL</div>
+      <div class="wi-copy-box">
+        <input id="org-portal-url-input" type="text" class="wi-input wi-font-mono" readonly value="{{ portal_url }}" style="max-width:460px;">
+        <button type="button" class="wi-btn wi-btn--primary wi-btn--sm" data-copy-target="org-portal-url-input">Copy Link</button>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ portal_url }}" target="_blank" rel="noopener">Visit Portal</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="wi-kpi-grid">
+    {% include "components/stat_card.html" with label="Active Members" value=org_stats.member_count badge="Users" tone="info" %}
+    {% include "components/stat_card.html" with label="Brokers" value=org_stats.broker_count badge="Provisioned" tone="success" %}
+    {% include "components/stat_card.html" with label="Recommendations" value=org_stats.recommendation_count badge="Signals" tone="warning" %}
+    {% include "components/stat_card.html" with label="Subscription Plans" value=org_stats.plan_count badge="Plans" tone="info" %}
+  </section>
+
+  <section class="wi-charts-grid">
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h3 class="wi-section-title">Members ({{ memberships.count }})</h3>
+        <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'superadmin:org_members' org_id=org.id %}">Manage Members</a>
+      </div>
+      {% if memberships %}
+        <div class="wi-table-scroll">
+          <table class="wi-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Setup</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for m in memberships %}
+                <tr>
+                  <td style="font-weight:600;">{{ m.user.full_name|default:m.user.email }}</td>
+                  <td>{{ m.user.email }}</td>
+                  <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
+                  <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
+                  <td>
+                    <form method="post" action="{% url 'superadmin:org_member_setup_link' org_id=org.id user_id=m.user_id %}" style="display:inline;">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{% url 'superadmin:org_detail' org_id=org.id %}">
+                      <button type="submit" class="wi-btn wi-btn--ghost wi-btn--sm">
+                        {% if m.user.has_usable_password %}Reset Link{% else %}Get Setup Link{% endif %}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="wi-empty">No members assigned yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h3 class="wi-section-title">Organization Brokers & Activity</h3>
+      </div>
+      {% if brokers %}
+        <div class="wi-table-scroll" style="margin-bottom:14px;">
+          <table class="wi-table">
+            <thead>
+              <tr>
+                <th>Broker</th>
+                <th>Code</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for b in brokers %}
+                <tr>
+                  <td>{{ b.broker_name }}</td>
+                  <td class="wi-font-mono">{{ b.broker_code }}</td>
+                  <td>{% include "components/status_badge.html" with active=b.is_active %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if recent_logs %}
+        <ul class="wi-activity-list">
+          {% for log in recent_logs %}
+            <li class="wi-activity-item">
+              <span><strong>{{ log.action }}</strong> ({{ log.entity_type }})</span>
+              <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

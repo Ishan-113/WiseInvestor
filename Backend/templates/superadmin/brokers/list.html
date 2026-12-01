@@ -1,0 +1,62 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Brokers — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Brokers Across Organizations</h2>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search broker code, name, org...">
+      <select class="wi-select" name="org">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Broker</th>
+              <th>Code</th>
+              <th>Organization</th>
+              <th>Orders</th>
+              <th>Quotes</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ b.id }}</td>
+                <td style="font-weight:600;">{{ b.broker_name }}</td>
+                <td class="wi-font-mono">{{ b.broker_code }}</td>
+                <td>
+                  {% if b.organization %}
+                    <a href="{% url 'superadmin:org_detail' org_id=b.organization_id %}">{{ b.organization.name }}</a>
+                  {% else %}
+                    <span class="wi-text-muted">Platform Global</span>
+                  {% endif %}
+                </td>
+                <td>{% include "components/status_badge.html" with active=b.supports_orders active_label="Yes" inactive_label="No" %}</td>
+                <td>{% include "components/status_badge.html" with active=b.supports_quotes active_label="Yes" inactive_label="No" %}</td>
+                <td>{% include "components/status_badge.html" with active=b.is_active %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No brokers found.</div>
+    {% endif %}
+  </section>
+{% endblock %}

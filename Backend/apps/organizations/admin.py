@@ -138,7 +138,7 @@ class OrganizationAdmin(admin.ModelAdmin):
     @admin.display(description="Open Pages")
     def quick_links(self, obj):
         return format_html(
-            '<a class="wi-badge wi-badge-blue text-decoration-none me-1" href="/superadmin/organizations/{}/">Org UI</a>'
+            '<a class="wi-badge wi-badge-blue text-decoration-none me-1" href="/django-admin/organizations/organization/{}/change/">Edit Org</a>'
             '<a class="wi-badge wi-badge-purple text-decoration-none" href="/django-admin/brokers/broker/?organization__id__exact={}">Brokers</a>',
             obj.id,
             obj.id,
@@ -195,7 +195,7 @@ class OrganizationAdmin(admin.ModelAdmin):
             add_or_update_member(
                 organization=obj,
                 user=admin_user,
-                role_name=Role.RoleName.ADMIN,
+                role_name=Role.RoleName.ORG_ADMIN,
                 invited_by=request.user,
                 is_active=True,
                 is_default=not OrganizationMembership.objects.filter(
@@ -211,6 +211,7 @@ class OrganizationAdmin(admin.ModelAdmin):
         for inst in instances:
             if isinstance(inst, OrganizationMembership):
                 if inst.role and inst.role.role_name in (
+                    Role.RoleName.ORG_ADMIN,
                     ROLE_ADMIN,
                     ROLE_RESEARCH_ANALYST,
                     ROLE_SUPPORT,
@@ -249,6 +250,7 @@ class OrganizationMembershipAdmin(TenantAdminMixin, admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if obj.role and obj.role.role_name in (
+            Role.RoleName.ORG_ADMIN,
             ROLE_ADMIN,
             ROLE_RESEARCH_ANALYST,
             ROLE_SUPPORT,

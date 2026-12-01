@@ -1,0 +1,63 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Instruments — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Exchanges & Tradable Instruments</h2>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        {% for ex in exchanges %}
+          <span class="wi-badge wi-badge--info">{{ ex.exchange_code }}</span>
+        {% endfor %}
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search symbol or underlying...">
+      <select class="wi-select" name="org">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Symbol</th>
+              <th>Underlying</th>
+              <th>Exchange</th>
+              <th>Type</th>
+              <th>Segment</th>
+              <th>Organization</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inst in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ inst.id }}</td>
+                <td style="font-weight:700;">{{ inst.trading_symbol }}</td>
+                <td>{{ inst.underlying_symbol }}</td>
+                <td class="wi-font-mono">{{ inst.exchange.exchange_code }}</td>
+                <td>{{ inst.instrument_type }}</td>
+                <td>{{ inst.segment }}</td>
+                <td>{% if inst.organization %}{{ inst.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>
+                <td>{% include "components/status_badge.html" with active=inst.is_active %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No instruments found.</div>
+    {% endif %}
+  </section>
+{% endblock %}

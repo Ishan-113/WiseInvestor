@@ -1,0 +1,116 @@
+{% extends "base/admin_base.html" %}
+{% load static %}
+
+{% block title %}Super Admin Dashboard — WiseInvestor{% endblock %}
+
+{% block content %}
+  <section class="wi-kpi-grid">
+    {% include "components/stat_card.html" with label="Total Organizations" value=stats.total_orgs badge=stats.active_orgs|stringformat:"s active" tone="success" meta=stats.inactive_orgs|stringformat:"s inactive" %}
+    {% include "components/stat_card.html" with label="Platform Users & Members" value=stats.active_memberships badge=stats.total_users|stringformat:"s users" tone="info" meta=stats.total_memberships|stringformat:"s memberships" %}
+    {% include "components/stat_card.html" with label="Active Subscriptions" value=stats.active_subscriptions badge=stats.total_plans|stringformat:"s plans" tone="warning" meta=stats.total_subscriptions|stringformat:"s total records" %}
+    {% include "components/stat_card.html" with label="Live Recommendations & Brokers" value=stats.published_recommendations badge=stats.total_brokers|stringformat:"s brokers" tone="info" meta=stats.total_recommendations|stringformat:"s recommendations total" %}
+  </section>
+
+  <section class="wi-charts-grid">
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h2 class="wi-section-title">Organization & Membership Growth</h2>
+        <span class="wi-badge wi-badge--info">Database Analytics</span>
+      </div>
+      <div class="wi-chart-wrap">
+        <canvas data-chart-id="wi-growth-chart-data"></canvas>
+      </div>
+      {{ org_growth_chart|json_script:"wi-growth-chart-data" }}
+    </div>
+
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h2 class="wi-section-title">Platform Distribution</h2>
+        <span class="wi-badge wi-badge--success">Live Counts</span>
+      </div>
+      <div class="wi-chart-wrap">
+        <canvas data-chart-id="wi-status-chart-data"></canvas>
+      </div>
+      {{ status_chart|json_script:"wi-status-chart-data" }}
+    </div>
+  </section>
+
+  <section class="wi-charts-grid">
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h2 class="wi-section-title">Recent Organizations</h2>
+        <div style="display:flex;gap:8px;">
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_list' %}">View All</a>
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'superadmin:org_create' %}">+ Create Organization</a>
+        </div>
+      </div>
+
+      {% if recent_orgs %}
+        <div class="wi-table-scroll">
+          <table class="wi-table">
+            <thead>
+              <tr>
+                <th>Organization</th>
+                <th>Slug</th>
+                <th>Members</th>
+                <th>Status</th>
+                <th>Portal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for org in recent_orgs %}
+                <tr>
+                  <td>
+                    <a href="{% url 'superadmin:org_detail' org_id=org.id %}" style="font-weight:600;">{{ org.name }}</a>
+                    <div class="wi-text-muted wi-font-mono" style="font-size:11.5px;">{{ org.code }}</div>
+                  </td>
+                  <td class="wi-font-mono">{{ org.slug }}</td>
+                  <td>{{ org.member_count }}</td>
+                  <td>{% include "components/status_badge.html" with active=org.is_active %}</td>
+                  <td>
+                    <div class="wi-table-actions">
+                      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-text="{{ org.portal_url }}">Copy Link</button>
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ org.portal_url }}" target="_blank" rel="noopener">Visit</a>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="wi-empty">No organizations created yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h2 class="wi-section-title">Recent Activity</h2>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:audit_list' %}">All Logs</a>
+      </div>
+      {% if recent_logs %}
+        <ul class="wi-activity-list">
+          {% for log in recent_logs %}
+            <li class="wi-activity-item">
+              <div>
+                <div style="font-weight:600;font-size:13px;">{{ log.action }}</div>
+                <div class="wi-text-muted" style="font-size:12px;">
+                  {{ log.entity_type }} #{{ log.entity_id }}
+                  {% if log.organization %} • {{ log.organization.name }}{% endif %}
+                </div>
+              </div>
+              <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="wi-empty">No recent audit events recorded.</div>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="{% static 'js/charts.js' %}" defer></script>
+{% endblock %}

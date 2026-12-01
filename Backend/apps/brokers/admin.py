@@ -8,7 +8,7 @@ from apps.organizations.admin_mixins import (
     get_admin_staff_org_ids,
 )
 from apps.organizations.models import OrganizationMembership
-from common.permissions import ROLE_ADMIN, is_platform_super_admin
+from common.permissions import ORG_ADMIN_ROLES, is_platform_super_admin
 
 
 class OrganizationAdminUserFilter(admin.SimpleListFilter):
@@ -21,7 +21,7 @@ class OrganizationAdminUserFilter(admin.SimpleListFilter):
         qs = OrganizationMembership.objects.filter(
             is_active=True,
             organization__is_active=True,
-            role__role_name=ROLE_ADMIN,
+            role__role_name__in=ORG_ADMIN_ROLES,
         ).select_related("user", "organization")
 
         if not is_platform_super_admin(request.user):
@@ -47,7 +47,7 @@ class OrganizationAdminUserFilter(admin.SimpleListFilter):
         if self.value():
             return queryset.filter(
                 organization__memberships__user_id=self.value(),
-                organization__memberships__role__role_name=ROLE_ADMIN,
+                organization__memberships__role__role_name__in=ORG_ADMIN_ROLES,
                 organization__memberships__is_active=True,
             ).distinct()
         return queryset
@@ -55,7 +55,6 @@ class OrganizationAdminUserFilter(admin.SimpleListFilter):
 
 @admin.register(Broker)
 class BrokerAdmin(TenantAdminMixin, admin.ModelAdmin):
-    change_list_template = "admin/brokers/broker/change_list.html"
     list_display = [
         "id",
         "organization",
@@ -85,7 +84,7 @@ class BrokerAdmin(TenantAdminMixin, admin.ModelAdmin):
             OrganizationMembership.objects.filter(
                 organization=obj.organization,
                 is_active=True,
-                role__role_name=ROLE_ADMIN,
+                role__role_name__in=ORG_ADMIN_ROLES,
             )
             .select_related("user")
             .order_by("user__email")
@@ -103,7 +102,7 @@ class BrokerAdmin(TenantAdminMixin, admin.ModelAdmin):
         if obj.organization_id is None:
             return "—"
         return format_html(
-            '<a class="wi-badge wi-badge-blue text-decoration-none" href="/superadmin/organizations/{}/">Open Org →</a>',
+            '<a class="wi-badge wi-badge-blue text-decoration-none" href="/django-admin/organizations/organization/{}/change/">Open Org →</a>',
             obj.organization_id,
         )
 

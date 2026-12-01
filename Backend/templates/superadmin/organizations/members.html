@@ -1,0 +1,108 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}{{ org.name }} Members — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  {% include "components/setup_link_banner.html" %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ org.name }} — Add or Assign Member</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Portal: <span class="wi-font-mono">{{ portal_url }}</span></p>
+      </div>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_detail' org_id=org.id %}">Back to {{ org.name }}</a>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <form method="post" data-loading>
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.email.id_for_label }}">Email</label>
+          {{ form.email }}
+          {% if form.email.errors %}<span class="wi-field-error">{{ form.email.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.role_name.id_for_label }}">Role</label>
+          {{ form.role_name }}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.first_name.id_for_label }}">First Name</label>
+          {{ form.first_name }}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.last_name.id_for_label }}">Last Name</label>
+          {{ form.last_name }}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.password.id_for_label }}">Password (Optional — leave blank to send invite link)</label>
+          {{ form.password }}
+          {% if form.password.errors %}<span class="wi-field-error">{{ form.password.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group" style="justify-content:flex-end;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+            {{ form.is_active }} Active Membership
+          </label>
+        </div>
+      </div>
+      <div style="margin-top:16px;">
+        <button type="submit" class="wi-btn wi-btn--primary">Save Member</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h3 class="wi-section-title">Current Members</h3>
+      <form method="get" class="wi-filter-bar" style="margin:0;">
+        <input class="wi-input" type="search" name="q" value="{{ search_query|default:'' }}" placeholder="Search email or name...">
+        <button type="submit" class="wi-btn wi-btn--ghost wi-btn--sm">Search</button>
+      </form>
+    </div>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Joined</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in page_obj.object_list %}
+              <tr>
+                <td style="font-weight:600;">{{ m.user.full_name|default:m.user.email }}</td>
+                <td>{{ m.user.email }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
+                <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
+                <td>{{ m.created_at|date:"M d, Y" }}</td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:user_edit' user_id=m.user_id %}">Edit User</a>
+                    <form method="post" action="{% url 'superadmin:org_member_setup_link' org_id=org.id user_id=m.user_id %}" style="display:inline;">
+                      {% csrf_token %}
+                      <button type="submit" class="wi-btn wi-btn--ghost wi-btn--sm">
+                        {% if m.user.has_usable_password %}Reset Link{% else %}Get Setup Link{% endif %}
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No members found in {{ org.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

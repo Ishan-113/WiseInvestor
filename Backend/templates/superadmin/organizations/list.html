@@ -1,0 +1,93 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Organizations — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Organizations Directory</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Manage tenant workspaces, admins, status, and dynamic portal URLs.</p>
+      </div>
+      <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:org_create' %}">+ Create Organization</a>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search name, slug, code, email...">
+      <select class="wi-select" name="status">
+        <option value="">All Statuses</option>
+        <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Inactive</option>
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+      {% if search_query or status_filter %}
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_list' %}">Reset</a>
+      {% endif %}
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Organization</th>
+              <th>Slug</th>
+              <th>Org Admin</th>
+              <th>Members</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Portal URL</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for org in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ org.id }}</td>
+                <td>
+                  <a href="{% url 'superadmin:org_detail' org_id=org.id %}" style="font-weight:700;">{{ org.name }}</a>
+                  <div class="wi-text-muted wi-font-mono" style="font-size:11.5px;">{{ org.code }}</div>
+                </td>
+                <td class="wi-font-mono">{{ org.slug }}</td>
+                <td>
+                  {% if org.admin_emails %}
+                    {{ org.admin_emails|join:", " }}
+                  {% else %}
+                    <span class="wi-text-muted">Not assigned</span>
+                  {% endif %}
+                </td>
+                <td>{{ org.member_count }}</td>
+                <td>{% include "components/status_badge.html" with active=org.is_active %}</td>
+                <td>{{ org.created_at|date:"M d, Y" }}</td>
+                <td>
+                  <div class="wi-copy-box">
+                    <span class="wi-font-mono" style="font-size:11.5px;">/o/{{ org.slug }}/</span>
+                    <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-text="{{ org.portal_url }}">Copy URL</button>
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ org.portal_url }}" target="_blank" rel="noopener">Visit</a>
+                  </div>
+                </td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_detail' org_id=org.id %}">View</a>
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_edit' org_id=org.id %}">Edit</a>
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_members' org_id=org.id %}">Members</a>
+                    <form method="post" action="{% url 'superadmin:org_toggle_active' org_id=org.id %}" style="display:inline;">
+                      {% csrf_token %}
+                      <button type="submit" class="wi-btn wi-btn--sm {% if org.is_active %}wi-btn--danger{% else %}wi-btn--success{% endif %}">
+                        {% if org.is_active %}Deactivate{% else %}Activate{% endif %}
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No organizations match your filters.</div>
+    {% endif %}
+  </section>
+{% endblock %}

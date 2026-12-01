@@ -1,0 +1,72 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}{% if mode == 'edit' %}Edit User{% else %}Create User{% endif %} — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card" style="max-width:760px;">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">{% if mode == 'edit' %}Edit {{ target_user.email }}{% else %}Create User & Assign Organization{% endif %}</h2>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:user_list' %}">Back to Users</a>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <form method="post" data-loading>
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        {% if form.email %}
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.email.id_for_label }}">Email</label>
+            {{ form.email }}
+            {% if form.email.errors %}<span class="wi-field-error">{{ form.email.errors|striptags }}</span>{% endif %}
+          </div>
+        {% endif %}
+        {% if form.organization %}
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.organization.id_for_label }}">Organization</label>
+            {{ form.organization }}
+          </div>
+        {% endif %}
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.first_name.id_for_label }}">First Name</label>
+          {{ form.first_name }}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.last_name.id_for_label }}">Last Name</label>
+          {{ form.last_name }}
+        </div>
+        {% if form.role_name %}
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.role_name.id_for_label }}">Role</label>
+            {{ form.role_name }}
+          </div>
+        {% endif %}
+        {% if form.password %}
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.password.id_for_label }}">Password (Optional — blank sends invite)</label>
+            {{ form.password }}
+            {% if form.password.errors %}<span class="wi-field-error">{{ form.password.errors|striptags }}</span>{% endif %}
+          </div>
+        {% endif %}
+        <div class="wi-form-group">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+            {{ form.is_active }} Account Active
+          </label>
+        </div>
+        {% if form.is_verified %}
+          <div class="wi-form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+              {{ form.is_verified }} Email Verified
+            </label>
+          </div>
+        {% endif %}
+      </div>
+      <div style="margin-top:18px;display:flex;gap:10px;">
+        <button type="submit" class="wi-btn wi-btn--primary">Save User</button>
+        <a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:user_list' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

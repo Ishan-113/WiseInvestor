@@ -1,0 +1,106 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Users — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Global Users &amp; Members</h2>
+      <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:user_create' %}">+ Create User</a>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search email or name...">
+      <select class="wi-select" name="org">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <select class="wi-select" name="role">
+        <option value="">All Roles</option>
+        {% for role_val, role_label in role_choices %}
+          <option value="{{ role_val }}" {% if role_filter == role_val %}selected{% endif %}>{{ role_label }}</option>
+        {% endfor %}
+      </select>
+      <select class="wi-select" name="status">
+        <option value="">All Statuses</option>
+        <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Inactive</option>
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Roles</th>
+              <th>Associated Organization(s)</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ u.id }}</td>
+                <td style="font-weight:600;">{{ u.full_name|default:u.email }}</td>
+                <td>{{ u.email }}</td>
+                <td>
+                  {% if u.is_super_admin_user %}
+                    <span class="wi-badge wi-badge--warning">SUPER_ADMIN</span>
+                  {% endif %}
+                  {% for ur in u.user_roles.all %}
+                    <span class="wi-badge wi-badge--neutral">{{ ur.role.role_name }}</span>
+                  {% endfor %}
+                  {% for m in u.organization_memberships.all %}
+                    <span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span>
+                  {% endfor %}
+                </td>
+                <td>
+                  {% for m in u.organization_memberships.all %}
+                    <div>
+                      <a href="{% url 'superadmin:org_detail' org_id=m.organization_id %}" style="font-weight:600;">{{ m.organization.name }}</a>
+                      <span class="wi-text-muted wi-font-mono" style="font-size:11.5px;">({{ m.organization.code }})</span>
+                    </div>
+                  {% empty %}
+                    <span class="wi-text-muted">{% if u.is_super_admin_user %}Platform Global{% else %}Unassigned{% endif %}</span>
+                  {% endfor %}
+                </td>
+                <td>
+                  <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                    {% include "components/status_badge.html" with active=u.is_active %}
+                    {% if not u.has_password_set %}
+                      <span class="wi-badge wi-badge--warning">Setup Pending</span>
+                    {% endif %}
+                  </div>
+                </td>
+                <td>{{ u.created_at|date:"M d, Y H:i" }}</td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:user_edit' user_id=u.id %}">Edit</a>
+                    <form method="post" action="{% url 'superadmin:user_toggle_active' user_id=u.id %}" style="display:inline;">
+                      {% csrf_token %}
+                      <button type="submit" class="wi-btn wi-btn--sm {% if u.is_active %}wi-btn--danger{% else %}wi-btn--success{% endif %}">
+                        {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No users match your filters.</div>
+    {% endif %}
+  </section>
+{% endblock %}

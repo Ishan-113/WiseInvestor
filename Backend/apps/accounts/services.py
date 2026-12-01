@@ -275,9 +275,12 @@ def resend_otp(*, email: str, purpose: str) -> int:
     return expiry_seconds
 
 
-def login_with_password(*, email: str, password: str) -> tuple[User, dict[str, str]]:
+def login_with_password(
+    *, email: str, password: str, organization_slug: str | None = None
+) -> tuple[User, dict[str, str]]:
     """
     Authenticate user with email & password, rejecting unverified or disabled accounts.
+    When `organization_slug` is provided, also enforces active organization membership.
     """
     normalized_email = _normalize_email(email)
     user = User.objects.filter(email__iexact=normalized_email).first()
@@ -312,6 +315,28 @@ def login_with_password(*, email: str, password: str) -> tuple[User, dict[str, s
             message="Your account has been disabled. Please contact support.",
             code="ACCOUNT_DISABLED",
         )
+
+    if organization_slug and organization_slug.strip():
+        from apps.organizations.models import Organization, OrganizationMembership
+
+        org = Organization.objects.filter(slug=organization_slug.strip()).first()
+        if org is None:
+            raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
+        if not org.is_active:
+            raise PermissionDeniedError(
+                message="This organization is currently inactive.",
+                code="ORGANIZATION_INACTIVE",
+            )
+        has_membership = OrganizationMembership.objects.filter(
+            organization=org,
+            user=user,
+            is_active=True,
+        ).exists()
+        if not has_membership:
+            raise PermissionDeniedError(
+                message="You do not belong to the requested organization.",
+                code="ORGANIZATION_ACCESS_DENIED",
+            )
 
     tokens = issue_tokens_for_user(user)
     logger.info("User logged in via password: %s", mask_email(user.email))

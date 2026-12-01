@@ -28,8 +28,9 @@ def _get_or_create_org_user(
     first_name: str = "",
     last_name: str = "",
     is_staff: bool = False,
+    allow_invite_without_password: bool = False,
 ) -> tuple[User, bool]:
-    """Fetch an existing user by email or create a verified user when password is provided."""
+    """Fetch an existing user by email or create a verified user when password/invite is allowed."""
     cleaned_email = User.objects.normalize_email(email)
     existing = User.objects.filter(email__iexact=cleaned_email).first()
     if existing is not None:
@@ -38,20 +39,21 @@ def _get_or_create_org_user(
             existing.save(update_fields=["is_staff", "updated_at"])
         return existing, False
 
-    if not password:
+    if not password and not allow_invite_without_password:
         raise NotFoundError("Initial admin user not found.", code="USER_NOT_FOUND")
 
-    try:
-        validate_password(password)
-    except DjangoValidationError as exc:
-        raise ValidationError(
-            message="; ".join(exc.messages),
-            code="WEAK_PASSWORD",
-        )
+    if password:
+        try:
+            validate_password(password)
+        except DjangoValidationError as exc:
+            raise ValidationError(
+                message="; ".join(exc.messages),
+                code="WEAK_PASSWORD",
+            )
 
     user = User.objects.create_user(
         email=cleaned_email,
-        password=password,
+        password=password or None,
         first_name=(first_name or cleaned_email.split("@")[0]).strip(),
         last_name=(last_name or "").strip(),
         is_verified=True,
@@ -97,6 +99,8 @@ def create_organization(
     admin_password: str = "",
     admin_first_name: str = "",
     admin_last_name: str = "",
+    is_active: bool = True,
+    allow_invite_without_password: bool = False,
 ) -> Organization:
     cleaned_code = code.strip().upper()
     if not cleaned_code:
@@ -109,27 +113,29 @@ def create_organization(
 
     final_slug = _generate_unique_slug(name, slug)
 
-    initial_admin: User | None = None
-    if admin_user_id is not None:
-        initial_admin = User.objects.filter(id=admin_user_id).first()
-        if initial_admin is None:
-            raise NotFoundError("Initial admin user not found.", code="USER_NOT_FOUND")
-    elif admin_email and admin_email.strip():
-        initial_admin, _ = _get_or_create_org_user(
-            email=admin_email.strip(),
-            password=admin_password,
-            first_name=admin_first_name or f"{name.strip()} Admin",
-            last_name=admin_last_name,
-            is_staff=True,
-        )
-
     with transaction.atomic():
+        initial_admin: User | None = None
+        if admin_user_id is not None:
+            initial_admin = User.objects.filter(id=admin_user_id).first()
+            if initial_admin is None:
+                raise NotFoundError("Initial admin user not found.", code="USER_NOT_FOUND")
+        elif admin_email and admin_email.strip():
+            initial_admin, _ = _get_or_create_org_user(
+                email=admin_email.strip(),
+                password=admin_password,
+                first_name=admin_first_name or f"{name.strip()} Admin",
+                last_name=admin_last_name,
+                is_staff=True,
+                allow_invite_without_password=allow_invite_without_password,
+            )
+
         org = Organization.objects.create(
             name=name.strip(),
             slug=final_slug,
             code=cleaned_code,
             contact_email=(contact_email or (initial_admin.email if initial_admin else "")).strip().lower(),
             description=(description or "").strip(),
+            is_active=is_active,
             is_platform_org=is_platform_org,
             settings=settings or {},
             created_by=created_by,
@@ -138,7 +144,7 @@ def create_organization(
             add_or_update_member(
                 organization=org,
                 user=initial_admin,
-                role_name=Role.RoleName.ADMIN,
+                role_name=Role.RoleName.ORG_ADMIN,
                 invited_by=created_by,
                 is_active=True,
                 is_default=not OrganizationMembership.objects.filter(
@@ -160,7 +166,12 @@ def add_or_update_member(
     is_default: bool | None = None,
 ) -> tuple[OrganizationMembership, bool]:
     role = ensure_default_role(role_name)
-    if role_name in (Role.RoleName.ADMIN, Role.RoleName.RESEARCH_ANALYST, Role.RoleName.SUPPORT):
+    if role_name in (
+        Role.RoleName.ORG_ADMIN,
+        Role.RoleName.ADMIN,
+        Role.RoleName.RESEARCH_ANALYST,
+        Role.RoleName.SUPPORT,
+    ):
         if not user.is_staff:
             user.is_staff = True
             user.save(update_fields=["is_staff", "updated_at"])
@@ -208,12 +219,12 @@ def remove_member(
     if (
         not allow_last_admin
         and membership.is_active
-        and membership.role.role_name == Role.RoleName.ADMIN
+        and membership.role.role_name in (Role.RoleName.ORG_ADMIN, Role.RoleName.ADMIN)
     ):
         other_admins = (
             OrganizationMembership.objects.filter(
                 organization=organization,
-                role__role_name=Role.RoleName.ADMIN,
+                role__role_name__in=[Role.RoleName.ORG_ADMIN, Role.RoleName.ADMIN],
                 is_active=True,
             )
             .exclude(id=membership.id)

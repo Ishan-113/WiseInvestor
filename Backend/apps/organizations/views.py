@@ -19,7 +19,10 @@ from apps.organizations.serializers import (
 from common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import (
+    ORG_ADMIN_ROLES,
+    ORG_STAFF_ROLES,
     ROLE_ADMIN,
+    ROLE_ORG_ADMIN,
     ROLE_RESEARCH_ANALYST,
     ROLE_SUPPORT,
     IsVerifiedUser,
@@ -60,7 +63,13 @@ def _get_org_and_authorize(
         .filter(organization=org, user=user, is_active=True)
         .first()
     )
-    if membership is None or membership.role.role_name not in allowed_roles:
+    if membership is None or (
+        membership.role.role_name not in allowed_roles
+        and not (
+            membership.role.role_name in ORG_ADMIN_ROLES
+            and any(r in ORG_ADMIN_ROLES for r in allowed_roles)
+        )
+    ):
         raise PermissionDeniedError(
             "You do not have permission to manage this organization.",
             code="ORGANIZATION_ACCESS_DENIED",
@@ -91,7 +100,7 @@ class AdminOrganizationListCreateView(APIView):
                     user=request.user,
                     is_active=True,
                     organization__is_active=True,
-                    role__role_name__in=[ROLE_ADMIN, ROLE_RESEARCH_ANALYST, ROLE_SUPPORT],
+                    role__role_name__in=ORG_STAFF_ROLES,
                 ).values_list("organization_id", flat=True)
             )
             if not org_ids:
@@ -280,7 +289,7 @@ class AdminOrganizationMemberListCreateView(APIView):
                 password=data.get("password", ""),
                 first_name=data.get("first_name", ""),
                 last_name=data.get("last_name", ""),
-                is_staff=data["role_name"] in (ROLE_ADMIN, ROLE_RESEARCH_ANALYST, ROLE_SUPPORT),
+                is_staff=data["role_name"] in ORG_STAFF_ROLES,
             )
 
         membership, created = services.add_or_update_member(

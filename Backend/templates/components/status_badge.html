@@ -1,0 +1,5 @@
+{% if active %}
+  <span class="wi-badge wi-badge--success">{{ active_label|default:"Active" }}</span>
+{% else %}
+  <span class="wi-badge wi-badge--danger">{{ inactive_label|default:"Inactive" }}</span>
+{% endif %}

@@ -1,0 +1,27 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title|default:"Access Denied" }} — WiseInvestor</title>
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
+  <link rel="stylesheet" href="{% static 'css/authentication.css' %}">
+</head>
+<body class="wi-ambient-bg">
+  <main class="wi-auth-page">
+    <section class="wi-auth-card">
+      <div class="wi-auth-header">
+        <span class="wi-badge wi-badge--danger">403 • Forbidden</span>
+        <h1 class="wi-auth-title">{{ title|default:"Access Denied" }}</h1>
+        <p class="wi-auth-subtitle">{{ detail|default:"You do not have permission to access this resource." }}</p>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:login' %}">Super Admin Login</a>
+        <a class="wi-btn wi-btn--ghost" href="/">Home</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

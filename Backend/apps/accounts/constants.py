@@ -9,6 +9,9 @@ class OTPPurpose(models.TextChoices):
 
 
 DEFAULT_ROLE_DESCRIPTIONS = {
+    "SUPER_ADMIN": "Platform-wide Super Administrator with global access across all organizations.",
+    "ORG_ADMIN": "Organization Administrator managing users, brokers, and settings within their assigned organization.",
+    "ORG_MEMBER": "Organization member with access to permitted resources inside their organization.",
     "ADMIN": "Full platform administration, user management, and system configuration.",
     "RESEARCH_ANALYST": "Create, edit, publish, and close trading recommendations and research.",
     "SUPPORT": "Read-only monitoring of user accounts, executions, and support issues.",

@@ -1,0 +1,50 @@
+<header class="wi-topbar">
+  <div class="wi-topbar__left">
+    <button id="wi-mobile-menu" type="button" class="wi-icon-btn" title="Menu" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+    <h1 class="wi-topbar__heading">{{ page_title|default:"Dashboard" }}</h1>
+    {% if portal_mode == "organization" and organization %}
+      <span class="wi-badge wi-badge--info">{{ organization.slug }}</span>
+    {% endif %}
+  </div>
+
+  <div class="wi-topbar__right">
+    {% if topbar_search_url %}
+      <form method="get" action="{{ topbar_search_url }}" class="wi-topbar__search" style="display:flex;gap:6px;">
+        <input class="wi-input" style="padding:7px 12px;width:210px;" type="search" name="q" value="{{ search_query|default:'' }}" placeholder="Search...">
+      </form>
+    {% endif %}
+
+    {% if portal_mode == "superadmin" %}
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:audit_list' %}" title="Recent Audit Activity">
+        Activity{% if recent_activity_count %} ({{ recent_activity_count }}){% endif %}
+      </a>
+    {% endif %}
+
+    <div class="wi-dropdown" data-dropdown>
+      <button type="button" class="wi-dropdown__trigger" data-dropdown-trigger>
+        <span class="wi-dropdown__avatar">{{ request.user.first_name|default:request.user.email|slice:":1"|upper }}</span>
+        <span>{{ request.user.full_name|default:request.user.email }}</span>
+      </button>
+      <div class="wi-dropdown__menu">
+        <div class="wi-dropdown__meta">
+          <div style="font-weight:700;font-size:13px;">{{ request.user.full_name|default:request.user.email }}</div>
+          <div class="wi-text-muted" style="font-size:11.5px;">{{ request.user.email }}</div>
+        </div>
+        {% if portal_mode == "superadmin" %}
+          <a class="wi-dropdown__item" href="/django-admin/">Django Admin</a>
+          <form method="post" action="{% url 'superadmin:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-dropdown__item" style="color:var(--wi-danger);font-weight:600;">Sign Out</button>
+          </form>
+        {% elif organization %}
+          <form method="post" action="{% url 'org_portal:logout' organization_slug=organization.slug %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-dropdown__item" style="color:var(--wi-danger);font-weight:600;">Sign Out</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</header>

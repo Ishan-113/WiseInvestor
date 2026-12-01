@@ -1,0 +1,56 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Audit Logs — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Admin Audit Trail</h2>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search action, entity, actor...">
+      <select class="wi-select" name="org">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Action</th>
+              <th>Entity</th>
+              <th>Organization</th>
+              <th>Actor</th>
+              <th>IP</th>
+              <th>Timestamp</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ log.id }}</td>
+                <td style="font-weight:600;">{{ log.action }}</td>
+                <td>{{ log.entity_type }} #{{ log.entity_id }}</td>
+                <td>{% if log.organization %}{{ log.organization.name }}{% else %}<span class="wi-text-muted">Platform</span>{% endif %}</td>
+                <td>{% if log.actor %}{{ log.actor.email }}{% else %}System{% endif %}</td>
+                <td class="wi-font-mono">{{ log.ip_address|default:"—" }}</td>
+                <td>{{ log.created_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No audit logs recorded.</div>
+    {% endif %}
+  </section>
+{% endblock %}

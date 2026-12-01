@@ -1,0 +1,111 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Settings — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Save System Setting</h2>
+    </div>
+    <form method="post" data-loading>
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.organization.id_for_label }}">Scope</label>
+          {{ form.organization }}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.setting_key.id_for_label }}">Setting Key</label>
+          {{ form.setting_key }}
+          {% if form.setting_key.errors %}<span class="wi-field-error">{{ form.setting_key.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.setting_value.id_for_label }}">Setting Value</label>
+          {{ form.setting_value }}
+        </div>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="submit" class="wi-btn wi-btn--primary">Save Setting</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Configured Settings</h2>
+      <form method="get" class="wi-filter-bar" style="margin:0;">
+        <select class="wi-select" name="org">
+          <option value="">All Scopes</option>
+          {% for org in organizations %}
+            <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="wi-btn wi-btn--ghost wi-btn--sm">Filter</button>
+      </form>
+    </div>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Scope</th>
+              <th>Key</th>
+              <th>Value</th>
+              <th>Updated By</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in page_obj.object_list %}
+              <tr>
+                <td>{% if s.organization %}{{ s.organization.name }}{% else %}<span class="wi-badge wi-badge--info">Global</span>{% endif %}</td>
+                <td class="wi-font-mono" style="font-weight:600;">{{ s.setting_key }}</td>
+                <td class="wi-font-mono" style="font-size:12px;">{{ s.setting_value }}</td>
+                <td>{% if s.updated_by %}{{ s.updated_by.email }}{% else %}—{% endif %}</td>
+                <td>{{ s.updated_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No settings configured.</div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Risk Disclosures</h2>
+    </div>
+    {% if disclosures %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Title</th>
+              <th>Scope</th>
+              <th>Effective From</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in disclosures %}
+              <tr>
+                <td class="wi-font-mono">{{ d.version }}</td>
+                <td style="font-weight:600;">{{ d.title }}</td>
+                <td>{% if d.organization %}{{ d.organization.name }}{% else %}Global{% endif %}</td>
+                <td>{{ d.effective_from|date:"M d, Y" }}</td>
+                <td>{% include "components/status_badge.html" with active=d.is_active %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No risk disclosures configured.</div>
+    {% endif %}
+  </section>
+{% endblock %}

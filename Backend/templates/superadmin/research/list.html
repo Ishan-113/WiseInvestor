@@ -1,0 +1,56 @@
+{% extends "base/admin_base.html" %}
+
+{% block title %}Research — WiseInvestor Super Admin{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Research Articles</h2>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search title or summary...">
+      <select class="wi-select" name="org">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.id }}" {% if org_filter == org.id|stringformat:"s" %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Author</th>
+              <th>Organization</th>
+              <th>Visibility</th>
+              <th>Status</th>
+              <th>Published</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for art in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ art.id }}</td>
+                <td style="font-weight:600;">{{ art.title }}</td>
+                <td>{{ art.author.email }}</td>
+                <td>{% if art.organization %}{{ art.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>
+                <td>{{ art.visibility }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ art.status }}</span></td>
+                <td>{% if art.published_at %}{{ art.published_at|date:"M d, Y" }}{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No research articles found.</div>
+    {% endif %}
+  </section>
+{% endblock %}
