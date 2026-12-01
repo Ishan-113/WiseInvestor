@@ -690,11 +690,49 @@ class MultiTenantDjangoPortalTests(TestCase):
         )
         self.assertEqual(abc_setup.status_code, 302)
 
-        # 2. Fresh logged-out browser opens copied ABC & XYZ URLs -> shows org-branded login
+        # 2. Fresh logged-out browser opens copied ABC & XYZ URLs -> shows org-branded login + forgot-password link
         abc_browser = Client()
         abc_landing = abc_browser.get("/o/abcsecurities/")
         self.assertEqual(abc_landing.status_code, 200)
         self.assertContains(abc_landing, "ABC Securities")
+        self.assertContains(abc_landing, "/o/abcsecurities/forgot-password/")
+        self.assertEqual(abc_browser.get("/o/abcsecurities/login/").status_code, 200)
+        self.assertEqual(abc_browser.get("/o/abcsecurities/forgot-password/").status_code, 200)
+
+        # Organization-scoped forgot-password: XYZ admin on ABC forgot-password sends ZERO mail
+        outbox_before = len(mail.outbox)
+        abc_browser.post(
+            "/o/abcsecurities/forgot-password/",
+            {"email": "admin@xyzbrokers.in"},
+        )
+        self.assertEqual(len(mail.outbox), outbox_before)
+
+        # ABC admin on ABC forgot-password receives scoped setup/reset URL; cross-org token URL fails (400)
+        abc_browser.post(
+            "/o/abcsecurities/forgot-password/",
+            {"email": "admin@abcsecurities.in"},
+        )
+        self.assertEqual(len(mail.outbox), outbox_before + 1)
+        forgot_url = [line for line in mail.outbox[-1].body.splitlines() if "/o/abcsecurities/password-setup/" in line][0]
+        forgot_path = forgot_url.split("://", 1)[1].split("/", 1)[1]
+        xyz_tamper_path = forgot_path.replace("o/abcsecurities/", "o/xyzbrokers/")
+        self.assertEqual(Client().get(f"/{xyz_tamper_path}").status_code, 200)
+        self.assertContains(Client().get(f"/{xyz_tamper_path}"), "invalid or has expired")
+        self.assertEqual(Client().post(f"/{xyz_tamper_path}", {"new_password1": "AbcNewPass!123", "new_password2": "AbcNewPass!123"}).status_code, 400)
+
+        # Consuming ABC's reset URL updates password and invalidates reuse
+        abc_reset = Client().post(
+            f"/{forgot_path}",
+            {"new_password1": "AbcStrongPassword!123", "new_password2": "AbcStrongPassword!123"},
+        )
+        self.assertEqual(abc_reset.status_code, 302)
+        self.assertEqual(
+            Client().post(
+                f"/{forgot_path}",
+                {"new_password1": "OtherPass!123", "new_password2": "OtherPass!123"},
+            ).status_code,
+            400,
+        )
 
         # Invalid & inactive org handling
         self.assertEqual(abc_browser.get("/o/unknown-org/").status_code, 404)
