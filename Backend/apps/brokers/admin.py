@@ -55,7 +55,6 @@ class OrganizationAdminUserFilter(admin.SimpleListFilter):
 
 @admin.register(Broker)
 class BrokerAdmin(TenantAdminMixin, admin.ModelAdmin):
-    change_list_template = "admin/brokers/broker/change_list.html"
     list_display = [
         "id",
         "organization",

@@ -2,7 +2,7 @@
 from decimal import Decimal
 
 from django.contrib.admin.sites import AdminSite
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -413,22 +413,22 @@ class MultiOrganizationAdminTests(TestCase):
         self.assertEqual(super_qs.count(), 2)
 
     def test_superadmin_ui_creates_org_with_dedicated_admin_and_isolates_portals(self):
-        from django.test import Client
-
+        # SuperAdmin logs into Flutter Web Glassmorphism UI -> /superadmin/ serves compiled bundle
         web = Client()
-        # SuperAdmin logs into /portal/login/ -> redirected to /superadmin/
-        login_res = web.post(
-            reverse("org_ui:portal-login"),
-            {"email": self.super_admin.email, "password": "StrongPassword!123"},
-        )
-        self.assertEqual(login_res.status_code, 302)
-        self.assertEqual(login_res.url, reverse("org_ui:superadmin-dashboard"))
-
-        # SuperAdmin creates Gamma Org + brand-new dedicated admin account inline
-        create_res = web.post(
+        for ui_route in (
             reverse("org_ui:superadmin-dashboard"),
+            reverse("org_ui:org-portal-home"),
+            reverse("org_ui:portal-login"),
+        ):
+            res = web.get(ui_route)
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, "flutter_bootstrap.js")
+
+        # SuperAdmin creates Gamma Org + brand-new dedicated admin account via API
+        self.client.force_authenticate(user=self.super_admin)
+        gamma_res = self.client.post(
+            reverse("admin_api:admin-organizations-list"),
             {
-                "action": "create_org",
                 "name": "Gamma Wealth",
                 "code": "GAMMA",
                 "contact_email": "contact@gamma.in",
@@ -437,12 +437,10 @@ class MultiOrganizationAdminTests(TestCase):
                 "admin_email": "gamma.admin@gamma.in",
                 "admin_password": "GammaStrongPass!123",
             },
+            format="json",
         )
+        self.assertEqual(gamma_res.status_code, status.HTTP_201_CREATED)
         gamma = Organization.objects.get(code="GAMMA")
-        self.assertEqual(create_res.status_code, 302)
-        self.assertEqual(
-            create_res.url, reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
-        )
 
         # Dedicated admin account was created, verified, staff, and assigned ADMIN in Gamma
         gamma_admin = User.objects.get(email="gamma.admin@gamma.in")
@@ -460,7 +458,6 @@ class MultiOrganizationAdminTests(TestCase):
         )
 
         # Create a second org (Delta) via API with inline admin creation
-        self.client.force_authenticate(user=self.super_admin)
         delta_res = self.client.post(
             reverse("admin_api:admin-organizations-list"),
             {
@@ -474,38 +471,35 @@ class MultiOrganizationAdminTests(TestCase):
         self.assertEqual(delta_res.status_code, status.HTTP_201_CREATED)
         delta_id = delta_res.data["data"]["id"]
 
-        # Log in as Gamma's dedicated Org Admin in browser UI
-        org_web = Client()
-        org_login = org_web.post(
-            reverse("org_ui:portal-login"),
+        # Gamma Admin logs in via JWT endpoint used by Flutter UI
+        anon_client = APIClient()
+        jwt_res = anon_client.post(
+            reverse("accounts:login"),
             {"email": "gamma.admin@gamma.in", "password": "GammaStrongPass!123"},
+            format="json",
         )
-        self.assertEqual(org_login.status_code, 302)
-        self.assertEqual(org_login.url, reverse("org_ui:org-portal-home"))
+        self.assertEqual(jwt_res.status_code, status.HTTP_200_OK)
+        self.assertIn("access", jwt_res.data["data"]["tokens"])
 
-        # /org-admin/ redirects Gamma Admin straight to Gamma's detail UI
-        portal_home = org_web.get(reverse("org_ui:org-portal-home"))
-        self.assertEqual(portal_home.status_code, 302)
-        self.assertEqual(
-            portal_home.url, reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
+        # Gamma Admin accesses Gamma via API but CANNOT access SuperAdmin org creation or Delta
+        self.client.force_authenticate(user=gamma_admin)
+        gamma_api = self.client.get(
+            reverse("admin_api:admin-organizations-detail", kwargs={"org_id": gamma.id})
         )
+        self.assertEqual(gamma_api.status_code, status.HTTP_200_OK)
+        self.assertEqual(gamma_api.data["data"]["name"], "Gamma Wealth")
 
-        # Gamma Admin sees Gamma's detail UI
-        gamma_page = org_web.get(
-            reverse("org_ui:org-detail-ui", kwargs={"org_id": gamma.id})
+        delta_api_try = self.client.get(
+            reverse("admin_api:admin-organizations-detail", kwargs={"org_id": delta_id})
         )
-        self.assertEqual(gamma_page.status_code, 200)
-        self.assertContains(gamma_page, "Gamma Wealth")
+        self.assertEqual(delta_api_try.status_code, status.HTTP_403_FORBIDDEN)
 
-        # Gamma Admin CANNOT access SuperAdmin console (redirected) or Delta's detail UI (403)
-        super_try = org_web.get(reverse("org_ui:superadmin-dashboard"))
-        self.assertEqual(super_try.status_code, 302)
-        self.assertEqual(super_try.url, reverse("org_ui:org-portal-home"))
-
-        delta_try = org_web.get(
-            reverse("org_ui:org-detail-ui", kwargs={"org_id": delta_id})
+        create_org_try = self.client.post(
+            reverse("admin_api:admin-organizations-list"),
+            {"name": "Forbidden Org", "code": "FORB"},
+            format="json",
         )
-        self.assertEqual(delta_try.status_code, 403)
+        self.assertEqual(create_org_try.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_django_admin_broker_shows_org_admin_and_scopes_permissions(self):
         from apps.brokers.admin import BrokerAdmin
@@ -537,31 +531,13 @@ class MultiOrganizationAdminTests(TestCase):
         sample_broker = bob_qs.first()
         self.assertIn(self.bob.email, broker_admin.organization_admins(sample_broker))
 
-        # Test side-by-side Organization & Admin dropdown menus + no right filter sidebar
-        from django.test import Client
-
+        # Stock Django Admin changelist + OrganizationAdminUserFilter still filter cleanly
         super_web = Client()
         super_web.force_login(self.super_admin)
         all_res = super_web.get("/django-admin/brokers/broker/")
         self.assertEqual(all_res.status_code, 200)
-        self.assertContains(all_res, 'id="brokerOrgDropdownBtn"')
-        self.assertContains(all_res, 'id="brokerOrgDropdownMenu"')
-        self.assertContains(all_res, 'id="brokerAdminDropdownBtn"')
-        self.assertContains(all_res, 'id="brokerAdminDropdownMenu"')
-        self.assertNotContains(all_res, 'id="changelist-filter"')
         self.assertContains(all_res, self.bob.email)
         self.assertContains(all_res, self.alice.email)
-
-        org_only_res = super_web.get(
-            f"/django-admin/brokers/broker/?organization__id__exact={org_two['id']}"
-        )
-        self.assertEqual(org_only_res.status_code, 200)
-        self.assertContains(org_only_res, "ORG2")
-        self.assertNotContains(org_only_res, f"/superadmin/organizations/{org_one['id']}/")
-        org_only_html = org_only_res.content.decode()
-        admin_menu_html = org_only_html.split('id="brokerAdminDropdownMenu"')[1].split("</div>")[0]
-        self.assertIn(self.bob.email, admin_menu_html)
-        self.assertNotIn(self.alice.email, admin_menu_html)
 
         filtered_res = super_web.get(
             f"/django-admin/brokers/broker/?organization__id__exact={org_two['id']}&org_admin={self.bob.id}"
