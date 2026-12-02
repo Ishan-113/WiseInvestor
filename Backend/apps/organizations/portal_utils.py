@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -15,6 +16,258 @@ from django.utils.http import urlsafe_base64_encode
 
 from apps.organizations.models import Organization, OrganizationMembership
 from common.permissions import ORG_ADMIN_ROLES, is_platform_super_admin
+
+# Single source of truth for Organisation Portal sidebar & module permissions.
+# Each entry maps a sidebar item to existing Django `auth_permission` codenames.
+ORG_PORTAL_MENU: tuple[dict, ...] = (
+    {
+        "nav_key": "org_dashboard",
+        "label": "Dashboard",
+        "url_name": "org_portal:dashboard",
+        "permissions": ("organizations.view_organization",),
+        "icon": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    },
+    {
+        "nav_key": "org_profile",
+        "label": "Organisation Profile",
+        "url_name": "org_portal:profile",
+        "permissions": ("organizations.change_organization",),
+        "icon": '<path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/>',
+    },
+    {
+        "nav_key": "org_members",
+        "label": "Admin Management",
+        "url_name": "org_portal:member_list",
+        "fallback_create_url_name": "org_portal:member_create",
+        "permissions": (
+            "organizations.view_organizationmembership",
+            "organizations.add_organizationmembership",
+            "organizations.change_organizationmembership",
+        ),
+        "icon": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    },
+    {
+        "nav_key": "org_users",
+        "label": "Users",
+        "url_name": "org_portal:user_list",
+        "permissions": ("accounts.view_user",),
+        "icon": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    },
+    {
+        "nav_key": "org_brokers",
+        "label": "Brokers",
+        "url_name": "org_portal:broker_list",
+        "permissions": ("brokers.view_broker",),
+        "icon": '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><polygon points="12 2 20 7 4 7"/>',
+    },
+    {
+        "nav_key": "org_instruments",
+        "label": "Instruments",
+        "url_name": "org_portal:instrument_list",
+        "permissions": ("instruments.view_instrument",),
+        "icon": '<path d="M9 5v4"/><rect x="7" y="9" width="4" height="6" rx="1"/><path d="M9 15v4"/><path d="M17 3v2"/><rect x="15" y="5" width="4" height="9" rx="1"/><path d="M17 14v5"/>',
+    },
+    {
+        "nav_key": "org_subscriptions",
+        "label": "Subscriptions",
+        "url_name": "org_portal:subscription_list",
+        "permissions": (
+            "subscriptions.view_subscriptionplan",
+            "subscriptions.view_usersubscription",
+        ),
+        "icon": '<path d="M6 3h12l4 6-10 13L2 9z"/>',
+    },
+    {
+        "nav_key": "org_recommendations",
+        "label": "Recommendations",
+        "url_name": "org_portal:recommendation_list",
+        "permissions": ("recommendations.view_recommendation",),
+        "icon": '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+    },
+    {
+        "nav_key": "org_research",
+        "label": "Research",
+        "url_name": "org_portal:research_list",
+        "permissions": ("research.view_researcharticle",),
+        "icon": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    },
+    {
+        "nav_key": "org_audit",
+        "label": "Audit Logs",
+        "url_name": "org_portal:audit_list",
+        "permissions": ("audit.view_adminauditlog",),
+        "icon": '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    },
+    {
+        "nav_key": "org_settings",
+        "label": "Settings",
+        "url_name": "org_portal:settings_list",
+        "permissions": (
+            "configuration.view_systemsetting",
+            "configuration.change_systemsetting",
+            "configuration.add_systemsetting",
+        ),
+        "icon": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    },
+)
+
+ORG_PORTAL_PERMISSION_FILTER = (
+    Q(content_type__app_label="organizations", codename__in=[
+        "view_organization",
+        "change_organization",
+        "view_organizationmembership",
+        "add_organizationmembership",
+        "change_organizationmembership",
+    ])
+    | Q(content_type__app_label="accounts", codename__in=["view_user"])
+    | Q(content_type__app_label="brokers", codename__in=["view_broker", "change_broker"])
+    | Q(content_type__app_label="instruments", codename__in=["view_instrument"])
+    | Q(content_type__app_label="subscriptions", codename__in=["view_subscriptionplan", "view_usersubscription"])
+    | Q(content_type__app_label="recommendations", codename__in=["view_recommendation"])
+    | Q(content_type__app_label="research", codename__in=["view_researcharticle"])
+    | Q(content_type__app_label="audit", codename__in=["view_adminauditlog"])
+    | Q(content_type__app_label="configuration", codename__in=[
+        "view_systemsetting",
+        "add_systemsetting",
+        "change_systemsetting",
+    ])
+)
+
+
+def user_has_any_perm(user, perms: tuple[str, ...] | list[str]) -> bool:
+    """Return True if `user` is a Platform Super Admin or holds at least one DB permission in `perms`."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if is_platform_super_admin(user):
+        return True
+    if not perms:
+        return True
+    return any(user.has_perm(p) for p in perms)
+
+
+def build_org_nav_items(user, organization: Organization) -> list[dict]:
+    """Build the dynamic sidebar navigation list from `user`'s actual database permissions."""
+    items: list[dict] = []
+    for entry in ORG_PORTAL_MENU:
+        if not user_has_any_perm(user, entry["permissions"]):
+            continue
+        url_name = entry["url_name"]
+        if (
+            entry["nav_key"] == "org_members"
+            and "fallback_create_url_name" in entry
+            and not user_has_any_perm(user, ("organizations.view_organizationmembership",))
+            and user_has_any_perm(user, ("organizations.add_organizationmembership",))
+        ):
+            url_name = entry["fallback_create_url_name"]
+        items.append(
+            {
+                "nav_key": entry["nav_key"],
+                "label": entry["label"],
+                "url": reverse(url_name, kwargs={"organization_slug": organization.slug}),
+                "icon": entry["icon"],
+            }
+        )
+    return items
+
+
+def get_first_permitted_org_url(user, organization: Organization) -> str:
+    """Return the first permitted module URL for `user` after login, or dashboard as fallback."""
+    items = build_org_nav_items(user, organization)
+    if items:
+        return items[0]["url"]
+    return reverse("org_portal:dashboard", kwargs={"organization_slug": organization.slug})
+
+
+ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ORG_ADMIN": (
+        ("organizations", "view_organization"),
+        ("organizations", "change_organization"),
+        ("organizations", "view_organizationmembership"),
+        ("organizations", "add_organizationmembership"),
+        ("organizations", "change_organizationmembership"),
+        ("accounts", "view_user"),
+        ("brokers", "view_broker"),
+        ("brokers", "change_broker"),
+        ("instruments", "view_instrument"),
+        ("subscriptions", "view_subscriptionplan"),
+        ("subscriptions", "view_usersubscription"),
+        ("recommendations", "view_recommendation"),
+        ("research", "view_researcharticle"),
+        ("audit", "view_adminauditlog"),
+        ("configuration", "view_systemsetting"),
+        ("configuration", "add_systemsetting"),
+        ("configuration", "change_systemsetting"),
+    ),
+    "ADMIN": (
+        ("organizations", "view_organization"),
+        ("organizations", "change_organization"),
+        ("organizations", "view_organizationmembership"),
+        ("organizations", "add_organizationmembership"),
+        ("organizations", "change_organizationmembership"),
+        ("accounts", "view_user"),
+        ("brokers", "view_broker"),
+        ("brokers", "change_broker"),
+        ("instruments", "view_instrument"),
+        ("subscriptions", "view_subscriptionplan"),
+        ("subscriptions", "view_usersubscription"),
+        ("recommendations", "view_recommendation"),
+        ("research", "view_researcharticle"),
+        ("audit", "view_adminauditlog"),
+        ("configuration", "view_systemsetting"),
+        ("configuration", "add_systemsetting"),
+        ("configuration", "change_systemsetting"),
+    ),
+    "RESEARCH_ANALYST": (
+        ("organizations", "view_organization"),
+        ("instruments", "view_instrument"),
+        ("recommendations", "view_recommendation"),
+        ("research", "view_researcharticle"),
+    ),
+    "SUPPORT": (
+        ("organizations", "view_organization"),
+        ("accounts", "view_user"),
+        ("subscriptions", "view_subscriptionplan"),
+        ("subscriptions", "view_usersubscription"),
+        ("audit", "view_adminauditlog"),
+    ),
+    "ORG_MEMBER": (("organizations", "view_organization"),),
+    "USER": (("organizations", "view_organization"),),
+}
+
+
+def ensure_role_group(role_name: str):
+    """
+    Return the Django `Group` for `role_name`, seeding default `auth_permission`s
+    when the group is first created (preserving any subsequent DB edits in Django Admin).
+    """
+    from django.contrib.auth.models import Group, Permission
+
+    group, created = Group.objects.get_or_create(name=role_name)
+    if created or not group.permissions.exists():
+        pairs = ROLE_GROUP_DEFAULT_PERMISSIONS.get(role_name, ())
+        if pairs:
+            q = Q()
+            for app_label, codename in pairs:
+                q |= Q(content_type__app_label=app_label, codename=codename)
+            group.permissions.set(Permission.objects.filter(q))
+    return group
+
+
+def csrf_failure_view(request, reason=""):
+    """
+    If a stale CSRF token is submitted on a login form (e.g. after logging in/out
+    in another browser tab), redirect back to the login page with a fresh token
+    instead of showing a raw 403 CSRF error page.
+    """
+    from django.views.csrf import csrf_failure as default_csrf_failure
+
+    if request.method == "POST" and request.path.endswith("/login/"):
+        messages.warning(
+            request,
+            "Your security token was refreshed (for example, in another tab). Please sign in again.",
+        )
+        return redirect(request.path)
+    return default_csrf_failure(request, reason=reason)
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +404,7 @@ class OrganizationPortalMixin:
 
     require_auth: bool = True
     require_org_admin: bool = False
+    required_permissions: tuple[str, ...] = ()
 
     def dispatch(self, request, *args, **kwargs):
         slug = kwargs.get("organization_slug", "")
@@ -193,7 +447,7 @@ class OrganizationPortalMixin:
             .filter(organization=org, user=request.user, is_active=True)
             .first()
         )
-        if membership is None:
+        if membership is None and not is_platform_super_admin(request.user):
             return render(
                 request,
                 "authentication/organization_access_denied.html",
@@ -208,7 +462,10 @@ class OrganizationPortalMixin:
             )
 
         self.membership = membership
-        self.is_org_admin = membership.role.role_name in ORG_ADMIN_ROLES
+        self.is_org_admin = (
+            is_platform_super_admin(request.user)
+            or (membership is not None and membership.role.role_name in ORG_ADMIN_ROLES)
+        )
 
         if self.require_org_admin and not self.is_org_admin:
             return HttpResponseForbidden(
@@ -222,15 +479,45 @@ class OrganizationPortalMixin:
                 ).content
             )
 
+        if self.required_permissions and not user_has_any_perm(
+            request.user, self.required_permissions
+        ):
+            return HttpResponseForbidden(
+                render(
+                    request,
+                    "authentication/organization_access_denied.html",
+                    {
+                        "organization": org,
+                        "detail": "You do not have permission to access this module.",
+                    },
+                ).content
+            )
+
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs) if hasattr(super(), "get_context_data") else {}
+        user = getattr(self.request, "user", None)
         ctx.update(
             {
                 "organization": self.organization,
                 "membership": self.membership,
                 "is_org_admin": self.is_org_admin,
+                "org_nav_items": build_org_nav_items(user, self.organization),
+                "can_add_member": user_has_any_perm(
+                    user, ("organizations.add_organizationmembership",)
+                ),
+                "can_view_member": user_has_any_perm(
+                    user, ("organizations.view_organizationmembership",)
+                ),
+                "can_change_member": user_has_any_perm(
+                    user, ("organizations.change_organizationmembership",)
+                ),
+                "can_toggle_broker": user_has_any_perm(user, ("brokers.change_broker",)),
+                "can_save_setting": user_has_any_perm(
+                    user,
+                    ("configuration.change_systemsetting", "configuration.add_systemsetting"),
+                ),
                 "organization_portal_url": build_organization_portal_url(
                     self.request, self.organization
                 ),

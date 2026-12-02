@@ -1,0 +1,59 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Recommendations — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Recommendations</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Advisory trade recommendations published within {{ organization.name }}.</p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search title, code, symbol...">
+      <select class="wi-select" name="status">
+        <option value="">All Statuses</option>
+        {% for val, label in status_choices %}
+          <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Title</th>
+              <th>Symbol</th>
+              <th>Category</th>
+              <th>Risk</th>
+              <th>Status</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rec in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">{{ rec.recommendation_code }}</td>
+                <td style="font-weight:600;">{{ rec.title }}</td>
+                <td class="wi-font-mono">{{ rec.underlying_symbol }}</td>
+                <td>{{ rec.category }}</td>
+                <td>{{ rec.risk_level }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ rec.status }}</span></td>
+                <td>{{ rec.created_at|date:"M d, Y" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No recommendations found for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

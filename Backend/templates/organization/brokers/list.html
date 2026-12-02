@@ -1,0 +1,62 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Brokers — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Brokers</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Broker integrations configured for {{ organization.name }}.</p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search broker code or name...">
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Broker</th>
+              <th>Code</th>
+              <th>Orders</th>
+              <th>Quotes</th>
+              <th>Status</th>
+              {% if can_toggle_broker %}<th>Actions</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ b.id }}</td>
+                <td style="font-weight:600;">{{ b.broker_name }}</td>
+                <td class="wi-font-mono">{{ b.broker_code }}</td>
+                <td>{% include "components/status_badge.html" with active=b.supports_orders active_label="Yes" inactive_label="No" %}</td>
+                <td>{% include "components/status_badge.html" with active=b.supports_quotes active_label="Yes" inactive_label="No" %}</td>
+                <td>{% include "components/status_badge.html" with active=b.is_active %}</td>
+                {% if can_toggle_broker %}
+                  <td>
+                    <form method="post" action="{% url 'org_portal:broker_toggle_active' organization_slug=organization.slug broker_id=b.id %}" style="display:inline;">
+                      {% csrf_token %}
+                      <button type="submit" class="wi-btn wi-btn--sm {% if b.is_active %}wi-btn--danger{% else %}wi-btn--success{% endif %}">
+                        {% if b.is_active %}Deactivate{% else %}Activate{% endif %}
+                      </button>
+                    </form>
+                  </td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No brokers configured for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

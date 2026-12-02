@@ -1,0 +1,100 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Settings — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  {% if can_save_setting %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Save Organisation Setting</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Settings saved here apply strictly to {{ organization.name }}.</p>
+      </div>
+    </div>
+    <form method="post" data-loading>
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.setting_key.id_for_label }}">{{ form.setting_key.label }}</label>
+          {{ form.setting_key }}
+          {% if form.setting_key.errors %}<span class="wi-field-error">{{ form.setting_key.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.setting_value.id_for_label }}">{{ form.setting_value.label }}</label>
+          {{ form.setting_value }}
+          {% if form.setting_value.errors %}<span class="wi-field-error">{{ form.setting_value.errors|striptags }}</span>{% endif %}
+        </div>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="submit" class="wi-btn wi-btn--primary">Save Setting</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Configured Settings</h2>
+    </div>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Value</th>
+              <th>Updated By</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for s in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono" style="font-weight:600;">{{ s.setting_key }}</td>
+                <td class="wi-font-mono" style="font-size:12px;">{{ s.setting_value }}</td>
+                <td>{% if s.updated_by %}{{ s.updated_by.email }}{% else %}—{% endif %}</td>
+                <td>{{ s.updated_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No settings configured for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">Risk Disclosures</h2>
+    </div>
+    {% if disclosures %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Title</th>
+              <th>Effective From</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in disclosures %}
+              <tr>
+                <td class="wi-font-mono">{{ d.version }}</td>
+                <td style="font-weight:600;">{{ d.title }}</td>
+                <td>{{ d.effective_from|date:"M d, Y" }}</td>
+                <td>{% include "components/status_badge.html" with active=d.is_active %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No risk disclosures configured for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

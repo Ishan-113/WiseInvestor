@@ -22,6 +22,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     full_name = serializers.CharField(read_only=True)
     roles = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
     is_platform_admin = serializers.SerializerMethodField()
     organizations = serializers.SerializerMethodField()
 
@@ -39,6 +40,7 @@ class UserSerializer(serializers.ModelSerializer):
             "is_platform_admin",
             "auth_provider",
             "roles",
+            "permissions",
             "organizations",
             "created_at",
             "updated_at",
@@ -47,6 +49,9 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_roles(self, obj: User) -> list[str]:
         return obj.get_role_names()
+
+    def get_permissions(self, obj: User) -> list[str]:
+        return sorted(obj.get_all_permissions())
 
     def get_is_platform_admin(self, obj: User) -> bool:
         from common.permissions import is_platform_super_admin

@@ -49,6 +49,21 @@
             {{ form.is_active }} Active Membership
           </label>
         </div>
+        {% if form.permissions %}
+          <div class="wi-form-group wi-form-group--full">
+            <input type="hidden" name="_permissions_submitted" value="1">
+            <label class="wi-label">Module Permissions (Database-driven)</label>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;padding:10px;border:1px solid rgba(148,163,184,0.25);border-radius:10px;">
+              {% for checkbox in form.permissions %}
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                  {{ checkbox.tag }} {{ checkbox.choice_label }}
+                </label>
+              {% empty %}
+                <span class="wi-text-muted" style="font-size:13px;">No assignable permissions available.</span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
       </div>
 
       <div style="margin-top:18px;display:flex;gap:10px;">

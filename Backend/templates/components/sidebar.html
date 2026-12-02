@@ -14,16 +14,12 @@
 
   <nav class="wi-sidebar__nav">
     {% if portal_mode == "organization" and organization %}
-      <a class="wi-nav-link {% if active_nav == 'org_dashboard' %}is-active{% endif %}" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        <span class="wi-nav-label">Dashboard</span>
-      </a>
-      {% if is_org_admin %}
-        <a class="wi-nav-link {% if active_nav == 'org_members' %}is-active{% endif %}" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span class="wi-nav-label">Members</span>
+      {% for item in org_nav_items %}
+        <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{{ item.icon|safe }}</svg>
+          <span class="wi-nav-label">{{ item.label }}</span>
         </a>
-      {% endif %}
+      {% endfor %}
     {% else %}
       <a class="wi-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="{% url 'superadmin:dashboard' %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>

@@ -199,6 +199,15 @@ def add_or_update_member(
                 id=membership.id
             ).update(is_default=False)
 
+        from django.contrib.auth.models import Group
+        from apps.organizations.portal_utils import ROLE_GROUP_DEFAULT_PERMISSIONS, ensure_role_group
+
+        role_groups = Group.objects.filter(name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys())
+        if role_groups.exists():
+            user.groups.remove(*role_groups)
+        if is_active and role.role_name in ROLE_GROUP_DEFAULT_PERMISSIONS:
+            user.groups.add(ensure_role_group(role.role_name))
+
     return membership, created
 
 

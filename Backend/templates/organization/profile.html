@@ -1,0 +1,57 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Organisation Profile — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 class="wi-section-title">{{ organization.name }} Profile</h2>
+          <span class="wi-badge wi-badge--info wi-font-mono">{{ organization.code }}</span>
+          {% include "components/status_badge.html" with active=organization.is_active %}
+        </div>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Portal Slug: <span class="wi-font-mono">{{ organization.slug }}</span> • URL: <span class="wi-font-mono">{{ organization_portal_url }}</span>
+        </p>
+      </div>
+    </div>
+
+    <form method="post" data-loading>
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="wi-alert wi-alert--error">{{ form.non_field_errors|striptags }}</div>
+      {% endif %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+          {{ form.name }}
+          {% if form.name.errors %}<span class="wi-field-error">{{ form.name.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.contact_email.id_for_label }}">{{ form.contact_email.label }}</label>
+          {{ form.contact_email }}
+          {% if form.contact_email.errors %}<span class="wi-field-error">{{ form.contact_email.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.logo_url.id_for_label }}">{{ form.logo_url.label }}</label>
+          {{ form.logo_url }}
+          {% if form.logo_url.errors %}<span class="wi-field-error">{{ form.logo_url.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.welcome_message.id_for_label }}">{{ form.welcome_message.label }}</label>
+          {{ form.welcome_message }}
+          {% if form.welcome_message.errors %}<span class="wi-field-error">{{ form.welcome_message.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+          {{ form.description }}
+          {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
+        </div>
+      </div>
+      <div style="margin-top:16px;">
+        <button type="submit" class="wi-btn wi-btn--primary">Save Organisation Profile</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

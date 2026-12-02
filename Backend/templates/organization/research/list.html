@@ -1,0 +1,51 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Research — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Research Articles</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Research publications belonging to {{ organization.name }}.</p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search title or summary...">
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title</th>
+              <th>Author</th>
+              <th>Visibility</th>
+              <th>Status</th>
+              <th>Published</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for art in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ art.id }}</td>
+                <td style="font-weight:600;">{{ art.title }}</td>
+                <td>{{ art.author.email }}</td>
+                <td>{{ art.visibility }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ art.status }}</span></td>
+                <td>{% if art.published_at %}{{ art.published_at|date:"M d, Y" }}{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No research articles found for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

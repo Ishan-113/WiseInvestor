@@ -228,6 +228,14 @@ class OrganizationAdmin(admin.ModelAdmin):
                 if not inst.invited_by_id:
                     inst.invited_by = request.user
             inst.save()
+            if isinstance(inst, OrganizationMembership) and inst.is_active and inst.role:
+                from apps.organizations.portal_utils import (
+                    ROLE_GROUP_DEFAULT_PERMISSIONS,
+                    ensure_role_group,
+                )
+
+                if inst.role.role_name in ROLE_GROUP_DEFAULT_PERMISSIONS:
+                    inst.user.groups.add(ensure_role_group(inst.role.role_name))
         formset.save_m2m()
         for deleted in formset.deleted_objects:
             deleted.delete()

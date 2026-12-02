@@ -1,0 +1,81 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Subscriptions — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Subscription Plans</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Tenant-scoped subscription plans and active subscribers.</p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search plan or subscriber email...">
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if plans %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>Code</th>
+              <th>Billing</th>
+              <th>Price</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for plan in plans %}
+              <tr>
+                <td style="font-weight:600;">{{ plan.plan_name }}</td>
+                <td class="wi-font-mono">{{ plan.plan_code }}</td>
+                <td>{{ plan.billing_cycle }}</td>
+                <td>{{ plan.currency }} {{ plan.price }}</td>
+                <td>{% include "components/status_badge.html" with active=plan.is_active %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No subscription plans configured for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title">User Subscriptions</h2>
+    </div>
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Plan</th>
+              <th>Status</th>
+              <th>Period</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sub in page_obj.object_list %}
+              <tr>
+                <td>{{ sub.user.email }}</td>
+                <td style="font-weight:600;">{{ sub.subscription_plan.plan_name }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ sub.status }}</span></td>
+                <td>{{ sub.start_date|date:"M d, Y" }} → {{ sub.end_date|date:"M d, Y" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No user subscriptions found for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

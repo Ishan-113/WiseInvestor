@@ -1,6 +1,7 @@
 """Django Template Views for Organization-scoped tenant portals (`/o/<slug>/`)."""
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.tokens import default_token_generator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,27 +14,40 @@ from apps.accounts.models import Role, User
 from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
+from apps.configuration.models import RiskDisclosure, SystemSetting
+from apps.instruments.models import Exchange, Instrument
 from apps.organizations import services as org_services
 from apps.organizations.forms import (
     MemberCreateForm,
     MemberUpdateForm,
+    OrgProfileUpdateForm,
+    OrgSystemSettingForm,
     PasswordSetupForm,
     PortalEmailLoginForm,
     PortalPasswordResetRequestForm,
 )
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.portal_utils import (
+    ORG_PORTAL_PERMISSION_FILTER,
+    ROLE_GROUP_DEFAULT_PERMISSIONS,
     OrganizationPortalMixin,
     dispatch_invite_email,
+    get_first_permitted_org_url,
     paginate_queryset,
     pop_setup_link,
     stash_setup_link,
+    user_has_any_perm,
 )
 from apps.recommendations.models import Recommendation
 from apps.research.models import ResearchArticle
-from apps.subscriptions.models import SubscriptionPlan
+from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from common.exceptions import WiseInvestorError
-from common.permissions import ORG_ADMIN_ROLES, ORG_MEMBER_ROLES, ORG_STAFF_ROLES
+from common.permissions import (
+    ORG_ADMIN_ROLES,
+    ORG_MEMBER_ROLES,
+    ORG_STAFF_ROLES,
+    is_platform_super_admin,
+)
 from common.utilities import get_client_ip
 
 
@@ -64,8 +78,8 @@ class OrganizationPortalLandingView(OrganizationPortalMixin, View):
                 user=request.user,
                 is_active=True,
             ).exists()
-            if has_membership:
-                return redirect("org_portal:dashboard", organization_slug=self.organization.slug)
+            if has_membership or is_platform_super_admin(request.user):
+                return redirect(get_first_permitted_org_url(request.user, self.organization))
 
         logo_url, welcome_msg = _org_branding(self.organization)
         return render(
@@ -125,7 +139,10 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
                     .filter(organization=self.organization, user=user, is_active=True)
                     .first()
                 )
-                if membership is None or membership.role.role_name not in ORG_MEMBER_ROLES:
+                is_super = is_platform_super_admin(user)
+                if not is_super and (
+                    membership is None or membership.role.role_name not in ORG_MEMBER_ROLES
+                ):
                     form.add_error(
                         None,
                         f"Your account is not an active member of {self.organization.name}.",
@@ -134,10 +151,7 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
                     login(request, user)
                     if not form.cleaned_data.get("remember_me"):
                         request.session.set_expiry(0)
-                    fallback = reverse(
-                        "org_portal:dashboard",
-                        kwargs={"organization_slug": self.organization.slug},
-                    )
+                    fallback = get_first_permitted_org_url(user, self.organization)
                     target = (
                         next_url
                         if next_url
@@ -284,6 +298,7 @@ class OrganizationPasswordSetupView(OrganizationPortalMixin, View):
 
 class OrganizationDashboardView(OrganizationPortalMixin, View):
     require_auth = True
+    required_permissions = ("organizations.view_organization",)
     template_name = "organization/dashboard.html"
 
     def get(self, request, organization_slug: str):
@@ -337,9 +352,26 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
         )
 
 
+def _assignable_org_permissions(actor):
+    """Return org-portal Django Permissions that `actor` is allowed to grant."""
+    qs = Permission.objects.filter(ORG_PORTAL_PERMISSION_FILTER).select_related("content_type").order_by(
+        "content_type__app_label", "codename"
+    )
+    if is_platform_super_admin(actor):
+        return qs
+    allowed_ids = [
+        perm.id for perm in qs if actor.has_perm(f"{perm.content_type.app_label}.{perm.codename}")
+    ]
+    return qs.filter(id__in=allowed_ids)
+
+
 class OrganizationMemberListView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = (
+        "organizations.view_organizationmembership",
+        "organizations.add_organizationmembership",
+        "organizations.change_organizationmembership",
+    )
     template_name = "organization/members/list.html"
 
     def get(self, request, organization_slug: str):
@@ -380,7 +412,7 @@ class OrganizationMemberListView(OrganizationPortalMixin, View):
 
 class OrganizationMemberCreateView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = ("organizations.add_organizationmembership",)
     template_name = "organization/members/form.html"
 
     def get(self, request, organization_slug: str):
@@ -392,12 +424,13 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                 "active_nav": "org_members",
                 "page_title": f"Add Member — {self.organization.name}",
                 "mode": "create",
-                "form": MemberCreateForm(),
+                "form": MemberCreateForm(permissions_qs=_assignable_org_permissions(request.user)),
             },
         )
 
     def post(self, request, organization_slug: str):
-        form = MemberCreateForm(request.POST)
+        perms_qs = _assignable_org_permissions(request.user)
+        form = MemberCreateForm(request.POST, permissions_qs=perms_qs)
         if form.is_valid():
             cd = form.cleaned_data
             try:
@@ -419,6 +452,16 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                         user=user, is_default=True
                     ).exists(),
                 )
+                selected_perms = cd.get("permissions")
+                if "_permissions_submitted" in request.POST:
+                    role_groups = Group.objects.filter(
+                        name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys()
+                    )
+                    if role_groups.exists():
+                        user.groups.remove(*role_groups)
+                    user.user_permissions.remove(*perms_qs)
+                    if selected_perms:
+                        user.user_permissions.add(*selected_perms)
             except WiseInvestorError as exc:
                 form.add_error(None, exc.message)
             else:
@@ -435,7 +478,9 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                     stash_setup_link(request, user, organization=self.organization)
                     messages.info(request, f"Password setup link generated for {user.email}.")
                 messages.success(request, f"Member {user.email} saved in {self.organization.name}.")
-                return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+                if user_has_any_perm(request.user, ("organizations.view_organizationmembership",)):
+                    return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+                return redirect("org_portal:member_create", organization_slug=self.organization.slug)
 
         return render(
             request,
@@ -452,7 +497,7 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
 
 class OrganizationMemberDetailView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = ("organizations.view_organizationmembership",)
     template_name = "organization/members/detail.html"
 
     def get(self, request, organization_slug: str, member_id: int):
@@ -475,7 +520,7 @@ class OrganizationMemberDetailView(OrganizationPortalMixin, View):
 
 class OrganizationMemberEditView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = ("organizations.change_organizationmembership",)
     template_name = "organization/members/form.html"
 
     def _get_member(self, member_id: int) -> OrganizationMembership:
@@ -487,13 +532,21 @@ class OrganizationMemberEditView(OrganizationPortalMixin, View):
 
     def get(self, request, organization_slug: str, member_id: int):
         member = self._get_member(member_id)
+        perms_qs = _assignable_org_permissions(request.user)
+        current_perm_ids = [
+            p.id
+            for p in perms_qs
+            if member.user.has_perm(f"{p.content_type.app_label}.{p.codename}")
+        ]
         form = MemberUpdateForm(
+            permissions_qs=perms_qs,
             initial={
                 "first_name": member.user.first_name,
                 "last_name": member.user.last_name,
                 "role_name": member.role.role_name,
                 "is_active": member.is_active,
-            }
+                "permissions": current_perm_ids,
+            },
         )
         return render(
             request,
@@ -510,7 +563,8 @@ class OrganizationMemberEditView(OrganizationPortalMixin, View):
 
     def post(self, request, organization_slug: str, member_id: int):
         member = self._get_member(member_id)
-        form = MemberUpdateForm(request.POST)
+        perms_qs = _assignable_org_permissions(request.user)
+        form = MemberUpdateForm(request.POST, permissions_qs=perms_qs)
         if form.is_valid():
             cd = form.cleaned_data
             if member.user_id == request.user.id and not cd.get("is_active", False):
@@ -537,6 +591,15 @@ class OrganizationMemberEditView(OrganizationPortalMixin, View):
                     role_name=cd["role_name"],
                     is_active=cd.get("is_active", False),
                 )
+                if "permissions" in request.POST or "_permissions_submitted" in request.POST:
+                    role_groups = Group.objects.filter(
+                        name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys()
+                    )
+                    if role_groups.exists():
+                        member.user.groups.remove(*role_groups)
+                    member.user.user_permissions.remove(*perms_qs)
+                    if cd.get("permissions"):
+                        member.user.user_permissions.add(*cd["permissions"])
                 log_admin_action(
                     actor=request.user,
                     action="ORG_PORTAL_MEMBER_UPDATED",
@@ -569,7 +632,7 @@ class OrganizationMemberEditView(OrganizationPortalMixin, View):
 
 class OrganizationMemberToggleActiveView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = ("organizations.change_organizationmembership",)
 
     def post(self, request, organization_slug: str, member_id: int):
         member = get_object_or_404(
@@ -588,7 +651,10 @@ class OrganizationMemberToggleActiveView(OrganizationPortalMixin, View):
 
 class OrganizationMemberSendSetupView(OrganizationPortalMixin, View):
     require_auth = True
-    require_org_admin = True
+    required_permissions = (
+        "organizations.add_organizationmembership",
+        "organizations.change_organizationmembership",
+    )
 
     def post(self, request, organization_slug: str, member_id: int):
         member = get_object_or_404(
@@ -602,3 +668,417 @@ class OrganizationMemberSendSetupView(OrganizationPortalMixin, View):
             f"Password setup link generated for {member.user.email}. Copy or open it below.",
         )
         return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+
+
+class OrganizationProfileView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("organizations.change_organization",)
+    template_name = "organization/profile.html"
+
+    def _initial_form(self) -> OrgProfileUpdateForm:
+        settings_dict = (
+            self.organization.settings if isinstance(self.organization.settings, dict) else {}
+        )
+        return OrgProfileUpdateForm(
+            initial={
+                "name": self.organization.name,
+                "contact_email": self.organization.contact_email,
+                "description": self.organization.description,
+                "logo_url": settings_dict.get("logo_url", ""),
+                "welcome_message": settings_dict.get("welcome_message", ""),
+            }
+        )
+
+    def get(self, request, organization_slug: str):
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_profile",
+                "page_title": f"{self.organization.name} Profile",
+                "form": self._initial_form(),
+            },
+        )
+
+    def post(self, request, organization_slug: str):
+        form = OrgProfileUpdateForm(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            settings_dict = (
+                dict(self.organization.settings)
+                if isinstance(self.organization.settings, dict)
+                else {}
+            )
+            logo_url = (cd.get("logo_url") or "").strip()
+            welcome_msg = (cd.get("welcome_message") or "").strip()
+            if logo_url:
+                settings_dict["logo_url"] = logo_url
+            else:
+                settings_dict.pop("logo_url", None)
+            if welcome_msg:
+                settings_dict["welcome_message"] = welcome_msg
+            else:
+                settings_dict.pop("welcome_message", None)
+
+            self.organization.name = cd["name"].strip()
+            self.organization.contact_email = (cd.get("contact_email") or "").strip()
+            self.organization.description = (cd.get("description") or "").strip()
+            self.organization.settings = settings_dict
+            self.organization.save(
+                update_fields=["name", "contact_email", "description", "settings", "updated_at"]
+            )
+            log_admin_action(
+                actor=request.user,
+                action="ORG_PROFILE_UPDATED",
+                entity_type="Organization",
+                entity_id=self.organization.id,
+                organization=self.organization,
+                after_data={"name": self.organization.name},
+                ip_address=get_client_ip(request),
+            )
+            messages.success(request, "Organization profile updated.")
+            return redirect("org_portal:profile", organization_slug=self.organization.slug)
+
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_profile",
+                "page_title": f"{self.organization.name} Profile",
+                "form": form,
+            },
+        )
+
+
+class OrganizationUserListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("accounts.view_user",)
+    template_name = "organization/users/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = (
+            OrganizationMembership.objects.filter(organization=self.organization)
+            .select_related("user", "role")
+            .order_by("-created_at", "user__email")
+        )
+        q = (request.GET.get("q") or "").strip()
+        status_filter = (request.GET.get("status") or "").strip()
+        role_filter = (request.GET.get("role") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(user__email__icontains=q)
+                | Q(user__first_name__icontains=q)
+                | Q(user__last_name__icontains=q)
+            )
+        if status_filter == "active":
+            qs = qs.filter(is_active=True, user__is_active=True)
+        elif status_filter == "inactive":
+            qs = qs.filter(Q(is_active=False) | Q(user__is_active=False))
+        if role_filter:
+            qs = qs.filter(role__role_name=role_filter)
+
+        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_users",
+                "page_title": f"Users — {self.organization.name}",
+                "search_query": q,
+                "status_filter": status_filter,
+                "role_filter": role_filter,
+                "roles": Role.objects.order_by("role_name"),
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationBrokerListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("brokers.view_broker",)
+    template_name = "organization/brokers/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = Broker.objects.filter(organization=self.organization).order_by("broker_name")
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(Q(broker_name__icontains=q) | Q(broker_code__icontains=q))
+        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_brokers",
+                "page_title": f"Brokers — {self.organization.name}",
+                "search_query": q,
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationBrokerToggleActiveView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("brokers.change_broker",)
+
+    def post(self, request, organization_slug: str, broker_id: int):
+        broker = get_object_or_404(Broker, id=broker_id, organization=self.organization)
+        broker.is_active = not broker.is_active
+        broker.save(update_fields=["is_active", "updated_at"])
+        log_admin_action(
+            actor=request.user,
+            action="ORG_BROKER_TOGGLED",
+            entity_type="Broker",
+            entity_id=broker.id,
+            organization=self.organization,
+            after_data={"broker_code": broker.broker_code, "is_active": broker.is_active},
+            ip_address=get_client_ip(request),
+        )
+        messages.success(
+            request,
+            f"Broker {broker.broker_name} {'activated' if broker.is_active else 'deactivated'}.",
+        )
+        return redirect("org_portal:broker_list", organization_slug=self.organization.slug)
+
+
+class OrganizationInstrumentListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("instruments.view_instrument",)
+    template_name = "organization/instruments/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = (
+            Instrument.objects.filter(organization=self.organization)
+            .select_related("exchange")
+            .order_by("exchange__exchange_code", "trading_symbol")
+        )
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(Q(trading_symbol__icontains=q) | Q(underlying_symbol__icontains=q))
+        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_instruments",
+                "page_title": f"Instruments — {self.organization.name}",
+                "search_query": q,
+                "exchanges": Exchange.objects.filter(organization=self.organization),
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = (
+        "subscriptions.view_subscriptionplan",
+        "subscriptions.view_usersubscription",
+    )
+    template_name = "organization/subscriptions/list.html"
+
+    def get(self, request, organization_slug: str):
+        plans_qs = SubscriptionPlan.objects.filter(organization=self.organization).order_by("price")
+        subs_qs = (
+            UserSubscription.objects.filter(subscription_plan__organization=self.organization)
+            .select_related("user", "subscription_plan")
+            .order_by("-created_at")
+        )
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            plans_qs = plans_qs.filter(Q(plan_name__icontains=q) | Q(plan_code__icontains=q))
+            subs_qs = subs_qs.filter(
+                Q(user__email__icontains=q) | Q(subscription_plan__plan_name__icontains=q)
+            )
+        page_obj, query_string = paginate_queryset(request, subs_qs, per_page=12)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_subscriptions",
+                "page_title": f"Subscriptions — {self.organization.name}",
+                "search_query": q,
+                "plans": plans_qs[:20],
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationRecommendationListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("recommendations.view_recommendation",)
+    template_name = "organization/recommendations/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = (
+            Recommendation.objects.filter(organization=self.organization)
+            .select_related("exchange", "created_by")
+            .order_by("-created_at")
+        )
+        q = (request.GET.get("q") or "").strip()
+        status_filter = (request.GET.get("status") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(title__icontains=q)
+                | Q(recommendation_code__icontains=q)
+                | Q(underlying_symbol__icontains=q)
+            )
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_recommendations",
+                "page_title": f"Recommendations — {self.organization.name}",
+                "search_query": q,
+                "status_filter": status_filter,
+                "status_choices": Recommendation.Status.choices,
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationResearchListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("research.view_researcharticle",)
+    template_name = "organization/research/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = (
+            ResearchArticle.objects.filter(organization=self.organization)
+            .select_related("author")
+            .order_by("-created_at")
+        )
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(Q(title__icontains=q) | Q(summary__icontains=q))
+        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_research",
+                "page_title": f"Research — {self.organization.name}",
+                "search_query": q,
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationAuditListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("audit.view_adminauditlog",)
+    template_name = "organization/audit/list.html"
+
+    def get(self, request, organization_slug: str):
+        qs = (
+            AdminAuditLog.objects.filter(organization=self.organization)
+            .select_related("actor")
+            .order_by("-created_at")
+        )
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            qs = qs.filter(
+                Q(action__icontains=q)
+                | Q(entity_type__icontains=q)
+                | Q(actor__email__icontains=q)
+            )
+        page_obj, query_string = paginate_queryset(request, qs, per_page=20)
+        return render(
+            request,
+            self.template_name,
+            {
+                **self.get_context_data(),
+                "active_nav": "org_audit",
+                "page_title": f"Audit Logs — {self.organization.name}",
+                "search_query": q,
+                "page_obj": page_obj,
+                "query_string": query_string,
+            },
+        )
+
+
+class OrganizationSettingsListView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = (
+        "configuration.view_systemsetting",
+        "configuration.change_systemsetting",
+        "configuration.add_systemsetting",
+    )
+    template_name = "organization/settings/list.html"
+
+    def _context(self, form=None):
+        settings_qs = (
+            SystemSetting.objects.filter(organization=self.organization)
+            .select_related("updated_by")
+            .order_by("setting_key")
+        )
+        disclosures = RiskDisclosure.objects.filter(organization=self.organization).order_by(
+            "-effective_from"
+        )[:20]
+        page_obj, query_string = paginate_queryset(self.request, settings_qs, per_page=15)
+        return {
+            **self.get_context_data(),
+            "active_nav": "org_settings",
+            "page_title": f"Settings — {self.organization.name}",
+            "disclosures": disclosures,
+            "page_obj": page_obj,
+            "query_string": query_string,
+            "form": form or OrgSystemSettingForm(),
+        }
+
+    def get(self, request, organization_slug: str):
+        return render(request, self.template_name, self._context())
+
+    def post(self, request, organization_slug: str):
+        if not user_has_any_perm(
+            request.user,
+            ("configuration.change_systemsetting", "configuration.add_systemsetting"),
+        ):
+            return render(
+                request,
+                "authentication/organization_access_denied.html",
+                {
+                    "organization": self.organization,
+                    "detail": "You do not have permission to modify organization settings.",
+                },
+                status=403,
+            )
+        form = OrgSystemSettingForm(request.POST)
+        if form.is_valid():
+            cd = form.cleaned_data
+            setting, _ = SystemSetting.objects.update_or_create(
+                organization=self.organization,
+                setting_key=cd["setting_key"].strip(),
+                defaults={
+                    "setting_value": cd["setting_value"],
+                    "updated_by": request.user,
+                },
+            )
+            log_admin_action(
+                actor=request.user,
+                action="ORG_SYSTEM_SETTING_SAVED",
+                entity_type="SystemSetting",
+                entity_id=setting.id,
+                organization=self.organization,
+                after_data={"key": setting.setting_key},
+                ip_address=get_client_ip(request),
+            )
+            messages.success(request, f"Saved setting '{setting.setting_key}'.")
+            return redirect("org_portal:settings_list", organization_slug=self.organization.slug)
+        return render(request, self.template_name, self._context(form=form))

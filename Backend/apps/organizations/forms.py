@@ -3,6 +3,7 @@ import json
 import re
 
 from django import forms
+from django.contrib.auth.models import Permission
 from django.contrib.auth.password_validation import validate_password
 from django.utils.text import slugify
 
@@ -234,9 +235,17 @@ class MemberCreateForm(forms.Form):
         label="Initial Password (leave blank to send password-setup invite)",
         widget=forms.PasswordInput(attrs={"class": "wi-input", "autocomplete": "new-password"}),
     )
+    permissions = forms.ModelMultipleChoiceField(
+        queryset=Permission.objects.none(),
+        required=False,
+        label="Module Permissions",
+        widget=forms.CheckboxSelectMultiple,
+    )
 
-    def __init__(self, *args, organizations_qs=None, allowed_role_choices=None, **kwargs):
+    def __init__(self, *args, organizations_qs=None, allowed_role_choices=None, permissions_qs=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if permissions_qs is not None:
+            self.fields["permissions"].queryset = permissions_qs
         if allowed_role_choices is not None:
             self.fields["role_name"].choices = allowed_role_choices
         if organizations_qs is not None:
@@ -275,6 +284,17 @@ class MemberUpdateForm(forms.Form):
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
     is_active = forms.BooleanField(required=False)
+    permissions = forms.ModelMultipleChoiceField(
+        queryset=Permission.objects.none(),
+        required=False,
+        label="Module Permissions",
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    def __init__(self, *args, permissions_qs=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if permissions_qs is not None:
+            self.fields["permissions"].queryset = permissions_qs
 
 
 class GlobalUserUpdateForm(forms.Form):
@@ -310,6 +330,58 @@ class SystemSettingForm(forms.Form):
     )
     setting_key = forms.CharField(
         max_length=100,
+        widget=forms.TextInput(attrs={"class": "wi-input", "placeholder": "e.g. default_risk_cap"}),
+    )
+    setting_value = forms.CharField(
+        label="Value (JSON or plain text)",
+        widget=forms.Textarea(attrs={"class": "wi-textarea", "rows": 3, "placeholder": '{"enabled": true}'}),
+    )
+
+    def clean_setting_value(self):
+        raw = (self.cleaned_data["setting_value"] or "").strip()
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {"value": raw}
+
+
+class OrgProfileUpdateForm(forms.Form):
+    """Organization Admin self-service profile & branding form (tenant-scoped)."""
+
+    name = forms.CharField(
+        max_length=150,
+        label="Organization Name",
+        widget=forms.TextInput(attrs={"class": "wi-input"}),
+    )
+    contact_email = forms.EmailField(
+        required=False,
+        label="Contact Email",
+        widget=forms.EmailInput(attrs={"class": "wi-input", "placeholder": "contact@company.com"}),
+    )
+    description = forms.CharField(
+        required=False,
+        label="Organization Description",
+        widget=forms.Textarea(attrs={"class": "wi-textarea", "rows": 3}),
+    )
+    logo_url = forms.URLField(
+        required=False,
+        label="Logo URL (Optional)",
+        widget=forms.URLInput(attrs={"class": "wi-input", "placeholder": "https://..."}),
+    )
+    welcome_message = forms.CharField(
+        required=False,
+        max_length=250,
+        label="Portal Welcome Message (Optional)",
+        widget=forms.TextInput(attrs={"class": "wi-input", "placeholder": "Sign in to access your advisory portal"}),
+    )
+
+
+class OrgSystemSettingForm(forms.Form):
+    """Tenant-scoped system setting form for Organization Admins."""
+
+    setting_key = forms.CharField(
+        max_length=100,
+        label="Setting Key",
         widget=forms.TextInput(attrs={"class": "wi-input", "placeholder": "e.g. default_risk_cap"}),
     )
     setting_value = forms.CharField(

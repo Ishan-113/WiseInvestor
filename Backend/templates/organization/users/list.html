@@ -1,0 +1,70 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Users — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Users</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Users and investors belonging to {{ organization.name }}.</p>
+      </div>
+      <a class="wi-btn wi-btn--primary" href="{% url 'org_portal:member_create' organization_slug=organization.slug %}">+ Add User / Admin</a>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search email or name...">
+      <select class="wi-select" name="role">
+        <option value="">All Roles</option>
+        {% for r in roles %}
+          <option value="{{ r.role_name }}" {% if role_filter == r.role_name %}selected{% endif %}>{{ r.role_name }}</option>
+        {% endfor %}
+      </select>
+      <select class="wi-select" name="status">
+        <option value="">All Statuses</option>
+        <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
+        <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Inactive</option>
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Verified</th>
+              <th>Status</th>
+              <th>Joined</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in page_obj.object_list %}
+              <tr>
+                <td style="font-weight:600;">{{ m.user.full_name|default:m.user.email }}</td>
+                <td>{{ m.user.email }}</td>
+                <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
+                <td>{% include "components/status_badge.html" with active=m.user.is_verified active_label="Verified" inactive_label="Pending" %}</td>
+                <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
+                <td>{{ m.created_at|date:"M d, Y" }}</td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_detail' organization_slug=organization.slug member_id=m.id %}">View</a>
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_edit' organization_slug=organization.slug member_id=m.id %}">Edit</a>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No users found in {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

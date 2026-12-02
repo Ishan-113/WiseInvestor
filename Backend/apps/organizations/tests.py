@@ -769,6 +769,15 @@ class MultiTenantDjangoPortalTests(TestCase):
         )
         self.assertEqual(api_cross.status_code, status.HTTP_403_FORBIDDEN)
 
+        # Grant ABC Admin database permissions for all org portal modules
+        from django.contrib.auth.models import Permission
+        from apps.organizations.portal_utils import ORG_PORTAL_PERMISSION_FILTER
+
+        abc_admin_user = User.objects.get(email="admin@abcsecurities.in")
+        abc_admin_user.user_permissions.add(*Permission.objects.filter(ORG_PORTAL_PERMISSION_FILTER))
+        xyz_admin_user = User.objects.get(email="admin@xyzbrokers.in")
+        xyz_admin_user.user_permissions.add(*Permission.objects.filter(ORG_PORTAL_PERMISSION_FILTER))
+
         # ABC Admin signs in -> redirected to /o/abcsecurities/dashboard/
         abc_login = abc_browser.post(
             "/o/abcsecurities/login/",
@@ -817,7 +826,7 @@ class MultiTenantDjangoPortalTests(TestCase):
             xyz_browser.post(f"/o/xyzbrokers/members/{abc_trader_mem.id}/edit/").status_code, 404
         )
 
-        # Regular ABC ORG_MEMBER can view dashboard (200) but not Org Admin members page (403)
+        # Regular ABC ORG_MEMBER can view dashboard (200) but not admin routes (403)
         trader_browser = Client()
         t_login = trader_browser.post(
             "/o/abcsecurities/login/",
@@ -826,11 +835,245 @@ class MultiTenantDjangoPortalTests(TestCase):
         self.assertEqual(t_login.status_code, 302)
         self.assertEqual(trader_browser.get("/o/abcsecurities/dashboard/").status_code, 200)
         self.assertEqual(trader_browser.get("/o/abcsecurities/members/").status_code, 403)
+        for admin_only_path in (
+            "/o/abcsecurities/profile/",
+            "/o/abcsecurities/users/",
+            "/o/abcsecurities/brokers/",
+            "/o/abcsecurities/instruments/",
+            "/o/abcsecurities/subscriptions/",
+            "/o/abcsecurities/recommendations/",
+            "/o/abcsecurities/research/",
+            "/o/abcsecurities/audit/",
+            "/o/abcsecurities/settings/",
+        ):
+            self.assertEqual(trader_browser.get(admin_only_path).status_code, 403)
+
+        # ABC Org Admin can access all upgraded sidebar pages with strict tenant isolation
+        from apps.brokers.models import Broker
+        from apps.configuration.models import SystemSetting
+
+        xyz_org = Organization.objects.get(slug="xyzbrokers")
+        xyz_broker = Broker.objects.filter(organization=xyz_org).first()
+        self.assertIsNotNone(xyz_broker)
+        SystemSetting.objects.create(
+            organization=xyz_org,
+            setting_key="xyz_secret_key",
+            setting_value={"secret": True},
+        )
+
+        for route_name in (
+            "org_portal:dashboard",
+            "org_portal:profile",
+            "org_portal:member_list",
+            "org_portal:user_list",
+            "org_portal:broker_list",
+            "org_portal:instrument_list",
+            "org_portal:subscription_list",
+            "org_portal:recommendation_list",
+            "org_portal:research_list",
+            "org_portal:audit_list",
+            "org_portal:settings_list",
+        ):
+            res = abc_browser.get(reverse(route_name, kwargs={"organization_slug": "abcsecurities"}))
+            self.assertEqual(res.status_code, 200, f"Failed org route {route_name}")
+
+        # Cross-tenant data isolation on settings, users, and broker toggle
+        abc_settings_page = abc_browser.get("/o/abcsecurities/settings/")
+        self.assertNotContains(abc_settings_page, "xyz_secret_key")
+        abc_users_page = abc_browser.get("/o/abcsecurities/users/")
+        self.assertContains(abc_users_page, "trader1@abcsecurities.in")
+        self.assertNotContains(abc_users_page, "admin@xyzbrokers.in")
+        self.assertEqual(
+            abc_browser.post(f"/o/abcsecurities/brokers/{xyz_broker.id}/toggle-active/").status_code,
+            404,
+        )
+
+        # ABC Org Admin can update own profile and save tenant-scoped setting
+        prof_res = abc_browser.post(
+            "/o/abcsecurities/profile/",
+            {
+                "name": "ABC Securities Updated",
+                "contact_email": "support@abcsecurities.in",
+                "description": "Updated description",
+            },
+        )
+        self.assertEqual(prof_res.status_code, 302)
+        abc_org.refresh_from_db()
+        self.assertEqual(abc_org.name, "ABC Securities Updated")
+
+        setting_res = abc_browser.post(
+            "/o/abcsecurities/settings/",
+            {"setting_key": "abc_risk_cap", "setting_value": '{"max": 5}'},
+        )
+        self.assertEqual(setting_res.status_code, 302)
+        self.assertTrue(
+            SystemSetting.objects.filter(organization=abc_org, setting_key="abc_risk_cap").exists()
+        )
+
+        # Platform Super Admin can log into any org's admin portal without an explicit membership
+        sa_org_browser = Client()
+        sa_org_login = sa_org_browser.post(
+            "/o/abcsecurities/login/",
+            {"email": "platform.root@wiseinvestor.in", "password": "RootPassword!123"},
+        )
+        self.assertEqual(sa_org_login.status_code, 302)
+        self.assertEqual(sa_org_login.url, "/o/abcsecurities/dashboard/")
+        sa_dash = sa_org_browser.get("/o/abcsecurities/dashboard/")
+        self.assertEqual(sa_dash.status_code, 200)
+        self.assertContains(sa_dash, "SUPER_ADMIN")
+        self.assertEqual(sa_org_browser.get("/o/abcsecurities/members/").status_code, 200)
+        self.assertEqual(sa_org_browser.get("/o/abcsecurities/settings/").status_code, 200)
 
         # Deactivating ABC blocks further login & access
         abc_org.is_active = False
         abc_org.save(update_fields=["is_active", "updated_at"])
         self.assertEqual(Client().get("/o/abcsecurities/").status_code, 403)
         self.assertEqual(abc_browser.get("/o/abcsecurities/dashboard/").status_code, 403)
+
+    def test_dynamic_permission_based_sidebar_and_access_control(self):
+        from django.contrib.auth.models import Permission
+        from apps.organizations.services import create_organization, add_or_update_member
+
+        org = create_organization(
+            name="Perm Test Org",
+            code="PERMORG",
+            slug="permorg",
+            created_by=self.super_admin,
+            admin_email="root@permorg.in",
+            admin_password="PermRootPassword!123",
+        )
+
+        # Newly created Org Admin (root@permorg.in) works immediately via Visit link (/o/permorg/)
+        visit_landing = Client().get("/o/permorg/")
+        self.assertEqual(visit_landing.status_code, 200)
+        root_client = Client()
+        root_login = root_client.post(
+            "/o/permorg/login/",
+            {"email": "root@permorg.in", "password": "PermRootPassword!123"},
+        )
+        self.assertEqual(root_login.status_code, 302)
+        self.assertEqual(root_login.url, "/o/permorg/dashboard/")
+        self.assertEqual(root_client.get("/o/permorg/dashboard/").status_code, 200)
+        self.assertEqual(root_client.get("/o/permorg/members/").status_code, 200)
+
+        def _perm(app_label: str, codename: str) -> Permission:
+            return Permission.objects.get(
+                content_type__app_label=app_label, codename=codename
+            )
+
+        # Admin A: Dashboard, Users, and Brokers only (explicit per-user permissions)
+        admin_a = User.objects.create_user(
+            email="admin.a@permorg.in",
+            password="AdminAPassword!123",
+            first_name="Admin",
+            last_name="A",
+            is_verified=True,
+            is_staff=True,
+        )
+        add_or_update_member(
+            organization=org,
+            user=admin_a,
+            role_name=Role.RoleName.ORG_ADMIN,
+            is_active=True,
+        )
+        admin_a.groups.clear()
+        admin_a.user_permissions.add(
+            _perm("organizations", "view_organization"),
+            _perm("accounts", "view_user"),
+            _perm("brokers", "view_broker"),
+        )
+
+        client_a = Client()
+        res_a_login = client_a.post(
+            "/o/permorg/login/",
+            {"email": "admin.a@permorg.in", "password": "AdminAPassword!123"},
+        )
+        self.assertEqual(res_a_login.status_code, 302)
+        self.assertEqual(res_a_login.url, "/o/permorg/dashboard/")
+
+        dash_a = client_a.get("/o/permorg/dashboard/")
+        self.assertEqual(dash_a.status_code, 200)
+        self.assertContains(dash_a, "/o/permorg/dashboard/")
+        self.assertContains(dash_a, "/o/permorg/users/")
+        self.assertContains(dash_a, "/o/permorg/brokers/")
+        self.assertNotContains(dash_a, "/o/permorg/research/")
+        self.assertNotContains(dash_a, "/o/permorg/settings/")
+        self.assertNotContains(dash_a, "/o/permorg/members/")
+        self.assertEqual(client_a.get("/o/permorg/users/").status_code, 200)
+        self.assertEqual(client_a.get("/o/permorg/brokers/").status_code, 200)
+        self.assertEqual(client_a.get("/o/permorg/research/").status_code, 403)
+        self.assertEqual(client_a.get("/o/permorg/settings/").status_code, 403)
+        self.assertEqual(client_a.get("/o/permorg/members/").status_code, 403)
+
+        # Admin B: Dashboard and Research only
+        admin_b = User.objects.create_user(
+            email="admin.b@permorg.in",
+            password="AdminBPassword!123",
+            first_name="Admin",
+            last_name="B",
+            is_verified=True,
+            is_staff=True,
+        )
+        add_or_update_member(
+            organization=org,
+            user=admin_b,
+            role_name=Role.RoleName.ORG_ADMIN,
+            is_active=True,
+        )
+        admin_b.groups.clear()
+        admin_b.user_permissions.add(
+            _perm("organizations", "view_organization"),
+            _perm("research", "view_researcharticle"),
+        )
+        client_b = Client()
+        client_b.post(
+            "/o/permorg/login/",
+            {"email": "admin.b@permorg.in", "password": "AdminBPassword!123"},
+        )
+        dash_b = client_b.get("/o/permorg/dashboard/")
+        self.assertEqual(dash_b.status_code, 200)
+        self.assertContains(dash_b, "/o/permorg/research/")
+        self.assertNotContains(dash_b, "/o/permorg/users/")
+        self.assertNotContains(dash_b, "/o/permorg/brokers/")
+        self.assertEqual(client_b.get("/o/permorg/research/").status_code, 200)
+        self.assertEqual(client_b.get("/o/permorg/users/").status_code, 403)
+
+        # Admin C: Only Add Admin (add_organizationmembership) permission
+        admin_c = User.objects.create_user(
+            email="admin.c@permorg.in",
+            password="AdminCPassword!123",
+            first_name="Admin",
+            last_name="C",
+            is_verified=True,
+            is_staff=True,
+        )
+        add_or_update_member(
+            organization=org,
+            user=admin_c,
+            role_name=Role.RoleName.ORG_ADMIN,
+            is_active=True,
+        )
+        admin_c.groups.clear()
+        admin_c.user_permissions.add(_perm("organizations", "add_organizationmembership"))
+        client_c = Client()
+        res_c_login = client_c.post(
+            "/o/permorg/login/",
+            {"email": "admin.c@permorg.in", "password": "AdminCPassword!123"},
+        )
+        self.assertEqual(res_c_login.status_code, 302)
+        self.assertEqual(res_c_login.url, "/o/permorg/members/create/")
+        create_c = client_c.get("/o/permorg/members/create/")
+        self.assertEqual(create_c.status_code, 200)
+        self.assertContains(create_c, "/o/permorg/members/create/")
+        self.assertNotContains(create_c, "/o/permorg/dashboard/")
+        self.assertNotContains(create_c, "/o/permorg/users/")
+        self.assertEqual(client_c.get("/o/permorg/dashboard/").status_code, 403)
+        self.assertEqual(client_c.get("/o/permorg/users/").status_code, 403)
+
+        # Live permission update: granting Research to Admin C updates sidebar on next request
+        admin_c.user_permissions.add(_perm("research", "view_researcharticle"))
+        refreshed_c = client_c.get("/o/permorg/members/create/")
+        self.assertContains(refreshed_c, "/o/permorg/research/")
+        self.assertEqual(client_c.get("/o/permorg/research/").status_code, 200)
 
 

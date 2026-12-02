@@ -1,0 +1,51 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Audit Logs — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">{{ organization.name }} Audit Logs</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Administrative actions recorded within {{ organization.name }}.</p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search action, entity, actor...">
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Action</th>
+              <th>Entity</th>
+              <th>Actor</th>
+              <th>IP</th>
+              <th>Timestamp</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono">#{{ log.id }}</td>
+                <td style="font-weight:600;">{{ log.action }}</td>
+                <td>{{ log.entity_type }} #{{ log.entity_id }}</td>
+                <td>{% if log.actor %}{{ log.actor.email }}{% else %}System{% endif %}</td>
+                <td class="wi-font-mono">{{ log.ip_address|default:"—" }}</td>
+                <td>{{ log.created_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No audit logs recorded for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}
