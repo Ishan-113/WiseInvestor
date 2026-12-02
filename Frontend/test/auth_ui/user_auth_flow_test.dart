@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wise_investor/apps/user/navigation/user_routes.dart';
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
@@ -8,6 +9,14 @@ import '../support/fake_auth_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'broker_onboarding_skipped_test@example.com': true,
+      'broker_onboarding_skipped_user@example.com': true,
+      'broker_onboarding_skipped_aarav@example.com': true,
+    });
+  });
 
   testWidgets(
     'unauthenticated home shows the login screen, not protected content',
@@ -33,6 +42,9 @@ void main() {
   testWidgets(
     'successful login reaches protected home and logout returns to login',
     (WidgetTester tester) async {
+      // Clear pre-skipped so login flow tests onboarding first
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
       final auth = FakeAuthService();
       await tester.pumpWidget(
         authTestApp(
@@ -49,6 +61,12 @@ void main() {
 
       expect(auth.call('login')?.values['email'], 'user@example.com');
       expect(auth.call('login')?.values['password'], 'Str0ngPass!');
+
+      await tester.pumpAndSettle();
+      expect(find.text('Optional Broker Onboarding'), findsOneWidget);
+      await tapAuth(tester, find.text("I'll do this later").first);
+      await tester.pumpAndSettle();
+
       expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
 
@@ -63,6 +81,8 @@ void main() {
   testWidgets(
     'registration submits backend fields, opens OTP, then authenticates',
     (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
       final auth = FakeAuthService();
       await tester.pumpWidget(
         authTestApp(
@@ -93,6 +113,12 @@ void main() {
 
       expect(auth.call('verifyOtp')?.values['purpose'], 'REGISTER_VERIFY');
       expect(auth.call('verifyOtp')?.values['otp'], '224466');
+
+      await tester.pumpAndSettle();
+      expect(find.text('Optional Broker Onboarding'), findsOneWidget);
+      await tapAuth(tester, find.text("I'll do this later").first);
+      await tester.pumpAndSettle();
+
       expect(find.text('Investment Dashboard'), findsOneWidget);
     },
   );
@@ -120,6 +146,8 @@ void main() {
   testWidgets(
     'passwordless login requests a code and verifies it through AuthService',
     (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
       final auth = FakeAuthService();
       await tester.pumpWidget(
         authTestApp(
@@ -141,6 +169,12 @@ void main() {
       await tapAuthNavigation(tester, find.text('Verify and sign in'));
 
       expect(auth.call('verifyLoginOtp')?.values['otp'], '654321');
+
+      await tester.pumpAndSettle();
+      expect(find.text('Optional Broker Onboarding'), findsOneWidget);
+      await tapAuth(tester, find.text("I'll do this later").first);
+      await tester.pumpAndSettle();
+
       expect(find.text('Investment Dashboard'), findsOneWidget);
     },
   );
@@ -226,7 +260,7 @@ void main() {
           initialRoute: UserRoutes.login,
         ),
       );
-      await pumpAuthFrame(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
@@ -256,7 +290,7 @@ void main() {
       expect(find.text('Investment Dashboard'), findsNothing);
 
       auth.updateSession(FakeAuthService.authenticatedSession());
-      await pumpAuthFrame(tester);
+      await tester.pumpAndSettle();
 
       expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Restoring your session'), findsNothing);

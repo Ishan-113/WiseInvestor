@@ -70,8 +70,14 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
     final palette = isDark ? AppColors.dark : AppColors.light;
 
     final inst = widget.instrument;
-    final relatedRecommendations = widget.recommendationRepository
-        .forInstrument(inst.tradingSymbol);
+    final seenRecIds = <int>{};
+    final relatedRecommendations = <WiseRecommendation>[
+      ...widget.recommendationRepository.forInstrument(inst.tradingSymbol),
+      if (inst.category == InstrumentCategory.marketIndex &&
+          inst.underlyingSymbol.toUpperCase() !=
+              inst.tradingSymbol.toUpperCase())
+        ...widget.recommendationRepository.forInstrument(inst.underlyingSymbol),
+    ].where((rec) => seenRecIds.add(rec.id)).toList(growable: false);
     final indicators = _chartData.indicators;
 
     final changeText =

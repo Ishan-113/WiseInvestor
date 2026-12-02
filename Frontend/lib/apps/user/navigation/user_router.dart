@@ -9,6 +9,7 @@ import '../screens/auth/user_password_recovery_screen.dart';
 import '../screens/auth/user_registration_otp_screen.dart';
 import '../screens/auth/user_registration_screen.dart';
 import '../screens/user_home_screen.dart';
+import '../shared/broker_onboarding_gate.dart';
 import 'user_routes.dart';
 
 class UserRouter {
@@ -72,9 +73,13 @@ class UserRouter {
       settings: settings,
       builder: (_) => AuthGate(
         authService: authService,
-        builder: (_) => UserHomeScreen(
+        builder: (_) => BrokerOnboardingGate(
           authService: authService,
           environmentLabel: environmentLabel,
+          builder: (_) => UserHomeScreen(
+            authService: authService,
+            environmentLabel: environmentLabel,
+          ),
         ),
         restoringBuilder: (_) => RestoringSessionScreen(
           appBarTitle: config.appTitle,

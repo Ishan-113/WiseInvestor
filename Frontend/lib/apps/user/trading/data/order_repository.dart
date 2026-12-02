@@ -524,6 +524,9 @@ class MockOrderRepository extends OrderRepository {
       submittedAt: now,
       updatedAt: now,
       estimatedCharges: charges,
+      brokerAccountId: draft.brokerAccountId,
+      brokerName: draft.brokerName,
+      brokerAccountLabel: draft.brokerAccountLabel,
     );
 
     _orders.insert(0, record);
@@ -640,6 +643,9 @@ class MockOrderRepository extends OrderRepository {
         estimatedCharges: legCharges,
         strategyExecutionId: stratId,
         legNumber: leg.legNumber,
+        brokerAccountId: draft.brokerAccountId,
+        brokerName: draft.brokerName,
+        brokerAccountLabel: draft.brokerAccountLabel,
       );
       _orders.insert(0, legOrder);
 
@@ -693,6 +699,9 @@ class MockOrderRepository extends OrderRepository {
           ? now
           : null,
       recommendationId: draft.recommendationId,
+      brokerAccountId: draft.brokerAccountId,
+      brokerName: draft.brokerName,
+      brokerAccountLabel: draft.brokerAccountLabel,
     );
 
     _strategyExecutions.insert(0, execution);

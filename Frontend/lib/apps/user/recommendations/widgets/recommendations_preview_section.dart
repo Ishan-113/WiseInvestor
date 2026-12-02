@@ -25,11 +25,13 @@ class RecommendationsPreviewSection extends StatefulWidget {
     super.key,
     required this.recommendations,
     required this.onSelectRecommendation,
+    this.onViewAll,
     this.maxItems = 3,
   });
 
   final List<WiseRecommendation> recommendations;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
+  final VoidCallback? onViewAll;
   final int maxItems;
 
   @override
@@ -64,10 +66,24 @@ class _RecommendationsPreviewSectionState
       header: AppSectionHeader(
         title: 'WiseInvestor Research Ideas',
         subtitle: 'Admin-curated strategy & equity ideas (Demo Sample — not live advisory)',
-        trailing: const AppStatusBadge(
-          label: 'Demo Research',
-          variant: AppStatusVariant.info,
-          semanticsLabel: 'Demonstration research recommendations',
+        trailing: Wrap(
+          spacing: AppSpacing.s8,
+          runSpacing: AppSpacing.s4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const AppStatusBadge(
+              label: 'Demo Research',
+              variant: AppStatusVariant.info,
+              semanticsLabel: 'Demonstration research recommendations',
+            ),
+            if (widget.onViewAll != null)
+              AppButton(
+                text: 'View all',
+                variant: AppButtonVariant.text,
+                size: AppButtonSize.small,
+                onPressed: widget.onViewAll,
+              ),
+          ],
         ),
       ),
       child: Column(

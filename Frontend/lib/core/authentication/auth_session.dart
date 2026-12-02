@@ -8,6 +8,7 @@ class AuthSession {
     this.role,
     this.roles,
     this.user,
+    this.needsOnboarding = false,
   });
 
   const AuthSession.unauthenticated()
@@ -16,7 +17,8 @@ class AuthSession {
       refreshToken = null,
       role = null,
       roles = null,
-      user = null;
+      user = null,
+      needsOnboarding = false;
 
   /// Stored credentials are available but the profile has not been validated.
   const AuthSession.restoring({
@@ -25,7 +27,8 @@ class AuthSession {
   }) : status = AuthStatus.restoring,
        role = null,
        roles = null,
-       user = null;
+       user = null,
+       needsOnboarding = false;
 
   final AuthStatus status;
   final String? accessToken;
@@ -33,6 +36,7 @@ class AuthSession {
   final String? role;
   final List<String>? roles;
   final Map<String, dynamic>? user;
+  final bool needsOnboarding;
 
   bool get isAuthenticated =>
       status == AuthStatus.authenticated &&
@@ -46,6 +50,7 @@ class AuthSession {
     String? role,
     List<String>? roles,
     Map<String, dynamic>? user,
+    bool? needsOnboarding,
   }) {
     return AuthSession(
       status: status ?? this.status,
@@ -54,6 +59,7 @@ class AuthSession {
       role: role ?? this.role,
       roles: roles ?? this.roles,
       user: user ?? this.user,
+      needsOnboarding: needsOnboarding ?? this.needsOnboarding,
     );
   }
 }

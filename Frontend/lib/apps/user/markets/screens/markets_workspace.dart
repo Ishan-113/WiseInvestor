@@ -55,14 +55,54 @@ class MarketsWorkspace extends StatefulWidget {
 
 class _MarketsWorkspaceState extends State<MarketsWorkspace> {
   final TextEditingController _searchController = TextEditingController();
+  late MarketOverviewData _overview;
+  bool _isRefreshing = false;
+  String? _refreshError;
   String _searchQuery = '';
   _CategoryFilter _categoryFilter = _CategoryFilter.all;
   _MarketDiscoveryTab _discoveryTab = _MarketDiscoveryTab.all;
 
   @override
+  void initState() {
+    super.initState();
+    _overview = widget.marketRepository.getInitialOverview();
+  }
+
+  @override
+  void didUpdateWidget(covariant MarketsWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.marketRepository != oldWidget.marketRepository) {
+      _overview = widget.marketRepository.getInitialOverview();
+      _refreshError = null;
+    }
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshOverview() async {
+    if (_isRefreshing) return;
+    setState(() {
+      _isRefreshing = true;
+      _refreshError = null;
+    });
+    try {
+      final next = await widget.marketRepository.fetchOverview();
+      if (!mounted) return;
+      setState(() {
+        _overview = next;
+        _isRefreshing = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isRefreshing = false;
+        _refreshError = 'Unable to refresh simulated market quotes right now. Showing last loaded snapshot.';
+      });
+    }
   }
 
   List<MarketInstrument> _filteredInstruments(MarketOverviewData overview) {
@@ -100,7 +140,7 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
 
-    final overview = widget.marketRepository.getInitialOverview();
+    final overview = _overview;
     final filtered = _filteredInstruments(overview);
 
     return Column(
@@ -113,6 +153,7 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
             trailing: Wrap(
               spacing: AppSpacing.s8,
               runSpacing: AppSpacing.s4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 AppStatusBadge(
                   label: overview.status.label,
@@ -123,38 +164,77 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
                   label: 'Simulated Quotes',
                   variant: AppStatusVariant.info,
                 ),
+                AppIconButton(
+                  icon: _isRefreshing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                  variant: AppIconButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  tooltip: 'Refresh simulated quotes',
+                  semanticsLabel: 'Refresh simulated market overview',
+                  enabled: !_isRefreshing,
+                  onPressed: _refreshOverview,
+                ),
               ],
             ),
           ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 680 ? 3 : 1;
-              const spacing = AppSpacing.s12;
-              final itemWidth =
-                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_isRefreshing) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: AppSpacing.s12),
+              ],
+              if (_refreshError != null) ...[
+                AppFeedbackBanner(
+                  title: 'Refresh Unavailable',
+                  message: _refreshError!,
+                  variant: AppFeedbackVariant.warning,
+                  action: AppButton(
+                    text: 'Retry',
+                    variant: AppButtonVariant.outlined,
+                    size: AppButtonSize.small,
+                    onPressed: _refreshOverview,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s12),
+              ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 680 ? 3 : 1;
+                  const spacing = AppSpacing.s12;
+                  final itemWidth =
+                      (constraints.maxWidth - spacing * (columns - 1)) /
+                      columns;
 
-              return Wrap(
-                spacing: spacing,
-                runSpacing: spacing,
-                children: [
-                  for (final indexQuote in overview.indices)
-                    SizedBox(
-                      width: itemWidth,
-                      child: _IndexCard(
-                        quote: indexQuote,
-                        onTap: () {
-                          final inst = widget.marketRepository.findBySymbol(
-                            indexQuote.symbol,
-                          );
-                          if (inst != null) {
-                            widget.onOpenInstrument(inst);
-                          }
-                        },
-                      ),
-                    ),
-                ],
-              );
-            },
+                  return Wrap(
+                    spacing: spacing,
+                    runSpacing: spacing,
+                    children: [
+                      for (final indexQuote in overview.indices)
+                        SizedBox(
+                          width: itemWidth,
+                          child: _IndexCard(
+                            quote: indexQuote,
+                            onTap: () {
+                              final inst = widget.marketRepository.findBySymbol(
+                                indexQuote.symbol,
+                              );
+                              if (inst != null) {
+                                widget.onOpenInstrument(inst);
+                              }
+                            },
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.s24),

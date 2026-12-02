@@ -6,6 +6,8 @@ import '../../../shared/themes/app_spacing.dart';
 import '../dashboard/data/mock_user_dashboard_repository.dart';
 import '../dashboard/widgets/dashboard_header.dart';
 import '../dashboard/widgets/user_dashboard_scaffold.dart';
+import '../portfolio/data/broker_portfolio_repository.dart';
+import '../shared/broker_boundary.dart';
 
 /// Authenticated User Dashboard & Investment Summary screen.
 class UserHomeScreen extends StatelessWidget {
@@ -14,12 +16,16 @@ class UserHomeScreen extends StatelessWidget {
     required this.environmentLabel,
     this.authService,
     this.repository,
+    this.brokerRepository,
+    this.portfolioRepository,
     this.clock,
   });
 
   final String environmentLabel;
   final AuthService? authService;
   final UserDashboardRepository? repository;
+  final BrokerConnectionRepository? brokerRepository;
+  final BrokerPortfolioRepository? portfolioRepository;
   final DateTime Function()? clock;
 
   @override
@@ -57,7 +63,10 @@ class UserHomeScreen extends StatelessWidget {
     return UserDashboardScaffold(
       profile: profile,
       environmentLabel: environmentLabel,
+      authService: authService,
       repository: repository,
+      brokerRepository: brokerRepository,
+      portfolioRepository: portfolioRepository,
       clock: clock,
       appBarActions: actions,
     );

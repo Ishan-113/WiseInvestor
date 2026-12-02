@@ -99,63 +99,81 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                               ? AppColors.dark
                               : AppColors.light;
 
-                          return ListView.separated(
-                            itemCount: matches.length,
-                            separatorBuilder: (_, _) => const AppDivider(),
-                            itemBuilder: (context, index) {
-                              final inst = matches[index];
-                              final watched = widget.watchlistRepository
-                                  .isWatched(inst.tradingSymbol);
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: AppSpacing.s8,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
+                          return matches.isEmpty
+                              ? const Center(
+                                  child: AppEmptyState(
+                                    icon: Icon(Icons.search_off_rounded),
+                                    title: 'No Matching Instruments',
+                                    description:
+                                        'Try another symbol or company name.',
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: matches.length,
+                                  separatorBuilder: (_, _) =>
+                                      const AppDivider(),
+                                  itemBuilder: (context, index) {
+                                    final inst = matches[index];
+                                    final watched = widget.watchlistRepository
+                                        .isWatched(inst.tradingSymbol);
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: AppSpacing.s8,
+                                      ),
+                                      child: Row(
                                         children: [
-                                          Text(
-                                            '${inst.tradingSymbol} (${inst.exchangeCode})',
-                                            style: theme.textTheme.bodyMedium
-                                                ?.copyWith(
-                                                  color: palette.textPrimary,
-                                                  fontWeight: FontWeight.w600,
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '${inst.tradingSymbol} (${inst.exchangeCode})',
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            palette.textPrimary,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
                                                 ),
+                                                Text(
+                                                  inst.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: palette
+                                                            .textSecondary,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                          Text(
-                                            inst.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: palette.textSecondary,
-                                                ),
+                                          const SizedBox(width: AppSpacing.s12),
+                                          AppButton(
+                                            text: watched ? 'Added' : 'Add',
+                                            variant: watched
+                                                ? AppButtonVariant.outlined
+                                                : AppButtonVariant.primary,
+                                            size: AppButtonSize.small,
+                                            onPressed: () {
+                                              widget.watchlistRepository
+                                                  .toggleInstrument(
+                                                    inst.tradingSymbol,
+                                                  );
+                                            },
                                           ),
                                         ],
                                       ),
-                                    ),
-                                    const SizedBox(width: AppSpacing.s12),
-                                    AppButton(
-                                      text: watched ? 'Added' : 'Add',
-                                      variant: watched
-                                          ? AppButtonVariant.outlined
-                                          : AppButtonVariant.primary,
-                                      size: AppButtonSize.small,
-                                      onPressed: () {
-                                        widget.watchlistRepository
-                                            .toggleInstrument(
-                                              inst.tradingSymbol,
-                                            );
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          );
+                                    );
+                                  },
+                                );
                         },
                       ),
                     ),
@@ -228,6 +246,7 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                 title: 'My Watchlist (${entries.length})',
                 subtitle: 'Tracked instruments stored locally for this session — independent from portfolio holdings (Demo Quotes)',
                 trailing: Wrap(
+                  alignment: WrapAlignment.end,
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
                   children: [

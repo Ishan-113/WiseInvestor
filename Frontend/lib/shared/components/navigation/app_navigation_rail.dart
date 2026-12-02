@@ -43,56 +43,73 @@ class AppNavigationRailNav extends StatelessWidget {
 
     final selectedIndex = items.indexWhere((item) => item.id == selectedId);
 
-    return NavigationRail(
-      selectedIndex: selectedIndex >= 0 ? selectedIndex : 0,
-      onDestinationSelected: (index) {
-        final item = items[index];
-        if (item.enabled) {
-          onItemSelected(item.id);
-        }
-      },
-      extended: extended,
-      labelType: extended
-          ? NavigationRailLabelType.none
-          : NavigationRailLabelType.all,
-      backgroundColor: palette.surface,
-      indicatorColor: palette.interactiveContainer,
-      selectedIconTheme: IconThemeData(color: palette.onInteractiveContainer),
-      unselectedIconTheme: IconThemeData(color: palette.textSecondary),
-      selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: colorScheme.primary,
-        fontWeight: FontWeight.w600,
-      ),
-      unselectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
-        color: palette.textSecondary,
-      ),
-      leading: header != null
-          ? Column(
-              children: [
-                header!,
-                const SizedBox(height: AppSpacing.s8),
-              ],
-            )
-          : null,
-      trailing: footer != null
-          ? Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.s16),
-                  child: footer!,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: IntrinsicHeight(
+              child: NavigationRail(
+                selectedIndex: selectedIndex >= 0 ? selectedIndex : 0,
+                onDestinationSelected: (index) {
+                  final item = items[index];
+                  if (item.enabled) {
+                    onItemSelected(item.id);
+                  }
+                },
+                extended: extended,
+                labelType: extended
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.all,
+                backgroundColor: palette.surface,
+                indicatorColor: palette.interactiveContainer,
+                selectedIconTheme: IconThemeData(
+                  color: palette.onInteractiveContainer,
                 ),
+                unselectedIconTheme: IconThemeData(
+                  color: palette.textSecondary,
+                ),
+                selectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelTextStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: palette.textSecondary,
+                ),
+                leading: header != null
+                    ? Column(
+                        children: [
+                          header!,
+                          const SizedBox(height: AppSpacing.s8),
+                        ],
+                      )
+                    : null,
+                trailing: footer != null
+                    ? Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.s16,
+                            ),
+                            child: footer!,
+                          ),
+                        ),
+                      )
+                    : null,
+                destinations: [
+                  for (final item in items)
+                    NavigationRailDestination(
+                      icon: Icon(item.icon),
+                      selectedIcon: Icon(item.activeIcon ?? item.icon),
+                      label: Text(item.label),
+                    ),
+                ],
               ),
-            )
-          : null,
-      destinations: [
-        for (final item in items)
-          NavigationRailDestination(
-            icon: Icon(item.icon),
-            selectedIcon: Icon(item.activeIcon ?? item.icon),
-            label: Text(item.label),
+            ),
           ),
-      ],
+        );
+      },
     );
   }
 }

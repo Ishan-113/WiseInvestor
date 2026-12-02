@@ -31,6 +31,7 @@ class TradeWorkspace extends StatefulWidget {
     required this.recommendationRepository,
     required this.brokerGateway,
     required this.onSelectRecommendation,
+    this.brokerRepository,
     this.initialTab = TradeModeTab.equity,
     this.initialInstrument,
     this.initialSide = TradeSide.buy,
@@ -43,6 +44,7 @@ class TradeWorkspace extends StatefulWidget {
   final OrderRepository orderRepository;
   final RecommendationRepository recommendationRepository;
   final BrokerGateway brokerGateway;
+  final BrokerConnectionRepository? brokerRepository;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
   final TradeModeTab initialTab;
   final MarketInstrument? initialInstrument;
@@ -141,6 +143,7 @@ class _TradeWorkspaceState extends State<TradeWorkspace> {
             marketRepository: widget.marketRepository,
             orderRepository: widget.orderRepository,
             brokerGateway: widget.brokerGateway,
+            brokerRepository: widget.brokerRepository,
             initialInstrument: widget.initialInstrument,
             initialSide: widget.initialSide,
             onViewOrders: widget.onViewOrders,
@@ -150,6 +153,8 @@ class _TradeWorkspaceState extends State<TradeWorkspace> {
             orderRepository: widget.orderRepository,
             recommendationRepository: widget.recommendationRepository,
             onSelectRecommendation: widget.onSelectRecommendation,
+            brokerRepository: widget.brokerRepository,
+            brokerGateway: widget.brokerGateway,
             initialRecommendation: widget.initialRecommendation,
             onViewOrders: widget.onViewStrategyOrders ?? widget.onViewOrders,
           ),

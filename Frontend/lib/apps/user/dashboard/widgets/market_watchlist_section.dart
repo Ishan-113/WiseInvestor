@@ -15,12 +15,16 @@ class MarketWatchlistSection extends StatelessWidget {
     required this.watchlist,
     this.maxWatchlistItems = 4,
     this.onViewAll,
+    this.onOpenMarkets,
+    this.onSelectSymbol,
   });
 
   final List<MarketIndexItem> marketIndices;
   final List<WatchlistItem> watchlist;
   final int? maxWatchlistItems;
   final VoidCallback? onViewAll;
+  final VoidCallback? onOpenMarkets;
+  final ValueChanged<String>? onSelectSymbol;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +42,7 @@ class MarketWatchlistSection extends StatelessWidget {
         subtitle:
             'Simulated benchmark & watchlist quotes (Demo Data — not live)',
         trailing: Wrap(
-          spacing: AppSpacing.s8,
+          spacing: AppSpacing.s4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const AppStatusBadge(
@@ -46,6 +50,13 @@ class MarketWatchlistSection extends StatelessWidget {
               variant: AppStatusVariant.neutral,
               semanticsLabel: 'Simulated market quotes for demonstration',
             ),
+            if (onOpenMarkets != null)
+              AppButton(
+                text: 'Markets',
+                variant: AppButtonVariant.text,
+                size: AppButtonSize.small,
+                onPressed: onOpenMarkets,
+              ),
             if (onViewAll != null)
               AppButton(
                 text: 'View all',
@@ -75,7 +86,12 @@ class MarketWatchlistSection extends StatelessWidget {
                     for (final index in marketIndices)
                       SizedBox(
                         width: itemWidth,
-                        child: _MarketIndexTile(index: index),
+                        child: _MarketIndexTile(
+                          index: index,
+                          onTap: onSelectSymbol != null
+                              ? () => onSelectSymbol!(index.symbol)
+                              : null,
+                        ),
                       ),
                   ],
                 );
@@ -118,7 +134,13 @@ class MarketWatchlistSection extends StatelessWidget {
               itemCount: visibleWatchlist.length,
               separatorBuilder: (context, index) => const AppDivider(),
               itemBuilder: (context, index) {
-                return _WatchlistRow(item: visibleWatchlist[index]);
+                final item = visibleWatchlist[index];
+                return _WatchlistRow(
+                  item: item,
+                  onTap: onSelectSymbol != null
+                      ? () => onSelectSymbol!(item.symbol)
+                      : null,
+                );
               },
             ),
         ],
@@ -128,9 +150,10 @@ class MarketWatchlistSection extends StatelessWidget {
 }
 
 class _MarketIndexTile extends StatelessWidget {
-  const _MarketIndexTile({required this.index});
+  const _MarketIndexTile({required this.index, this.onTap});
 
   final MarketIndexItem index;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -147,47 +170,54 @@ class _MarketIndexTile extends StatelessWidget {
         '(${InrFormatter.formatPercent(index.changePercent)})';
 
     return Semantics(
+      button: onTap != null,
       label:
           '${index.symbol} demo index: $formattedValue, daily movement $movementText',
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.s12),
-        decoration: BoxDecoration(
-          color: palette.surfaceSubtle,
+      child: Material(
+        color: palette.surfaceSubtle,
+        shape: RoundedRectangleBorder(
           borderRadius: AppRadius.mediumAll,
-          border: Border.all(
+          side: BorderSide(
             color: palette.border,
             width: AppBorderWidth.standard,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              index.symbol,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: palette.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.s12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  index.symbol,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  formattedValue,
+                  style: AppTypography.financialNumber(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                AppGainLossIndicator(
+                  text: InrFormatter.formatPercent(index.changePercent),
+                  direction: index.isPositive
+                      ? AppGainLossDirection.positive
+                      : AppGainLossDirection.negative,
+                  fontSize: 12,
+                ),
+              ],
             ),
-            const SizedBox(height: 2),
-            Text(
-              formattedValue,
-              style: AppTypography.financialNumber(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 2),
-            AppGainLossIndicator(
-              text: InrFormatter.formatPercent(index.changePercent),
-              direction: index.isPositive
-                  ? AppGainLossDirection.positive
-                  : AppGainLossDirection.negative,
-              fontSize: 12,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -195,9 +225,10 @@ class _MarketIndexTile extends StatelessWidget {
 }
 
 class _WatchlistRow extends StatelessWidget {
-  const _WatchlistRow({required this.item});
+  const _WatchlistRow({required this.item, this.onTap});
 
   final WatchlistItem item;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -209,65 +240,70 @@ class _WatchlistRow extends StatelessWidget {
     final movementText =
         '${InrFormatter.format(item.dayChangeAmount, signed: true)} (${InrFormatter.formatPercent(item.dayChangePercent)})';
 
-    return Semantics(
-      label:
-          '${item.name}, symbol ${item.symbol}, demo price ${InrFormatter.format(item.price)}, '
-          'daily change $movementText',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${item.symbol} • ${item.exchange} • ${item.sector}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.s12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                AppPriceDisplay(
-                  price: priceStr,
-                  currencySymbol: InrFormatter.symbol,
-                  size: 14,
-                  alignment: TextAlign.end,
+                Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 2),
-                AppGainLossIndicator(
-                  text: movementText,
-                  direction: item.isPositive
-                      ? AppGainLossDirection.positive
-                      : AppGainLossDirection.negative,
-                  fontSize: 12,
+                Text(
+                  '${item.symbol} • ${item.exchange} • ${item.sector}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.textSecondary,
+                  ),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: AppSpacing.s12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppPriceDisplay(
+                price: priceStr,
+                currencySymbol: InrFormatter.symbol,
+                size: 14,
+                alignment: TextAlign.end,
+              ),
+              const SizedBox(height: 2),
+              AppGainLossIndicator(
+                text: movementText,
+                direction: item.isPositive
+                    ? AppGainLossDirection.positive
+                    : AppGainLossDirection.negative,
+                fontSize: 12,
+              ),
+            ],
+          ),
+        ],
       ),
+    );
+
+    return Semantics(
+      button: onTap != null,
+      label:
+          '${item.name}, symbol ${item.symbol}, demo price ${InrFormatter.format(item.price)}, '
+          'daily change $movementText',
+      child: onTap == null
+          ? row
+          : InkWell(onTap: onTap, borderRadius: AppRadius.smallAll, child: row),
     );
   }
 }

@@ -65,7 +65,7 @@ class AppSectionHeader extends StatelessWidget {
           : LayoutBuilder(
               builder: (context, constraints) {
                 final isNarrow =
-                    constraints.hasBoundedWidth && constraints.maxWidth < 440;
+                    constraints.hasBoundedWidth && constraints.maxWidth < 500;
                 if (isNarrow) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,7 +82,17 @@ class AppSectionHeader extends StatelessWidget {
                   children: [
                     Expanded(child: titleColumn),
                     const SizedBox(width: AppSpacing.s12),
-                    Flexible(flex: 0, child: trailing!),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.hasBoundedWidth
+                            ? (constraints.maxWidth * 0.65).clamp(
+                                120.0,
+                                double.infinity,
+                              )
+                            : double.infinity,
+                      ),
+                      child: trailing!,
+                    ),
                   ],
                 );
               },

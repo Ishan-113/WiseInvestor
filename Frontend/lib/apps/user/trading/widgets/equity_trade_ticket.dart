@@ -4,6 +4,7 @@ import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
+import '../../account/screens/broker_connections_screen.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../markets/data/market_repository.dart';
 import '../../markets/models/market_models.dart';
@@ -11,15 +12,17 @@ import '../../shared/broker_boundary.dart';
 import '../data/order_repository.dart';
 import '../models/trading_models.dart';
 import '../utils/charges_calculator.dart';
+import 'broker_account_selector.dart';
 
-/// Equity Buy/Sell order ticket with validation, estimated statutory charges,
-/// review step, and simulated demonstration submission.
+/// Equity Buy/Sell order ticket with broker account selection, validation,
+/// estimated statutory charges, review step, and simulated submission.
 class EquityTradeTicket extends StatefulWidget {
   const EquityTradeTicket({
     super.key,
     required this.marketRepository,
     required this.orderRepository,
     required this.brokerGateway,
+    this.brokerRepository,
     this.initialInstrument,
     this.initialSide = TradeSide.buy,
     this.onViewOrders,
@@ -28,6 +31,7 @@ class EquityTradeTicket extends StatefulWidget {
   final MarketRepository marketRepository;
   final OrderRepository orderRepository;
   final BrokerGateway brokerGateway;
+  final BrokerConnectionRepository? brokerRepository;
   final MarketInstrument? initialInstrument;
   final TradeSide initialSide;
   final VoidCallback? onViewOrders;
@@ -52,6 +56,10 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
   String? _quantityError;
   String? _limitError;
   String? _triggerError;
+  String? _accountError;
+  String? _selectedAccountId;
+  bool _hasExplicitSelection = false;
+  bool _showClearedNotice = false;
   SimulatedOrderRecord? _lastSubmittedOrder;
 
   @override
@@ -69,11 +77,18 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
     _side = widget.initialSide;
     _exchangeCode = _selectedInstrument.exchangeCode;
     _syncDefaultPrices();
+    widget.brokerRepository?.addListener(_onBrokerRepoChanged);
+    _syncBrokerSelection(notifyState: false);
   }
 
   @override
   void didUpdateWidget(covariant EquityTradeTicket oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.brokerRepository != oldWidget.brokerRepository) {
+      oldWidget.brokerRepository?.removeListener(_onBrokerRepoChanged);
+      widget.brokerRepository?.addListener(_onBrokerRepoChanged);
+      _syncBrokerSelection(notifyState: false);
+    }
     if (widget.initialInstrument != null &&
         widget.initialInstrument != oldWidget.initialInstrument &&
         widget.initialInstrument!.category != InstrumentCategory.marketIndex) {
@@ -83,18 +98,77 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
         _side = widget.initialSide;
         _syncDefaultPrices();
         _clearErrors();
+        _lastSubmittedOrder = null;
       });
     } else if (widget.initialSide != oldWidget.initialSide) {
-      setState(() => _side = widget.initialSide);
+      setState(() {
+        _side = widget.initialSide;
+        _lastSubmittedOrder = null;
+      });
     }
   }
 
   @override
   void dispose() {
+    widget.brokerRepository?.removeListener(_onBrokerRepoChanged);
     _qtyController.dispose();
     _limitPriceController.dispose();
     _triggerPriceController.dispose();
     super.dispose();
+  }
+
+  void _onBrokerRepoChanged() {
+    if (!mounted) return;
+    _syncBrokerSelection(notifyState: true);
+  }
+
+  BrokerSelectionState _computeSelectionState() {
+    final repo = widget.brokerRepository;
+    if (repo == null) {
+      final fallback = widget.brokerGateway.getActiveAccount();
+      final legacyAccount = ConnectedBrokerAccount(
+        id: fallback.accountId,
+        brokerCode: fallback.brokerCode,
+        brokerName: fallback.brokerName,
+        brokerClientId: fallback.accountId,
+        accountAlias: fallback.accountAlias,
+        status: BrokerAccountStatus.connected,
+        lastAuthenticatedAt: DateTime(2026, 11, 30, 9, 0),
+        lastSyncAt: DateTime(2026, 11, 30, 9, 0),
+        availableDemoMargin: fallback.availableDemoMargin,
+        isSimulated: fallback.isSimulated,
+      );
+      return BrokerSelectionState(
+        usableAccounts: <ConnectedBrokerAccount>[legacyAccount],
+        allAccounts: <ConnectedBrokerAccount>[legacyAccount],
+        selectedAccountId: legacyAccount.id,
+        selectedAccount: legacyAccount,
+        hasExplicitSelection: true,
+        selectionClearedNotice: false,
+      );
+    }
+    return BrokerAccountSelectionHelper.reconcile(
+      allAccounts: repo.accounts,
+      currentSelectedId: _selectedAccountId,
+      hasExplicitSelection: _hasExplicitSelection,
+    );
+  }
+
+  void _syncBrokerSelection({required bool notifyState}) {
+    final next = _computeSelectionState();
+    _selectedAccountId = next.selectedAccountId;
+    _hasExplicitSelection = next.hasExplicitSelection;
+    if (next.selectionClearedNotice) {
+      _showClearedNotice = true;
+    } else if (next.selectedAccount != null || next.hasNoUsableAccounts) {
+      _showClearedNotice = false;
+    }
+    if (next.selectedAccount != null) {
+      _accountError = null;
+    }
+    if (notifyState && mounted) {
+      setState(() {});
+    }
   }
 
   void _syncDefaultPrices() {
@@ -206,32 +280,42 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                     ),
                     const SizedBox(height: AppSpacing.s12),
                     Expanded(
-                      child: ListView.separated(
-                        itemCount: matches.length,
-                        separatorBuilder: (_, _) => const AppDivider(),
-                        itemBuilder: (context, index) {
-                          final inst = matches[index];
-                          return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              '${inst.tradingSymbol} (${inst.exchangeCode})',
-                            ),
-                            subtitle: Text(
-                              inst.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: Text(
-                              InrFormatter.format(inst.lastPrice),
-                              style: AppTypography.financialNumber(
-                                fontSize: 13,
+                      child: matches.isEmpty
+                          ? const Center(
+                              child: AppEmptyState(
+                                icon: Icon(Icons.search_off_rounded),
+                                title: 'No Matching Instruments',
+                                description:
+                                    'Try another symbol or company name.',
                               ),
+                            )
+                          : ListView.separated(
+                              itemCount: matches.length,
+                              separatorBuilder: (_, _) => const AppDivider(),
+                              itemBuilder: (context, index) {
+                                final inst = matches[index];
+                                return ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    '${inst.tradingSymbol} (${inst.exchangeCode})',
+                                  ),
+                                  subtitle: Text(
+                                    inst.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: Text(
+                                    InrFormatter.format(inst.lastPrice),
+                                    style: AppTypography.financialNumber(
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  onTap: () =>
+                                      Navigator.of(dialogContext).pop(inst),
+                                );
+                              },
                             ),
-                            onTap: () => Navigator.of(dialogContext).pop(inst),
-                          );
-                        },
-                      ),
                     ),
                   ],
                 ),
@@ -260,8 +344,53 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
     }
   }
 
+  Future<void> _openBrokerConnections({
+    required bool openReviewOnReturn,
+  }) async {
+    final repo = widget.brokerRepository;
+    if (repo == null) return;
+    final wasEmpty = _computeSelectionState().hasNoUsableAccounts;
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BrokerConnectionsScreen(
+          brokerRepository: repo,
+          returnToOrderReview: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _syncBrokerSelection(notifyState: true);
+    final updatedState = _computeSelectionState();
+    if (openReviewOnReturn &&
+        wasEmpty &&
+        updatedState.selectedAccount != null &&
+        _validateInputs()) {
+      await _reviewOrder();
+    }
+  }
+
   Future<void> _reviewOrder() async {
-    if (!_validateInputs()) return;
+    final selectionState = _computeSelectionState();
+    final inputsValid = _validateInputs();
+
+    if (selectionState.hasNoUsableAccounts) {
+      setState(() {
+        _accountError =
+            'Connect an active broker account before submitting an order.';
+      });
+      return;
+    }
+
+    if (selectionState.selectedAccount == null) {
+      setState(() {
+        _accountError = 'Select a broker account before reviewing this order.';
+      });
+      return;
+    }
+
+    if (!inputsValid) return;
+
+    final selectedAccount = selectionState.selectedAccount!;
 
     final draft = EquityOrderDraft(
       instrument: _selectedInstrument,
@@ -272,6 +401,9 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
       quantity: _parsedQuantity!,
       limitPrice: _orderType.requiresLimitPrice ? _parsedLimit : null,
       triggerPrice: _orderType.requiresTriggerPrice ? _parsedTrigger : null,
+      brokerAccountId: selectedAccount.id,
+      brokerName: selectedAccount.brokerName,
+      brokerAccountLabel: selectedAccount.displayLabel,
     );
 
     final charges = ChargesCalculator.estimateEquity(
@@ -283,10 +415,14 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final dialogWidth = (MediaQuery.sizeOf(dialogContext).width - 80).clamp(
+          240.0,
+          440.0,
+        );
         return AlertDialog(
           title: const Text('Review Demonstration Order'),
           content: SizedBox(
-            width: 440,
+            width: dialogWidth,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -298,6 +434,11 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                     variant: AppFeedbackVariant.warning,
                   ),
                   const SizedBox(height: AppSpacing.s12),
+                  AppInfoRow(
+                    label: 'Broker Account (Demo)',
+                    value: selectedAccount.displayLabel,
+                  ),
+                  const AppDivider(),
                   AppInfoRow(
                     label: 'Instrument',
                     value:
@@ -377,7 +518,12 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
 
-    final brokerAccount = widget.brokerGateway.getActiveAccount();
+    final selectionState = _computeSelectionState();
+    final selectedBroker = selectionState.selectedAccount;
+    final subtitleAccount = selectedBroker != null
+        ? selectedBroker.displayLabel
+        : 'Broker connection required to submit';
+    final availableDemoMargin = selectedBroker?.availableDemoMargin ?? 0.0;
     final qty = (_parsedQuantity ?? 0).clamp(0, 1000000);
     final refPrice = _orderType.requiresLimitPrice
         ? (_parsedLimit ?? _selectedInstrument.lastPrice)
@@ -445,6 +591,16 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                     color: palette.textSecondary,
                   ),
                 ),
+                if (_lastSubmittedOrder!.brokerAccountLabel != null) ...[
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(
+                    'Selected Account (Demo): ${_lastSubmittedOrder!.brokerAccountLabel}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 if (widget.onViewOrders != null) ...[
                   const SizedBox(height: AppSpacing.s12),
                   AppButton(
@@ -465,8 +621,7 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
             final orderFormCard = AppCard(
               header: AppSectionHeader(
                 title: 'Equity Order Ticket',
-                subtitle:
-                    '${brokerAccount.accountAlias} • Simulated pre-trade checks',
+                subtitle: '$subtitleAccount • Simulated pre-trade checks',
                 trailing: const AppStatusBadge(
                   label: 'Demo Mode',
                   variant: AppStatusVariant.warning,
@@ -475,6 +630,24 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.brokerRepository != null) ...[
+                    BrokerAccountSelectorCard(
+                      selectionState: selectionState,
+                      errorText: _accountError,
+                      showClearedNotice: _showClearedNotice,
+                      onAccountSelected: (accountId) {
+                        setState(() {
+                          _selectedAccountId = accountId;
+                          _hasExplicitSelection = accountId != null;
+                          _showClearedNotice = false;
+                          _accountError = null;
+                        });
+                      },
+                      onConnectOrManageBroker: () =>
+                          _openBrokerConnections(openReviewOnReturn: true),
+                    ),
+                    const SizedBox(height: AppSpacing.s16),
+                  ],
                   Material(
                     color: palette.surfaceSubtle,
                     shape: RoundedRectangleBorder(
@@ -517,10 +690,11 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                               ),
                             ),
                             const SizedBox(width: AppSpacing.s8),
-                            const AppButton(
+                            AppButton(
                               text: 'Change',
                               variant: AppButtonVariant.outlined,
                               size: AppButtonSize.small,
+                              onPressed: _openInstrumentPicker,
                             ),
                           ],
                         ),
@@ -669,9 +843,14 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                   ),
                   const SizedBox(height: AppSpacing.s24),
                   AppButton(
-                    text: 'Review ${_side.label} Order',
+                    text: selectionState.hasNoUsableAccounts
+                        ? 'Connect Broker to Submit'
+                        : 'Review ${_side.label} Order',
                     isFullWidth: true,
-                    onPressed: _reviewOrder,
+                    enabled: !selectionState.hasNoUsableAccounts,
+                    onPressed: selectionState.hasNoUsableAccounts
+                        ? null
+                        : _reviewOrder,
                   ),
                 ],
               ),
@@ -735,7 +914,9 @@ class _EquityTradeTicketState extends State<EquityTradeTicket> {
                       border: Border.all(color: palette.border),
                     ),
                     child: Text(
-                      'Demonstration Margin Available: ${InrFormatter.format(brokerAccount.availableDemoMargin)}. Orders submitted here are simulated locally.',
+                      selectedBroker != null
+                          ? 'Demonstration Margin Available (${selectedBroker.shortAccountLabel}): ${InrFormatter.format(availableDemoMargin)}. Orders submitted here are simulated locally.'
+                          : 'No connected broker account. Connect an account to submit demonstration orders.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: palette.textSecondary,
                       ),

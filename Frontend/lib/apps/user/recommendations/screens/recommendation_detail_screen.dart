@@ -179,6 +179,15 @@ class RecommendationDetailScreen extends StatelessWidget {
                         label: 'Risk Profile',
                         value: recommendation.riskLevel.label,
                       ),
+                      if (recommendation.closedAt != null) ...[
+                        const AppDivider(),
+                        AppInfoRow(
+                          label: 'Closed / Archived On',
+                          value: InrFormatter.formatDate(
+                            recommendation.closedAt!,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -292,8 +301,16 @@ class RecommendationDetailScreen extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (recommendation.status.isActionable &&
-                    onLoadIntoTrade != null) ...[
+                if (!recommendation.status.isActionable) ...[
+                  const SizedBox(height: AppSpacing.s16),
+                  AppFeedbackBanner(
+                    title:
+                        'Historical / Non-Actionable Status (${recommendation.status.label})',
+                    message:
+                        'This demonstration research sample is marked ${recommendation.status.label.toLowerCase()} and cannot be loaded as a new Trade draft.',
+                    variant: AppFeedbackVariant.info,
+                  ),
+                ] else if (onLoadIntoTrade != null) ...[
                   const SizedBox(height: AppSpacing.s24),
                   AppButton(
                     text: recommendation.isMultiLegStrategy

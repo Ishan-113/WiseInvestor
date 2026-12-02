@@ -3,13 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../account/screens/broker_connections_screen.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../recommendations/data/recommendation_repository.dart';
 import '../../recommendations/models/recommendation_models.dart';
 import '../../recommendations/widgets/related_recommendations_card.dart';
+import '../../shared/broker_boundary.dart';
 import '../data/order_repository.dart';
 import '../models/trading_models.dart';
 import '../utils/strategy_payoff_calculator.dart';
+import 'broker_account_selector.dart';
 
 enum _StrategyPreset {
   bullCallSpread('Bull Call Spread'),
@@ -22,14 +25,17 @@ enum _StrategyPreset {
   final String label;
 }
 
-/// Multi-leg strategy builder with lot-size awareness, validation, honest
-/// bounded/unbounded payoff calculations, and simulated submission.
+/// Multi-leg strategy builder with broker account selection, lot-size
+/// awareness, validation, honest bounded/unbounded payoff calculations, and
+/// simulated submission.
 class StrategyBuilderView extends StatefulWidget {
   const StrategyBuilderView({
     super.key,
     required this.orderRepository,
     required this.recommendationRepository,
     required this.onSelectRecommendation,
+    this.brokerRepository,
+    this.brokerGateway = const SimulatedBrokerGateway(),
     this.initialRecommendation,
     this.onViewOrders,
   });
@@ -37,6 +43,8 @@ class StrategyBuilderView extends StatefulWidget {
   final OrderRepository orderRepository;
   final RecommendationRepository recommendationRepository;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
+  final BrokerConnectionRepository? brokerRepository;
+  final BrokerGateway brokerGateway;
   final WiseRecommendation? initialRecommendation;
   final VoidCallback? onViewOrders;
 
@@ -57,6 +65,10 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
   List<StrategyLegDraft> _legs = <StrategyLegDraft>[];
   OrderSimulationOutcome _simulationOutcome = OrderSimulationOutcome.executed;
   bool _showValidationErrors = false;
+  String? _accountError;
+  String? _selectedAccountId;
+  bool _hasExplicitSelection = false;
+  bool _showClearedNotice = false;
   SimulatedStrategyExecution? _lastSubmittedStrategy;
 
   @override
@@ -67,11 +79,18 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
     } else {
       _applyPreset(_StrategyPreset.bullCallSpread);
     }
+    widget.brokerRepository?.addListener(_onBrokerRepoChanged);
+    _syncBrokerSelection(notifyState: false);
   }
 
   @override
   void didUpdateWidget(covariant StrategyBuilderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.brokerRepository != oldWidget.brokerRepository) {
+      oldWidget.brokerRepository?.removeListener(_onBrokerRepoChanged);
+      widget.brokerRepository?.addListener(_onBrokerRepoChanged);
+      _syncBrokerSelection(notifyState: false);
+    }
     if (widget.initialRecommendation != null &&
         widget.initialRecommendation != oldWidget.initialRecommendation) {
       setState(() {
@@ -82,9 +101,64 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
 
   @override
   void dispose() {
+    widget.brokerRepository?.removeListener(_onBrokerRepoChanged);
     _nameController.dispose();
     _descController.dispose();
     super.dispose();
+  }
+
+  void _onBrokerRepoChanged() {
+    if (!mounted) return;
+    _syncBrokerSelection(notifyState: true);
+  }
+
+  BrokerSelectionState _computeSelectionState() {
+    final repo = widget.brokerRepository;
+    if (repo == null) {
+      final fallback = widget.brokerGateway.getActiveAccount();
+      final legacyAccount = ConnectedBrokerAccount(
+        id: fallback.accountId,
+        brokerCode: fallback.brokerCode,
+        brokerName: fallback.brokerName,
+        brokerClientId: fallback.accountId,
+        accountAlias: fallback.accountAlias,
+        status: BrokerAccountStatus.connected,
+        lastAuthenticatedAt: DateTime(2026, 11, 30, 9, 0),
+        lastSyncAt: DateTime(2026, 11, 30, 9, 0),
+        availableDemoMargin: fallback.availableDemoMargin,
+        isSimulated: fallback.isSimulated,
+      );
+      return BrokerSelectionState(
+        usableAccounts: <ConnectedBrokerAccount>[legacyAccount],
+        allAccounts: <ConnectedBrokerAccount>[legacyAccount],
+        selectedAccountId: legacyAccount.id,
+        selectedAccount: legacyAccount,
+        hasExplicitSelection: true,
+        selectionClearedNotice: false,
+      );
+    }
+    return BrokerAccountSelectionHelper.reconcile(
+      allAccounts: repo.accounts,
+      currentSelectedId: _selectedAccountId,
+      hasExplicitSelection: _hasExplicitSelection,
+    );
+  }
+
+  void _syncBrokerSelection({required bool notifyState}) {
+    final next = _computeSelectionState();
+    _selectedAccountId = next.selectedAccountId;
+    _hasExplicitSelection = next.hasExplicitSelection;
+    if (next.selectionClearedNotice) {
+      _showClearedNotice = true;
+    } else if (next.selectedAccount != null || next.hasNoUsableAccounts) {
+      _showClearedNotice = false;
+    }
+    if (next.selectedAccount != null) {
+      _accountError = null;
+    }
+    if (notifyState && mounted) {
+      setState(() {});
+    }
   }
 
   int _lotSizeFor(String underlying) => underlying == 'BANKNIFTY' ? 30 : 75;
@@ -391,7 +465,7 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
     });
   }
 
-  MultiLegStrategyDraft _currentDraft() {
+  MultiLegStrategyDraft _currentDraft({ConnectedBrokerAccount? account}) {
     return MultiLegStrategyDraft(
       strategyName: _nameController.text,
       description: _descController.text,
@@ -399,24 +473,74 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
       expiryDate: _expiryDate,
       legs: _legs,
       recommendationId: _linkedRecommendationId,
+      brokerAccountId: account?.id,
+      brokerName: account?.brokerName,
+      brokerAccountLabel: account?.displayLabel,
     );
   }
 
-  Future<void> _reviewStrategy() async {
-    setState(() => _showValidationErrors = true);
-    final draft = _currentDraft();
-    final validation = StrategyPayoffCalculator.validate(draft);
-    if (!validation.isValid) return;
+  Future<void> _openBrokerConnections({
+    required bool openReviewOnReturn,
+  }) async {
+    final repo = widget.brokerRepository;
+    if (repo == null) return;
+    final wasEmpty = _computeSelectionState().hasNoUsableAccounts;
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => BrokerConnectionsScreen(
+          brokerRepository: repo,
+          returnToOrderReview: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _syncBrokerSelection(notifyState: true);
+    final updatedState = _computeSelectionState();
+    if (openReviewOnReturn &&
+        wasEmpty &&
+        updatedState.selectedAccount != null) {
+      await _reviewStrategy();
+    }
+  }
 
+  Future<void> _reviewStrategy() async {
+    final selectionState = _computeSelectionState();
+    final draft = _currentDraft(account: selectionState.selectedAccount);
+    final validation = StrategyPayoffCalculator.validate(draft);
+
+    setState(() {
+      _showValidationErrors = true;
+      if (selectionState.hasNoUsableAccounts) {
+        _accountError =
+            'Connect an active broker account before submitting a strategy.';
+      } else if (selectionState.selectedAccount == null) {
+        _accountError =
+            'Select a broker account before reviewing this strategy.';
+      } else {
+        _accountError = null;
+      }
+    });
+
+    if (selectionState.hasNoUsableAccounts ||
+        selectionState.selectedAccount == null ||
+        !validation.isValid) {
+      return;
+    }
+
+    final selectedAccount = selectionState.selectedAccount!;
     final analysis = StrategyPayoffCalculator.analyze(draft);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
+        final dialogWidth = (MediaQuery.sizeOf(dialogContext).width - 80).clamp(
+          240.0,
+          500.0,
+        );
         return AlertDialog(
           title: Text('Review Strategy: ${draft.strategyName.trim()}'),
           content: SizedBox(
-            width: 500,
+            width: dialogWidth,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -428,6 +552,11 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
                     variant: AppFeedbackVariant.warning,
                   ),
                   const SizedBox(height: AppSpacing.s12),
+                  AppInfoRow(
+                    label: 'Broker Account (Demo)',
+                    value: selectedAccount.displayLabel,
+                  ),
+                  const AppDivider(),
                   for (final leg in draft.legs) ...[
                     AppInfoRow(
                       label:
@@ -498,7 +627,8 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
 
-    final draft = _currentDraft();
+    final selectionState = _computeSelectionState();
+    final draft = _currentDraft(account: selectionState.selectedAccount);
     final validation = StrategyPayoffCalculator.validate(draft);
     final analysis = StrategyPayoffCalculator.analyze(draft);
     final strategyRecommendations = widget.recommendationRepository
@@ -551,6 +681,16 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (_lastSubmittedStrategy!.brokerAccountLabel != null) ...[
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(
+                    'Selected Account (Demo): ${_lastSubmittedStrategy!.brokerAccountLabel}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.s8),
                 Wrap(
                   spacing: AppSpacing.s8,
@@ -596,6 +736,24 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.brokerRepository != null) ...[
+                BrokerAccountSelectorCard(
+                  selectionState: selectionState,
+                  errorText: _accountError,
+                  showClearedNotice: _showClearedNotice,
+                  onAccountSelected: (accountId) {
+                    setState(() {
+                      _selectedAccountId = accountId;
+                      _hasExplicitSelection = accountId != null;
+                      _showClearedNotice = false;
+                      _accountError = null;
+                    });
+                  },
+                  onConnectOrManageBroker: () =>
+                      _openBrokerConnections(openReviewOnReturn: true),
+                ),
+                const SizedBox(height: AppSpacing.s16),
+              ],
               Wrap(
                 spacing: AppSpacing.s8,
                 runSpacing: AppSpacing.s8,
@@ -863,9 +1021,14 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
               ),
               const SizedBox(height: AppSpacing.s16),
               AppButton(
-                text: 'Review Strategy',
+                text: selectionState.hasNoUsableAccounts
+                    ? 'Connect Broker to Submit'
+                    : 'Review Strategy',
                 isFullWidth: true,
-                onPressed: _reviewStrategy,
+                enabled: !selectionState.hasNoUsableAccounts,
+                onPressed: selectionState.hasNoUsableAccounts
+                    ? null
+                    : _reviewStrategy,
               ),
             ],
           ),
@@ -882,7 +1045,7 @@ class _StrategyBuilderViewState extends State<StrategyBuilderView> {
   }
 }
 
-class _StrategyLegCard extends StatelessWidget {
+class _StrategyLegCard extends StatefulWidget {
   const _StrategyLegCard({
     required this.leg,
     required this.strikes,
@@ -900,11 +1063,55 @@ class _StrategyLegCard extends StatelessWidget {
   final VoidCallback onRemove;
 
   @override
+  State<_StrategyLegCard> createState() => _StrategyLegCardState();
+}
+
+class _StrategyLegCardState extends State<_StrategyLegCard> {
+  late final TextEditingController _limitController;
+  late final TextEditingController _triggerController;
+
+  String _formatPrice(double? value) =>
+      value == null ? '' : value.toStringAsFixed(2);
+
+  @override
+  void initState() {
+    super.initState();
+    _limitController = TextEditingController(
+      text: _formatPrice(widget.leg.limitPrice),
+    );
+    _triggerController = TextEditingController(
+      text: _formatPrice(widget.leg.triggerPrice),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _StrategyLegCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextLimit = widget.leg.limitPrice;
+    if (double.tryParse(_limitController.text.trim()) != nextLimit) {
+      _limitController.text = _formatPrice(nextLimit);
+    }
+    final nextTrigger = widget.leg.triggerPrice;
+    if (double.tryParse(_triggerController.text.trim()) != nextTrigger) {
+      _triggerController.text = _formatPrice(nextTrigger);
+    }
+  }
+
+  @override
+  void dispose() {
+    _limitController.dispose();
+    _triggerController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final selectedStrike = strikes.contains(leg.strikePrice)
+    final leg = widget.leg;
+    final palette = widget.palette;
+    final selectedStrike = widget.strikes.contains(leg.strikePrice)
         ? leg.strikePrice!
-        : strikes.first;
+        : widget.strikes.first;
     final optType = leg.optionType ?? OptionType.ce;
 
     return Container(
@@ -931,7 +1138,7 @@ class _StrategyLegCard extends StatelessWidget {
               IconButton(
                 icon: Icon(Icons.delete_outline, color: palette.textSecondary),
                 tooltip: 'Remove leg ${leg.legNumber}',
-                onPressed: onRemove,
+                onPressed: widget.onRemove,
               ),
             ],
           ),
@@ -945,14 +1152,15 @@ class _StrategyLegCard extends StatelessWidget {
                 ChoiceChip(
                   label: Text(side.label),
                   selected: leg.side == side,
-                  onSelected: (_) => onChanged(leg.copyWith(side: side)),
+                  onSelected: (_) => widget.onChanged(leg.copyWith(side: side)),
                 ),
               if (leg.isOption)
                 for (final type in OptionType.values)
                   ChoiceChip(
                     label: Text(type.code),
                     selected: optType == type,
-                    onSelected: (_) => onOptionChanged(type, selectedStrike),
+                    onSelected: (_) =>
+                        widget.onOptionChanged(type, selectedStrike),
                   ),
               Text(
                 'Sim. LTP: ${InrFormatter.format(leg.simulatedLtp)}',
@@ -971,14 +1179,14 @@ class _StrategyLegCard extends StatelessWidget {
                       label: 'Strike',
                       value: selectedStrike,
                       items: [
-                        for (final s in strikes)
+                        for (final s in widget.strikes)
                           DropdownMenuItem<double>(
                             value: s,
                             child: Text(s.toInt().toString()),
                           ),
                       ],
                       onChanged: (val) {
-                        if (val != null) onOptionChanged(optType, val);
+                        if (val != null) widget.onOptionChanged(optType, val);
                       },
                     )
                   : const SizedBox.shrink();
@@ -994,7 +1202,7 @@ class _StrategyLegCard extends StatelessWidget {
                     ),
                 ],
                 onChanged: (val) {
-                  if (val != null) onChanged(leg.copyWith(lots: val));
+                  if (val != null) widget.onChanged(leg.copyWith(lots: val));
                 },
               );
 
@@ -1010,7 +1218,7 @@ class _StrategyLegCard extends StatelessWidget {
                 ],
                 onChanged: (val) {
                   if (val != null) {
-                    onChanged(
+                    widget.onChanged(
                       leg.copyWith(
                         orderType: val,
                         limitPrice: val.requiresLimitPrice
@@ -1065,6 +1273,7 @@ class _StrategyLegCard extends StatelessWidget {
                   SizedBox(
                     width: 180,
                     child: AppTextField(
+                      controller: _limitController,
                       label: 'Limit Price',
                       prefixText: '₹ ',
                       hintText: leg.simulatedLtp.toStringAsFixed(2),
@@ -1073,7 +1282,7 @@ class _StrategyLegCard extends StatelessWidget {
                       ),
                       onChanged: (v) {
                         final parsed = double.tryParse(v.trim());
-                        onChanged(
+                        widget.onChanged(
                           leg.copyWith(
                             limitPrice: parsed,
                             clearLimitPrice: parsed == null,
@@ -1086,6 +1295,7 @@ class _StrategyLegCard extends StatelessWidget {
                   SizedBox(
                     width: 180,
                     child: AppTextField(
+                      controller: _triggerController,
                       label: 'Trigger Price',
                       prefixText: '₹ ',
                       hintText: leg.simulatedLtp.toStringAsFixed(2),
@@ -1094,7 +1304,7 @@ class _StrategyLegCard extends StatelessWidget {
                       ),
                       onChanged: (v) {
                         final parsed = double.tryParse(v.trim());
-                        onChanged(
+                        widget.onChanged(
                           leg.copyWith(
                             triggerPrice: parsed,
                             clearTriggerPrice: parsed == null,

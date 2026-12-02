@@ -21,6 +21,7 @@ class AuthService extends ChangeNotifier {
 
   AuthSession get session => _session;
   bool get isAuthenticated => _session.isAuthenticated;
+  bool get hasAuthApi => _authApiService != null;
   String? get accessToken => _session.accessToken;
   String? get refreshToken => _session.refreshToken;
   int get sessionGeneration => _generation;
@@ -32,6 +33,11 @@ class AuthService extends ChangeNotifier {
   void updateSession(AuthSession nextSession) {
     _generation++;
     _session = nextSession;
+    notifyListeners();
+  }
+
+  void completeOnboarding() {
+    _session = _session.copyWith(needsOnboarding: false);
     notifyListeners();
   }
 
@@ -300,6 +306,7 @@ class AuthService extends ChangeNotifier {
       user: responseData?['user'] is Map<String, dynamic>
           ? responseData!['user'] as Map<String, dynamic>
           : null,
+      needsOnboarding: true,
     );
     notifyListeners();
   }

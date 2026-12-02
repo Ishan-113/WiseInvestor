@@ -162,6 +162,9 @@ class EquityOrderDraft {
     required this.quantity,
     this.limitPrice,
     this.triggerPrice,
+    this.brokerAccountId,
+    this.brokerName,
+    this.brokerAccountLabel,
   });
 
   final MarketInstrument instrument;
@@ -172,6 +175,9 @@ class EquityOrderDraft {
   final int quantity;
   final double? limitPrice;
   final double? triggerPrice;
+  final String? brokerAccountId;
+  final String? brokerName;
+  final String? brokerAccountLabel;
 
   double get effectiveReferencePrice {
     if (orderType.requiresLimitPrice && limitPrice != null && limitPrice! > 0) {
@@ -212,6 +218,9 @@ class SimulatedOrderRecord {
     this.rejectionReason = '',
     this.strategyExecutionId,
     this.legNumber,
+    this.brokerAccountId,
+    this.brokerName,
+    this.brokerAccountLabel,
     this.isDemo = true,
   });
 
@@ -235,6 +244,9 @@ class SimulatedOrderRecord {
   final String rejectionReason;
   final String? strategyExecutionId;
   final int? legNumber;
+  final String? brokerAccountId;
+  final String? brokerName;
+  final String? brokerAccountLabel;
   final bool isDemo;
 
   int get pendingQuantity => (quantity - executedQuantity).clamp(0, quantity);
@@ -279,6 +291,9 @@ class SimulatedOrderRecord {
       rejectionReason: rejectionReason ?? this.rejectionReason,
       strategyExecutionId: strategyExecutionId,
       legNumber: legNumber,
+      brokerAccountId: brokerAccountId,
+      brokerName: brokerName,
+      brokerAccountLabel: brokerAccountLabel,
       isDemo: isDemo,
     );
   }
@@ -477,6 +492,9 @@ class MultiLegStrategyDraft {
     required this.expiryDate,
     required this.legs,
     this.recommendationId,
+    this.brokerAccountId,
+    this.brokerName,
+    this.brokerAccountLabel,
   });
 
   final String strategyName;
@@ -485,6 +503,9 @@ class MultiLegStrategyDraft {
   final String expiryDate;
   final List<StrategyLegDraft> legs;
   final int? recommendationId;
+  final String? brokerAccountId;
+  final String? brokerName;
+  final String? brokerAccountLabel;
 }
 
 /// Validation result for multi-leg strategies.
@@ -616,6 +637,9 @@ class SimulatedStrategyExecution {
     required this.initiatedAt,
     this.completedAt,
     this.recommendationId,
+    this.brokerAccountId,
+    this.brokerName,
+    this.brokerAccountLabel,
     this.isDemo = true,
   });
 
@@ -633,6 +657,9 @@ class SimulatedStrategyExecution {
   final DateTime initiatedAt;
   final DateTime? completedAt;
   final int? recommendationId;
+  final String? brokerAccountId;
+  final String? brokerName;
+  final String? brokerAccountLabel;
   final bool isDemo;
 
   SimulatedStrategyExecution copyWith({
@@ -655,6 +682,9 @@ class SimulatedStrategyExecution {
       initiatedAt: initiatedAt,
       completedAt: completedAt ?? this.completedAt,
       recommendationId: recommendationId,
+      brokerAccountId: brokerAccountId,
+      brokerName: brokerName,
+      brokerAccountLabel: brokerAccountLabel,
       isDemo: isDemo,
     );
   }

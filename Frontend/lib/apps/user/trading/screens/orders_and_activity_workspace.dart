@@ -157,10 +157,14 @@ class _OrdersAndActivityWorkspaceState
               (o) => o.id == initialOrder.id,
               orElse: () => initialOrder,
             );
+            final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
+              240.0,
+              460.0,
+            );
             return AlertDialog(
               title: Text('Order ${current.orderReference}'),
               content: SizedBox(
-                width: 460,
+                width: dialogWidth,
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -186,6 +190,13 @@ class _OrdersAndActivityWorkspaceState
                         value:
                             '${current.tradingSymbol} (${current.exchangeCode})',
                       ),
+                      if (current.brokerAccountLabel != null) ...[
+                        const AppDivider(),
+                        AppInfoRow(
+                          label: 'Broker Account (Demo)',
+                          value: current.brokerAccountLabel!,
+                        ),
+                      ],
                       const AppDivider(),
                       AppInfoRow(
                         label: 'Direction & Product',
@@ -501,7 +512,8 @@ class _OrdersAndActivityWorkspaceState
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${order.orderReference} • ${order.exchangeCode} • ${order.orderType.label} • ${order.productType.code}',
+                              '${order.orderReference} • ${order.exchangeCode} • ${order.orderType.label} • ${order.productType.code}'
+                              '${order.brokerAccountLabel != null ? ' • ${order.brokerAccountLabel}' : ''}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: palette.textSecondary,
                               ),
@@ -642,7 +654,8 @@ class _OrdersAndActivityWorkspaceState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${exec.underlyingSymbol} • Expiry ${exec.expiryDate} • ${exec.isNetDebit ? 'Est. Net Debit' : 'Est. Net Credit'}: ${InrFormatter.format(exec.netPremiumAmount)}',
+                        '${exec.underlyingSymbol} • Expiry ${exec.expiryDate} • ${exec.isNetDebit ? 'Est. Net Debit' : 'Est. Net Credit'}: ${InrFormatter.format(exec.netPremiumAmount)}'
+                        '${exec.brokerAccountLabel != null ? ' • ${exec.brokerAccountLabel}' : ''}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: palette.textSecondary,
                         ),
@@ -890,10 +903,20 @@ class _OrdersAndActivityWorkspaceState
           ),
           const SizedBox(height: AppSpacing.s16),
           if (activities.isEmpty)
-            const AppEmptyState(
+            AppEmptyState(
+              icon: const Icon(Icons.account_balance_wallet_outlined),
               title: 'No Account Activity',
               description:
                   'No transactions match the selected activity category.',
+              action: _activityCategoryFilter != null
+                  ? AppButton(
+                      text: 'Show All Activity',
+                      variant: AppButtonVariant.outlined,
+                      size: AppButtonSize.small,
+                      onPressed: () =>
+                          setState(() => _activityCategoryFilter = null),
+                    )
+                  : null,
             )
           else
             ListView.separated(
