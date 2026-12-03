@@ -1077,3 +1077,250 @@ class MultiTenantDjangoPortalTests(TestCase):
         self.assertEqual(client_c.get("/o/permorg/research/").status_code, 200)
 
 
+class OrganizationDeletionIntegrityTests(TestCase):
+    """Regression tests ensuring organization deletion cleans tenant brokers safely."""
+
+    def setUp(self):
+        for role_name in (
+            Role.RoleName.SUPER_ADMIN,
+            Role.RoleName.ORG_ADMIN,
+            Role.RoleName.ADMIN,
+            Role.RoleName.USER,
+        ):
+            ensure_default_role(role_name)
+
+        self.super_admin = User.objects.create_superuser(
+            email="delete.root@wiseinvestor.in",
+            password="RootPassword!123",
+            first_name="Delete",
+            last_name="Root",
+        )
+
+    def test_django_admin_delete_organization_with_brokers_preserves_global_and_other_orgs(
+        self,
+    ):
+        from django.db import IntegrityError, transaction
+        from apps.audit.models import AdminAuditLog
+        from apps.audit.services import log_admin_action
+        from apps.brokers.models import Broker
+        from apps.organizations.services import create_organization
+
+        global_before = list(
+            Broker.objects.filter(organization__isnull=True)
+            .order_by("id")
+            .values_list("id", "broker_code")
+        )
+        self.assertEqual(len(global_before), 5)
+
+        org_one = create_organization(
+            name="Delete Org One",
+            code="DEL1",
+            created_by=self.super_admin,
+            admin_email="admin1@del1.in",
+            admin_password="AdminPassword!123",
+        )
+        org_two = create_organization(
+            name="Keep Org Two",
+            code="KEEP2",
+            created_by=self.super_admin,
+            admin_email="admin2@keep2.in",
+            admin_password="AdminPassword!123",
+        )
+        org_three = create_organization(
+            name="Bulk Delete Org Three",
+            code="DEL3",
+            created_by=self.super_admin,
+            admin_email="admin3@del3.in",
+            admin_password="AdminPassword!123",
+        )
+
+        # Custom org-scoped broker & setting & pre-existing audit log on org_one
+        Broker.objects.create(
+            organization=org_one,
+            broker_code="CUSTOM_ORG1",
+            broker_name="Custom Broker Org 1",
+        )
+        SystemSetting.objects.create(
+            organization=org_one,
+            setting_key="max_recommendation_legs",
+            setting_value={"value": 3},
+        )
+        existing_log = log_admin_action(
+            actor=self.super_admin,
+            organization=org_one,
+            action="PRE_DELETE_EVENT",
+            entity_type="Organization",
+            entity_id=str(org_one.id),
+        )
+
+        self.assertEqual(Broker.objects.filter(organization=org_one).count(), 6)
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_three).count(), 5)
+
+        admin_client = Client()
+        admin_client.force_login(self.super_admin)
+
+        # GET confirmation view lists org brokers to be deleted
+        confirm_res = admin_client.get(
+            f"/django-admin/organizations/organization/{org_one.id}/delete/"
+        )
+        self.assertEqual(confirm_res.status_code, 200)
+        self.assertContains(confirm_res, "Custom Broker Org 1")
+
+        # POST delete succeeds cleanly without IntegrityError
+        del_res = admin_client.post(
+            f"/django-admin/organizations/organization/{org_one.id}/delete/",
+            {"post": "yes"},
+        )
+        self.assertEqual(del_res.status_code, 302)
+
+        # org_one and all its owned brokers/memberships/settings are removed (no orphans)
+        self.assertFalse(Organization.objects.filter(id=org_one.id).exists())
+        self.assertFalse(Broker.objects.filter(organization_id=org_one.id).exists())
+        self.assertFalse(Broker.objects.filter(broker_code="CUSTOM_ORG1").exists())
+        self.assertFalse(
+            OrganizationMembership.objects.filter(organization_id=org_one.id).exists()
+        )
+        self.assertFalse(
+            SystemSetting.objects.filter(organization_id=org_one.id).exists()
+        )
+
+        # Existing audit log is preserved (SET_NULL) and deletion audit entry is logged
+        existing_log.refresh_from_db()
+        self.assertIsNone(existing_log.organization)
+        self.assertTrue(
+            AdminAuditLog.objects.filter(
+                action="DJANGO_ADMIN_ORGANIZATION_DELETED",
+                entity_type="Organization",
+                entity_id=str(org_one.id),
+            ).exists()
+        )
+
+        # Global/shared brokers and org_two brokers are untouched; no duplicate globals
+        self.assertEqual(
+            list(
+                Broker.objects.filter(organization__isnull=True)
+                .order_by("id")
+                .values_list("id", "broker_code")
+            ),
+            global_before,
+        )
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
+
+        # Bulk delete org_three via Django Admin action also succeeds cleanly
+        bulk_res = admin_client.post(
+            "/django-admin/organizations/organization/",
+            {
+                "action": "delete_selected",
+                "_selected_action": [str(org_three.id)],
+                "post": "yes",
+            },
+        )
+        self.assertEqual(bulk_res.status_code, 302)
+        self.assertFalse(Organization.objects.filter(id=org_three.id).exists())
+        self.assertFalse(Broker.objects.filter(organization_id=org_three.id).exists())
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
+        self.assertEqual(
+            Broker.objects.filter(organization__isnull=True).count(),
+            len(global_before),
+        )
+
+        # Unique constraints remain enforced (both global & per-org)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Broker.objects.create(
+                    organization=None,
+                    broker_code="MOCK",
+                    broker_name="Duplicate Global Mock",
+                )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Broker.objects.create(
+                    organization=org_two,
+                    broker_code="MOCK",
+                    broker_name="Duplicate Org Mock",
+                )
+
+    def test_programmatic_delete_and_queryset_delete_clean_up_org_brokers(self):
+        from apps.brokers.models import Broker
+        from apps.organizations.services import create_organization
+
+        org_a = create_organization(
+            name="Prog Org A",
+            code="PRGA",
+            created_by=self.super_admin,
+        )
+        org_b = create_organization(
+            name="Prog Org B",
+            code="PRGB",
+            created_by=self.super_admin,
+        )
+        org_c = create_organization(
+            name="Prog Org C",
+            code="PRGC",
+            created_by=self.super_admin,
+        )
+
+        org_a.delete()
+        Organization.objects.filter(id=org_b.id).delete()
+
+        self.assertFalse(Organization.objects.filter(id__in=[org_a.id, org_b.id]).exists())
+        self.assertFalse(Broker.objects.filter(organization_id__in=[org_a.id, org_b.id]).exists())
+        self.assertEqual(Broker.objects.filter(organization=org_c).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization__isnull=True).count(), 5)
+
+    def test_organization_delete_rolls_back_when_protected_user_broker_account_exists(
+        self,
+    ):
+        from django.db.models import ProtectedError
+        from apps.brokers.models import Broker, UserBrokerAccount
+        from apps.organizations.services import create_organization
+
+        org_prot = create_organization(
+            name="Protected Org",
+            code="PROT",
+            created_by=self.super_admin,
+            admin_email="admin@prot.in",
+            admin_password="AdminPassword!123",
+        )
+        SystemSetting.objects.create(
+            organization=org_prot,
+            setting_key="max_recommendation_legs",
+            setting_value={"value": 4},
+        )
+        org_mock_broker = Broker.objects.get(organization=org_prot, broker_code="MOCK")
+        UserBrokerAccount.objects.create(
+            user=self.super_admin,
+            broker=org_mock_broker,
+            broker_client_id="CLIENT-PROT-1",
+            account_alias="Protected Account",
+        )
+
+        admin_client = Client()
+        admin_client.force_login(self.super_admin)
+
+        # Django Admin delete view detects protected UserBrokerAccount and blocks delete
+        confirm_res = admin_client.get(
+            f"/django-admin/organizations/organization/{org_prot.id}/delete/"
+        )
+        self.assertEqual(confirm_res.status_code, 200)
+        self.assertContains(confirm_res, "Cannot delete")
+        self.assertContains(confirm_res, "Protected Account")
+
+        blocked_post = admin_client.post(
+            f"/django-admin/organizations/organization/{org_prot.id}/delete/",
+            {"post": "yes"},
+        )
+        self.assertEqual(blocked_post.status_code, 200)
+        self.assertTrue(Organization.objects.filter(id=org_prot.id).exists())
+
+        # Programmatic delete raises ProtectedError and leaves zero partial deletions
+        with self.assertRaises(ProtectedError):
+            org_prot.delete()
+
+        self.assertTrue(Organization.objects.filter(id=org_prot.id).exists())
+        self.assertEqual(Broker.objects.filter(organization=org_prot).count(), 5)
+        self.assertEqual(
+            OrganizationMembership.objects.filter(organization=org_prot).count(), 1
+        )
+        self.assertEqual(SystemSetting.objects.filter(organization=org_prot).count(), 1)

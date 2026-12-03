@@ -1,0 +1,163 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}{{ rec.recommendation_code }} — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="wi-font-mono wi-badge wi-badge--neutral">{{ rec.recommendation_code }}</span>
+          {% include "components/rec_status_badge.html" with status=rec.status %}
+          <span class="wi-badge wi-badge--info">v{{ rec.version }}</span>
+        </div>
+        <h2 class="wi-section-title" style="font-size:20px;margin-top:8px;">{{ rec.title }}</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Author: {{ rec.created_by.full_name|default:rec.created_by.email }} • {{ rec.get_strategy_type_display }} • {{ rec.get_category_display }} • {{ rec.underlying_symbol }} ({{ rec.exchange.exchange_code }})
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Workspace</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">Version History</a>
+        {% if can_edit_rec %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:recommendation_edit' organization_slug=organization.slug rec_id=rec.id %}">Edit Strategy</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if rec.description %}
+      <p style="margin:12px 0 0;line-height:1.55;">{{ rec.description }}</p>
+    {% endif %}
+
+    <div class="wi-form-grid" style="margin-top:18px;">
+      <div>
+        <div class="wi-label">Risk Level</div>
+        <div>{{ rec.get_risk_level_display }}</div>
+      </div>
+      <div>
+        <div class="wi-label">Validity &amp; Type</div>
+        <div>{{ rec.get_validity_display }} • {{ rec.get_recommendation_type_display }}</div>
+      </div>
+      <div>
+        <div class="wi-label">Target / Stop-Loss</div>
+        <div>
+          Target: {{ rec.target_value|default:"—" }} • SL: {{ rec.stop_loss_value|default:"—" }}
+        </div>
+      </div>
+      <div>
+        <div class="wi-label">Estimated Capital</div>
+        <div>{{ rec.estimated_capital|default:"—" }} {% if rec.capital_source %}({{ rec.capital_source }}){% endif %}</div>
+      </div>
+      <div>
+        <div class="wi-label">Expiry / Entry Window</div>
+        <div>
+          Expiry: {{ rec.expiry_date|default:"—" }}
+          {% if rec.entry_start or rec.entry_end %}
+            • {{ rec.entry_start|date:"M d H:i"|default:"—" }} to {{ rec.entry_end|date:"M d H:i"|default:"—" }}
+          {% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="wi-label">Visibility &amp; Plan</div>
+        <div>{{ rec.get_visibility_display }}{% if rec.required_plan_code %} ({{ rec.required_plan_code }}){% endif %}</div>
+      </div>
+    </div>
+
+    {% if transition_actions %}
+      <hr style="border:none;border-top:1px solid var(--wi-border-subtle);margin:18px 0;">
+      <div>
+        <div class="wi-label" style="margin-bottom:8px;">Workflow Actions</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          {% for act in transition_actions %}
+            <form method="post" action="{% url 'org_portal:recommendation_transition' organization_slug=organization.slug rec_id=rec.id %}" style="display:inline-flex;gap:6px;align-items:center;">
+              {% csrf_token %}
+              <input type="hidden" name="target_status" value="{{ act.status }}">
+              <button type="submit" class="wi-btn wi-btn--{{ act.tone }} wi-btn--sm">{{ act.label }}</button>
+            </form>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h3 class="wi-section-title">Strategy Legs ({{ legs|length }})</h3>
+    </div>
+    {% if legs %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Leg #</th>
+              <th>Side</th>
+              <th>Instrument</th>
+              <th>Product</th>
+              <th>Quantity</th>
+              <th>Entry Range</th>
+              <th>Target</th>
+              <th>Stop-Loss</th>
+              <th>Leg Status</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for leg in legs %}
+              <tr>
+                <td class="wi-font-mono">{{ leg.leg_number }}</td>
+                <td><span class="wi-badge {% if leg.transaction_type == 'BUY' %}wi-badge--success{% else %}wi-badge--danger{% endif %}">{{ leg.transaction_type }}</span></td>
+                <td class="wi-font-mono">{{ leg.instrument.exchange.exchange_code }}:{{ leg.instrument.trading_symbol }}</td>
+                <td>{{ leg.product_type }}</td>
+                <td>{{ leg.recommended_quantity }} {{ leg.quantity_type }}</td>
+                <td>
+                  {% if leg.entry_price_min or leg.entry_price_max %}
+                    {{ leg.entry_price_min|default:"—" }} – {{ leg.entry_price_max|default:"—" }}
+                  {% else %}—{% endif %}
+                </td>
+                <td>{{ leg.target_price|default:"—" }}</td>
+                <td>{{ leg.stop_loss_price|default:"—" }}</td>
+                <td><span class="wi-badge wi-badge--neutral">{{ leg.leg_status }}</span></td>
+                <td>{{ leg.notes|default:"—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No legs configured.</div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h3 class="wi-section-title">Recent Version History</h3>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">Full History</a>
+    </div>
+    {% if recent_history %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Reason</th>
+              <th>Changed By</th>
+              <th>Timestamp</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in recent_history %}
+              <tr>
+                <td class="wi-font-mono">v{{ item.version_number }}</td>
+                <td>{{ item.change_reason|default:"—" }}</td>
+                <td>{% if item.changed_by %}{{ item.changed_by.full_name|default:item.changed_by.email }}{% else %}System{% endif %}</td>
+                <td>{{ item.changed_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">Initial version (v1) — no subsequent revisions yet.</div>
+    {% endif %}
+  </section>
+{% endblock %}

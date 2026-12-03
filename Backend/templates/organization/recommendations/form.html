@@ -1,0 +1,463 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}{% if mode == 'edit' %}Edit {{ rec.recommendation_code }}{% else %}New Recommendation{% endif %} — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">
+          {% if mode == 'edit' %}
+            Edit Strategy <span class="wi-font-mono">{{ rec.recommendation_code }}</span>
+          {% else %}
+            Author New Recommendation
+          {% endif %}
+        </h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          {% if mode == 'edit' %}
+            Current status: <strong>{{ rec.get_status_display }}</strong> • Version <strong>v{{ rec.version }}</strong>
+          {% else %}
+            A unique Suggestion ID (<span class="wi-font-mono">REC-*</span>) is generated automatically on save.
+          {% endif %}
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        {% if mode == 'edit' %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">Back to Detail</a>
+        {% else %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Back to Workspace</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+    {% if leg_formset.non_form_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ leg_formset.non_form_errors|striptags }}</div>
+    {% endif %}
+    {% if not has_active_instruments %}
+      <div class="wi-alert wi-alert--warning" style="margin-bottom:14px;">
+        No active instruments are configured yet. Every strategy requires at least one instrument leg—ask your administrator to add instruments before saving or submitting.
+      </div>
+    {% endif %}
+
+    <form method="post" id="wi-rec-authoring-form">
+      {% csrf_token %}
+
+      <div class="wi-form-grid">
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.underlying_symbol.id_for_label }}">{{ form.underlying_symbol.label }}</label>
+          {{ form.underlying_symbol }}
+          {% if form.underlying_symbol.errors %}<span class="wi-field-error">{{ form.underlying_symbol.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.exchange.id_for_label }}">{{ form.exchange.label }}</label>
+          {{ form.exchange }}
+          {% if form.exchange.errors %}<span class="wi-field-error">{{ form.exchange.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.strategy_type.id_for_label }}">{{ form.strategy_type.label }}</label>
+          {{ form.strategy_type }}
+          {% if form.strategy_type.errors %}<span class="wi-field-error">{{ form.strategy_type.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+          {{ form.category }}
+          {% if form.category.errors %}<span class="wi-field-error">{{ form.category.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.risk_level.id_for_label }}">{{ form.risk_level.label }}</label>
+          {{ form.risk_level }}
+          {% if form.risk_level.errors %}<span class="wi-field-error">{{ form.risk_level.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.validity.id_for_label }}">{{ form.validity.label }}</label>
+          {{ form.validity }}
+          {% if form.validity.errors %}<span class="wi-field-error">{{ form.validity.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.expiry_date.id_for_label }}">{{ form.expiry_date.label }}</label>
+          {{ form.expiry_date }}
+          {% if form.expiry_date.errors %}<span class="wi-field-error">{{ form.expiry_date.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.recommendation_type.id_for_label }}">{{ form.recommendation_type.label }}</label>
+          {{ form.recommendation_type }}
+          {% if form.recommendation_type.errors %}<span class="wi-field-error">{{ form.recommendation_type.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.entry_start.id_for_label }}">{{ form.entry_start.label }}</label>
+          {{ form.entry_start }}
+          {% if form.entry_start.errors %}<span class="wi-field-error">{{ form.entry_start.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.entry_end.id_for_label }}">{{ form.entry_end.label }}</label>
+          {{ form.entry_end }}
+          {% if form.entry_end.errors %}<span class="wi-field-error">{{ form.entry_end.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.target_value.id_for_label }}">{{ form.target_value.label }}</label>
+          {{ form.target_value }}
+          {% if form.target_value.errors %}<span class="wi-field-error">{{ form.target_value.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.stop_loss_value.id_for_label }}">{{ form.stop_loss_value.label }}</label>
+          {{ form.stop_loss_value }}
+          {% if form.stop_loss_value.errors %}<span class="wi-field-error">{{ form.stop_loss_value.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.estimated_capital.id_for_label }}">{{ form.estimated_capital.label }}</label>
+          {{ form.estimated_capital }}
+          {% if form.estimated_capital.errors %}<span class="wi-field-error">{{ form.estimated_capital.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.capital_source.id_for_label }}">{{ form.capital_source.label }}</label>
+          {{ form.capital_source }}
+          {% if form.capital_source.errors %}<span class="wi-field-error">{{ form.capital_source.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.visibility.id_for_label }}">{{ form.visibility.label }}</label>
+          {{ form.visibility }}
+          {% if form.visibility.errors %}<span class="wi-field-error">{{ form.visibility.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.required_plan_code.id_for_label }}">{{ form.required_plan_code.label }}</label>
+          {{ form.required_plan_code }}
+          {% if form.required_plan_code.errors %}<span class="wi-field-error">{{ form.required_plan_code.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+          {{ form.description }}
+          {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
+        </div>
+
+        {% if mode == 'edit' %}
+          <div class="wi-form-group wi-form-group--full">
+            <label class="wi-label" for="{{ form.change_reason.id_for_label }}">{{ form.change_reason.label }}</label>
+            {{ form.change_reason }}
+            {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
+          </div>
+        {% else %}
+          {{ form.change_reason }}
+          {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
+        {% endif %}
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--wi-border-subtle);margin:24px 0;">
+
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Strategy Legs (Single-Leg or Multi-Leg)</h3>
+          <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">Add one or more instrument legs defining side, product, quantity, entry range, target, and stop-loss.</p>
+        </div>
+        <div class="wi-table-actions">
+          <button type="button" id="wi-add-leg-js" class="wi-btn wi-btn--ghost wi-btn--sm">+ Add Leg</button>
+          <noscript>
+            <button type="submit" name="add_leg" value="1" formnovalidate class="wi-btn wi-btn--ghost wi-btn--sm">+ Add Leg Row</button>
+          </noscript>
+        </div>
+      </div>
+
+      {{ leg_formset.management_form }}
+      {% if leg_formset.management_form.errors %}
+        <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ leg_formset.management_form.errors|striptags }}</div>
+      {% endif %}
+
+      <div id="wi-legs-container" style="display:flex;flex-direction:column;gap:14px;">
+        {% for leg_form in leg_formset %}
+          <div class="wi-leg-card" data-leg-row style="padding:16px;border-radius:14px;border:1px solid var(--wi-border-subtle);background:rgba(248,250,252,0.75);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+              <strong data-leg-heading>Leg #{{ forloop.counter }}</strong>
+              <div style="display:flex;align-items:center;gap:10px;">
+                {% if leg_formset.can_delete %}
+                  <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--wi-danger);cursor:pointer;">
+                    {{ leg_form.DELETE }} Remove
+                  </label>
+                {% endif %}
+                <button type="button" class="wi-btn wi-btn--danger wi-btn--sm wi-remove-leg-js">Remove Leg</button>
+              </div>
+            </div>
+
+            {% if leg_form.non_field_errors %}
+              <div class="wi-alert wi-alert--error" style="margin-bottom:10px;">{{ leg_form.non_field_errors|striptags }}</div>
+            {% endif %}
+
+            <div class="wi-form-grid">
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
+                {{ leg_form.leg_number }}
+                {% if leg_form.leg_number.errors %}<span class="wi-field-error">{{ leg_form.leg_number.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.instrument.id_for_label }}">{{ leg_form.instrument.label }}</label>
+                {{ leg_form.instrument }}
+                {% if leg_form.instrument.errors %}<span class="wi-field-error">{{ leg_form.instrument.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.transaction_type.id_for_label }}">{{ leg_form.transaction_type.label }}</label>
+                {{ leg_form.transaction_type }}
+                {% if leg_form.transaction_type.errors %}<span class="wi-field-error">{{ leg_form.transaction_type.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.product_type.id_for_label }}">{{ leg_form.product_type.label }}</label>
+                {{ leg_form.product_type }}
+                {% if leg_form.product_type.errors %}<span class="wi-field-error">{{ leg_form.product_type.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.quantity_type.id_for_label }}">{{ leg_form.quantity_type.label }}</label>
+                {{ leg_form.quantity_type }}
+                {% if leg_form.quantity_type.errors %}<span class="wi-field-error">{{ leg_form.quantity_type.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.recommended_quantity.id_for_label }}">{{ leg_form.recommended_quantity.label }}</label>
+                {{ leg_form.recommended_quantity }}
+                {% if leg_form.recommended_quantity.errors %}<span class="wi-field-error">{{ leg_form.recommended_quantity.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.entry_price_min.id_for_label }}">{{ leg_form.entry_price_min.label }}</label>
+                {{ leg_form.entry_price_min }}
+                {% if leg_form.entry_price_min.errors %}<span class="wi-field-error">{{ leg_form.entry_price_min.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.entry_price_max.id_for_label }}">{{ leg_form.entry_price_max.label }}</label>
+                {{ leg_form.entry_price_max }}
+                {% if leg_form.entry_price_max.errors %}<span class="wi-field-error">{{ leg_form.entry_price_max.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.target_price.id_for_label }}">{{ leg_form.target_price.label }}</label>
+                {{ leg_form.target_price }}
+                {% if leg_form.target_price.errors %}<span class="wi-field-error">{{ leg_form.target_price.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group">
+                <label class="wi-label" for="{{ leg_form.stop_loss_price.id_for_label }}">{{ leg_form.stop_loss_price.label }}</label>
+                {{ leg_form.stop_loss_price }}
+                {% if leg_form.stop_loss_price.errors %}<span class="wi-field-error">{{ leg_form.stop_loss_price.errors|striptags }}</span>{% endif %}
+              </div>
+              <div class="wi-form-group wi-form-group--full">
+                <label class="wi-label" for="{{ leg_form.notes.id_for_label }}">{{ leg_form.notes.label }}</label>
+                {{ leg_form.notes }}
+                {% if leg_form.notes.errors %}<span class="wi-field-error">{{ leg_form.notes.errors|striptags }}</span>{% endif %}
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <template id="wi-empty-leg-template">
+        <div class="wi-leg-card" data-leg-row style="padding:16px;border-radius:14px;border:1px solid var(--wi-border-subtle);background:rgba(248,250,252,0.75);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+            <strong data-leg-heading>Leg #__num__</strong>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--wi-danger);cursor:pointer;">
+                {{ leg_formset.empty_form.DELETE }} Remove
+              </label>
+              <button type="button" class="wi-btn wi-btn--danger wi-btn--sm wi-remove-leg-js">Remove Leg</button>
+            </div>
+          </div>
+          <div class="wi-form-grid">
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.leg_number.id_for_label }}">{{ leg_formset.empty_form.leg_number.label }}</label>
+              {{ leg_formset.empty_form.leg_number }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.instrument.id_for_label }}">{{ leg_formset.empty_form.instrument.label }}</label>
+              {{ leg_formset.empty_form.instrument }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.transaction_type.id_for_label }}">{{ leg_formset.empty_form.transaction_type.label }}</label>
+              {{ leg_formset.empty_form.transaction_type }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.product_type.id_for_label }}">{{ leg_formset.empty_form.product_type.label }}</label>
+              {{ leg_formset.empty_form.product_type }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.quantity_type.id_for_label }}">{{ leg_formset.empty_form.quantity_type.label }}</label>
+              {{ leg_formset.empty_form.quantity_type }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.recommended_quantity.id_for_label }}">{{ leg_formset.empty_form.recommended_quantity.label }}</label>
+              {{ leg_formset.empty_form.recommended_quantity }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_min.id_for_label }}">{{ leg_formset.empty_form.entry_price_min.label }}</label>
+              {{ leg_formset.empty_form.entry_price_min }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_max.id_for_label }}">{{ leg_formset.empty_form.entry_price_max.label }}</label>
+              {{ leg_formset.empty_form.entry_price_max }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.target_price.id_for_label }}">{{ leg_formset.empty_form.target_price.label }}</label>
+              {{ leg_formset.empty_form.target_price }}
+            </div>
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ leg_formset.empty_form.stop_loss_price.id_for_label }}">{{ leg_formset.empty_form.stop_loss_price.label }}</label>
+              {{ leg_formset.empty_form.stop_loss_price }}
+            </div>
+            <div class="wi-form-group wi-form-group--full">
+              <label class="wi-label" for="{{ leg_formset.empty_form.notes.id_for_label }}">{{ leg_formset.empty_form.notes.label }}</label>
+              {{ leg_formset.empty_form.notes }}
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div style="margin-top:22px;display:flex;gap:10px;flex-wrap:wrap;">
+        {% if mode == 'create' %}
+          <button type="submit" name="submit_action" value="draft" class="wi-btn wi-btn--ghost">Save as Draft</button>
+          <button type="submit" name="submit_action" value="review" class="wi-btn wi-btn--primary">Save &amp; Submit for Review</button>
+        {% else %}
+          <button type="submit" name="submit_action" value="save" class="wi-btn wi-btn--primary">Save Changes (New Version)</button>
+          {% if rec.status == 'DRAFT' %}
+            <button type="submit" name="submit_action" value="review" class="wi-btn wi-btn--success">Save &amp; Submit for Review</button>
+          {% endif %}
+        {% endif %}
+        <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const authoringForm = document.getElementById("wi-rec-authoring-form");
+  const container = document.getElementById("wi-legs-container");
+  const addBtn = document.getElementById("wi-add-leg-js");
+  const totalInput = document.getElementById("id_legs-TOTAL_FORMS");
+  const tpl = document.getElementById("wi-empty-leg-template");
+
+  if (authoringForm) {
+    let isSubmitting = false;
+    let lastClickedBtn = null;
+
+    const submitButtons = function () {
+      return Array.from(authoringForm.querySelectorAll('button[type="submit"]'));
+    };
+
+    const resetSubmitButtons = function () {
+      isSubmitting = false;
+      authoringForm.removeAttribute("aria-busy");
+      submitButtons().forEach(function (btn) {
+        btn.disabled = false;
+        if (btn.dataset.originalText) {
+          btn.textContent = btn.dataset.originalText;
+        }
+      });
+    };
+
+    submitButtons().forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        lastClickedBtn = btn;
+      });
+    });
+
+    authoringForm.addEventListener("submit", function (event) {
+      const submitter = event.submitter || lastClickedBtn;
+      if (submitter && submitter.name === "add_leg") {
+        return;
+      }
+      if (isSubmitting) {
+        event.preventDefault();
+        return;
+      }
+      if (typeof authoringForm.checkValidity === "function" && !authoringForm.checkValidity()) {
+        resetSubmitButtons();
+        return;
+      }
+      isSubmitting = true;
+      authoringForm.setAttribute("aria-busy", "true");
+
+      if (submitter && submitter.name) {
+        let hiddenAction = authoringForm.querySelector('input[type="hidden"][data-submit-action-proxy]');
+        if (!hiddenAction) {
+          hiddenAction = document.createElement("input");
+          hiddenAction.type = "hidden";
+          hiddenAction.setAttribute("data-submit-action-proxy", "1");
+          authoringForm.appendChild(hiddenAction);
+        }
+        hiddenAction.name = submitter.name;
+        hiddenAction.value = submitter.value || "";
+      }
+
+      submitButtons().forEach(function (btn) {
+        if (!btn.dataset.originalText) {
+          btn.dataset.originalText = btn.textContent;
+        }
+        btn.disabled = true;
+        if (btn === submitter) {
+          btn.textContent = "Saving...";
+        }
+      });
+    });
+
+    window.addEventListener("pageshow", function () {
+      resetSubmitButtons();
+    });
+  }
+
+  if (!container || !addBtn || !totalInput || !tpl) return;
+
+  function wireRemoveButtons() {
+    container.querySelectorAll(".wi-remove-leg-js").forEach(function (btn) {
+      if (btn.dataset.wired) return;
+      btn.dataset.wired = "1";
+      btn.addEventListener("click", function () {
+        const rows = container.querySelectorAll("[data-leg-row]");
+        const visibleRows = Array.from(rows).filter(function (r) { return r.style.display !== "none"; });
+        if (visibleRows.length <= 1) return;
+        const row = btn.closest("[data-leg-row]");
+        if (!row) return;
+        const delCheckbox = row.querySelector('input[type="checkbox"][name$="-DELETE"]');
+        if (delCheckbox) delCheckbox.checked = true;
+        row.querySelectorAll("input, select, textarea").forEach(function (el) {
+          el.removeAttribute("required");
+        });
+        row.style.display = "none";
+      });
+    });
+  }
+
+  addBtn.addEventListener("click", function () {
+    const idx = parseInt(totalInput.value || "0", 10);
+    const html = tpl.innerHTML
+      .replaceAll("__prefix__", String(idx))
+      .replaceAll("__num__", String(idx + 1));
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html.trim();
+    const node = wrapper.firstElementChild;
+    const legNumInput = node.querySelector('input[name$="-leg_number"]');
+    if (legNumInput) legNumInput.value = String(idx + 1);
+    container.appendChild(node);
+    totalInput.value = String(idx + 1);
+    wireRemoveButtons();
+  });
+
+  wireRemoveButtons();
+})();
+</script>
+{% endblock %}

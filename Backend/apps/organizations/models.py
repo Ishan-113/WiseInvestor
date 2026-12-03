@@ -1,6 +1,6 @@
 """Organization and OrganizationMembership models for multi-tenant isolation."""
 from django.conf import settings as django_settings
-from django.db import models
+from django.db import models, router, transaction
 
 
 class Organization(models.Model):
@@ -35,6 +35,11 @@ class Organization(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.code})"
+
+    def delete(self, using=None, keep_parents=False):
+        db = using or router.db_for_write(self.__class__, instance=self)
+        with transaction.atomic(using=db):
+            return super().delete(using=using, keep_parents=keep_parents)
 
 
 class OrganizationMembership(models.Model):

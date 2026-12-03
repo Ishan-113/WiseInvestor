@@ -5,10 +5,17 @@ import re
 from django import forms
 from django.contrib.auth.models import Permission
 from django.contrib.auth.password_validation import validate_password
+from django.db.models import Q
+from django.forms import BaseFormSet, formset_factory
 from django.utils.text import slugify
 
 from apps.accounts.models import Role, User
+from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization
+from apps.recommendations.models import Recommendation, RecommendationLeg
+from apps.recommendations.services import DEFAULT_MAX_RECOMMENDATION_LEGS, _get_max_legs
+
+MAX_DB_POSITIVE_INT = 2_147_483_647
 
 
 class PortalEmailLoginForm(forms.Form):
@@ -395,3 +402,401 @@ class OrgSystemSettingForm(forms.Form):
             return json.loads(raw)
         except json.JSONDecodeError:
             return {"value": raw}
+
+
+class RecommendationAuthoringForm(forms.Form):
+    """Server-validated authoring form for researcher recommendations (create & edit)."""
+
+    title = forms.CharField(
+        max_length=200,
+        label="Strategy Title",
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "e.g. NIFTY Bull Call Spread"}
+        ),
+    )
+    description = forms.CharField(
+        required=False,
+        label="Thesis & Entry Rationale",
+        widget=forms.Textarea(
+            attrs={
+                "class": "wi-textarea",
+                "rows": 3,
+                "placeholder": "Research thesis, market outlook, entry conditions, and risk notes...",
+            }
+        ),
+    )
+    strategy_type = forms.ChoiceField(
+        choices=Recommendation.StrategyType.choices,
+        initial=Recommendation.StrategyType.CUSTOM,
+        label="Strategy Bias / Type",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    category = forms.ChoiceField(
+        choices=Recommendation.Category.choices,
+        initial=Recommendation.Category.OPTIONS,
+        label="Category",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    underlying_symbol = forms.CharField(
+        max_length=50,
+        label="Underlying Symbol",
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "e.g. NIFTY, BANKNIFTY, RELIANCE"}
+        ),
+    )
+    exchange = forms.ModelChoiceField(
+        queryset=Exchange.objects.none(),
+        label="Exchange",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    expiry_date = forms.DateField(
+        required=False,
+        label="Expiry Date (if applicable)",
+        widget=forms.DateInput(attrs={"class": "wi-input", "type": "date"}),
+    )
+    entry_start = forms.DateTimeField(
+        required=False,
+        label="Entry Window Start",
+        input_formats=[
+            "%Y-%m-%dT%H:%M",
+            "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d %H:%M",
+            "%Y-%m-%dT%H:%M:%S%z",
+        ],
+        widget=forms.DateTimeInput(
+            format="%Y-%m-%dT%H:%M",
+            attrs={"class": "wi-input", "type": "datetime-local"},
+        ),
+    )
+    entry_end = forms.DateTimeField(
+        required=False,
+        label="Entry Window End",
+        input_formats=[
+            "%Y-%m-%dT%H:%M",
+            "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d %H:%M",
+            "%Y-%m-%dT%H:%M:%S%z",
+        ],
+        widget=forms.DateTimeInput(
+            format="%Y-%m-%dT%H:%M",
+            attrs={"class": "wi-input", "type": "datetime-local"},
+        ),
+    )
+    target_value = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Strategy Target Value",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    stop_loss_value = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Strategy Stop-Loss Value",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    risk_level = forms.ChoiceField(
+        choices=Recommendation.RiskLevel.choices,
+        initial=Recommendation.RiskLevel.MEDIUM,
+        label="Risk Level",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    estimated_capital = forms.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        required=False,
+        label="Estimated Capital (INR)",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "0.01", "min": "0"}),
+    )
+    capital_source = forms.CharField(
+        max_length=80,
+        required=False,
+        label="Capital Source / Basis",
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "e.g. Margin Calculator / Broker Estimate"}
+        ),
+    )
+    validity = forms.ChoiceField(
+        choices=Recommendation.Validity.choices,
+        initial=Recommendation.Validity.INTRADAY,
+        label="Validity",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    recommendation_type = forms.ChoiceField(
+        choices=Recommendation.RecommendationType.choices,
+        initial=Recommendation.RecommendationType.LIVE,
+        label="Recommendation Type",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    visibility = forms.ChoiceField(
+        choices=Recommendation.Visibility.choices,
+        initial=Recommendation.Visibility.FREE,
+        label="Visibility",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    required_plan_code = forms.CharField(
+        max_length=50,
+        required=False,
+        label="Required Plan Code (for Plan-Specific visibility)",
+        widget=forms.TextInput(attrs={"class": "wi-input", "placeholder": "e.g. PRO_OPTIONS"}),
+    )
+    change_reason = forms.CharField(
+        required=False,
+        max_length=300,
+        label="Change Reason (recorded in version history)",
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "Reason for edit or adjustment"}
+        ),
+    )
+
+    def __init__(self, *args, organization: Organization | None = None, is_edit: bool = False, **kwargs):
+        self.organization = organization
+        self.is_edit = is_edit
+        super().__init__(*args, **kwargs)
+        exchanges_qs = Exchange.objects.filter(is_active=True)
+        if organization is not None:
+            exchanges_qs = exchanges_qs.filter(
+                Q(organization=organization) | Q(organization__isnull=True)
+            )
+        self.fields["exchange"].queryset = exchanges_qs.order_by("exchange_code")
+        if not is_edit:
+            self.fields["change_reason"].widget = forms.HiddenInput()
+
+    def clean_title(self):
+        return (self.cleaned_data.get("title") or "").strip()
+
+    def clean_underlying_symbol(self):
+        val = (self.cleaned_data.get("underlying_symbol") or "").strip().upper()
+        if not val:
+            raise forms.ValidationError("Underlying symbol is required.")
+        return val
+
+    def clean_required_plan_code(self):
+        return (self.cleaned_data.get("required_plan_code") or "").strip().upper()
+
+    def clean(self):
+        cleaned = super().clean()
+        entry_start = cleaned.get("entry_start")
+        entry_end = cleaned.get("entry_end")
+        if entry_start and entry_end and entry_start > entry_end:
+            self.add_error("entry_end", "Entry window end cannot be earlier than entry start.")
+
+        for field_name in ("target_value", "stop_loss_value", "estimated_capital"):
+            val = cleaned.get(field_name)
+            if val is not None and val < 0:
+                self.add_error(field_name, "Value cannot be negative.")
+
+        if (
+            cleaned.get("visibility") == Recommendation.Visibility.PLAN
+            and not cleaned.get("required_plan_code")
+        ):
+            self.add_error(
+                "required_plan_code",
+                "Plan code is required when visibility is set to Plan Specific.",
+            )
+        return cleaned
+
+
+class RecommendationLegForm(forms.Form):
+    """Single leg row within a single-leg or multi-leg recommendation strategy."""
+
+    leg_number = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_DB_POSITIVE_INT,
+        required=False,
+        label="Leg #",
+        widget=forms.NumberInput(
+            attrs={"class": "wi-input", "min": "1", "max": str(MAX_DB_POSITIVE_INT)}
+        ),
+    )
+    instrument = forms.ModelChoiceField(
+        queryset=Instrument.objects.none(),
+        label="Instrument",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    transaction_type = forms.ChoiceField(
+        choices=RecommendationLeg.TransactionType.choices,
+        initial=RecommendationLeg.TransactionType.BUY,
+        label="Side",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    product_type = forms.ChoiceField(
+        choices=RecommendationLeg.ProductType.choices,
+        initial=RecommendationLeg.ProductType.MIS,
+        label="Product",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    quantity_type = forms.ChoiceField(
+        choices=RecommendationLeg.QuantityType.choices,
+        initial=RecommendationLeg.QuantityType.LOTS,
+        label="Qty Type",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    recommended_quantity = forms.IntegerField(
+        min_value=1,
+        max_value=MAX_DB_POSITIVE_INT,
+        initial=1,
+        label="Quantity",
+        widget=forms.NumberInput(
+            attrs={"class": "wi-input", "min": "1", "max": str(MAX_DB_POSITIVE_INT)}
+        ),
+    )
+    entry_price_min = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Entry Min",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    entry_price_max = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Entry Max",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    target_price = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Target Price",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    stop_loss_price = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Stop-Loss Price",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    notes = forms.CharField(
+        required=False,
+        label="Leg Notes",
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "Optional strike/execution note"}
+        ),
+    )
+
+    def __init__(self, *args, organization: Organization | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        inst_qs = Instrument.objects.filter(is_active=True).select_related("exchange")
+        if organization is not None:
+            inst_qs = inst_qs.filter(
+                Q(organization=organization) | Q(organization__isnull=True)
+            )
+        self.fields["instrument"].queryset = inst_qs.order_by(
+            "exchange__exchange_code", "trading_symbol"
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned or cleaned.get("DELETE"):
+            return cleaned
+        p_min = cleaned.get("entry_price_min")
+        p_max = cleaned.get("entry_price_max")
+        if p_min is not None and p_max is not None and p_min > p_max:
+            self.add_error(
+                "entry_price_max",
+                "Entry price max cannot be lower than entry price min.",
+            )
+        for price_field in (
+            "entry_price_min",
+            "entry_price_max",
+            "target_price",
+            "stop_loss_price",
+        ):
+            val = cleaned.get(price_field)
+            if val is not None and val < 0:
+                self.add_error(price_field, "Price cannot be negative.")
+        return cleaned
+
+
+class BaseRecommendationLegFormSet(BaseFormSet):
+    """Validates min/max legs and leg number uniqueness per organization policy."""
+
+    default_error_messages = {
+        **BaseFormSet.default_error_messages,
+        "too_many_forms": "Recommendation cannot exceed %(num)d legs (BR-002).",
+    }
+
+    def __init__(self, *args, organization: Organization | None = None, **kwargs):
+        self.organization = organization
+        max_legs = max(1, min(_get_max_legs(organization=organization), 50))
+        self.max_num = max_legs
+        self.validate_max = True
+        self.absolute_max = min(max_legs + 10, 60)
+        super().__init__(*args, **kwargs)
+
+    def get_form_kwargs(self, index):
+        kwargs = super().get_form_kwargs(index)
+        kwargs["organization"] = self.organization
+        return kwargs
+
+    def clean(self):
+        super().clean()
+        if self.is_bound and self.management_form.is_valid():
+            raw_total = self.management_form.cleaned_data.get("TOTAL_FORMS", 0)
+            raw_initial = self.management_form.cleaned_data.get("INITIAL_FORMS", 0)
+            if raw_total < 0 or raw_initial < 0:
+                raise forms.ValidationError("Invalid leg form count.")
+        if any(self.errors):
+            return
+
+        active_forms = []
+        for form in self.forms:
+            if not getattr(form, "cleaned_data", None):
+                continue
+            if form.cleaned_data.get("DELETE"):
+                continue
+            if not form.cleaned_data.get("instrument"):
+                continue
+            active_forms.append(form)
+
+        if not active_forms:
+            raise forms.ValidationError(
+                "Every recommendation must contain at least one leg (BR-001)."
+            )
+
+        max_legs = _get_max_legs(organization=self.organization)
+        if len(active_forms) > max_legs:
+            raise forms.ValidationError(
+                f"Recommendation cannot exceed {max_legs} legs (BR-002)."
+            )
+
+        seen_numbers: set[int] = set()
+        next_auto = 1
+        for form in active_forms:
+            num = form.cleaned_data.get("leg_number")
+            if num is None:
+                while next_auto in seen_numbers:
+                    next_auto += 1
+                num = next_auto
+                form.cleaned_data["leg_number"] = num
+            if num in seen_numbers:
+                raise forms.ValidationError(f"Duplicate leg number {num}.")
+            seen_numbers.add(num)
+
+
+RecommendationLegFormSet = formset_factory(
+    RecommendationLegForm,
+    formset=BaseRecommendationLegFormSet,
+    extra=0,
+    min_num=1,
+    max_num=DEFAULT_MAX_RECOMMENDATION_LEGS,
+    absolute_max=DEFAULT_MAX_RECOMMENDATION_LEGS + 10,
+    validate_min=False,
+    validate_max=True,
+    can_delete=True,
+)
+
+
+class RecommendationTransitionForm(forms.Form):
+    target_status = forms.ChoiceField(choices=Recommendation.Status.choices)
+    reason = forms.CharField(
+        required=False,
+        max_length=300,
+        widget=forms.TextInput(
+            attrs={"class": "wi-input", "placeholder": "Optional reason for status change"}
+        ),
+    )

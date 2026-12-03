@@ -19,11 +19,21 @@ from apps.organizations.org_portal_views import (
     OrganizationPortalLoginView,
     OrganizationPortalLogoutView,
     OrganizationProfileView,
-    OrganizationRecommendationListView,
     OrganizationResearchListView,
     OrganizationSettingsListView,
     OrganizationSubscriptionListView,
     OrganizationUserListView,
+)
+from apps.organizations.researcher_views import (
+    OrganizationAnalystDirectoryView,
+    OrganizationAnalystProfileView,
+    OrganizationRecommendationCreateView,
+    OrganizationRecommendationDetailView,
+    OrganizationRecommendationEditView,
+    OrganizationRecommendationHistoryView,
+    OrganizationRecommendationListView,
+    OrganizationRecommendationTransitionView,
+    ResearcherWorkspaceView,
 )
 
 app_name = "org_portal"
@@ -38,6 +48,13 @@ urlpatterns = [
         OrganizationPasswordSetupView.as_view(),
         name="password_setup",
     ),
+    path("analysts/", OrganizationAnalystDirectoryView.as_view(), name="analyst_list"),
+    path(
+        "analysts/<str:analyst_slug>/",
+        OrganizationAnalystProfileView.as_view(),
+        name="analyst_profile",
+    ),
+    path("workspace/", ResearcherWorkspaceView.as_view(), name="researcher_workspace"),
     path("dashboard/", OrganizationDashboardView.as_view(), name="dashboard"),
     path("profile/", OrganizationProfileView.as_view(), name="profile"),
     path("members/", OrganizationMemberListView.as_view(), name="member_list"),
@@ -67,6 +84,31 @@ urlpatterns = [
         "recommendations/",
         OrganizationRecommendationListView.as_view(),
         name="recommendation_list",
+    ),
+    path(
+        "recommendations/create/",
+        OrganizationRecommendationCreateView.as_view(),
+        name="recommendation_create",
+    ),
+    path(
+        "recommendations/<int:rec_id>/",
+        OrganizationRecommendationDetailView.as_view(),
+        name="recommendation_detail",
+    ),
+    path(
+        "recommendations/<int:rec_id>/edit/",
+        OrganizationRecommendationEditView.as_view(),
+        name="recommendation_edit",
+    ),
+    path(
+        "recommendations/<int:rec_id>/transition/",
+        OrganizationRecommendationTransitionView.as_view(),
+        name="recommendation_transition",
+    ),
+    path(
+        "recommendations/<int:rec_id>/history/",
+        OrganizationRecommendationHistoryView.as_view(),
+        name="recommendation_history",
     ),
     path("research/", OrganizationResearchListView.as_view(), name="research_list"),
     path("audit/", OrganizationAuditListView.as_view(), name="audit_list"),

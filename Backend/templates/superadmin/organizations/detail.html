@@ -47,6 +47,77 @@
     {% include "components/stat_card.html" with label="Subscription Plans" value=org_stats.plan_count badge="Plans" tone="info" %}
   </section>
 
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h3 class="wi-section-title">Research Analysts ({{ research_analysts|length }})</h3>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:12.5px;">
+          Active, verified Research Analysts in {{ org.name }} and their individual public profile URLs.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analysts_directory_path }}" target="_blank" rel="noopener">Open Directory</a>
+        <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'superadmin:org_members' org_id=org.id %}">Add / Manage Analysts</a>
+      </div>
+    </div>
+
+    {% if research_analysts %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Researcher</th>
+              <th>Public Profile URL</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for analyst in research_analysts %}
+              <tr>
+                <td style="font-weight:600;">{{ analyst.display_name }}</td>
+                <td>
+                  <input
+                    id="superadmin-analyst-url-{{ forloop.counter }}"
+                    type="text"
+                    class="wi-input wi-font-mono"
+                    readonly
+                    value="{{ analyst.profile_url }}"
+                    style="max-width:460px;padding:6px 10px;font-size:12px;"
+                  >
+                </td>
+                <td>
+                  <div class="wi-table-actions">
+                    <button
+                      type="button"
+                      class="wi-btn wi-btn--primary wi-btn--sm"
+                      data-copy-target="superadmin-analyst-url-{{ forloop.counter }}"
+                      data-copy-text="{{ analyst.profile_url }}"
+                    >
+                      Copy URL
+                    </button>
+                    <a
+                      class="wi-btn wi-btn--ghost wi-btn--sm"
+                      href="{{ analyst.profile_path }}"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Open Profile
+                    </a>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">
+        No active, verified Research Analysts in {{ org.name }} yet.
+        <a href="{% url 'superadmin:org_members' org_id=org.id %}" style="font-weight:600;">Add a Research Analyst</a>.
+      </div>
+    {% endif %}
+  </section>
+
   <section class="wi-charts-grid">
     <div class="wi-glass-card">
       <div class="wi-section-head">

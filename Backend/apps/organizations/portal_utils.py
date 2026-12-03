@@ -1,6 +1,7 @@
 """Shared utilities and security mixins for Super Admin and tenant portals."""
+import hashlib
 import logging
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode, urlparse
 
 from django.conf import settings
 from django.contrib import messages
@@ -12,8 +13,10 @@ from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.encoding import force_bytes
-from django.utils.http import urlsafe_base64_encode
+from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_encode
+from django.utils.text import slugify
 
+from apps.accounts.models import Role
 from apps.organizations.models import Organization, OrganizationMembership
 from common.permissions import ORG_ADMIN_ROLES, is_platform_super_admin
 
@@ -78,10 +81,24 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<path d="M6 3h12l4 6-10 13L2 9z"/>',
     },
     {
+        "nav_key": "org_workspace",
+        "label": "My Workspace",
+        "url_name": "org_portal:researcher_workspace",
+        "permissions": (
+            "recommendations.add_recommendation",
+            "recommendations.change_recommendation",
+        ),
+        "icon": '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+    },
+    {
         "nav_key": "org_recommendations",
         "label": "Recommendations",
         "url_name": "org_portal:recommendation_list",
-        "permissions": ("recommendations.view_recommendation",),
+        "permissions": (
+            "recommendations.view_recommendation",
+            "recommendations.add_recommendation",
+            "recommendations.change_recommendation",
+        ),
         "icon": '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
     },
     {
@@ -90,6 +107,18 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "url_name": "org_portal:research_list",
         "permissions": ("research.view_researcharticle",),
         "icon": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    },
+    {
+        "nav_key": "org_analysts",
+        "label": "Research Analysts",
+        "url_name": "org_portal:analyst_list",
+        "permissions": (
+            "organizations.view_organization",
+            "recommendations.view_recommendation",
+            "recommendations.add_recommendation",
+            "research.view_researcharticle",
+        ),
+        "icon": '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     },
     {
         "nav_key": "org_audit",
@@ -123,7 +152,11 @@ ORG_PORTAL_PERMISSION_FILTER = (
     | Q(content_type__app_label="brokers", codename__in=["view_broker", "change_broker"])
     | Q(content_type__app_label="instruments", codename__in=["view_instrument"])
     | Q(content_type__app_label="subscriptions", codename__in=["view_subscriptionplan", "view_usersubscription"])
-    | Q(content_type__app_label="recommendations", codename__in=["view_recommendation"])
+    | Q(content_type__app_label="recommendations", codename__in=[
+        "view_recommendation",
+        "add_recommendation",
+        "change_recommendation",
+    ])
     | Q(content_type__app_label="research", codename__in=["view_researcharticle"])
     | Q(content_type__app_label="audit", codename__in=["view_adminauditlog"])
     | Q(content_type__app_label="configuration", codename__in=[
@@ -134,29 +167,71 @@ ORG_PORTAL_PERMISSION_FILTER = (
 )
 
 
-def user_has_any_perm(user, perms: tuple[str, ...] | list[str]) -> bool:
-    """Return True if `user` is a Platform Super Admin or holds at least one DB permission in `perms`."""
+def _role_allowed_perm_strings(role_name: str) -> set[str]:
+    return {
+        f"{app_label}.{codename}"
+        for app_label, codename in ROLE_GROUP_DEFAULT_PERMISSIONS.get(role_name, ())
+    }
+
+
+def user_has_any_perm(
+    user,
+    perms: tuple[str, ...] | list[str],
+    *,
+    membership: OrganizationMembership | None = None,
+) -> bool:
+    """
+    Return True if `user` is a Platform Super Admin or holds at least one DB permission
+    in `perms` that is also permitted by their active `membership.role` when scoped to an org.
+    """
     if not user or not getattr(user, "is_authenticated", False):
         return False
     if is_platform_super_admin(user):
         return True
+    if membership is not None:
+        if not membership.is_active or not membership.organization.is_active:
+            return False
+        role_allowed = _role_allowed_perm_strings(membership.role.role_name)
+        if not perms:
+            return True
+        return any(p in role_allowed and user.has_perm(p) for p in perms)
     if not perms:
         return True
     return any(user.has_perm(p) for p in perms)
 
 
-def build_org_nav_items(user, organization: Organization) -> list[dict]:
-    """Build the dynamic sidebar navigation list from `user`'s actual database permissions."""
+def build_org_nav_items(
+    user,
+    organization: Organization,
+    *,
+    membership: OrganizationMembership | None = None,
+) -> list[dict]:
+    """Build the dynamic sidebar navigation list from `user`'s role-scoped DB permissions."""
+    if (
+        membership is None
+        and user
+        and getattr(user, "is_authenticated", False)
+        and not is_platform_super_admin(user)
+    ):
+        membership = (
+            OrganizationMembership.objects.select_related("role", "organization")
+            .filter(organization=organization, user=user, is_active=True)
+            .first()
+        )
     items: list[dict] = []
     for entry in ORG_PORTAL_MENU:
-        if not user_has_any_perm(user, entry["permissions"]):
+        if not user_has_any_perm(user, entry["permissions"], membership=membership):
             continue
         url_name = entry["url_name"]
         if (
             entry["nav_key"] == "org_members"
             and "fallback_create_url_name" in entry
-            and not user_has_any_perm(user, ("organizations.view_organizationmembership",))
-            and user_has_any_perm(user, ("organizations.add_organizationmembership",))
+            and not user_has_any_perm(
+                user, ("organizations.view_organizationmembership",), membership=membership
+            )
+            and user_has_any_perm(
+                user, ("organizations.add_organizationmembership",), membership=membership
+            )
         ):
             url_name = entry["fallback_create_url_name"]
         items.append(
@@ -172,10 +247,201 @@ def build_org_nav_items(user, organization: Organization) -> list[dict]:
 
 def get_first_permitted_org_url(user, organization: Organization) -> str:
     """Return the first permitted module URL for `user` after login, or dashboard as fallback."""
-    items = build_org_nav_items(user, organization)
+    membership = None
+    if (
+        user
+        and getattr(user, "is_authenticated", False)
+        and not is_platform_super_admin(user)
+    ):
+        membership = (
+            OrganizationMembership.objects.select_related("role", "organization")
+            .filter(organization=organization, user=user, is_active=True)
+            .first()
+        )
+        if (
+            membership is not None
+            and membership.role.role_name == Role.RoleName.RESEARCH_ANALYST
+            and user_has_any_perm(
+                user,
+                (
+                    "recommendations.add_recommendation",
+                    "recommendations.change_recommendation",
+                    "recommendations.view_recommendation",
+                ),
+                membership=membership,
+            )
+        ):
+            return reverse(
+                "org_portal:researcher_workspace",
+                kwargs={"organization_slug": organization.slug},
+            )
+
+    items = build_org_nav_items(user, organization, membership=membership)
     if items:
         return items[0]["url"]
     return reverse("org_portal:dashboard", kwargs={"organization_slug": organization.slug})
+
+
+def is_safe_org_redirect(request, organization: Organization, raw_next: str) -> bool:
+    """
+    Validate that `raw_next` is a safe same-origin relative path strictly inside
+    `/o/<organization.slug>/`, rejecting external URLs, protocol-relative URLs,
+    backslashes, and encoded or unencoded dot-segment traversal.
+    """
+    if not raw_next:
+        return False
+    candidate = raw_next.strip()
+    if any(ord(ch) < 32 for ch in candidate) or "\\" in candidate:
+        return False
+    if not url_has_allowed_host_and_scheme(
+        url=candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return False
+    parsed = urlparse(candidate)
+    if parsed.scheme or parsed.netloc:
+        return False
+    expected_prefix = f"/o/{organization.slug}/"
+    once_decoded = unquote(parsed.path)
+    twice_decoded = unquote(once_decoded)
+    for variant in (parsed.path, once_decoded, twice_decoded):
+        if "\\" in variant or not variant.startswith(expected_prefix):
+            return False
+        segments = [seg for seg in variant.split("/") if seg != ""]
+        if any(seg in (".", "..") for seg in segments):
+            return False
+    return True
+
+
+def get_analyst_public_tag(membership: OrganizationMembership) -> str:
+    """Deterministic 8-char opaque tag derived from organization & membership ID."""
+    return hashlib.sha256(
+        f"{settings.SECRET_KEY}:analyst:{membership.organization_id}:{membership.id}".encode(
+            "utf-8"
+        )
+    ).hexdigest()[:8]
+
+
+def get_analyst_public_identifier(membership: OrganizationMembership) -> str:
+    """Stable, shareable, URL-safe researcher profile identifier without exposing DB PKs."""
+    base = slugify(membership.user.full_name) or "research-analyst"
+    return f"{base}-{get_analyst_public_tag(membership)}"
+
+
+def resolve_analyst_by_identifier(
+    organization: Organization, identifier: str
+) -> OrganizationMembership | None:
+    """
+    Resolve an active, verified `RESEARCH_ANALYST` membership inside `organization`
+    from its public URL identifier. Returns None if invalid or outside `organization`.
+    """
+    cleaned = (identifier or "").strip().lower()
+    if not cleaned:
+        return None
+    analysts = list(
+        OrganizationMembership.objects.select_related("user", "role", "organization")
+        .filter(
+            organization=organization,
+            is_active=True,
+            role__role_name=Role.RoleName.RESEARCH_ANALYST,
+            user__is_active=True,
+            user__is_verified=True,
+        )
+        .order_by("id")
+    )
+    for m in analysts:
+        if get_analyst_public_identifier(m) == cleaned:
+            return m
+    # Fallback match on trailing opaque tag in case display name was updated
+    if "-" in cleaned:
+        tail = cleaned.rsplit("-", 1)[-1]
+        for m in analysts:
+            if get_analyst_public_tag(m) == tail:
+                return m
+    return None
+
+
+def is_active_verified_research_analyst(membership: OrganizationMembership | None) -> bool:
+    """Return True if `membership` represents an active, verified Research Analyst."""
+    return bool(
+        membership is not None
+        and membership.is_active
+        and membership.role is not None
+        and membership.role.role_name == Role.RoleName.RESEARCH_ANALYST
+        and membership.user is not None
+        and membership.user.is_active
+        and membership.user.is_verified
+    )
+
+
+def build_analyst_profile_urls(
+    membership: OrganizationMembership,
+    organization: Organization | None = None,
+    request=None,
+) -> tuple[str, str, str]:
+    """Return `(analyst_slug, profile_path, full_profile_url)` using `/o/<org_slug>/analysts/<analyst_slug>/`."""
+    org = organization or membership.organization
+    analyst_slug = get_analyst_public_identifier(membership)
+    profile_path = reverse(
+        "org_portal:analyst_profile",
+        kwargs={"organization_slug": org.slug, "analyst_slug": analyst_slug},
+    )
+    full_url = f"{build_portal_base_url(request)}{profile_path}"
+    return analyst_slug, profile_path, full_url
+
+
+def get_active_org_research_analysts(
+    organization: Organization,
+    request=None,
+) -> list[dict[str, str]]:
+    """
+    Return all active, verified Research Analysts in `organization` with their
+    public profile URL (`/o/<organization_slug>/analysts/<analyst_slug>/`).
+    """
+    memberships = (
+        OrganizationMembership.objects.select_related("user", "role", "organization")
+        .filter(
+            organization=organization,
+            is_active=True,
+            role__role_name=Role.RoleName.RESEARCH_ANALYST,
+            user__is_active=True,
+            user__is_verified=True,
+        )
+        .order_by("user__first_name", "user__last_name", "id")
+    )
+    rows: list[dict[str, str]] = []
+    for m in memberships:
+        analyst_slug, profile_path, profile_url = build_analyst_profile_urls(
+            m, organization=organization, request=request
+        )
+        rows.append(
+            {
+                "display_name": m.user.full_name or "Research Analyst",
+                "analyst_slug": analyst_slug,
+                "profile_path": profile_path,
+                "profile_url": profile_url,
+            }
+        )
+    return rows
+
+
+def attach_analyst_profile_urls(
+    memberships,
+    organization: Organization,
+    request=None,
+) -> None:
+    """Attach `analyst_profile_path` and `analyst_profile_url` on active, verified analyst memberships."""
+    for m in memberships:
+        if is_active_verified_research_analyst(m):
+            _, profile_path, profile_url = build_analyst_profile_urls(
+                m, organization=organization, request=request
+            )
+            m.analyst_profile_path = profile_path
+            m.analyst_profile_url = profile_url
+        else:
+            m.analyst_profile_path = ""
+            m.analyst_profile_url = ""
 
 
 ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -192,6 +458,8 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("subscriptions", "view_subscriptionplan"),
         ("subscriptions", "view_usersubscription"),
         ("recommendations", "view_recommendation"),
+        ("recommendations", "add_recommendation"),
+        ("recommendations", "change_recommendation"),
         ("research", "view_researcharticle"),
         ("audit", "view_adminauditlog"),
         ("configuration", "view_systemsetting"),
@@ -211,6 +479,8 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("subscriptions", "view_subscriptionplan"),
         ("subscriptions", "view_usersubscription"),
         ("recommendations", "view_recommendation"),
+        ("recommendations", "add_recommendation"),
+        ("recommendations", "change_recommendation"),
         ("research", "view_researcharticle"),
         ("audit", "view_adminauditlog"),
         ("configuration", "view_systemsetting"),
@@ -221,6 +491,8 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("organizations", "view_organization"),
         ("instruments", "view_instrument"),
         ("recommendations", "view_recommendation"),
+        ("recommendations", "add_recommendation"),
+        ("recommendations", "change_recommendation"),
         ("research", "view_researcharticle"),
     ),
     "SUPPORT": (
@@ -404,6 +676,7 @@ class OrganizationPortalMixin:
 
     require_auth: bool = True
     require_org_admin: bool = False
+    allowed_org_roles: tuple[str, ...] = ()
     required_permissions: tuple[str, ...] = ()
 
     def dispatch(self, request, *args, **kwargs):
@@ -434,7 +707,7 @@ class OrganizationPortalMixin:
 
         if not request.user.is_authenticated:
             login_url = reverse("org_portal:login", kwargs={"organization_slug": org.slug})
-            return redirect(f"{login_url}?next={request.get_full_path()}")
+            return redirect(f"{login_url}?{urlencode({'next': request.get_full_path()})}")
 
         if not getattr(request.user, "is_active", False) or not getattr(
             request.user, "is_verified", False
@@ -479,8 +752,24 @@ class OrganizationPortalMixin:
                 ).content
             )
 
+        if self.allowed_org_roles and not is_platform_super_admin(request.user):
+            if (
+                membership is None
+                or membership.role.role_name not in self.allowed_org_roles
+            ):
+                return HttpResponseForbidden(
+                    render(
+                        request,
+                        "authentication/organization_access_denied.html",
+                        {
+                            "organization": org,
+                            "detail": "Your role in this organization does not permit access to this workspace.",
+                        },
+                    ).content
+                )
+
         if self.required_permissions and not user_has_any_perm(
-            request.user, self.required_permissions
+            request.user, self.required_permissions, membership=membership
         ):
             return HttpResponseForbidden(
                 render(
@@ -498,25 +787,65 @@ class OrganizationPortalMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs) if hasattr(super(), "get_context_data") else {}
         user = getattr(self.request, "user", None)
+        mem = getattr(self, "membership", None)
         ctx.update(
             {
                 "organization": self.organization,
-                "membership": self.membership,
+                "membership": mem,
                 "is_org_admin": self.is_org_admin,
-                "org_nav_items": build_org_nav_items(user, self.organization),
+                "org_nav_items": build_org_nav_items(
+                    user, self.organization, membership=mem
+                ),
                 "can_add_member": user_has_any_perm(
-                    user, ("organizations.add_organizationmembership",)
+                    user, ("organizations.add_organizationmembership",), membership=mem
                 ),
                 "can_view_member": user_has_any_perm(
-                    user, ("organizations.view_organizationmembership",)
+                    user, ("organizations.view_organizationmembership",), membership=mem
                 ),
                 "can_change_member": user_has_any_perm(
-                    user, ("organizations.change_organizationmembership",)
+                    user, ("organizations.change_organizationmembership",), membership=mem
                 ),
-                "can_toggle_broker": user_has_any_perm(user, ("brokers.change_broker",)),
+                "can_toggle_broker": user_has_any_perm(
+                    user, ("brokers.change_broker",), membership=mem
+                ),
                 "can_save_setting": user_has_any_perm(
                     user,
                     ("configuration.change_systemsetting", "configuration.add_systemsetting"),
+                    membership=mem,
+                ),
+                "can_add_recommendation": user_has_any_perm(
+                    user, ("recommendations.add_recommendation",), membership=mem
+                ),
+                "can_change_recommendation": user_has_any_perm(
+                    user, ("recommendations.change_recommendation",), membership=mem
+                ),
+                "can_view_recommendation": user_has_any_perm(
+                    user,
+                    (
+                        "recommendations.view_recommendation",
+                        "recommendations.add_recommendation",
+                        "recommendations.change_recommendation",
+                    ),
+                    membership=mem,
+                ),
+                "is_research_analyst": bool(
+                    mem and mem.role.role_name == Role.RoleName.RESEARCH_ANALYST
+                ),
+                "analyst_public_profile_url": (
+                    f"{build_portal_base_url(self.request)}"
+                    + reverse(
+                        "org_portal:analyst_profile",
+                        kwargs={
+                            "organization_slug": self.organization.slug,
+                            "analyst_slug": get_analyst_public_identifier(mem),
+                        },
+                    )
+                    if (
+                        mem
+                        and mem.is_active
+                        and mem.role.role_name == Role.RoleName.RESEARCH_ANALYST
+                    )
+                    else ""
                 ),
                 "organization_portal_url": build_organization_portal_url(
                     self.request, self.organization

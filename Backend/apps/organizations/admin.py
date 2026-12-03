@@ -1,10 +1,15 @@
 """Django admin configuration for Organizations and Memberships."""
 from django import forms
 from django.contrib import admin
-from django.utils.html import format_html
+from django.contrib.admin.utils import get_deleted_objects as admin_get_deleted_objects
+from django.db import transaction
+from django.urls import reverse
+from django.utils.html import format_html, format_html_join
 from django.utils.text import slugify
 
 from apps.accounts.models import Role
+from apps.audit.services import log_admin_action
+from apps.brokers.models import Broker
 from apps.organizations.admin_mixins import (
     TenantAdminMixin,
     format_organization_admins,
@@ -22,6 +27,7 @@ from common.permissions import (
     ROLE_SUPPORT,
     is_platform_super_admin,
 )
+from common.utilities import get_client_ip
 
 
 class OrganizationMembershipInline(admin.TabularInline):
@@ -93,7 +99,12 @@ class OrganizationAdmin(admin.ModelAdmin):
     ]
     list_filter = ["is_platform_org", "is_active"]
     search_fields = ["name", "code", "slug", "contact_email", "memberships__user__email"]
-    readonly_fields = ["created_at", "updated_at"]
+    readonly_fields = [
+        "organization_portal_link",
+        "research_analysts_section",
+        "created_at",
+        "updated_at",
+    ]
     prepopulated_fields = {"slug": ("name",)}
     inlines = [OrganizationMembershipInline]
 
@@ -130,6 +141,95 @@ class OrganizationAdmin(admin.ModelAdmin):
         ),
         ("Metadata", {"fields": ("created_by", "created_at", "updated_at")}),
     )
+
+    def get_fieldsets(self, request, obj=None):
+        base = list(super().get_fieldsets(request, obj))
+        if obj is not None:
+            portal_section = (
+                "Portal & Research Analysts",
+                {
+                    "fields": (
+                        "organization_portal_link",
+                        "research_analysts_section",
+                    )
+                },
+            )
+            return [base[0], portal_section, *base[1:]]
+        return base
+
+    @admin.display(description="Organization Portal URL")
+    def organization_portal_link(self, obj):
+        if not obj or not obj.pk:
+            return "Save organization to generate portal URL."
+        portal_path = reverse("org_portal:landing", kwargs={"organization_slug": obj.slug})
+        return format_html(
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+            '<input type="text" readonly value="{}" '
+            'style="min-width:280px;padding:4px 8px;font-family:monospace;">'
+            '<button type="button" class="button" '
+            "onclick=\"var inp=this.previousElementSibling;var v=window.location.origin+inp.value;"
+            "if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(v);}}"
+            "else{{inp.select();document.execCommand('copy');}}\">Copy URL</button>"
+            '<a class="button" href="{}" target="_blank" rel="noopener">Open Portal</a>'
+            "</div>",
+            portal_path,
+            portal_path,
+        )
+
+    @admin.display(description="Research Analysts")
+    def research_analysts_section(self, obj):
+        if not obj or not obj.pk:
+            return "Save organization to manage Research Analysts."
+        from apps.organizations.portal_utils import get_active_org_research_analysts
+
+        analysts = get_active_org_research_analysts(obj)
+        directory_path = reverse(
+            "org_portal:analyst_list", kwargs={"organization_slug": obj.slug}
+        )
+        if not analysts:
+            return format_html(
+                '<span style="color:#64748b;">No active, verified Research Analysts in this organization.</span> '
+                '<a href="{}" target="_blank" rel="noopener">Open Directory</a>',
+                directory_path,
+            )
+
+        rows_html = format_html_join(
+            "",
+            '<tr>'
+            '<td style="padding:6px 10px;font-weight:600;">{}</td>'
+            '<td style="padding:6px 10px;">'
+            '<input type="text" readonly value="{}" '
+            'style="min-width:340px;padding:4px 8px;font-family:monospace;">'
+            "</td>"
+            '<td style="padding:6px 10px;white-space:nowrap;">'
+            '<button type="button" class="button" '
+            "onclick=\"var inp=this.parentElement.previousElementSibling.querySelector('input');"
+            "var v=window.location.origin+inp.value;"
+            "if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(v);}}"
+            "else{{inp.select();document.execCommand('copy');}}\">Copy URL</button> "
+            '<a class="button" href="{}" target="_blank" rel="noopener">Open Profile</a>'
+            "</td>"
+            "</tr>",
+            (
+                (a["display_name"], a["profile_path"], a["profile_path"])
+                for a in analysts
+            ),
+        )
+        return format_html(
+            '<div style="margin-bottom:6px;">'
+            '<a href="{}" target="_blank" rel="noopener">Open Organization Analysts Directory</a>'
+            "</div>"
+            '<table style="border-collapse:collapse;width:100%;">'
+            '<thead><tr>'
+            '<th style="text-align:left;padding:6px 10px;">Researcher</th>'
+            '<th style="text-align:left;padding:6px 10px;">Public Profile URL</th>'
+            '<th style="text-align:left;padding:6px 10px;">Actions</th>'
+            "</tr></thead>"
+            "<tbody>{}</tbody>"
+            "</table>",
+            directory_path,
+            rows_html,
+        )
 
     @admin.display(description="Organization Admin(s)")
     def organization_admins(self, obj):
@@ -205,6 +305,69 @@ class OrganizationAdmin(admin.ModelAdmin):
 
         if not obj.is_platform_org:
             provision_default_brokers_for_organization(obj)
+
+    def _org_delete_snapshot(self, obj: Organization) -> dict:
+        return {
+            "id": obj.id,
+            "name": obj.name,
+            "code": obj.code,
+            "slug": obj.slug,
+            "is_platform_org": obj.is_platform_org,
+            "broker_ids": list(
+                Broker.objects.filter(organization_id=obj.id).values_list("id", flat=True)
+            ),
+            "member_count": OrganizationMembership.objects.filter(
+                organization_id=obj.id
+            ).count(),
+        }
+
+    def get_deleted_objects(self, objs, request):
+        to_delete, model_count, perms_needed, protected = super().get_deleted_objects(
+            objs, request
+        )
+        obj_list = list(objs)
+        if obj_list:
+            org_brokers = list(Broker.objects.filter(organization__in=obj_list))
+            if org_brokers:
+                b_to_delete, b_model_count, b_perms_needed, b_protected = (
+                    admin_get_deleted_objects(org_brokers, request, self.admin_site)
+                )
+                to_delete.extend(b_to_delete)
+                for label, count in b_model_count.items():
+                    model_count[label] = model_count.get(label, 0) + count
+                perms_needed.update(b_perms_needed)
+                protected.extend(b_protected)
+        return to_delete, model_count, perms_needed, protected
+
+    def delete_model(self, request, obj):
+        snapshot = self._org_delete_snapshot(obj)
+        with transaction.atomic():
+            super().delete_model(request, obj)
+            log_admin_action(
+                actor=request.user,
+                organization=None,
+                action="DJANGO_ADMIN_ORGANIZATION_DELETED",
+                entity_type="Organization",
+                entity_id=str(snapshot["id"]),
+                before_data=snapshot,
+                ip_address=get_client_ip(request),
+            )
+
+    def delete_queryset(self, request, queryset):
+        snapshots = [self._org_delete_snapshot(obj) for obj in queryset]
+        with transaction.atomic():
+            super().delete_queryset(request, queryset)
+            ip_address = get_client_ip(request)
+            for snapshot in snapshots:
+                log_admin_action(
+                    actor=request.user,
+                    organization=None,
+                    action="DJANGO_ADMIN_ORGANIZATION_DELETED",
+                    entity_type="Organization",
+                    entity_id=str(snapshot["id"]),
+                    before_data=snapshot,
+                    ip_address=ip_address,
+                )
 
     def save_formset(self, request, form, formset, change):
         instances = formset.save(commit=False)

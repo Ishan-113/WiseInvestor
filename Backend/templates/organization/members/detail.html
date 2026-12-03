@@ -32,6 +32,16 @@
         <div class="wi-label">Joined</div>
         <div>{{ member.created_at|date:"M d, Y H:i" }}</div>
       </div>
+      {% if member.analyst_profile_url %}
+        <div class="wi-form-group wi-form-group--full" style="margin-top:8px;">
+          <div class="wi-label">Research Analyst Public Profile URL</div>
+          <div class="wi-copy-box">
+            <input id="member-analyst-url" type="text" class="wi-input wi-font-mono" readonly value="{{ member.analyst_profile_url }}" style="max-width:460px;">
+            <button type="button" class="wi-btn wi-btn--primary wi-btn--sm" data-copy-target="member-analyst-url" data-copy-text="{{ member.analyst_profile_url }}">Copy URL</button>
+            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member.analyst_profile_path }}" target="_blank" rel="noopener">Open Profile</a>
+          </div>
+        </div>
+      {% endif %}
     </div>
   </section>
 {% endblock %}

@@ -7,7 +7,7 @@ from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.encoding import force_str
-from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
+from django.utils.http import urlsafe_base64_decode
 from django.views import View
 
 from apps.accounts.models import Role, User
@@ -31,8 +31,11 @@ from apps.organizations.portal_utils import (
     ORG_PORTAL_PERMISSION_FILTER,
     ROLE_GROUP_DEFAULT_PERMISSIONS,
     OrganizationPortalMixin,
+    attach_analyst_profile_urls,
     dispatch_invite_email,
+    get_active_org_research_analysts,
     get_first_permitted_org_url,
+    is_safe_org_redirect,
     paginate_queryset,
     pop_setup_link,
     stash_setup_link,
@@ -82,6 +85,8 @@ class OrganizationPortalLandingView(OrganizationPortalMixin, View):
                 return redirect(get_first_permitted_org_url(request.user, self.organization))
 
         logo_url, welcome_msg = _org_branding(self.organization)
+        raw_next = request.GET.get("next", "")
+        safe_next = raw_next if is_safe_org_redirect(request, self.organization, raw_next) else ""
         return render(
             request,
             "authentication/organization_login.html",
@@ -90,7 +95,7 @@ class OrganizationPortalLandingView(OrganizationPortalMixin, View):
                 "org_logo_url": logo_url,
                 "org_welcome_message": welcome_msg,
                 "form": PortalEmailLoginForm(),
-                "next_url": request.GET.get("next", ""),
+                "next_url": safe_next,
             },
         )
 
@@ -153,18 +158,13 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
                         request.session.set_expiry(0)
                     fallback = get_first_permitted_org_url(user, self.organization)
                     target = (
-                        next_url
-                        if next_url
-                        and next_url.startswith(f"/o/{self.organization.slug}/")
-                        and url_has_allowed_host_and_scheme(
-                            url=next_url,
-                            allowed_hosts={request.get_host()},
-                            require_https=request.is_secure(),
-                        )
+                        next_url.strip()
+                        if is_safe_org_redirect(request, self.organization, next_url)
                         else fallback
                     )
                     return redirect(target)
 
+        safe_next = next_url if is_safe_org_redirect(request, self.organization, next_url) else ""
         return render(
             request,
             self.template_name,
@@ -173,7 +173,7 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
                 "org_logo_url": logo_url,
                 "org_welcome_message": welcome_msg,
                 "form": form,
-                "next_url": next_url,
+                "next_url": safe_next,
             },
         )
 
@@ -330,11 +330,22 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             ],
         }
 
+        ctx = self.get_context_data()
+        research_analysts = []
+        if ctx["is_org_admin"] or ctx["can_view_member"]:
+            research_analysts = get_active_org_research_analysts(
+                self.organization, request=request
+            )
+        analysts_directory_path = reverse(
+            "org_portal:analyst_list",
+            kwargs={"organization_slug": self.organization.slug},
+        )
+
         return render(
             request,
             self.template_name,
             {
-                **self.get_context_data(),
+                **ctx,
                 "active_nav": "org_dashboard",
                 "page_title": f"{self.organization.name} Dashboard",
                 "org_stats": {
@@ -348,6 +359,8 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 "role_chart": role_chart,
                 "recent_members": members_qs.select_related("user", "role").order_by("-created_at")[:6],
                 "recent_logs": recent_logs,
+                "research_analysts": research_analysts,
+                "analysts_directory_path": analysts_directory_path,
             },
         )
 
@@ -394,6 +407,9 @@ class OrganizationMemberListView(OrganizationPortalMixin, View):
             qs = qs.filter(is_active=False)
 
         page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        attach_analyst_profile_urls(
+            page_obj.object_list, self.organization, request=request
+        )
         return render(
             request,
             self.template_name,
@@ -478,7 +494,11 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                     stash_setup_link(request, user, organization=self.organization)
                     messages.info(request, f"Password setup link generated for {user.email}.")
                 messages.success(request, f"Member {user.email} saved in {self.organization.name}.")
-                if user_has_any_perm(request.user, ("organizations.view_organizationmembership",)):
+                if user_has_any_perm(
+                    request.user,
+                    ("organizations.view_organizationmembership",),
+                    membership=self.membership,
+                ):
                     return redirect("org_portal:member_list", organization_slug=self.organization.slug)
                 return redirect("org_portal:member_create", organization_slug=self.organization.slug)
 
@@ -506,6 +526,7 @@ class OrganizationMemberDetailView(OrganizationPortalMixin, View):
             id=member_id,
             organization=self.organization,
         )
+        attach_analyst_profile_urls([member], self.organization, request=request)
         return render(
             request,
             self.template_name,
@@ -853,7 +874,9 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
 
     def get(self, request, organization_slug: str):
         qs = (
-            Instrument.objects.filter(organization=self.organization)
+            Instrument.objects.filter(
+                Q(organization=self.organization) | Q(organization__isnull=True)
+            )
             .select_related("exchange")
             .order_by("exchange__exchange_code", "trading_symbol")
         )
@@ -869,7 +892,10 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
                 "active_nav": "org_instruments",
                 "page_title": f"Instruments — {self.organization.name}",
                 "search_query": q,
-                "exchanges": Exchange.objects.filter(organization=self.organization),
+                "exchanges": Exchange.objects.filter(
+                    Q(organization=self.organization) | Q(organization__isnull=True),
+                    is_active=True,
+                ),
                 "page_obj": page_obj,
                 "query_string": query_string,
             },
@@ -913,42 +939,9 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
         )
 
 
-class OrganizationRecommendationListView(OrganizationPortalMixin, View):
-    require_auth = True
-    required_permissions = ("recommendations.view_recommendation",)
-    template_name = "organization/recommendations/list.html"
-
-    def get(self, request, organization_slug: str):
-        qs = (
-            Recommendation.objects.filter(organization=self.organization)
-            .select_related("exchange", "created_by")
-            .order_by("-created_at")
-        )
-        q = (request.GET.get("q") or "").strip()
-        status_filter = (request.GET.get("status") or "").strip()
-        if q:
-            qs = qs.filter(
-                Q(title__icontains=q)
-                | Q(recommendation_code__icontains=q)
-                | Q(underlying_symbol__icontains=q)
-            )
-        if status_filter:
-            qs = qs.filter(status=status_filter)
-        page_obj, query_string = paginate_queryset(request, qs, per_page=15)
-        return render(
-            request,
-            self.template_name,
-            {
-                **self.get_context_data(),
-                "active_nav": "org_recommendations",
-                "page_title": f"Recommendations — {self.organization.name}",
-                "search_query": q,
-                "status_filter": status_filter,
-                "status_choices": Recommendation.Status.choices,
-                "page_obj": page_obj,
-                "query_string": query_string,
-            },
-        )
+from apps.organizations.researcher_views import (  # noqa: F401
+    OrganizationRecommendationListView,
+)
 
 
 class OrganizationResearchListView(OrganizationPortalMixin, View):
@@ -1049,6 +1042,7 @@ class OrganizationSettingsListView(OrganizationPortalMixin, View):
         if not user_has_any_perm(
             request.user,
             ("configuration.change_systemsetting", "configuration.add_systemsetting"),
+            membership=self.membership,
         ):
             return render(
                 request,

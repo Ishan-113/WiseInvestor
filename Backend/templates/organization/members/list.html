@@ -33,6 +33,7 @@
               <th>Role</th>
               <th>Status</th>
               <th>Joined</th>
+              <th>Public Profile</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -44,6 +45,17 @@
                 <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
                 <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
                 <td>{{ m.created_at|date:"M d, Y" }}</td>
+                <td>
+                  {% if m.analyst_profile_url %}
+                    <div class="wi-copy-box">
+                      <span class="wi-font-mono" style="font-size:11.5px;">{{ m.analyst_profile_path }}</span>
+                      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-text="{{ m.analyst_profile_url }}">Copy URL</button>
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ m.analyst_profile_path }}" target="_blank" rel="noopener">Open Profile</a>
+                    </div>
+                  {% else %}
+                    <span class="wi-text-muted">—</span>
+                  {% endif %}
+                </td>
                 <td>
                   <div class="wi-table-actions">
                     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_detail' organization_slug=organization.slug member_id=m.id %}">View</a>

@@ -1,0 +1,62 @@
+{% extends "base/public_portal_base.html" %}
+
+{% block title %}Research Analysts Directory — WiseInvestor{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title" style="font-size:20px;">WiseInvestor Research Analysts</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13.5px;">
+          Discover active Research Analysts across registered advisory organizations.
+        </p>
+      </div>
+    </div>
+
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search analyst or organization...">
+      <select class="wi-select" name="organization">
+        <option value="">All Organizations</option>
+        {% for org in organizations %}
+          <option value="{{ org.slug }}" {% if selected_org == org.slug %}selected{% endif %}>{{ org.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if analyst_cards %}
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;">
+        {% for card in analyst_cards %}
+          <article class="wi-glass-card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <h3 style="margin:0;font-size:16px;font-weight:700;">{{ card.display_name }}</h3>
+                <a href="{% url 'org_portal:analyst_list' organization_slug=card.organization.slug %}" style="font-size:12.5px;font-weight:600;">{{ card.organization.name }}</a>
+              </div>
+              <span class="wi-badge wi-badge--info">{{ card.role_label }}</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px;border-radius:10px;background:rgba(241,245,249,0.7);">
+              <div>
+                <div class="wi-text-muted" style="font-size:11px;font-weight:600;text-transform:uppercase;">Published Calls</div>
+                <div style="font-size:18px;font-weight:700;">{{ card.published_rec_count }}</div>
+              </div>
+              <div>
+                <div class="wi-text-muted" style="font-size:11px;font-weight:600;text-transform:uppercase;">Research Notes</div>
+                <div style="font-size:18px;font-weight:700;">{{ card.published_article_count }}</div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;">
+              <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ card.profile_url }}">View Profile</a>
+              <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ card.login_workspace_url }}">Analyst Sign In</a>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No active Research Analysts found.</div>
+    {% endif %}
+  </section>
+{% endblock %}

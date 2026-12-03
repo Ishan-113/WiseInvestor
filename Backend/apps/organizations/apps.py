@@ -7,3 +7,5 @@ class OrganizationsConfig(AppConfig):
     name = "apps.organizations"
     verbose_name = "Organizations & Multi-Tenancy"
 
+    def ready(self) -> None:
+        import apps.organizations.signals  # noqa: F401

@@ -30,7 +30,10 @@ from apps.organizations.forms import (
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.portal_utils import (
     SuperAdminRequiredMixin,
+    attach_analyst_profile_urls,
     build_organization_portal_url,
+    build_portal_base_url,
+    get_active_org_research_analysts,
     is_valid_superadmin_user,
     paginate_queryset,
     pop_setup_link,
@@ -466,6 +469,11 @@ class SuperAdminOrgDetailView(SuperAdminRequiredMixin, View):
             :10
         ]
         portal_url = build_organization_portal_url(request, org)
+        research_analysts = get_active_org_research_analysts(org, request=request)
+        analysts_directory_path = reverse(
+            "org_portal:analyst_list",
+            kwargs={"organization_slug": org.slug},
+        )
 
         return render(
             request,
@@ -475,6 +483,9 @@ class SuperAdminOrgDetailView(SuperAdminRequiredMixin, View):
                 "page_title": f"{org.name} — Details",
                 "org": org,
                 "portal_url": portal_url,
+                "analysts_directory_url": f"{build_portal_base_url(request)}{analysts_directory_path}",
+                "analysts_directory_path": analysts_directory_path,
+                "research_analysts": research_analysts,
                 "pending_setup": pop_setup_link(request),
                 "memberships": memberships,
                 "brokers": brokers,
@@ -608,6 +619,7 @@ class SuperAdminOrgMembersView(SuperAdminRequiredMixin, View):
                 | Q(user__last_name__icontains=q)
             )
         page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        attach_analyst_profile_urls(page_obj.object_list, org, request=request)
         return render(
             request,
             self.template_name,
@@ -616,6 +628,7 @@ class SuperAdminOrgMembersView(SuperAdminRequiredMixin, View):
                 "page_title": f"{org.name} — Members",
                 "org": org,
                 "portal_url": build_organization_portal_url(request, org),
+                "research_analysts": get_active_org_research_analysts(org, request=request),
                 "pending_setup": pop_setup_link(request),
                 "page_obj": page_obj,
                 "query_string": query_string,
@@ -672,6 +685,7 @@ class SuperAdminOrgMembersView(SuperAdminRequiredMixin, View):
             .order_by("-is_active", "role__role_name", "user__email")
         )
         page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        attach_analyst_profile_urls(page_obj.object_list, org, request=request)
         return render(
             request,
             self.template_name,
@@ -680,6 +694,7 @@ class SuperAdminOrgMembersView(SuperAdminRequiredMixin, View):
                 "page_title": f"{org.name} — Members",
                 "org": org,
                 "portal_url": build_organization_portal_url(request, org),
+                "research_analysts": get_active_org_research_analysts(org, request=request),
                 "pending_setup": pop_setup_link(request),
                 "page_obj": page_obj,
                 "query_string": query_string,

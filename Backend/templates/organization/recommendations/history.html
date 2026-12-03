@@ -1,0 +1,64 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Version History — {{ rec.recommendation_code }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Version History — <span class="wi-font-mono">{{ rec.recommendation_code }}</span></h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          {{ rec.title }} • Current version: <strong>v{{ rec.version }}</strong> • Status: <strong>{{ rec.status }}</strong>
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">Back to Detail</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Workspace</a>
+      </div>
+    </div>
+
+    {% if history_entries %}
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        {% for entry in history_entries %}
+          <article class="wi-glass-card" style="padding:16px;background:rgba(248,250,252,0.85);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="wi-badge wi-badge--info wi-font-mono">v{{ entry.version_number }}</span>
+                <strong>{{ entry.change_reason|default:"Recommendation updated" }}</strong>
+              </div>
+              <span class="wi-text-muted" style="font-size:12px;">
+                {% if entry.changed_by %}{{ entry.changed_by.full_name|default:entry.changed_by.email }}{% else %}System{% endif %}
+                • {{ entry.changed_at|date:"M d, Y H:i:s" }}
+              </span>
+            </div>
+
+            <div class="wi-form-grid">
+              <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,0.85);border:1px solid var(--wi-border-subtle);">
+                <div class="wi-label" style="margin-bottom:4px;">Previous Snapshot</div>
+                <div style="font-size:12.5px;">
+                  Title: {{ entry.previous_data.title|default:"—" }}<br>
+                  Status: <span class="wi-font-mono">{{ entry.previous_data.status|default:"—" }}</span> •
+                  Target: {{ entry.previous_data.target_value|default:"—" }} •
+                  SL: {{ entry.previous_data.stop_loss_value|default:"—" }} •
+                  Legs: {{ entry.previous_data.legs|length|default:0 }}
+                </div>
+              </div>
+              <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,0.85);border:1px solid var(--wi-border-subtle);">
+                <div class="wi-label" style="margin-bottom:4px;">Updated Snapshot</div>
+                <div style="font-size:12.5px;">
+                  Title: {{ entry.updated_data.title|default:"—" }}<br>
+                  Status: <span class="wi-font-mono">{{ entry.updated_data.status|default:"—" }}</span> •
+                  Target: {{ entry.updated_data.target_value|default:"—" }} •
+                  SL: {{ entry.updated_data.stop_loss_value|default:"—" }} •
+                  Legs: {{ entry.updated_data.legs|length|default:0 }}
+                </div>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="wi-empty">No edits or status transitions recorded yet (initial version v1).</div>
+    {% endif %}
+  </section>
+{% endblock %}

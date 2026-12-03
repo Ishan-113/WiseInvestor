@@ -1,0 +1,116 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}My Researcher Workspace — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title" style="font-size:20px;">Researcher Workspace</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Author, refine, and submit your single-leg and multi-leg strategies for {{ organization.name }}.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        {% if analyst_public_profile_url %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analyst_public_profile_url }}">Public Profile</a>
+        {% endif %}
+        {% if is_org_admin and pending_review_org_count %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_list' organization_slug=organization.slug %}?status=REVIEW">
+            Review Queue ({{ pending_review_org_count }})
+          </a>
+        {% endif %}
+        {% if can_add_recommendation %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:recommendation_create' organization_slug=organization.slug %}">+ New Recommendation</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if analyst_public_profile_url %}
+      <div class="wi-copy-box" style="margin-top:8px;">
+        <label class="wi-label" for="my-analyst-url" style="margin:0;">Your Public Profile URL:</label>
+        <input id="my-analyst-url" class="wi-input wi-font-mono" style="max-width:440px;padding:6px 10px;font-size:12px;" type="text" readonly value="{{ analyst_public_profile_url }}">
+        <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="my-analyst-url">Copy</button>
+      </div>
+    {% endif %}
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+      <a class="wi-btn wi-btn--sm {% if not status_filter %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">All ({{ status_counts.ALL }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'DRAFT' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=DRAFT">Drafts ({{ status_counts.DRAFT }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'REVIEW' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=REVIEW">In Review ({{ status_counts.REVIEW }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'PUBLISHED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PUBLISHED">Published ({{ status_counts.PUBLISHED }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'ACTIVE' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=ACTIVE">Active ({{ status_counts.ACTIVE }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'PAUSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PAUSED">Paused ({{ status_counts.PAUSED }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'CLOSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CLOSED">Closed ({{ status_counts.CLOSED }})</a>
+      <a class="wi-btn wi-btn--sm {% if status_filter == 'CANCELLED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CANCELLED">Cancelled ({{ status_counts.CANCELLED }})</a>
+    </div>
+  </section>
+
+  <section class="wi-glass-card">
+    <form method="get" class="wi-filter-bar">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search code, title, symbol..." aria-label="Search recommendations">
+      <select class="wi-select" name="status" aria-label="Filter by status">
+        <option value="">All Statuses</option>
+        {% for val, label in status_choices %}
+          <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+    </form>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Suggestion ID</th>
+              <th>Title</th>
+              <th>Symbol</th>
+              <th>Type / Category</th>
+              <th>Legs</th>
+              <th>Visibility</th>
+              <th>Status</th>
+              <th>Ver</th>
+              <th>Updated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rec in page_obj.object_list %}
+              <tr>
+                <td class="wi-font-mono"><a href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">{{ rec.recommendation_code }}</a></td>
+                <td style="font-weight:600;">{{ rec.title }}</td>
+                <td class="wi-font-mono">{{ rec.underlying_symbol }} ({{ rec.exchange.exchange_code }})</td>
+                <td>{{ rec.get_strategy_type_display }} • {{ rec.get_category_display }}</td>
+                <td><span class="wi-badge wi-badge--neutral">{{ rec.leg_count }} leg{{ rec.leg_count|pluralize }}</span></td>
+                <td>{{ rec.visibility }}</td>
+                <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>
+                <td class="wi-font-mono">v{{ rec.version }}</td>
+                <td>{{ rec.updated_at|date:"M d, Y" }}</td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">View</a>
+                    {% if can_change_recommendation %}
+                      {% if rec.status in author_editable_statuses or is_org_admin and rec.status in editable_statuses %}
+                        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_edit' organization_slug=organization.slug rec_id=rec.id %}">Edit</a>
+                      {% endif %}
+                    {% endif %}
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">History</a>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">
+        No recommendations in your workspace yet.
+        {% if can_add_recommendation %}
+          <a href="{% url 'org_portal:recommendation_create' organization_slug=organization.slug %}" style="font-weight:600;">Create your first recommendation</a>.
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

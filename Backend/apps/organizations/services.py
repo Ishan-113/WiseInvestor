@@ -205,8 +205,18 @@ def add_or_update_member(
         role_groups = Group.objects.filter(name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys())
         if role_groups.exists():
             user.groups.remove(*role_groups)
-        if is_active and role.role_name in ROLE_GROUP_DEFAULT_PERMISSIONS:
-            user.groups.add(ensure_role_group(role.role_name))
+        active_role_names = (
+            OrganizationMembership.objects.filter(
+                user=user,
+                is_active=True,
+                organization__is_active=True,
+            )
+            .values_list("role__role_name", flat=True)
+            .distinct()
+        )
+        for active_role in active_role_names:
+            if active_role in ROLE_GROUP_DEFAULT_PERMISSIONS:
+                user.groups.add(ensure_role_group(active_role))
 
     return membership, created
 
