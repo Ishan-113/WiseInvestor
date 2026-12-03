@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
-/// Market session status for demonstration display.
+/// Market session / data feed status.
 enum MarketSessionStatus {
+  liveFeed('Market Feed', 'Backend market data'),
+  unavailable('Feed Unavailable', 'No market feed available'),
   simulatedOpen('Market Open (Demo)', 'Simulated intraday feed'),
   simulatedClosed('Market Closed (Demo)', 'Simulated closing quotes'),
   simulatedPreOpen('Pre-Open (Demo)', 'Simulated pre-open session');
@@ -27,11 +29,11 @@ enum InstrumentCategory {
 
 /// Supported chart timeframes for instrument detail & OHLC candlestick inspection.
 enum ChartTimeframe {
-  oneDay('1D', '5m', 'Intraday (5m simulated candles)'),
-  oneWeek('1W', '15m', 'Past 1 week (15m simulated candles)'),
-  oneMonth('1M', '1h', 'Past 1 month (1h simulated candles)'),
-  threeMonths('3M', '1d', 'Past 3 months (daily simulated candles)'),
-  oneYear('1Y', '1d', 'Past 1 year (daily simulated candles)');
+  oneDay('1D', '5m', 'Intraday (5m candles)'),
+  oneWeek('1W', '15m', 'Past 1 week (15m candles)'),
+  oneMonth('1M', '1h', 'Past 1 month (1h candles)'),
+  threeMonths('3M', '1d', 'Past 3 months (daily candles)'),
+  oneYear('1Y', '1d', 'Past 1 year (daily candles)');
 
   const ChartTimeframe(this.label, this.backendInterval, this.description);
 
@@ -50,7 +52,8 @@ class MarketIndexQuote {
     required this.lastValue,
     required this.changeAmount,
     required this.changePercent,
-    this.isSimulated = true,
+    this.updatedAt,
+    this.isSimulated = false,
   });
 
   final String symbol;
@@ -59,17 +62,15 @@ class MarketIndexQuote {
   final double lastValue;
   final double changeAmount;
   final double changePercent;
+  final DateTime? updatedAt;
   final bool isSimulated;
 
   bool get isPositive => changeAmount >= 0;
 }
 
-/// Canonical broker-independent tradable instrument with simulated quote fields.
+/// Canonical broker-independent tradable instrument with quote fields.
 ///
-/// Mirrors Backend `InstrumentSerializer` + `MarketQuotesView` response fields
-/// (`id`, `trading_symbol`, `underlying_symbol`, `exchange_code`, `instrument_type`,
-/// `segment`, `expiry_date`, `strike_price`, `option_type`, `lot_size`, `tick_size`,
-/// `last_price`, `open_price`, `high_price`, `low_price`, `close_price`, `volume`).
+/// Mirrors Backend `InstrumentSerializer` + `MarketQuotesView` response fields.
 @immutable
 class MarketInstrument {
   const MarketInstrument({
@@ -98,7 +99,10 @@ class MarketInstrument {
     this.askPrice,
     this.week52High,
     this.week52Low,
-    this.isSimulated = true,
+    this.provider,
+    this.quoteTimestamp,
+    this.hasQuote = true,
+    this.isSimulated = false,
   });
 
   final int id;
@@ -126,12 +130,17 @@ class MarketInstrument {
   final double? askPrice;
   final double? week52High;
   final double? week52Low;
+  final String? provider;
+  final DateTime? quoteTimestamp;
+  final bool hasQuote;
   final bool isSimulated;
 
-  double get changeAmount => lastPrice - previousClose;
+  double get changeAmount =>
+      hasQuote && previousClose > 0 ? lastPrice - previousClose : 0.0;
 
-  double get changePercent =>
-      previousClose == 0 ? 0.0 : (changeAmount / previousClose) * 100;
+  double get changePercent => (!hasQuote || previousClose == 0)
+      ? 0.0
+      : (changeAmount / previousClose) * 100;
 
   bool get isPositive => changeAmount >= 0;
 
@@ -153,7 +162,8 @@ class OhlcCandle {
     required this.low,
     required this.close,
     required this.volume,
-    this.isSimulated = true,
+    this.source,
+    this.isSimulated = false,
   });
 
   final DateTime timestamp;
@@ -163,6 +173,7 @@ class OhlcCandle {
   final double low;
   final double close;
   final int volume;
+  final String? source;
   final bool isSimulated;
 
   bool get isBullish => close >= open;
@@ -176,7 +187,7 @@ class TechnicalIndicatorSnapshot {
     required this.sma14,
     required this.ema14,
     required this.rsi14,
-    this.isSimulated = true,
+    this.isSimulated = false,
   });
 
   final ChartTimeframe timeframe;
@@ -200,7 +211,8 @@ class InstrumentChartData {
     required this.timeframe,
     required this.candles,
     required this.indicators,
-    this.isSimulated = true,
+    this.isSimulated = false,
+    this.errorMessage,
   });
 
   final String tradingSymbol;
@@ -208,6 +220,7 @@ class InstrumentChartData {
   final List<OhlcCandle> candles;
   final TechnicalIndicatorSnapshot? indicators;
   final bool isSimulated;
+  final String? errorMessage;
 }
 
 /// Aggregated Markets workspace snapshot.
@@ -221,7 +234,9 @@ class MarketOverviewData {
     required this.topGainers,
     required this.topLosers,
     required this.mostActive,
-    this.isSimulated = true,
+    this.providerLabel,
+    this.errorMessage,
+    this.isSimulated = false,
   });
 
   final MarketSessionStatus status;
@@ -231,5 +246,7 @@ class MarketOverviewData {
   final List<MarketInstrument> topGainers;
   final List<MarketInstrument> topLosers;
   final List<MarketInstrument> mostActive;
+  final String? providerLabel;
+  final String? errorMessage;
   final bool isSimulated;
 }

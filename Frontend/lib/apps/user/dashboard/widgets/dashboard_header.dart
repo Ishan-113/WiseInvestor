@@ -227,6 +227,7 @@ class DashboardHeader extends StatelessWidget {
     required this.onRefresh,
     this.connectedBrokerCount,
     this.onOpenAccount,
+    this.isDemo = false,
   });
 
   final AuthSession? session;
@@ -237,6 +238,7 @@ class DashboardHeader extends StatelessWidget {
   final VoidCallback onRefresh;
   final int? connectedBrokerCount;
   final VoidCallback? onOpenAccount;
+  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -399,13 +401,22 @@ class DashboardHeader extends StatelessWidget {
       runSpacing: AppSpacing.s8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        const AppStatusBadge(
-          label: 'Demo Data',
-          variant: AppStatusVariant.info,
-          icon: Icon(Icons.info_outline_rounded),
-          semanticsLabel: 'Demonstration data mode active',
-        ),
-        ?brokerStatusChip,
+        if (isDemo)
+          const AppStatusBadge(
+            label: 'Demo Data',
+            variant: AppStatusVariant.warning,
+            icon: Icon(Icons.science_outlined),
+            semanticsLabel: 'Demonstration data mode',
+          ),
+        if (brokerStatusChip != null)
+          brokerStatusChip
+        else if (connectedBrokerCount == null || connectedBrokerCount == 0)
+          const AppStatusBadge(
+            label: 'No Broker Connected',
+            variant: AppStatusVariant.neutral,
+            icon: Icon(Icons.link_off_rounded),
+            semanticsLabel: 'No broker account connected',
+          ),
         identityBadge,
         if (themeController != null)
           AppIconButton(
@@ -496,7 +507,7 @@ class DashboardHeader extends StatelessWidget {
             children: [
               Expanded(child: titleBlock),
               const SizedBox(width: AppSpacing.s16),
-              actionControls,
+              Flexible(child: actionControls),
             ],
           );
         },

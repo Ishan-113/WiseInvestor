@@ -1,7 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wise_investor/apps/admin/app/admin_theme.dart';
-import 'package:wise_investor/apps/admin/navigation/admin_router.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/navigation/user_router.dart';
 import 'package:wise_investor/core/authentication/auth_service.dart';
@@ -14,20 +12,9 @@ Widget authTestApp({
   ThemeData? theme,
 }) {
   final config = AppConfig.fromEnvironment(flavor: flavor);
-  final appTheme =
-      theme ?? (flavor == AppFlavor.user ? UserTheme.light : AdminTheme.light);
+  final appTheme = theme ?? UserTheme.light;
 
-  if (flavor == AppFlavor.user) {
-    final router = UserRouter(config: config, authService: authService);
-    return MaterialApp(
-      theme: appTheme,
-      initialRoute: initialRoute,
-      onGenerateRoute: router.onGenerateRoute,
-      onUnknownRoute: router.onUnknownRoute,
-    );
-  }
-
-  final router = AdminRouter(config: config, authService: authService);
+  final router = UserRouter(config: config, authService: authService);
   return MaterialApp(
     theme: appTheme,
     initialRoute: initialRoute,

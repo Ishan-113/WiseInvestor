@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/account/screens/broker_connections_screen.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
+import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/screens/recommendation_detail_screen.dart';
+import 'package:wise_investor/apps/user/recommendations/screens/suggestion_execution_confirmation_screen.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
-import 'package:wise_investor/apps/user/trading/screens/trade_workspace.dart';
 import 'package:wise_investor/apps/user/trading/widgets/broker_account_selector.dart';
 import 'package:wise_investor/shared/components/components.dart';
 
@@ -244,301 +246,147 @@ void main() {
     );
   });
 
-  group(
-    'Trade Broker Selection: 0, 1, Multiple Accounts & Connect-Return Flow',
-    () {
-      testWidgets(
-        'Equity Trade enforces 0-account block, connect-return-to-review without auto-submit, 1-account preselect, and multi-account explicit selection',
-        (WidgetTester tester) async {
-          const marketRepo = MockMarketRepository();
-          final orderRepo = MockOrderRepository(
-            clock: () => DateTime(2026, 11, 30, 14, 30),
-          );
-          const recRepo = MockRecommendationRepository();
-          final brokerRepo = MockBrokerRepository(
-            clock: () => DateTime(2026, 11, 30, 14, 30),
-          );
-          addTearDown(orderRepo.dispose);
-          addTearDown(brokerRepo.dispose);
+  group('Suggestion Broker Selection: 0, 1, Multiple Accounts & Connect-Return Flow', () {
+    testWidgets(
+      'Accepted suggestion enforces 0-account block, connect-return without auto-execute, 1-account preselect, and multi-account explicit selection before CONFIRM & EXECUTE',
+      (WidgetTester tester) async {
+        final now = DateTime(2026, 11, 30, 14, 30);
+        final orderRepo = MockOrderRepository(clock: () => now);
+        const recRepo = MockRecommendationRepository();
+        final decisionRepo = LocalSuggestionDecisionRepository(
+          persistToStorage: false,
+          clock: () => now,
+        );
+        final brokerRepo = MockBrokerRepository(clock: () => now);
+        addTearDown(orderRepo.dispose);
+        addTearDown(decisionRepo.dispose);
+        addTearDown(brokerRepo.dispose);
 
-          final initialOrdersCount = orderRepo.orders.length;
+        final suggestion = recRepo.getById(101)!;
+        final initialExecutions = orderRepo.strategyExecutions.length;
 
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: UserTheme.light,
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: TradeWorkspace(
-                    marketRepository: marketRepo,
-                    orderRepository: orderRepo,
-                    recommendationRepository: recRepo,
-                    brokerGateway: const SimulatedBrokerGateway(),
-                    brokerRepository: brokerRepo,
-                    onSelectRecommendation: (_) {},
-                  ),
-                ),
-              ),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: RecommendationDetailScreen(
+              recommendation: suggestion,
+              recommendationRepository: recRepo,
+              decisionRepository: decisionRepo,
+              brokerRepository: brokerRepo,
+              orderRepository: orderRepo,
+              clock: () => now,
             ),
-          );
-          await tester.pumpAndSettle();
+          ),
+        );
+        await tester.pumpAndSettle();
 
-          // 1. ZERO ACCOUNTS: blocked from submitting
-          expect(find.text('No Broker Account Connected'), findsOneWidget);
-          expect(find.text('Connect Broker to Submit'), findsOneWidget);
-          expect(find.text('Review Buy Order'), findsNothing);
-          await tester.ensureVisible(find.text('Connect Broker to Submit'));
-          await tester.tap(find.text('Connect Broker to Submit'));
-          await tester.pumpAndSettle();
-          expect(find.text('Review Demonstration Order'), findsNothing);
-          expect(orderRepo.orders.length, initialOrdersCount);
+        // Step 1: User must explicitly accept suggestion with confirmation dialog; accepting NEVER places an order
+        await tester.ensureVisible(find.text('YES, ACCEPT'));
+        await tester.tap(find.text('YES, ACCEPT'));
+        await tester.pumpAndSettle();
+        expect(find.text('Confirm Suggestion Acceptance'), findsOneWidget);
+        await tester.tap(find.text('Confirm Acceptance'));
+        await tester.pumpAndSettle();
+        expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-          // 2. CONNECT & RETURN TO REVIEW (never auto-submits!)
-          await tester.ensureVisible(find.text('Connect Broker'));
-          await tester.tap(find.text('Connect Broker'));
-          await tester.pumpAndSettle();
+        // Step 2: 0 accounts -> blocked from proceeding to final confirmation
+        expect(find.text('No Broker Account Connected'), findsOneWidget);
+        final reviewBtnZero = tester.widget<AppButton>(
+          find.widgetWithText(AppButton, 'Review Final Confirmation'),
+        );
+        expect(reviewBtnZero.enabled, isFalse);
 
-          expect(find.text('Broker Connections'), findsOneWidget);
-          expect(
-            find.text('Connect a Broker Account to Continue'),
-            findsOneWidget,
-          );
+        // Step 3: Connect 1 account via UI -> return without auto-submitting
+        await tester.ensureVisible(find.text('Connect Broker'));
+        await tester.tap(find.text('Connect Broker'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Connect Zerodha (Demo)').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Connect Demo Account'));
+        await tester.pumpAndSettle();
+        expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-          await tester.tap(find.text('Connect Zerodha (Demo)').first);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Connect Demo Account'));
-          await tester.pumpAndSettle();
+        await tester.tap(find.text('Return to Order Review'));
+        await tester.pumpAndSettle();
 
-          // Must NOT auto-submit while connecting
-          expect(orderRepo.orders.length, initialOrdersCount);
-          expect(find.text('Ready to Return to Order Review'), findsOneWidget);
+        // Returned to Suggestion Detail with 1 preselected account, still NO order placed
+        expect(find.text('Preselected (Demo)'), findsOneWidget);
+        expect(
+          find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
+          findsOneWidget,
+        );
+        expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-          await tester.tap(find.text('Return to Order Review'));
-          await tester.pumpAndSettle();
+        // Step 4: Multiple accounts -> requires explicit selection
+        await brokerRepo.connectAccount(
+          brokerCode: 'ZERODHA',
+          accountAlias: 'HUF Trading',
+          brokerClientId: 'ZD-DEMO-102',
+        );
+        await tester.pumpAndSettle();
 
-          // Returned directly to Review dialog for the 1 preselected account, still NOT submitted
-          expect(find.text('Review Demonstration Order'), findsOneWidget);
-          expect(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
-            ),
-            findsOneWidget,
-          );
-          expect(orderRepo.orders.length, initialOrdersCount);
+        expect(find.text('Select Broker Account'), findsOneWidget);
+        expect(find.text('2 Accounts'), findsOneWidget);
 
-          // Go back to Edit Order and verify 1-account preselection is shown
-          await tester.tap(find.text('Edit Order'));
-          await tester.pumpAndSettle();
-          expect(find.text('Preselected (Demo)'), findsOneWidget);
-          expect(
-            find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
-            findsOneWidget,
-          );
+        // Choose second account explicitly
+        await tester.ensureVisible(
+          find.byType(DropdownButtonFormField<String?>),
+        );
+        await tester.tap(find.byType(DropdownButtonFormField<String?>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Zerodha • HUF Trading (ZD-DEMO-102)').last);
+        await tester.pumpAndSettle();
 
-          // 3. MULTIPLE ACCOUNTS: connect second Zerodha account -> requires explicit selection
-          await brokerRepo.connectAccount(
-            brokerCode: 'ZERODHA',
-            accountAlias: 'HUF Trading',
-            brokerClientId: 'ZD-DEMO-102',
-          );
-          await tester.pumpAndSettle();
+        // Connecting a 3rd account must NOT silently switch away from HUF Trading
+        await brokerRepo.connectAccount(
+          brokerCode: 'ZERODHA',
+          accountAlias: 'Long Term',
+          brokerClientId: 'ZD-DEMO-103',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3 Accounts'), findsOneWidget);
 
-          expect(find.text('Select Broker Account'), findsOneWidget);
-          expect(find.text('2 Accounts'), findsOneWidget);
-          expect(find.text('Review Buy Order'), findsOneWidget);
+        // Proceed to Final Execution Confirmation screen
+        await tester.ensureVisible(find.text('Review Final Confirmation'));
+        await tester.tap(find.text('Review Final Confirmation'));
+        await tester.pumpAndSettle();
 
-          // Tapping Review without choosing an account shows error & blocks dialog
-          await tester.ensureVisible(find.text('Review Buy Order'));
-          await tester.tap(find.text('Review Buy Order'));
-          await tester.pumpAndSettle();
-          expect(
-            find.text('Select a broker account before reviewing this order.'),
-            findsOneWidget,
-          );
-          expect(find.text('Review Demonstration Order'), findsNothing);
+        expect(
+          find.byType(SuggestionExecutionConfirmationScreen),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Zerodha • HUF Trading (ZD-DEMO-102)'),
+          findsWidgets,
+        );
+        expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-          // Select second account explicitly
-          await tester.ensureVisible(
-            find.byType(DropdownButtonFormField<String?>),
-          );
-          await tester.tap(find.byType(DropdownButtonFormField<String?>));
-          await tester.pumpAndSettle();
-          await tester.tap(
-            find.text('Zerodha • HUF Trading (ZD-DEMO-102)').last,
-          );
-          await tester.pumpAndSettle();
+        // Explicit CONFIRM & EXECUTE submits execution for selected account
+        await tester.ensureVisible(find.text('CONFIRM & EXECUTE'));
+        await tester.tap(find.text('CONFIRM & EXECUTE'));
+        await tester.pumpAndSettle();
 
-          // Connecting a 3rd account must NOT silently switch away from HUF Trading
-          await brokerRepo.connectAccount(
-            brokerCode: 'ZERODHA',
-            accountAlias: 'Long Term',
-            brokerClientId: 'ZD-DEMO-103',
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('3 Accounts'), findsOneWidget);
-
-          // Review preserves HUF Trading -> submit -> confirmation & repository preserve HUF Trading
-          await tester.ensureVisible(find.text('Review Buy Order'));
-          await tester.tap(find.text('Review Buy Order'));
-          await tester.pumpAndSettle();
-          expect(find.text('Review Demonstration Order'), findsOneWidget);
-          expect(
-            find.text('Zerodha • HUF Trading (ZD-DEMO-102)'),
-            findsWidgets,
-          );
-
-          await tester.tap(find.text('Submit Demo Order'));
-          await tester.pumpAndSettle();
-
-          expect(orderRepo.orders.length, initialOrdersCount + 1);
-          expect(
-            orderRepo.orders.first.brokerAccountLabel,
-            'Zerodha • HUF Trading (ZD-DEMO-102)',
-          );
-          expect(
-            find.text(
-              'Selected Account (Demo): Zerodha • HUF Trading (ZD-DEMO-102)',
-            ),
-            findsOneWidget,
-          );
-        },
-      );
-
-      testWidgets(
-        'Multi-Leg Strategy enforces 0-account block, 1-account preselect, and multi-account persistence through Review and Submission',
-        (WidgetTester tester) async {
-          const marketRepo = MockMarketRepository();
-          final orderRepo = MockOrderRepository(
-            clock: () => DateTime(2026, 11, 30, 14, 30),
-          );
-          const recRepo = MockRecommendationRepository();
-          final brokerRepo = MockBrokerRepository(
-            clock: () => DateTime(2026, 11, 30, 14, 30),
-          );
-          addTearDown(orderRepo.dispose);
-          addTearDown(brokerRepo.dispose);
-
-          final initialStrategies = orderRepo.strategyExecutions.length;
-
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: UserTheme.light,
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: TradeWorkspace(
-                    marketRepository: marketRepo,
-                    orderRepository: orderRepo,
-                    recommendationRepository: recRepo,
-                    brokerGateway: const SimulatedBrokerGateway(),
-                    brokerRepository: brokerRepo,
-                    initialTab: TradeModeTab.strategy,
-                    onSelectRecommendation: (_) {},
-                  ),
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-
-          // 0 accounts -> blocked
-          expect(find.text('No Broker Account Connected'), findsOneWidget);
-          expect(find.text('Connect Broker to Submit'), findsOneWidget);
-          expect(find.text('Review Strategy'), findsNothing);
-
-          // Connect 1st account via UI -> Return to Order Review -> never auto-submits
-          await tester.ensureVisible(find.text('Connect Broker'));
-          await tester.tap(find.text('Connect Broker'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Connect Zerodha (Demo)').first);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Connect Demo Account'));
-          await tester.pumpAndSettle();
-          expect(orderRepo.strategyExecutions.length, initialStrategies);
-
-          await tester.tap(find.text('Return to Order Review'));
-          await tester.pumpAndSettle();
-          expect(
-            find.text('SIMULATED STRATEGY SUBMISSION ONLY'),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
-            ),
-            findsOneWidget,
-          );
-          expect(orderRepo.strategyExecutions.length, initialStrategies);
-
-          await tester.tap(find.text('Back to Edit'));
-          await tester.pumpAndSettle();
-          expect(find.text('Preselected (Demo)'), findsOneWidget);
-
-          // Connect 2nd account -> explicit selection required
-          await brokerRepo.connectAccount(
-            brokerCode: 'ZERODHA',
-            accountAlias: 'Options Desk',
-            brokerClientId: 'ZD-DEMO-102',
-          );
-          await tester.pumpAndSettle();
-
-          await tester.ensureVisible(find.text('Review Strategy'));
-          await tester.tap(find.text('Review Strategy'));
-          await tester.pumpAndSettle();
-          expect(
-            find.text(
-              'Select a broker account before reviewing this strategy.',
-            ),
-            findsOneWidget,
-          );
-
-          await tester.ensureVisible(
-            find.byType(DropdownButtonFormField<String?>),
-          );
-          await tester.tap(find.byType(DropdownButtonFormField<String?>));
-          await tester.pumpAndSettle();
-          await tester.tap(
-            find.text('Zerodha • Options Desk (ZD-DEMO-102)').last,
-          );
-          await tester.pumpAndSettle();
-
-          await tester.ensureVisible(find.text('Review Strategy'));
-          await tester.tap(find.text('Review Strategy'));
-          await tester.pumpAndSettle();
-          expect(
-            find.text('Zerodha • Options Desk (ZD-DEMO-102)'),
-            findsWidgets,
-          );
-
-          await tester.tap(find.text('Submit Simulated Strategy'));
-          await tester.pumpAndSettle();
-
-          expect(orderRepo.strategyExecutions.length, initialStrategies + 1);
-          final exec = orderRepo.strategyExecutions.first;
-          expect(
-            exec.brokerAccountLabel,
-            'Zerodha • Options Desk (ZD-DEMO-102)',
-          );
-          expect(
-            find.text(
-              'Selected Account (Demo): Zerodha • Options Desk (ZD-DEMO-102)',
-            ),
-            findsOneWidget,
-          );
-        },
-      );
-    },
-  );
+        expect(orderRepo.strategyExecutions.length, initialExecutions + 1);
+        expect(
+          orderRepo.strategyExecutions.first.brokerAccountLabel,
+          'Zerodha • HUF Trading (ZD-DEMO-102)',
+        );
+      },
+    );
+  });
 
   group('Shell Integration, Themes & Responsive Verification', () {
     testWidgets(
-      'Dashboard allows full exploration with 0 brokers, navigates to Account, and renders cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
+      'Dashboard allows full exploration with 0 brokers, navigates to Account, and renders all 6 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         tester.view.devicePixelRatio = 1.0;
+
+        final brokerRepo = MockBrokerRepository(
+          clock: () => DateTime(2026, 11, 30, 10, 0),
+        );
+        addTearDown(brokerRepo.dispose);
 
         Widget buildShell(ThemeData theme) => MaterialApp(
           theme: theme,
@@ -547,6 +395,8 @@ void main() {
             authService: FakeAuthService(
               initialSession: FakeAuthService.authenticatedSession(),
             ),
+            repository: const MockUserDashboardRepository(),
+            brokerRepository: brokerRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
         );
@@ -557,11 +407,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(find.text('No Broker'), findsOneWidget);
+        expect(find.byTooltip('Notifications'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.text('No Broker'));
         await tester.pumpAndSettle();
-        expect(find.text('Investor Account & Profile'), findsOneWidget);
+        expect(find.text('Account & Settings'), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -574,15 +425,16 @@ void main() {
         expect(find.text('1 Broker'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Mobile More menu lists Allocation, Activity, Account
+        // Mobile More menu lists Watchlist and Account
         await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
+        expect(find.text('Watchlist'), findsOneWidget);
         expect(find.text('Account'), findsOneWidget);
         await tester.tap(find.text('Account'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        // Short Tablet 800x600 Dark: all 7 destinations in rail with zero overflow
+        // Short Tablet 800x600 Dark: all 6 destinations in rail with zero overflow
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();
@@ -601,10 +453,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Investor Account & Profile'), findsOneWidget);
+        expect(find.text('Account & Settings'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Desktop 1280x900 Dark: sidebar Account + Trade work cleanly
+        // Desktop 1280x900 Dark: sidebar Account works cleanly
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();

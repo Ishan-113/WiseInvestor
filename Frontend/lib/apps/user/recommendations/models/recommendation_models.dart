@@ -50,9 +50,9 @@ enum RecommendationValidity {
 enum RecommendationStatus {
   active('Active'),
   published('Published'),
-  completed('Completed'),
+  completed('Closed'),
   expired('Expired'),
-  withdrawn('Withdrawn'),
+  withdrawn('Cancelled'),
   paused('Paused');
 
   const RecommendationStatus(this.label);
@@ -64,7 +64,143 @@ enum RecommendationStatus {
       this == RecommendationStatus.published;
 }
 
-/// Single leg within a WiseInvestor research recommendation, aligned with
+/// User decision on a researcher-published suggestion.
+enum SuggestionDecisionType {
+  accepted('Accepted'),
+  declined('Declined');
+
+  const SuggestionDecisionType(this.label);
+
+  final String label;
+}
+
+/// Suggestion filter tabs on the Suggestions screen.
+enum SuggestionFilter {
+  all('All'),
+  newSuggestions('New'),
+  accepted('Accepted'),
+  declined('Declined'),
+  expired('Expired');
+
+  const SuggestionFilter(this.label);
+
+  final String label;
+}
+
+/// Resolved user-facing suggestion state combining backend lifecycle and user decision.
+enum SuggestionEffectiveState {
+  newSuggestion('New'),
+  accepted('Accepted'),
+  updated('Updated'),
+  declined('Declined'),
+  expired('Expired'),
+  cancelled('Cancelled'),
+  paused('Paused'),
+  closed('Closed');
+
+  const SuggestionEffectiveState(this.label);
+
+  final String label;
+}
+
+/// Persisted user decision record for a single suggestion.
+@immutable
+class UserSuggestionDecision {
+  const UserSuggestionDecision({
+    required this.recommendationId,
+    required this.recommendationCode,
+    required this.decision,
+    required this.decidedAt,
+    required this.acceptedVersion,
+    required this.acceptedFingerprint,
+    this.selectedBrokerAccountId,
+    this.underlyingSymbol,
+    this.title,
+  });
+
+  final int recommendationId;
+  final String recommendationCode;
+  final SuggestionDecisionType decision;
+  final DateTime decidedAt;
+  final int acceptedVersion;
+  final String acceptedFingerprint;
+  final String? selectedBrokerAccountId;
+  final String? underlyingSymbol;
+  final String? title;
+
+  UserSuggestionDecision copyWith({
+    SuggestionDecisionType? decision,
+    DateTime? decidedAt,
+    int? acceptedVersion,
+    String? acceptedFingerprint,
+    String? selectedBrokerAccountId,
+    bool clearBrokerAccount = false,
+  }) {
+    return UserSuggestionDecision(
+      recommendationId: recommendationId,
+      recommendationCode: recommendationCode,
+      decision: decision ?? this.decision,
+      decidedAt: decidedAt ?? this.decidedAt,
+      acceptedVersion: acceptedVersion ?? this.acceptedVersion,
+      acceptedFingerprint: acceptedFingerprint ?? this.acceptedFingerprint,
+      selectedBrokerAccountId: clearBrokerAccount
+          ? null
+          : (selectedBrokerAccountId ?? this.selectedBrokerAccountId),
+      underlyingSymbol: underlyingSymbol,
+      title: title,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'recommendation_id': recommendationId,
+    'recommendation_code': recommendationCode,
+    'decision': decision.name,
+    'decided_at': decidedAt.toIso8601String(),
+    'accepted_version': acceptedVersion,
+    'accepted_fingerprint': acceptedFingerprint,
+    if (selectedBrokerAccountId != null)
+      'selected_broker_account_id': selectedBrokerAccountId,
+    if (underlyingSymbol != null) 'underlying_symbol': underlyingSymbol,
+    if (title != null) 'title': title,
+  };
+
+  static UserSuggestionDecision? fromJson(Map<String, dynamic> json) {
+    final idRaw = json['recommendation_id'];
+    final id = idRaw is int ? idRaw : int.tryParse('$idRaw') ?? 0;
+    if (id <= 0) return null;
+    final decisionRaw = (json['decision'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final decision = decisionRaw == 'declined'
+        ? SuggestionDecisionType.declined
+        : SuggestionDecisionType.accepted;
+    final decidedAt =
+        DateTime.tryParse((json['decided_at'] ?? '').toString()) ??
+        DateTime.now();
+    final versionRaw = json['accepted_version'];
+    final version = versionRaw is int
+        ? versionRaw
+        : int.tryParse('$versionRaw') ?? 1;
+    final brokerAcct = json['selected_broker_account_id']?.toString().trim();
+
+    return UserSuggestionDecision(
+      recommendationId: id,
+      recommendationCode: (json['recommendation_code'] ?? 'REC-$id').toString(),
+      decision: decision,
+      decidedAt: decidedAt,
+      acceptedVersion: version,
+      acceptedFingerprint: (json['accepted_fingerprint'] ?? '').toString(),
+      selectedBrokerAccountId: brokerAcct == null || brokerAcct.isEmpty
+          ? null
+          : brokerAcct,
+      underlyingSymbol: json['underlying_symbol']?.toString(),
+      title: json['title']?.toString(),
+    );
+  }
+}
+
+/// Single leg within a WiseInvestor research suggestion, aligned with
 /// Backend `RecommendationLegSerializer`.
 @immutable
 class RecommendationLegModel {
@@ -109,7 +245,7 @@ class RecommendationLegModel {
   final String notes;
 }
 
-/// WiseInvestor Admin/Research-maintained recommendation model (Demo Sample).
+/// Researcher-published investment/trading suggestion model.
 @immutable
 class WiseRecommendation {
   const WiseRecommendation({
@@ -127,15 +263,24 @@ class WiseRecommendation {
     required this.status,
     required this.publishedAt,
     required this.legs,
+    this.version = 1,
+    this.updatedAt,
+    this.entryStart,
+    this.entryEnd,
     this.expiryDate,
     this.entryZoneMin,
     this.entryZoneMax,
     this.targetValue,
     this.stopLossValue,
     this.estimatedCapital,
+    this.capitalSource,
+    this.capitalUpdatedAt,
     this.riskNotes,
     this.closedAt,
-    this.isSimulatedDemo = true,
+    this.legCount,
+    this.isHistorical = false,
+    this.isLocked = false,
+    this.isSimulatedDemo = false,
   });
 
   final int id;
@@ -152,17 +297,129 @@ class WiseRecommendation {
   final RecommendationStatus status;
   final DateTime publishedAt;
   final List<RecommendationLegModel> legs;
+  final int version;
+  final DateTime? updatedAt;
+  final DateTime? entryStart;
+  final DateTime? entryEnd;
   final String? expiryDate;
   final double? entryZoneMin;
   final double? entryZoneMax;
   final double? targetValue;
   final double? stopLossValue;
   final double? estimatedCapital;
+  final String? capitalSource;
+  final DateTime? capitalUpdatedAt;
   final String? riskNotes;
   final DateTime? closedAt;
+  final int? legCount;
+  final bool isHistorical;
+  final bool isLocked;
   final bool isSimulatedDemo;
 
-  bool get isMultiLegStrategy => legs.length > 1;
+  int get resolvedLegCount => legs.isNotEmpty ? legs.length : (legCount ?? 0);
+
+  bool get isMultiLegStrategy => resolvedLegCount > 1;
+
+  bool get isCancelled => status == RecommendationStatus.withdrawn;
+
+  double? get effectiveEntryMin {
+    if (entryZoneMin != null) return entryZoneMin;
+    if (legs.length == 1) return legs.first.entryPriceMin;
+    return null;
+  }
+
+  double? get effectiveEntryMax {
+    if (entryZoneMax != null) return entryZoneMax;
+    if (legs.length == 1) return legs.first.entryPriceMax;
+    return null;
+  }
+
+  double? get effectiveTarget {
+    if (targetValue != null) return targetValue;
+    if (legs.length == 1) return legs.first.targetPrice;
+    return null;
+  }
+
+  double? get effectiveStopLoss {
+    if (stopLossValue != null) return stopLossValue;
+    if (legs.length == 1) return legs.first.stopLossPrice;
+    return null;
+  }
+
+  /// Concise BUY / SELL direction summary derived from legs or strategy type.
+  String get directionSummary {
+    if (legs.isEmpty) {
+      return switch (strategyType) {
+        RecommendationStrategyType.bullish => 'BUY',
+        RecommendationStrategyType.bearish => 'SELL',
+        _ => strategyType.label,
+      };
+    }
+    final sides = legs
+        .map((leg) => leg.transactionType.trim().toUpperCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    if (sides.length == 1) {
+      return sides.first;
+    }
+    return 'BUY / SELL';
+  }
+
+  /// Deterministic parameter signature used to detect material researcher updates.
+  String get parameterFingerprint {
+    final buffer = StringBuffer()
+      ..write('v$version|')
+      ..write('${strategyType.name}|')
+      ..write('${category.name}|')
+      ..write('$underlyingSymbol|')
+      ..write('${expiryDate ?? ''}|')
+      ..write('${entryEnd?.toUtc().toIso8601String() ?? ''}|')
+      ..write('${effectiveTarget ?? ''}|')
+      ..write('${effectiveStopLoss ?? ''}|')
+      ..write('${estimatedCapital ?? ''}');
+
+    for (final leg in legs) {
+      buffer
+        ..write(';#${leg.legNumber}:')
+        ..write('${leg.tradingSymbol}:')
+        ..write('${leg.transactionType}:')
+        ..write('${leg.productType}:')
+        ..write('${leg.quantityType}:')
+        ..write('${leg.recommendedQuantity}:')
+        ..write('${leg.lotSize}:')
+        ..write('${leg.optionType ?? ''}:')
+        ..write('${leg.strikePrice ?? ''}:')
+        ..write('${leg.expiryDate ?? ''}:')
+        ..write('${leg.entryPriceMin ?? ''}-${leg.entryPriceMax ?? ''}:')
+        ..write('${leg.targetPrice ?? ''}-${leg.stopLossPrice ?? ''}:')
+        ..write(leg.legStatus);
+    }
+    return buffer.toString();
+  }
+
+  /// Evaluates expiration using backend `EXPIRED` status, `entryEnd`, or `expiryDate`.
+  bool isExpiredAt(DateTime now) {
+    if (status == RecommendationStatus.expired) return true;
+    if (entryEnd != null && now.isAfter(entryEnd!)) return true;
+
+    final rawExpiry = expiryDate?.trim();
+    if (rawExpiry != null && rawExpiry.isNotEmpty) {
+      final parsed = DateTime.tryParse(rawExpiry);
+      if (parsed != null) {
+        final isDateOnly = !rawExpiry.contains('T') && !rawExpiry.contains(' ');
+        final deadline = isDateOnly
+            ? DateTime(parsed.year, parsed.month, parsed.day, 23, 59, 59)
+            : parsed;
+        if (now.isAfter(deadline)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  bool isActionableAt(DateTime now) =>
+      status.isActionable && !isExpiredAt(now) && !isCancelled && !isHistorical;
 
   bool matchesInstrument(String symbol) {
     final normalized = symbol.trim().toUpperCase();

@@ -94,6 +94,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'RELIANCE',
         instrumentName: 'Reliance Industries Ltd.',
@@ -105,6 +106,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H2',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'TCS',
         instrumentName: 'Tata Consultancy Services Ltd.',
@@ -116,6 +118,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H3',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'HDFCBANK',
         instrumentName: 'HDFC Bank Ltd.',
@@ -127,6 +130,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H4',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'INFY',
         instrumentName: 'Infosys Ltd.',
@@ -138,6 +142,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H5',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'NIFTYBEES',
         instrumentName: 'Nippon India ETF Nifty 50 BeES',
@@ -152,6 +157,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'TATAMOTORS',
         instrumentName: 'Tata Motors Ltd.',
@@ -167,6 +173,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P2',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'NIFTY26DEC24500CE',
         instrumentName: 'NIFTY 31 DEC 24500 CE',
@@ -182,6 +189,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P3',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'SBIN',
         instrumentName: 'State Bank of India',
@@ -197,6 +205,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P4',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'ITC',
         instrumentName: 'ITC Ltd.',
@@ -226,6 +235,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       availableMargin: availableMargin,
       collateral: collateral,
       lastSyncedAt: now,
+      isSimulated: true,
     );
 
     return BrokerAccountPortfolioSnapshot(
@@ -234,6 +244,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       positions: positions,
       funds: funds,
       lastSyncedAt: now,
+      isSimulated: true,
     );
   }
 
@@ -245,6 +256,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'ICICIBANK',
         instrumentName: 'ICICI Bank Ltd.',
@@ -256,6 +268,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H2',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'LT',
         instrumentName: 'Larsen & Toubro Ltd.',
@@ -267,6 +280,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H3',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'SUNPHARMA',
         instrumentName: 'Sun Pharmaceutical Industries Ltd.',
@@ -278,6 +292,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H4',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'GOLDBEES',
         instrumentName: 'Nippon India ETF Gold BeES',
@@ -292,6 +307,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'BANKNIFTY26DEC52000PE',
         instrumentName: 'BANKNIFTY 31 DEC 52000 PE',
@@ -307,6 +323,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P2',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'AXISBANK',
         instrumentName: 'Axis Bank Ltd.',
@@ -336,6 +353,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       availableMargin: availableMargin,
       collateral: collateral,
       lastSyncedAt: now,
+      isSimulated: true,
     );
 
     return BrokerAccountPortfolioSnapshot(
@@ -344,6 +362,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       positions: positions,
       funds: funds,
       lastSyncedAt: now,
+      isSimulated: true,
     );
   }
 
@@ -355,6 +374,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'BAJFINANCE',
         instrumentName: 'Bajaj Finance Ltd.',
@@ -366,6 +386,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H2',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'ASIANPAINT',
         instrumentName: 'Asian Paints Ltd.',
@@ -377,6 +398,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerHoldingItem(
         id: '${account.id}-H3',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'LIQUIDBEES',
         instrumentName: 'Nippon India ETF Liquid BeES',
@@ -391,6 +413,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       BrokerPositionItem(
         id: '${account.id}-P1',
         brokerAccountId: account.id,
+        isSimulated: true,
         brokerCode: account.brokerCode,
         tradingSymbol: 'RELIANCE',
         instrumentName: 'Reliance Industries Ltd.',
@@ -420,6 +443,7 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       availableMargin: availableMargin,
       collateral: collateral,
       lastSyncedAt: now,
+      isSimulated: true,
     );
 
     return BrokerAccountPortfolioSnapshot(
@@ -428,6 +452,57 @@ class MockBrokerPortfolioRepository implements BrokerPortfolioRepository {
       positions: positions,
       funds: funds,
       lastSyncedAt: now,
+      isSimulated: true,
+    );
+  }
+}
+
+/// Production-path repository supplying empty portfolio snapshots when no
+/// holdings/positions are retrieved from the connected broker account.
+class EmptyBrokerPortfolioRepository implements BrokerPortfolioRepository {
+  EmptyBrokerPortfolioRepository({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+
+  @override
+  BrokerAccountPortfolioSnapshot? getSnapshotForAccount(
+    ConnectedBrokerAccount account,
+  ) {
+    if (!account.isUsableForOrders) return null;
+    return _buildEmptySnapshot(account);
+  }
+
+  @override
+  Future<BrokerAccountPortfolioSnapshot> fetchPortfolioForAccount(
+    ConnectedBrokerAccount account,
+  ) async {
+    return _buildEmptySnapshot(account);
+  }
+
+  BrokerAccountPortfolioSnapshot _buildEmptySnapshot(
+    ConnectedBrokerAccount account,
+  ) {
+    final now = _clock();
+    return BrokerAccountPortfolioSnapshot(
+      account: account,
+      holdings: const <BrokerHoldingItem>[],
+      positions: const <BrokerPositionItem>[],
+      funds: BrokerFundsSummary(
+        brokerAccountId: account.id,
+        brokerCode: account.brokerCode,
+        brokerName: account.brokerName,
+        accountLabel: account.displayLabel,
+        availableBalance: 0.0,
+        usedMargin: 0.0,
+        availableMargin: 0.0,
+        collateral: 0.0,
+        lastSyncedAt: now,
+        hasData: false,
+        isSimulated: false,
+      ),
+      lastSyncedAt: now,
+      isSimulated: false,
     );
   }
 }

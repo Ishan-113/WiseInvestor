@@ -71,6 +71,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 1,
       tradingSymbol: 'RELIANCE',
+      isSimulated: true,
       underlyingSymbol: 'RELIANCE',
       name: 'Reliance Industries Ltd.',
       exchangeCode: 'NSE',
@@ -95,6 +96,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 2,
       tradingSymbol: 'TCS',
+      isSimulated: true,
       underlyingSymbol: 'TCS',
       name: 'Tata Consultancy Services Ltd.',
       exchangeCode: 'NSE',
@@ -119,6 +121,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 3,
       tradingSymbol: 'HDFCBANK',
+      isSimulated: true,
       underlyingSymbol: 'HDFCBANK',
       name: 'HDFC Bank Ltd.',
       exchangeCode: 'NSE',
@@ -143,6 +146,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 4,
       tradingSymbol: 'INFY',
+      isSimulated: true,
       underlyingSymbol: 'INFY',
       name: 'Infosys Ltd.',
       exchangeCode: 'NSE',
@@ -167,6 +171,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 5,
       tradingSymbol: 'ICICIBANK',
+      isSimulated: true,
       underlyingSymbol: 'ICICIBANK',
       name: 'ICICI Bank Ltd.',
       exchangeCode: 'NSE',
@@ -191,6 +196,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 6,
       tradingSymbol: 'SBIN',
+      isSimulated: true,
       underlyingSymbol: 'SBIN',
       name: 'State Bank of India',
       exchangeCode: 'NSE',
@@ -215,6 +221,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 7,
       tradingSymbol: 'ITC',
+      isSimulated: true,
       underlyingSymbol: 'ITC',
       name: 'ITC Ltd.',
       exchangeCode: 'NSE',
@@ -239,6 +246,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 8,
       tradingSymbol: 'BHARTIARTL',
+      isSimulated: true,
       underlyingSymbol: 'BHARTIARTL',
       name: 'Bharti Airtel Ltd.',
       exchangeCode: 'NSE',
@@ -263,6 +271,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 9,
       tradingSymbol: 'LT',
+      isSimulated: true,
       underlyingSymbol: 'LT',
       name: 'Larsen & Toubro Ltd.',
       exchangeCode: 'NSE',
@@ -287,6 +296,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 10,
       tradingSymbol: 'NIFTYBEES',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY 50',
       name: 'Nippon India ETF Nifty 50 BeES',
       exchangeCode: 'NSE',
@@ -311,6 +321,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 11,
       tradingSymbol: 'NIFTY 50',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY',
       name: 'NIFTY 50 Benchmark Index',
       exchangeCode: 'NSE',
@@ -333,6 +344,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 12,
       tradingSymbol: 'SENSEX',
+      isSimulated: true,
       underlyingSymbol: 'SENSEX',
       name: 'S&P BSE SENSEX Index',
       exchangeCode: 'BSE',
@@ -355,6 +367,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 13,
       tradingSymbol: 'NIFTY BANK',
+      isSimulated: true,
       underlyingSymbol: 'BANKNIFTY',
       name: 'NIFTY Bank Sector Index',
       exchangeCode: 'NSE',
@@ -377,6 +390,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 14,
       tradingSymbol: 'NIFTY26DECFUT',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY',
       name: 'NIFTY Dec 2026 Futures',
       exchangeCode: 'NFO',
@@ -398,6 +412,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 15,
       tradingSymbol: 'NIFTY26DEC24200CE',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY',
       name: 'NIFTY Dec 24200 Call',
       exchangeCode: 'NFO',
@@ -421,6 +436,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 16,
       tradingSymbol: 'NIFTY26DEC24500CE',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY',
       name: 'NIFTY Dec 24500 Call',
       exchangeCode: 'NFO',
@@ -444,6 +460,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 17,
       tradingSymbol: 'NIFTY26DEC24000PE',
+      isSimulated: true,
       underlyingSymbol: 'NIFTY',
       name: 'NIFTY Dec 24000 Put',
       exchangeCode: 'NFO',
@@ -467,6 +484,7 @@ class MockMarketRepository implements MarketRepository {
     const MarketInstrument(
       id: 18,
       tradingSymbol: 'BANKNIFTY26DEC52000PE',
+      isSimulated: true,
       underlyingSymbol: 'BANKNIFTY',
       name: 'BANKNIFTY Dec 52000 Put',
       exchangeCode: 'NFO',
@@ -509,11 +527,26 @@ class MockMarketRepository implements MarketRepository {
     return MarketOverviewData(
       status: MarketSessionStatus.simulatedClosed,
       statusNote: 'Simulated closing market snapshot (Demo Data — not live exchange quotes).',
-      indices: List<MarketIndexQuote>.unmodifiable(_indices),
+      indices: List<MarketIndexQuote>.unmodifiable(
+        _indices
+            .map(
+              (i) => MarketIndexQuote(
+                symbol: i.symbol,
+                name: i.name,
+                exchangeCode: i.exchangeCode,
+                lastValue: i.lastValue,
+                changeAmount: i.changeAmount,
+                changePercent: i.changePercent,
+                isSimulated: true,
+              ),
+            )
+            .toList(growable: false),
+      ),
       instruments: List<MarketInstrument>.unmodifiable(_instruments),
       topGainers: List<MarketInstrument>.unmodifiable(gainers.take(4)),
       topLosers: List<MarketInstrument>.unmodifiable(losers.take(4)),
       mostActive: List<MarketInstrument>.unmodifiable(active.take(5)),
+      isSimulated: true,
     );
   }
 
@@ -578,6 +611,7 @@ class MockMarketRepository implements MarketRepository {
       timeframe: timeframe,
       candles: candles,
       indicators: indicators,
+      isSimulated: true,
     );
   }
 
@@ -680,6 +714,7 @@ class MockMarketRepository implements MarketRepository {
           low: low,
           close: close,
           volume: vol,
+          isSimulated: true,
         ),
       );
     }
@@ -731,6 +766,7 @@ class MockMarketRepository implements MarketRepository {
       sma14: double.parse(sma14.toStringAsFixed(2)),
       ema14: double.parse(ema14.toStringAsFixed(2)),
       rsi14: double.parse(rsi14.toStringAsFixed(2)),
+      isSimulated: true,
     );
   }
 
@@ -765,5 +801,64 @@ class MockMarketRepository implements MarketRepository {
       return '${ts.day} ${months[ts.month - 1]} $hh:00';
     }
     return '${ts.day} ${months[ts.month - 1]}';
+  }
+}
+
+/// Production-path market repository supplying honest empty market data when
+/// backend market feeds or broker quote feeds are not connected.
+class EmptyMarketRepository implements MarketRepository {
+  const EmptyMarketRepository();
+
+  @override
+  MarketOverviewData getInitialOverview() => _emptyOverview();
+
+  @override
+  Future<MarketOverviewData> fetchOverview() async => _emptyOverview();
+
+  @override
+  List<MarketInstrument> getAllInstruments() => const <MarketInstrument>[];
+
+  @override
+  MarketInstrument? findBySymbol(String symbol) => null;
+
+  @override
+  List<MarketInstrument> searchInstruments({
+    String query = '',
+    InstrumentCategory? category,
+  }) => const <MarketInstrument>[];
+
+  @override
+  InstrumentChartData getChartData(
+    String tradingSymbol,
+    ChartTimeframe timeframe,
+  ) => _emptyChart(tradingSymbol, timeframe);
+
+  @override
+  Future<InstrumentChartData> fetchChartData(
+    String tradingSymbol,
+    ChartTimeframe timeframe,
+  ) async => _emptyChart(tradingSymbol, timeframe);
+
+  static MarketOverviewData _emptyOverview() {
+    return const MarketOverviewData(
+      status: MarketSessionStatus.unavailable,
+      statusNote: 'Market data will appear once retrieved from the WiseInvestor backend.',
+      indices: <MarketIndexQuote>[],
+      instruments: <MarketInstrument>[],
+      topGainers: <MarketInstrument>[],
+      topLosers: <MarketInstrument>[],
+      mostActive: <MarketInstrument>[],
+      isSimulated: false,
+    );
+  }
+
+  static InstrumentChartData _emptyChart(String symbol, ChartTimeframe tf) {
+    return InstrumentChartData(
+      tradingSymbol: symbol,
+      timeframe: tf,
+      candles: const <OhlcCandle>[],
+      indicators: null,
+      isSimulated: false,
+    );
   }
 }

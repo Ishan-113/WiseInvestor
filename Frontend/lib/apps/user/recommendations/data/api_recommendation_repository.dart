@@ -1,0 +1,348 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../shared/api_parsing.dart';
+import '../models/recommendation_models.dart';
+import 'recommendation_repository.dart';
+
+/// Production suggestion repository wired to WiseInvestor Django APIs:
+/// - `GET recommendations/`
+/// - `GET recommendations/<id>/`
+class ApiRecommendationRepository extends ChangeNotifier
+    implements RecommendationRepository {
+  ApiRecommendationRepository({
+    required this._apiClient,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final ApiClient _apiClient;
+  final DateTime Function() _clock;
+
+  List<WiseRecommendation> _items = const <WiseRecommendation>[];
+  bool _isLoading = false;
+  bool _hasLoaded = false;
+  String? _errorMessage;
+
+  bool get isLoading => _isLoading;
+  bool get hasLoaded => _hasLoaded;
+  String? get errorMessage => _errorMessage;
+
+  @override
+  List<WiseRecommendation> getInitialRecommendations() =>
+      List<WiseRecommendation>.unmodifiable(_items);
+
+  @override
+  Future<List<WiseRecommendation>> fetchRecommendations() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final raw = await _apiClient.get('recommendations/');
+      final existingById = <int, WiseRecommendation>{
+        for (final item in _items) item.id: item,
+      };
+      _items = ApiParsing.extractList(raw)
+          .map((row) {
+            final summary = _mapRecommendation(row);
+            final prev = existingById[summary.id];
+            if (prev != null && summary.legs.isEmpty && prev.legs.isNotEmpty) {
+              // List endpoint omits `legs`, `version`, `description`, `entry_start`,
+              // `entry_end`, `target_value`, `stop_loss_value`, `estimated_capital`.
+              // Preserve cached detail attributes while updating summary status.
+              return WiseRecommendation(
+                id: summary.id,
+                recommendationCode: summary.recommendationCode,
+                title: summary.title,
+                description: summary.description.isNotEmpty
+                    ? summary.description
+                    : prev.description,
+                rationale: summary.rationale.isNotEmpty
+                    ? summary.rationale
+                    : prev.rationale,
+                strategyType: summary.strategyType,
+                category: summary.category,
+                underlyingSymbol: summary.underlyingSymbol,
+                exchangeCode: summary.exchangeCode,
+                riskLevel: summary.riskLevel,
+                validity: summary.validity,
+                status: summary.status,
+                publishedAt: summary.publishedAt,
+                legs: prev.legs,
+                version: prev.version,
+                updatedAt: prev.updatedAt,
+                entryStart: prev.entryStart,
+                entryEnd: prev.entryEnd,
+                expiryDate: summary.expiryDate ?? prev.expiryDate,
+                entryZoneMin: summary.entryZoneMin ?? prev.entryZoneMin,
+                entryZoneMax: summary.entryZoneMax ?? prev.entryZoneMax,
+                targetValue: summary.targetValue ?? prev.targetValue,
+                stopLossValue: summary.stopLossValue ?? prev.stopLossValue,
+                estimatedCapital:
+                    summary.estimatedCapital ?? prev.estimatedCapital,
+                capitalSource: prev.capitalSource,
+                capitalUpdatedAt: prev.capitalUpdatedAt,
+                riskNotes: summary.riskNotes ?? prev.riskNotes,
+                closedAt: summary.closedAt ?? prev.closedAt,
+                legCount: summary.legCount ?? prev.legs.length,
+                isHistorical: summary.isHistorical,
+                isLocked: summary.isLocked,
+                isSimulatedDemo: false,
+              );
+            }
+            return summary;
+          })
+          .toList(growable: false);
+      _hasLoaded = true;
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to load researcher suggestions from backend.',
+      );
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return getInitialRecommendations();
+  }
+
+  @override
+  Future<WiseRecommendation?> fetchById(int id) async {
+    try {
+      final raw = await _apiClient.get('recommendations/$id/');
+      final mapped = _mapRecommendation(ApiParsing.asMap(raw));
+      final updated = _items.toList();
+      final idx = updated.indexWhere((r) => r.id == id);
+      if (idx >= 0) {
+        updated[idx] = mapped;
+      } else {
+        updated.add(mapped);
+      }
+      _items = updated;
+      notifyListeners();
+      return mapped;
+    } on ApiException catch (error) {
+      if (error.statusCode == 403) {
+        final existing = getById(id);
+        if (existing != null) {
+          return WiseRecommendation(
+            id: existing.id,
+            recommendationCode: existing.recommendationCode,
+            title: existing.title,
+            description: existing.description,
+            rationale: error.message,
+            strategyType: existing.strategyType,
+            category: existing.category,
+            underlyingSymbol: existing.underlyingSymbol,
+            exchangeCode: existing.exchangeCode,
+            riskLevel: existing.riskLevel,
+            validity: existing.validity,
+            status: existing.status,
+            publishedAt: existing.publishedAt,
+            legs: existing.legs,
+            version: existing.version,
+            updatedAt: existing.updatedAt,
+            entryStart: existing.entryStart,
+            entryEnd: existing.entryEnd,
+            expiryDate: existing.expiryDate,
+            entryZoneMin: existing.entryZoneMin,
+            entryZoneMax: existing.entryZoneMax,
+            targetValue: existing.targetValue,
+            stopLossValue: existing.stopLossValue,
+            estimatedCapital: existing.estimatedCapital,
+            capitalSource: existing.capitalSource,
+            capitalUpdatedAt: existing.capitalUpdatedAt,
+            riskNotes: existing.riskNotes,
+            closedAt: existing.closedAt,
+            legCount: existing.legCount,
+            isHistorical: existing.isHistorical,
+            isLocked: true,
+            isSimulatedDemo: false,
+          );
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  List<WiseRecommendation> forInstrument(String symbol) {
+    return _items
+        .where((rec) => rec.matchesInstrument(symbol))
+        .toList(growable: false);
+  }
+
+  @override
+  List<WiseRecommendation> forStrategies() {
+    return _items
+        .where(
+          (rec) =>
+              rec.isMultiLegStrategy ||
+              rec.category == RecommendationCategory.options,
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  WiseRecommendation? getById(int id) {
+    for (final rec in _items) {
+      if (rec.id == id) return rec;
+    }
+    return null;
+  }
+
+  WiseRecommendation _mapRecommendation(Map<String, dynamic> row) {
+    final legsRaw = ApiParsing.extractList(row['legs']);
+    final legs = legsRaw.map(_mapLeg).toList(growable: false);
+
+    final strategyRaw = ApiParsing.nonEmptyString(row['strategy_type'])
+        .toUpperCase();
+    final strategyType = switch (strategyRaw) {
+      'BEARISH' => RecommendationStrategyType.bearish,
+      'NEUTRAL' => RecommendationStrategyType.neutral,
+      'CUSTOM' => RecommendationStrategyType.custom,
+      _ => RecommendationStrategyType.bullish,
+    };
+
+    final categoryRaw = ApiParsing.nonEmptyString(row['category'])
+        .toUpperCase();
+    final category = switch (categoryRaw) {
+      'FUTURES' || 'FUT' => RecommendationCategory.futures,
+      'OPTIONS' || 'OPT' => RecommendationCategory.options,
+      _ => RecommendationCategory.equity,
+    };
+
+    final riskRaw = ApiParsing.nonEmptyString(row['risk_level']).toUpperCase();
+    final riskLevel = switch (riskRaw) {
+      'LOW' => RecommendationRiskLevel.low,
+      'HIGH' => RecommendationRiskLevel.high,
+      _ => RecommendationRiskLevel.medium,
+    };
+
+    final validityRaw = ApiParsing.nonEmptyString(row['validity'])
+        .toUpperCase();
+    final validity = switch (validityRaw) {
+      'INTRADAY' => RecommendationValidity.intraday,
+      'POSITIONAL' => RecommendationValidity.positional,
+      _ => RecommendationValidity.swing,
+    };
+
+    final statusRaw = ApiParsing.nonEmptyString(row['status']).toUpperCase();
+    final status = switch (statusRaw) {
+      'PUBLISHED' => RecommendationStatus.published,
+      'CLOSED' || 'COMPLETED' => RecommendationStatus.completed,
+      'EXPIRED' => RecommendationStatus.expired,
+      'CANCELLED' || 'WITHDRAWN' => RecommendationStatus.withdrawn,
+      'PAUSED' => RecommendationStatus.paused,
+      _ => RecommendationStatus.active,
+    };
+
+    final expiry = ApiParsing.nonEmptyString(row['expiry_date']);
+    final riskNotes = ApiParsing.nonEmptyString(row['risk_notes']);
+    final capitalSource = ApiParsing.nonEmptyString(row['capital_source']);
+    final legCount = row['leg_count'] == null
+        ? null
+        : ApiParsing.toInt(row['leg_count']);
+
+    return WiseRecommendation(
+      id: ApiParsing.toInt(row['id']),
+      recommendationCode: ApiParsing.nonEmptyString(
+        row['recommendation_code'],
+        fallback: 'REC-${row['id'] ?? ''}',
+      ),
+      title: ApiParsing.nonEmptyString(row['title']),
+      description: ApiParsing.nonEmptyString(row['description']),
+      rationale: ApiParsing.nonEmptyString(row['rationale']),
+      strategyType: strategyType,
+      category: category,
+      underlyingSymbol: ApiParsing.nonEmptyString(row['underlying_symbol']),
+      exchangeCode: ApiParsing.nonEmptyString(
+        row['exchange_code'],
+        fallback: 'NSE',
+      ),
+      riskLevel: riskLevel,
+      validity: validity,
+      status: status,
+      publishedAt:
+          ApiParsing.toDateTime(row['published_at']) ??
+          ApiParsing.toDateTime(row['created_at']) ??
+          _clock(),
+      legs: legs,
+      version: ApiParsing.toInt(row['version'], fallback: 1),
+      updatedAt: ApiParsing.toDateTime(row['updated_at']),
+      entryStart: ApiParsing.toDateTime(row['entry_start']),
+      entryEnd: ApiParsing.toDateTime(row['entry_end']),
+      expiryDate: expiry.isEmpty ? null : expiry,
+      entryZoneMin: ApiParsing.toNullableDouble(row['entry_zone_min']),
+      entryZoneMax: ApiParsing.toNullableDouble(row['entry_zone_max']),
+      targetValue: ApiParsing.toNullableDouble(row['target_value']),
+      stopLossValue: ApiParsing.toNullableDouble(row['stop_loss_value']),
+      estimatedCapital: ApiParsing.toNullableDouble(row['estimated_capital']),
+      capitalSource: capitalSource.isEmpty ? null : capitalSource,
+      capitalUpdatedAt: ApiParsing.toDateTime(row['capital_updated_at']),
+      riskNotes: riskNotes.isEmpty ? null : riskNotes,
+      closedAt: ApiParsing.toDateTime(row['closed_at']),
+      legCount: legCount,
+      isHistorical:
+          row['is_historical'] == true ||
+          ApiParsing.nonEmptyString(row['recommendation_type']).toUpperCase() ==
+              'HISTORICAL',
+      isLocked: row['is_locked'] == true,
+      isSimulatedDemo: false,
+    );
+  }
+
+  RecommendationLegModel _mapLeg(Map<String, dynamic> leg) {
+    final symbol = ApiParsing.nonEmptyString(
+      leg['trading_symbol'],
+      fallback: ApiParsing.nonEmptyString(
+        leg['instrument_symbol'],
+        fallback: ApiParsing.nonEmptyString(leg['symbol']),
+      ),
+    );
+    final optionType = ApiParsing.nonEmptyString(leg['option_type']);
+    final expiry = ApiParsing.nonEmptyString(leg['expiry_date']);
+    return RecommendationLegModel(
+      legNumber: ApiParsing.toInt(leg['leg_number'], fallback: 1),
+      tradingSymbol: symbol,
+      instrumentName: ApiParsing.nonEmptyString(
+        leg['instrument_name'],
+        fallback: symbol,
+      ),
+      exchangeCode: ApiParsing.nonEmptyString(
+        leg['exchange_code'],
+        fallback: 'NSE',
+      ),
+      transactionType: ApiParsing.nonEmptyString(
+        leg['transaction_type'],
+        fallback: 'BUY',
+      ).toUpperCase(),
+      productType: ApiParsing.nonEmptyString(
+        leg['product_type'],
+        fallback: 'CNC',
+      ).toUpperCase(),
+      quantityType: ApiParsing.nonEmptyString(
+        leg['quantity_type'],
+        fallback: 'UNITS',
+      ).toUpperCase(),
+      recommendedQuantity: ApiParsing.toInt(
+        leg['recommended_quantity'],
+        fallback: 1,
+      ),
+      lotSize: ApiParsing.toInt(leg['lot_size'], fallback: 1),
+      optionType: optionType.isEmpty ? null : optionType.toUpperCase(),
+      strikePrice: ApiParsing.toNullableDouble(leg['strike_price']),
+      expiryDate: expiry.isEmpty ? null : expiry,
+      entryPriceMin: ApiParsing.toNullableDouble(leg['entry_price_min']),
+      entryPriceMax: ApiParsing.toNullableDouble(leg['entry_price_max']),
+      targetPrice: ApiParsing.toNullableDouble(leg['target_price']),
+      stopLossPrice: ApiParsing.toNullableDouble(leg['stop_loss_price']),
+      legStatus: ApiParsing.nonEmptyString(
+        leg['leg_status'],
+        fallback: 'ACTIVE',
+      ).toUpperCase(),
+      notes: ApiParsing.nonEmptyString(leg['notes']),
+    );
+  }
+}

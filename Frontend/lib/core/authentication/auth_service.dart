@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/api_exception.dart';
 import '../storage/secure_storage_service.dart';
@@ -297,18 +298,40 @@ class AuthService extends ChangeNotifier {
       refreshToken: refresh!,
     );
     if (generation != _generation) return;
+    final userMap = responseData?['user'] is Map<String, dynamic>
+        ? responseData!['user'] as Map<String, dynamic>
+        : null;
+    final roles = _roles(responseData?['user']);
+    final isAdminOnly = roles.contains('ADMIN') && !roles.contains('USER');
+    final needsOnboarding = isAdminOnly
+        ? false
+        : await shouldShowBrokerOnboarding(userMap);
+    if (generation != _generation) return;
     _session = AuthSession(
       status: AuthStatus.authenticated,
       accessToken: access,
       refreshToken: refresh,
-      role: _roles(responseData?['user']).firstOrNull,
-      roles: _roles(responseData?['user']),
-      user: responseData?['user'] is Map<String, dynamic>
-          ? responseData!['user'] as Map<String, dynamic>
-          : null,
-      needsOnboarding: true,
+      role: roles.firstOrNull,
+      roles: roles,
+      user: userMap,
+      needsOnboarding: needsOnboarding,
     );
     notifyListeners();
+  }
+
+  static Future<bool> shouldShowBrokerOnboarding(
+    Map<String, dynamic>? userMap,
+  ) async {
+    final userKey =
+        userMap?['email']?.toString() ??
+        userMap?['username']?.toString() ??
+        'default_user';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return !(prefs.getBool('broker_onboarding_skipped_$userKey') ?? false);
+    } catch (_) {
+      return true;
+    }
   }
 
   static Map<String, dynamic>? _responseData(Map<String, dynamic> response) {

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/config/app_environment.dart';
+import '../../../core/network/api_client.dart';
 import '../../../shared/authentication/authentication.dart';
 import '../screens/auth/user_login_otp_screen.dart';
 import '../screens/auth/user_login_screen.dart';
@@ -13,11 +14,12 @@ import '../shared/broker_onboarding_gate.dart';
 import 'user_routes.dart';
 
 class UserRouter {
-  UserRouter({required this.config, AuthService? authService})
+  UserRouter({required this.config, AuthService? authService, this.apiClient})
     : authService = authService ?? AuthService();
 
   final AppConfig config;
   final AuthService authService;
+  final ApiClient? apiClient;
 
   Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final environmentLabel = config.environment.name;
@@ -76,9 +78,11 @@ class UserRouter {
         builder: (_) => BrokerOnboardingGate(
           authService: authService,
           environmentLabel: environmentLabel,
+          apiClient: apiClient,
           builder: (_) => UserHomeScreen(
             authService: authService,
             environmentLabel: environmentLabel,
+            apiClient: apiClient,
           ),
         ),
         restoringBuilder: (_) => RestoringSessionScreen(

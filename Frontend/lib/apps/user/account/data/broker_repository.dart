@@ -31,11 +31,14 @@ class MockBrokerRepository extends BrokerConnectionRepository {
       brokerName: 'Zerodha',
       tagline: 'Kite Connect (Equity, F&O, Mutual Funds via Backend OAuth)',
       isEnabledForDemo: true,
+      isActive: true,
+      isBackendAdapterReady: true,
       supportsOrders: true,
       supportsQuotes: true,
       supportsEquity: true,
       supportsDerivatives: true,
       availabilityNote: 'Demo Simulation Available',
+      isSimulated: true,
     ),
     BrokerProviderInfo(
       brokerCode: 'UPSTOX',
@@ -47,6 +50,7 @@ class MockBrokerRepository extends BrokerConnectionRepository {
       supportsEquity: true,
       supportsDerivatives: true,
       availabilityNote: 'Planned Backend Adapter',
+      isSimulated: true,
     ),
     BrokerProviderInfo(
       brokerCode: 'ANGEL_ONE',
@@ -58,8 +62,12 @@ class MockBrokerRepository extends BrokerConnectionRepository {
       supportsEquity: true,
       supportsDerivatives: true,
       availabilityNote: 'Planned Backend Adapter',
+      isSimulated: true,
     ),
   ];
+
+  @override
+  bool get isSimulatedMode => true;
 
   @override
   List<BrokerProviderInfo> get availableBrokers =>

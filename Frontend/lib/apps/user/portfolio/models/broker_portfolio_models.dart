@@ -50,7 +50,8 @@ class BrokerHoldingItem {
     required this.quantity,
     required this.averagePrice,
     required this.currentPrice,
-    this.isSimulated = true,
+    this.lastSyncedAt,
+    this.isSimulated = false,
   });
 
   final String id;
@@ -62,6 +63,7 @@ class BrokerHoldingItem {
   final int quantity;
   final double averagePrice;
   final double currentPrice;
+  final DateTime? lastSyncedAt;
   final bool isSimulated;
 
   double get investedValue => quantity * averagePrice;
@@ -137,7 +139,9 @@ class BrokerPositionItem {
     required this.averageSellPrice,
     required this.lastTradedPrice,
     required this.realizedPnl,
-    this.isSimulated = true,
+    this.unrealizedPnlOverride,
+    this.lastSyncedAt,
+    this.isSimulated = false,
   });
 
   final String id;
@@ -153,6 +157,8 @@ class BrokerPositionItem {
   final double averageSellPrice;
   final double lastTradedPrice;
   final double realizedPnl;
+  final double? unrealizedPnlOverride;
+  final DateTime? lastSyncedAt;
   final bool isSimulated;
 
   int get netQuantity => buyQuantity - sellQuantity;
@@ -169,6 +175,7 @@ class BrokerPositionItem {
 
   /// Mark-to-market unrealized P&L strictly on the remaining open [netQuantity].
   double get unrealizedPnl {
+    if (unrealizedPnlOverride != null) return unrealizedPnlOverride!;
     if (netQuantity > 0) {
       return (lastTradedPrice - averageBuyPrice) * netQuantity;
     }
@@ -241,7 +248,8 @@ class BrokerFundsSummary {
     required this.lastSyncedAt,
     this.currency = 'INR',
     this.supportsWithdrawableCashDistinction = false,
-    this.isSimulated = true,
+    this.hasData = true,
+    this.isSimulated = false,
   });
 
   final String brokerAccountId;
@@ -255,6 +263,7 @@ class BrokerFundsSummary {
   final DateTime lastSyncedAt;
   final String currency;
   final bool supportsWithdrawableCashDistinction;
+  final bool hasData;
   final bool isSimulated;
 
   double get totalMarginPool => availableBalance + collateral;
@@ -275,7 +284,8 @@ class BrokerAccountPortfolioSnapshot {
     required this.positions,
     required this.funds,
     required this.lastSyncedAt,
-    this.isSimulated = true,
+    this.isSimulated = false,
+    this.errorMessage,
   }) : holdingsSummary = HoldingsSummary.fromHoldings(holdings),
        positionsSummary = PositionsSummary.fromPositions(positions);
 
@@ -285,6 +295,7 @@ class BrokerAccountPortfolioSnapshot {
   final BrokerFundsSummary funds;
   final DateTime lastSyncedAt;
   final bool isSimulated;
+  final String? errorMessage;
 
   final HoldingsSummary holdingsSummary;
   final PositionsSummary positionsSummary;

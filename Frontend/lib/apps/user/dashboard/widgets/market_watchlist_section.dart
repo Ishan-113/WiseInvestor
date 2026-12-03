@@ -17,6 +17,7 @@ class MarketWatchlistSection extends StatelessWidget {
     this.onViewAll,
     this.onOpenMarkets,
     this.onSelectSymbol,
+    this.isDemo = false,
   });
 
   final List<MarketIndexItem> marketIndices;
@@ -25,6 +26,7 @@ class MarketWatchlistSection extends StatelessWidget {
   final VoidCallback? onViewAll;
   final VoidCallback? onOpenMarkets;
   final ValueChanged<String>? onSelectSymbol;
+  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -39,17 +41,17 @@ class MarketWatchlistSection extends StatelessWidget {
     return AppCard(
       header: AppSectionHeader(
         title: 'Market Snapshot & Watchlist',
-        subtitle:
-            'Simulated benchmark & watchlist quotes (Demo Data — not live)',
+        subtitle: 'Market snapshot & watchlist quotes',
         trailing: Wrap(
           spacing: AppSpacing.s4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const AppStatusBadge(
-              label: 'Demo Quotes',
-              variant: AppStatusVariant.neutral,
-              semanticsLabel: 'Simulated market quotes for demonstration',
-            ),
+            if (isDemo)
+              const AppStatusBadge(
+                label: 'Demo Quotes',
+                variant: AppStatusVariant.warning,
+                semanticsLabel: 'Simulated demo market quotes',
+              ),
             if (onOpenMarkets != null)
               AppButton(
                 text: 'Markets',
@@ -105,7 +107,7 @@ class MarketWatchlistSection extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Watchlist Preview (Demo)',
+                  'Watchlist Preview',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: palette.textSecondary,
                     fontWeight: FontWeight.w600,
@@ -113,7 +115,7 @@ class MarketWatchlistSection extends StatelessWidget {
                 ),
               ),
               Text(
-                'Simulated Price / 1D',
+                'Price / 1D',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: palette.textMuted,
                 ),
@@ -123,8 +125,9 @@ class MarketWatchlistSection extends StatelessWidget {
           const SizedBox(height: AppSpacing.s8),
           if (visibleWatchlist.isEmpty)
             const AppEmptyState(
+              icon: Icon(Icons.bookmark_border_rounded),
               title: 'Watchlist Empty',
-              description: 'No sample instruments configured.',
+              description: 'No watchlist instruments selected. Browse Markets to add instruments.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
             )
           else

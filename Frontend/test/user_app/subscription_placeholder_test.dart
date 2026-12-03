@@ -81,7 +81,7 @@ void main() {
 
   group('Dashboard & Account Navigation to Subscription', () {
     testWidgets(
-      'Dashboard displays restrained Coming Soon Subscription card and navigates to SubscriptionScreen',
+      'Dashboard excludes Subscription section (kept in Account) and remains strictly 6 sections',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -102,19 +102,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Subscription'), findsOneWidget);
-        expect(find.text('Coming Soon'), findsOneWidget);
-        expect(
-          find.text('Subscription management is planned (Not Yet Available).'),
-          findsOneWidget,
-        );
-
-        await tester.ensureVisible(find.text('View Subscription'));
-        await tester.tap(find.text('View Subscription'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(SubscriptionScreen), findsOneWidget);
-        expect(find.text('Pending Implementation'), findsOneWidget);
+        expect(find.text('Portfolio Overview'), findsOneWidget);
+        expect(find.text('View Subscription'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

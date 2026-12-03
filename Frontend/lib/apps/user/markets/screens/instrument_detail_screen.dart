@@ -6,16 +6,17 @@ import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../recommendations/data/recommendation_repository.dart';
+import '../../recommendations/data/suggestion_decision_repository.dart';
 import '../../recommendations/models/recommendation_models.dart';
 import '../../recommendations/widgets/related_recommendations_card.dart';
-import '../../trading/models/trading_models.dart';
 import '../../watchlist/data/watchlist_repository.dart';
 import '../data/market_repository.dart';
 import '../models/market_models.dart';
 import '../widgets/candlestick_chart.dart';
 
-/// Full instrument analysis screen with simulated OHLC charts, technical
-/// indicators, Watchlist toggle, Buy/Sell quick actions, and Recommendations.
+/// Read-only Market Details screen with LTP, OHLC, Volume, Previous close,
+/// candlestick charts across timeframes, Watchlist toggle, and Related
+/// Researcher Suggestions.
 class InstrumentDetailScreen extends StatefulWidget {
   const InstrumentDetailScreen({
     super.key,
@@ -24,7 +25,8 @@ class InstrumentDetailScreen extends StatefulWidget {
     required this.watchlistRepository,
     required this.recommendationRepository,
     required this.onSelectRecommendation,
-    this.onStartTrade,
+    this.decisionRepository,
+    this.clock,
   });
 
   final MarketInstrument instrument;
@@ -32,8 +34,8 @@ class InstrumentDetailScreen extends StatefulWidget {
   final WatchlistRepository watchlistRepository;
   final RecommendationRepository recommendationRepository;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
-  final void Function(MarketInstrument instrument, TradeSide side)?
-  onStartTrade;
+  final SuggestionDecisionRepository? decisionRepository;
+  final DateTime Function()? clock;
 
   @override
   State<InstrumentDetailScreen> createState() => _InstrumentDetailScreenState();
@@ -42,6 +44,8 @@ class InstrumentDetailScreen extends StatefulWidget {
 class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
   ChartTimeframe _timeframe = ChartTimeframe.oneMonth;
   late InstrumentChartData _chartData;
+  bool _isLoadingChart = false;
+  int _chartRequestToken = 0;
 
   @override
   void initState() {
@@ -50,6 +54,28 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
       widget.instrument.tradingSymbol,
       _timeframe,
     );
+    _loadChartData(_timeframe);
+  }
+
+  Future<void> _loadChartData(ChartTimeframe timeframe) async {
+    final token = ++_chartRequestToken;
+    if (_chartData.candles.isEmpty) {
+      setState(() => _isLoadingChart = true);
+    }
+    try {
+      final fetched = await widget.marketRepository.fetchChartData(
+        widget.instrument.tradingSymbol,
+        timeframe,
+      );
+      if (!mounted || token != _chartRequestToken) return;
+      setState(() {
+        _chartData = fetched;
+        _isLoadingChart = false;
+      });
+    } catch (_) {
+      if (!mounted || token != _chartRequestToken) return;
+      setState(() => _isLoadingChart = false);
+    }
   }
 
   void _selectTimeframe(ChartTimeframe timeframe) {
@@ -61,6 +87,17 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
         timeframe,
       );
     });
+    _loadChartData(timeframe);
+  }
+
+  Future<void> _toggleWatchlist() async {
+    try {
+      await widget.watchlistRepository.toggleInstrument(
+        widget.instrument.tradingSymbol,
+      );
+    } catch (_) {
+      // Errors are surfaced via watchlistRepository.errorMessage.
+    }
   }
 
   @override
@@ -109,9 +146,7 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                   semanticsLabel: watched
                       ? 'Remove ${inst.tradingSymbol} from watchlist'
                       : 'Add ${inst.tradingSymbol} to watchlist',
-                  onPressed: () => widget.watchlistRepository.toggleInstrument(
-                    inst.tradingSymbol,
-                  ),
+                  onPressed: _toggleWatchlist,
                 ),
               );
             },
@@ -126,12 +161,22 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AppFeedbackBanner(
-                  title: 'Simulated Market Quote (Demo)',
-                  message: 'Prices, OHLC candles, and indicators shown here are deterministic demonstration values — not live exchange data.',
-                  variant: AppFeedbackVariant.info,
+                ListenableBuilder(
+                  listenable: widget.watchlistRepository,
+                  builder: (context, _) {
+                    final err = widget.watchlistRepository.errorMessage;
+                    if (err == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.s16),
+                      child: AppFeedbackBanner(
+                        title: 'Watchlist Notice',
+                        message: err,
+                        variant: AppFeedbackVariant.warning,
+                        onDismiss: widget.watchlistRepository.clearError,
+                      ),
+                    );
+                  },
                 ),
-                const SizedBox(height: AppSpacing.s16),
                 AppCard(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -151,10 +196,16 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                                 label: inst.category.label,
                                 variant: AppStatusVariant.neutral,
                               ),
-                              AppStatusBadge(
-                                label: 'Simulated Quote',
-                                variant: AppStatusVariant.neutral,
-                              ),
+                              if (inst.isSimulated)
+                                const AppStatusBadge(
+                                  label: 'Simulated Market Quote (Demo)',
+                                  variant: AppStatusVariant.warning,
+                                )
+                              else if (inst.provider != null)
+                                AppStatusBadge(
+                                  label: 'Feed: ${inst.provider}',
+                                  variant: AppStatusVariant.info,
+                                ),
                             ],
                           ),
                           const SizedBox(height: AppSpacing.s8),
@@ -181,7 +232,9 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                             : CrossAxisAlignment.end,
                         children: [
                           Text(
-                            InrFormatter.format(inst.lastPrice),
+                            inst.hasQuote
+                                ? InrFormatter.format(inst.lastPrice)
+                                : InrFormatter.formatOrUnavailable(null),
                             style: AppTypography.financialNumber(
                               fontSize: 26,
                               fontWeight: FontWeight.w700,
@@ -189,13 +242,21 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          AppGainLossIndicator(
-                            text: changeText,
-                            direction: inst.isPositive
-                                ? AppGainLossDirection.positive
-                                : AppGainLossDirection.negative,
-                            fontSize: 13,
-                          ),
+                          if (inst.hasQuote)
+                            AppGainLossIndicator(
+                              text: changeText,
+                              direction: inst.isPositive
+                                  ? AppGainLossDirection.positive
+                                  : AppGainLossDirection.negative,
+                              fontSize: 13,
+                            )
+                          else
+                            Text(
+                              'Quote unavailable',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: palette.textSecondary,
+                              ),
+                            ),
                         ],
                       );
 
@@ -219,32 +280,10 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                                       ? Icons.bookmark_remove_outlined
                                       : Icons.bookmark_add_outlined,
                                 ),
-                                onPressed: () => widget.watchlistRepository
-                                    .toggleInstrument(inst.tradingSymbol),
+                                onPressed: _toggleWatchlist,
                               );
                             },
                           ),
-                          if (widget.onStartTrade != null &&
-                              inst.category !=
-                                  InstrumentCategory.marketIndex) ...[
-                            AppButton(
-                              text: 'Buy (Demo)',
-                              size: AppButtonSize.small,
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                                widget.onStartTrade!(inst, TradeSide.buy);
-                              },
-                            ),
-                            AppButton(
-                              text: 'Sell (Demo)',
-                              variant: AppButtonVariant.secondary,
-                              size: AppButtonSize.small,
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                                widget.onStartTrade!(inst, TradeSide.sell);
-                              },
-                            ),
-                          ],
                         ],
                       );
 
@@ -276,33 +315,48 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                   chartData: _chartData,
                   selectedTimeframe: _timeframe,
                   onTimeframeChanged: _selectTimeframe,
+                  isLoading: _isLoadingChart,
                 ),
                 const SizedBox(height: AppSpacing.s16),
                 AppCard(
                   header: const AppSectionHeader(
-                    title: 'Session OHLC & Market Depth Summary (Demo)',
+                    title: 'Session OHLC & Volume Summary',
                   ),
                   child: Wrap(
                     spacing: AppSpacing.s24,
                     runSpacing: AppSpacing.s12,
                     children: [
                       _DetailMetric(
+                        label: 'LTP',
+                        value: inst.hasQuote
+                            ? InrFormatter.format(inst.lastPrice)
+                            : '—',
+                      ),
+                      _DetailMetric(
                         label: 'Open',
-                        value: InrFormatter.format(inst.openPrice),
+                        value: inst.hasQuote
+                            ? InrFormatter.format(inst.openPrice)
+                            : '—',
                       ),
                       _DetailMetric(
                         label: 'High',
-                        value: InrFormatter.format(inst.highPrice),
+                        value: inst.hasQuote
+                            ? InrFormatter.format(inst.highPrice)
+                            : '—',
                       ),
                       _DetailMetric(
                         label: 'Low',
-                        value: InrFormatter.format(inst.lowPrice),
+                        value: inst.hasQuote
+                            ? InrFormatter.format(inst.lowPrice)
+                            : '—',
                       ),
                       _DetailMetric(
                         label: 'Prev. Close',
-                        value: InrFormatter.format(inst.previousClose),
+                        value: inst.hasQuote
+                            ? InrFormatter.format(inst.previousClose)
+                            : '—',
                       ),
-                      if (inst.volume > 0)
+                      if (inst.hasQuote && inst.volume > 0)
                         _DetailMetric(
                           label: 'Volume',
                           value: _formatVolume(inst.volume),
@@ -324,9 +378,9 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                   const SizedBox(height: AppSpacing.s16),
                   AppCard(
                     header: AppSectionHeader(
-                      title: 'Technical Indicators (Demo)',
+                      title: 'Technical Indicators',
                       subtitle:
-                          'Calculated from simulated ${indicators.timeframe.label} closing series',
+                          'Calculated from ${indicators.timeframe.label} closing series',
                       trailing: const AppStatusBadge(
                         label: '14-Period',
                         variant: AppStatusVariant.neutral,
@@ -355,10 +409,12 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                 ],
                 const SizedBox(height: AppSpacing.s16),
                 RelatedRecommendationsCard(
-                  title: 'Related WiseInvestor Recommendations',
+                  title: 'Related Researcher Suggestions',
                   subtitle:
-                      'Research ideas associated with ${inst.tradingSymbol} (Demo Sample)',
+                      'Researcher-published suggestions associated with ${inst.tradingSymbol}',
                   recommendations: relatedRecommendations,
+                  decisionRepository: widget.decisionRepository,
+                  clock: widget.clock,
                   onSelectRecommendation: widget.onSelectRecommendation,
                 ),
               ],

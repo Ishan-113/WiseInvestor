@@ -123,6 +123,7 @@ class _UserAppState extends State<UserApp> {
     final router = UserRouter(
       config: widget.bootstrap.config,
       authService: widget.bootstrap.authService,
+      apiClient: widget.bootstrap.apiClient,
     );
 
     return ThemeScope(

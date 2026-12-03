@@ -631,8 +631,8 @@ void main() {
           await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
-          expect(find.text('Demo Preview'), findsOneWidget);
-          expect(find.text('Not signed in (Preview mode)'), findsOneWidget);
+          expect(find.text('Preview Mode'), findsOneWidget);
+          expect(find.text('Not signed in'), findsOneWidget);
           expect(find.text('Sign Out of Account'), findsNothing);
           expect(find.text('Sign out'), findsNothing);
         },
@@ -667,8 +667,8 @@ void main() {
         await tester.tap(find.text('Account'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Investor Account & Profile'), findsOneWidget);
-        expect(find.text('Broker Accounts & Connections'), findsOneWidget);
+        expect(find.text('Account & Settings'), findsOneWidget);
+        expect(find.text('Connected Brokers'), findsOneWidget);
         expect(find.byType(BrokerConnectionsSection), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
 
@@ -679,7 +679,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Connected Broker Accounts (1)'), findsOneWidget);
-        expect(find.text('1 Active Broker (Demo)'), findsOneWidget);
+        expect(find.text('1 Active Broker'), findsOneWidget);
       },
     );
 

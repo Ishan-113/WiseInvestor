@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wise_investor/apps/user/app/user_app.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/models/user_dashboard_models.dart';
+import 'package:wise_investor/apps/user/dashboard/widgets/asset_allocation_section.dart';
+import 'package:wise_investor/apps/user/dashboard/widgets/portfolio_performance_section.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/recent_activity_section.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/shared/authentication/auth_gate.dart';
@@ -57,10 +59,15 @@ void main() {
 
         // Deterministic mock portfolio figures
         expect(find.text('Portfolio Overview'), findsOneWidget);
-        expect(find.text('₹11,00,000.00'), findsOneWidget);
-        expect(find.text('₹12,65,000.00'), findsWidgets);
+        expect(find.text('Portfolio Value'), findsOneWidget);
+        expect(find.text('₹12,65,000.00'), findsOneWidget);
+        expect(find.text('Available Funds'), findsOneWidget);
+        expect(find.text('₹2,45,000.00'), findsOneWidget);
         expect(find.text('+₹1,65,000.00'), findsOneWidget);
-        expect(find.text('+15.00%'), findsOneWidget);
+        expect(find.text('Latest Suggestions'), findsOneWidget);
+        expect(find.text('Active Executions'), findsOneWidget);
+        expect(find.text('My Positions'), findsOneWidget);
+        expect(find.text('Recent Activity'), findsOneWidget);
       },
     );
 
@@ -101,7 +108,7 @@ void main() {
     );
 
     testWidgets(
-      'supports chart periods, allocation selection, activity filters, and responsive nav',
+      'supports activity filters, notification bell, holdings & funds route, and responsive nav',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -128,6 +135,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AppNavigationRailNav), findsOneWidget);
         expect(tester.takeException(), isNull);
+        expect(tester.takeException(), isNull);
 
         // Desktop (>= 1024px)
         tester.view.physicalSize = const Size(1280, 900);
@@ -137,17 +145,13 @@ void main() {
         expect(find.text('Preview Mode (Unauthenticated)'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Chart timeframe interaction
-        await tester.ensureVisible(find.text(PerformanceTimeframe.all.label));
-        await tester.tap(find.text(PerformanceTimeframe.all.label));
+        // Notification Bell opens NotificationsScreen
+        await tester.tap(find.byTooltip('Notifications'));
         await tester.pumpAndSettle();
-        expect(find.text('+₹1,65,000.00 (+15.00%)'), findsOneWidget);
-
-        // Asset allocation interaction
-        await tester.ensureVisible(find.text('Domestic Equities'));
-        await tester.tap(find.text('Domestic Equities'));
+        expect(find.text('Notifications'), findsOneWidget);
+        expect(find.text('New Bull Call Spread Published'), findsOneWidget);
+        await tester.pageBack();
         await tester.pumpAndSettle();
-        expect(find.text('₹5.57L'), findsOneWidget);
 
         // Activity filter chip interaction
         final recentActivityFinder = find.byType(RecentActivitySection);
@@ -173,6 +177,29 @@ void main() {
           ),
           findsNothing,
         );
+
+        // Holdings & Funds opens performance & asset allocation
+        await tester.ensureVisible(find.text('Holdings & Funds'));
+        await tester.tap(find.text('Holdings & Funds'));
+        await tester.pumpAndSettle();
+        final allTimeframe = find.descendant(
+          of: find.byType(PortfolioPerformanceSection),
+          matching: find.text(PerformanceTimeframe.all.label),
+        );
+        await tester.ensureVisible(allTimeframe);
+        await tester.tap(allTimeframe);
+        await tester.pumpAndSettle();
+        expect(find.text('+₹1,65,000.00 (+15.00%)'), findsOneWidget);
+        final domesticEquitiesRow = find.descendant(
+          of: find.byType(AssetAllocationSection),
+          matching: find.text('Domestic Equities'),
+        );
+        await tester.ensureVisible(domesticEquitiesRow);
+        await tester.tap(domesticEquitiesRow);
+        await tester.pumpAndSettle();
+        expect(find.text('₹5.57L'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
         // Navigation switching
         await tester.tap(find.text('Watchlist'));

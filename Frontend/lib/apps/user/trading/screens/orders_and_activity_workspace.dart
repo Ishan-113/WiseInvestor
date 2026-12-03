@@ -6,15 +6,18 @@ import '../../../../shared/themes/app_semantic_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
 import '../../dashboard/utils/inr_formatter.dart';
+import '../../shared/broker_boundary.dart';
+import '../data/api_order_repository.dart';
 import '../data/order_repository.dart';
 import '../models/trading_models.dart';
 
+/// Filter tabs for the `My Trades` workspace (Section 12).
 enum ActivityWorkspaceTab {
   all('All'),
-  orders('Orders'),
-  strategies('Strategy Orders'),
-  trades('Trades'),
-  activity('Account Activity');
+  active('Active'),
+  completed('Completed'),
+  failedRejected('Failed / Rejected'),
+  tradeHistory('Trade History');
 
   const ActivityWorkspaceTab(this.label);
 
@@ -32,27 +35,24 @@ enum OrderDateFilter {
   final String label;
 }
 
-/// Unified Order Management and Account Activity workspace backed by the shared
-/// session [OrderRepository].
+/// `My Trades` workspace showing strictly actual executions, broker orders,
+/// per-leg statuses, executed fills, and actual P&L where available.
 ///
-/// Clearly separates:
-/// - **Orders**: Instructions and their execution lifecycle (Open, Pending,
-///   Partially filled, Executed, Rejected, Cancelled).
-/// - **Multi-Leg Strategy Orders**: Strategy execution batch status separated
-///   from individual leg status.
-/// - **Trades**: Actual partial or full executions / fills.
-/// - **Account Activity**: Broader financial transactions (Trades, SIPs,
-///   Dividends, and Charges).
+/// Accepted-but-unsubmitted suggestions never appear here.
 class OrdersAndActivityWorkspace extends StatefulWidget {
   const OrdersAndActivityWorkspace({
     super.key,
     required this.orderRepository,
+    this.brokerRepository,
     this.initialTab = ActivityWorkspaceTab.all,
+    this.onOpenSuggestion,
     this.clock,
   });
 
   final OrderRepository orderRepository;
+  final BrokerConnectionRepository? brokerRepository;
   final ActivityWorkspaceTab initialTab;
+  final ValueChanged<int>? onOpenSuggestion;
   final DateTime Function()? clock;
 
   @override
@@ -62,18 +62,23 @@ class OrdersAndActivityWorkspace extends StatefulWidget {
 
 class _OrdersAndActivityWorkspaceState
     extends State<OrdersAndActivityWorkspace> {
-  final TextEditingController _orderSearchController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
 
   late ActivityWorkspaceTab _activeTab;
-  String _orderQuery = '';
-  OrderStatus? _statusFilter;
+  String _query = '';
   OrderDateFilter _dateFilter = OrderDateFilter.all;
-  AccountActivityCategory? _activityCategoryFilter;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    if (!widget.orderRepository.isSimulatedMode &&
+        widget.orderRepository is ApiOrderRepository) {
+      final apiRepo = widget.orderRepository as ApiOrderRepository;
+      if (!apiRepo.hasLoaded && !apiRepo.isLoading) {
+        apiRepo.refresh();
+      }
+    }
   }
 
   @override
@@ -86,7 +91,7 @@ class _OrdersAndActivityWorkspaceState
 
   @override
   void dispose() {
-    _orderSearchController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -108,6 +113,59 @@ class _OrdersAndActivityWorkspaceState
     final hour = dt.hour.toString().padLeft(2, '0');
     final min = dt.minute.toString().padLeft(2, '0');
     return '${InrFormatter.formatDate(dt)}, $hour:$min';
+  }
+
+  String _resolveBrokerLabel({
+    String? accountId,
+    String? fallbackLabel,
+    String? fallbackBrokerName,
+  }) {
+    if (accountId != null && widget.brokerRepository != null) {
+      final acct = widget.brokerRepository!.findById(accountId);
+      if (acct != null) return acct.displayLabel;
+    }
+    if (fallbackLabel != null && fallbackLabel.trim().isNotEmpty) {
+      return fallbackLabel;
+    }
+    if (fallbackBrokerName != null && fallbackBrokerName.trim().isNotEmpty) {
+      return fallbackBrokerName;
+    }
+    if (accountId != null && accountId.trim().isNotEmpty) {
+      return 'Broker Account #$accountId';
+    }
+    return 'Not specified';
+  }
+
+  bool _executionMatchesTab(SimulatedStrategyExecution exec) {
+    return switch (_activeTab) {
+      ActivityWorkspaceTab.all => true,
+      ActivityWorkspaceTab.active =>
+        exec.status == StrategyExecutionStatus.pending ||
+            exec.status == StrategyExecutionStatus.submitted ||
+            exec.status == StrategyExecutionStatus.partiallyExecuted,
+      ActivityWorkspaceTab.completed =>
+        exec.status == StrategyExecutionStatus.completed,
+      ActivityWorkspaceTab.failedRejected =>
+        exec.status == StrategyExecutionStatus.failed ||
+            exec.status == StrategyExecutionStatus.cancelled ||
+            exec.legs.any((leg) => leg.status == StrategyLegStatus.rejected),
+      ActivityWorkspaceTab.tradeHistory => true,
+    };
+  }
+
+  bool _orderMatchesTab(SimulatedOrderRecord order) {
+    return switch (_activeTab) {
+      ActivityWorkspaceTab.all => true,
+      ActivityWorkspaceTab.active =>
+        order.status == OrderStatus.pending ||
+            order.status == OrderStatus.open ||
+            order.status == OrderStatus.partiallyFilled,
+      ActivityWorkspaceTab.completed => order.status == OrderStatus.executed,
+      ActivityWorkspaceTab.failedRejected =>
+        order.status == OrderStatus.rejected ||
+            order.status == OrderStatus.cancelled,
+      ActivityWorkspaceTab.tradeHistory => true,
+    };
   }
 
   AppStatusVariant _orderStatusVariant(OrderStatus status) {
@@ -157,9 +215,11 @@ class _OrdersAndActivityWorkspaceState
               (o) => o.id == initialOrder.id,
               orElse: () => initialOrder,
             );
+            final isDemoItem =
+                widget.orderRepository.isSimulatedMode || current.isDemo;
             final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
               240.0,
-              460.0,
+              480.0,
             );
             return AlertDialog(
               title: Text('Order ${current.orderReference}'),
@@ -174,10 +234,11 @@ class _OrdersAndActivityWorkspaceState
                         spacing: AppSpacing.s8,
                         runSpacing: AppSpacing.s8,
                         children: [
-                          const AppStatusBadge(
-                            label: 'DEMONSTRATION ORDER',
-                            variant: AppStatusVariant.warning,
-                          ),
+                          if (isDemoItem)
+                            const AppStatusBadge(
+                              label: 'DEMO ORDER',
+                              variant: AppStatusVariant.warning,
+                            ),
                           AppStatusBadge(
                             label: current.status.label,
                             variant: _orderStatusVariant(current.status),
@@ -190,13 +251,15 @@ class _OrdersAndActivityWorkspaceState
                         value:
                             '${current.tradingSymbol} (${current.exchangeCode})',
                       ),
-                      if (current.brokerAccountLabel != null) ...[
-                        const AppDivider(),
-                        AppInfoRow(
-                          label: 'Broker Account (Demo)',
-                          value: current.brokerAccountLabel!,
+                      const AppDivider(),
+                      AppInfoRow(
+                        label: 'Broker Account',
+                        value: _resolveBrokerLabel(
+                          accountId: current.brokerAccountId,
+                          fallbackLabel: current.brokerAccountLabel,
+                          fallbackBrokerName: current.brokerName,
                         ),
-                      ],
+                      ),
                       const AppDivider(),
                       AppInfoRow(
                         label: 'Direction & Product',
@@ -210,7 +273,7 @@ class _OrdersAndActivityWorkspaceState
                       ),
                       const AppDivider(),
                       AppInfoRow(
-                        label: 'Quantity (Executed / Total)',
+                        label: 'Quantity (Filled / Requested)',
                         value:
                             '${current.executedQuantity} / ${current.quantity}',
                       ),
@@ -231,19 +294,21 @@ class _OrdersAndActivityWorkspaceState
                       if (current.averageExecutionPrice > 0) ...[
                         const AppDivider(),
                         AppInfoRow(
-                          label: 'Avg. Fill Price (Demo)',
+                          label: 'Avg. Fill Price',
                           value: InrFormatter.format(
                             current.averageExecutionPrice,
                           ),
                         ),
                       ],
-                      const AppDivider(),
-                      AppInfoRow(
-                        label: 'Est. Charges (Demo)',
-                        value: InrFormatter.format(
-                          current.estimatedCharges.totalCharges,
+                      if (current.estimatedCharges.totalCharges > 0) ...[
+                        const AppDivider(),
+                        AppInfoRow(
+                          label: 'Charges',
+                          value: InrFormatter.format(
+                            current.estimatedCharges.totalCharges,
+                          ),
                         ),
-                      ),
+                      ],
                       const AppDivider(),
                       AppInfoRow(
                         label: 'Submitted At',
@@ -257,7 +322,7 @@ class _OrdersAndActivityWorkspaceState
                       if (current.rejectionReason.isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.s12),
                         AppFeedbackBanner(
-                          title: 'Rejection Reason (Simulated)',
+                          title: 'Rejection / Failure Reason',
                           message: current.rejectionReason,
                           variant: AppFeedbackVariant.error,
                         ),
@@ -269,10 +334,11 @@ class _OrdersAndActivityWorkspaceState
               actions: [
                 if (current.canCancel)
                   AppButton(
-                    text: 'Cancel Demo Order',
+                    text: 'Cancel Order',
                     variant: AppButtonVariant.outlined,
+                    enabled: !widget.orderRepository.isLoading,
                     onPressed: () {
-                      widget.orderRepository.cancelOrder(current.id);
+                      widget.orderRepository.cancelOrderAsync(current.id);
                     },
                   ),
                 AppButton(
@@ -294,60 +360,156 @@ class _OrdersAndActivityWorkspaceState
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final now = (widget.clock ?? DateTime.now)();
+    final isSimulated = widget.orderRepository.isSimulatedMode;
 
     return ListenableBuilder(
       listenable: widget.orderRepository,
       builder: (context, _) {
-        final showOrders =
-            _activeTab == ActivityWorkspaceTab.all ||
-            _activeTab == ActivityWorkspaceTab.orders;
-        final showStrategies =
-            _activeTab == ActivityWorkspaceTab.all ||
-            _activeTab == ActivityWorkspaceTab.strategies;
+        final showExecutions = _activeTab != ActivityWorkspaceTab.tradeHistory;
+        final showOrders = _activeTab != ActivityWorkspaceTab.tradeHistory;
         final showTrades =
             _activeTab == ActivityWorkspaceTab.all ||
-            _activeTab == ActivityWorkspaceTab.trades;
-        final showActivity =
-            _activeTab == ActivityWorkspaceTab.all ||
-            _activeTab == ActivityWorkspaceTab.activity;
+            _activeTab == ActivityWorkspaceTab.completed ||
+            _activeTab == ActivityWorkspaceTab.tradeHistory;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AppFeedbackBanner(
-              title: 'Simulated Orders, Fills & Account Activity (Demo)',
-              message: 'Orders represent instructions and lifecycle state; Trades represent actual fills; Account Activity covers SIPs, dividends, charges, and settlements.',
-              variant: AppFeedbackVariant.info,
-            ),
+            if (isSimulated)
+              const AppFeedbackBanner(
+                title: 'My Trades — Executions & Fills (Demo)',
+                message: 'Shows confirmed suggestion executions, broker order statuses, and executed fills. Accepted suggestions remain in Suggestions until confirmed.',
+                variant: AppFeedbackVariant.info,
+              )
+            else
+              AppCard(
+                padding: const EdgeInsets.all(AppSpacing.s12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'My Trades & Executions',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Confirmed suggestion executions, per-leg broker order statuses, and trade fills.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s12),
+                    AppButton(
+                      text: 'Refresh',
+                      variant: AppButtonVariant.outlined,
+                      size: AppButtonSize.small,
+                      icon: const Icon(Icons.refresh_rounded),
+                      isLoading: widget.orderRepository.isLoading,
+                      onPressed: widget.orderRepository.isLoading
+                          ? null
+                          : () => widget.orderRepository.refresh(),
+                    ),
+                  ],
+                ),
+              ),
+            if (widget.orderRepository.isLoading) ...[
+              const SizedBox(height: AppSpacing.s12),
+              const LinearProgressIndicator(),
+            ],
+            if (widget.orderRepository.errorMessage != null) ...[
+              const SizedBox(height: AppSpacing.s12),
+              AppFeedbackBanner(
+                title: 'Trades Sync Notice',
+                message: widget.orderRepository.errorMessage!,
+                variant: AppFeedbackVariant.warning,
+                action: AppButton(
+                  text: 'Retry',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  onPressed: () => widget.orderRepository.refresh(),
+                ),
+                onDismiss: widget.orderRepository.clearError,
+              ),
+            ],
             const SizedBox(height: AppSpacing.s16),
-            Wrap(
-              spacing: AppSpacing.s8,
-              runSpacing: AppSpacing.s8,
-              children: [
-                for (final tab in ActivityWorkspaceTab.values)
-                  _FilterChipPill(
-                    label: tab.label,
-                    selected: _activeTab == tab,
-                    semanticsLabel: 'Switch to ${tab.label} view',
-                    onTap: () => setState(() => _activeTab = tab),
+            AppCard(
+              padding: const EdgeInsets.all(AppSpacing.s12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      for (final tab in ActivityWorkspaceTab.values)
+                        _FilterChipPill(
+                          label: tab.label,
+                          selected: _activeTab == tab,
+                          semanticsLabel: 'Filter My Trades by ${tab.label}',
+                          onTap: () => setState(() => _activeTab = tab),
+                        ),
+                    ],
                   ),
-              ],
+                  const SizedBox(height: AppSpacing.s12),
+                  AppSearchTextField(
+                    controller: _searchController,
+                    hintText: 'Search by symbol, suggestion code, or execution code...',
+                    semanticsLabel: 'Search My Trades',
+                    onChanged: (v) => setState(() => _query = v),
+                    onCleared: () => setState(() => _query = ''),
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    children: [
+                      for (final df in OrderDateFilter.values)
+                        _FilterChipPill(
+                          label: df.label,
+                          selected: _dateFilter == df,
+                          semanticsLabel: 'Filter by ${df.label}',
+                          onTap: () => setState(() => _dateFilter = df),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
+            if (showExecutions) ...[
+              const SizedBox(height: AppSpacing.s16),
+              _buildExecutionsSection(
+                context,
+                palette: palette,
+                now: now,
+                isSimulated: isSimulated,
+              ),
+            ],
             if (showOrders) ...[
               const SizedBox(height: AppSpacing.s16),
-              _buildOrdersSection(context, palette: palette, now: now),
-            ],
-            if (showStrategies) ...[
-              const SizedBox(height: AppSpacing.s24),
-              _buildStrategiesSection(context, palette: palette),
+              _buildOrdersSection(
+                context,
+                palette: palette,
+                now: now,
+                isSimulated: isSimulated,
+              ),
             ],
             if (showTrades) ...[
-              const SizedBox(height: AppSpacing.s24),
-              _buildTradesSection(context, palette: palette),
-            ],
-            if (showActivity) ...[
-              const SizedBox(height: AppSpacing.s24),
-              _buildAccountActivitySection(context, palette: palette),
+              const SizedBox(height: AppSpacing.s16),
+              _buildTradesSection(
+                context,
+                palette: palette,
+                now: now,
+                isSimulated: isSimulated,
+              ),
             ],
           ],
         );
@@ -355,22 +517,268 @@ class _OrdersAndActivityWorkspaceState
     );
   }
 
+  Widget _buildExecutionsSection(
+    BuildContext context, {
+    required AppColorPalette palette,
+    required DateTime now,
+    required bool isSimulated,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final semantic = isDark ? AppSemanticColors.dark : AppSemanticColors.light;
+    final query = _query.trim().toLowerCase();
+
+    final filtered = widget.orderRepository.strategyExecutions
+        .where((exec) {
+          if (!_executionMatchesTab(exec)) return false;
+          if (!_matchesDateFilter(exec.initiatedAt, now)) return false;
+          if (query.isEmpty) return true;
+          return exec.executionCode.toLowerCase().contains(query) ||
+              exec.strategyName.toLowerCase().contains(query) ||
+              exec.underlyingSymbol.toLowerCase().contains(query) ||
+              (exec.recommendationCode ?? '').toLowerCase().contains(query);
+        })
+        .toList(growable: false);
+
+    return AppCard(
+      header: AppSectionHeader(
+        title: 'Suggestion Executions (${filtered.length})',
+        subtitle: 'Confirmed suggestion executions with broker account, per-leg status, and actual P&L',
+      ),
+      child: filtered.isEmpty
+          ? const AppEmptyState(
+              icon: Icon(Icons.receipt_long_outlined),
+              title: 'No Matching Executions',
+              description: 'Only confirmed trade executions appear in My Trades. Accepted suggestions wait in Suggestions until you confirm execution.',
+            )
+          : ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(height: AppSpacing.s12),
+              itemBuilder: (context, index) {
+                final exec = filtered[index];
+                final brokerDisplay = _resolveBrokerLabel(
+                  accountId: exec.brokerAccountId,
+                  fallbackLabel: exec.brokerAccountLabel,
+                  fallbackBrokerName: exec.brokerName,
+                );
+                final pnl = exec.actualNetPnl;
+
+                return Container(
+                  padding: const EdgeInsets.all(AppSpacing.s12),
+                  decoration: BoxDecoration(
+                    color: palette.surfaceSubtle,
+                    borderRadius: AppRadius.mediumAll,
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: AppSpacing.s8,
+                              runSpacing: AppSpacing.s4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  exec.strategyName,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: palette.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                AppStatusBadge(
+                                  label: exec.status.label,
+                                  variant: _strategyStatusVariant(exec.status),
+                                ),
+                                if (exec.recommendationCode != null)
+                                  AppStatusBadge(
+                                    label: exec.recommendationVersion != null
+                                        ? '${exec.recommendationCode} (v${exec.recommendationVersion})'
+                                        : exec.recommendationCode!,
+                                    variant: AppStatusVariant.info,
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Wrap(
+                            spacing: AppSpacing.s8,
+                            children: [
+                              if (exec.recommendationId != null &&
+                                  widget.onOpenSuggestion != null)
+                                AppButton(
+                                  text: 'Suggestion',
+                                  variant: AppButtonVariant.text,
+                                  size: AppButtonSize.small,
+                                  onPressed: () => widget.onOpenSuggestion!(
+                                    exec.recommendationId!,
+                                  ),
+                                ),
+                              if (!isSimulated && !exec.isDemo)
+                                AppButton(
+                                  text: 'Reconcile Status',
+                                  variant: AppButtonVariant.outlined,
+                                  size: AppButtonSize.small,
+                                  enabled: !widget.orderRepository.isLoading,
+                                  onPressed: () => widget.orderRepository
+                                      .reconcileExecution(exec.id),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Text(
+                        '${exec.executionCode} • $brokerDisplay • ${_formatDateTime(exec.initiatedAt)}'
+                        '${exec.totalLots != null ? ' • Lots: ${exec.totalLots}' : ''}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.s4),
+                      Wrap(
+                        spacing: AppSpacing.s16,
+                        runSpacing: AppSpacing.s4,
+                        children: [
+                          if (exec.underlyingSymbol.isNotEmpty)
+                            Text(
+                              'Symbol: ${exec.underlyingSymbol}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          if (exec.expiryDate.isNotEmpty)
+                            Text(
+                              'Expiry: ${exec.expiryDate}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          Text(
+                            'Actual P&L: ${pnl != null ? InrFormatter.format(pnl, signed: true) : 'Not available'}',
+                            style: AppTypography.financialNumber(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: pnl == null
+                                  ? palette.textSecondary
+                                  : (pnl >= 0
+                                        ? semantic.positive
+                                        : semantic.negative),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (exec.remarks != null && exec.remarks!.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.s8),
+                        Text(
+                          exec.remarks!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: exec.status == StrategyExecutionStatus.failed
+                                ? semantic.negative
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                      if (exec.legs.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.s8),
+                        const AppDivider(),
+                        const SizedBox(height: AppSpacing.s8),
+                        for (final leg in exec.legs)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.s4,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: AppSpacing.s8,
+                                        runSpacing: AppSpacing.s4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          AppStatusBadge(
+                                            label: leg.side.code,
+                                            variant: leg.side == TradeSide.buy
+                                                ? AppStatusVariant.success
+                                                : AppStatusVariant.danger,
+                                          ),
+                                          Text(
+                                            'Leg #${leg.legNumber}: ${leg.tradingSymbol}',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: palette.textPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                          AppStatusBadge(
+                                            label: leg.status.label,
+                                            variant: _legStatusVariant(
+                                              leg.status,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Filled ${leg.filledQuantity}/${leg.requestedQuantity}'
+                                        '${leg.averageFillPrice > 0 ? ' @ ${InrFormatter.format(leg.averageFillPrice)}' : (leg.limitPrice != null ? ' • Limit ${InrFormatter.format(leg.limitPrice!)}' : '')}'
+                                        '${leg.remarks != null && leg.remarks!.isNotEmpty ? ' • ${leg.remarks}' : ''}',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: palette.textSecondary,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (leg.status.isCancellable &&
+                                    leg.linkedOrderId.isNotEmpty) ...[
+                                  const SizedBox(width: AppSpacing.s8),
+                                  AppButton(
+                                    text: 'Cancel Leg',
+                                    variant: AppButtonVariant.outlined,
+                                    size: AppButtonSize.small,
+                                    enabled: !widget.orderRepository.isLoading,
+                                    onPressed: () => widget.orderRepository
+                                        .cancelOrderAsync(leg.linkedOrderId),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
   Widget _buildOrdersSection(
     BuildContext context, {
     required AppColorPalette palette,
     required DateTime now,
+    required bool isSimulated,
   }) {
     final theme = Theme.of(context);
-    final query = _orderQuery.trim().toLowerCase();
+    final query = _query.trim().toLowerCase();
 
     final filteredOrders = widget.orderRepository.orders
         .where((order) {
-          if (_statusFilter != null && order.status != _statusFilter) {
-            return false;
-          }
-          if (!_matchesDateFilter(order.submittedAt, now)) {
-            return false;
-          }
+          if (!_orderMatchesTab(order)) return false;
+          if (!_matchesDateFilter(order.submittedAt, now)) return false;
           if (query.isEmpty) return true;
           return order.tradingSymbol.toLowerCase().contains(query) ||
               order.instrumentName.toLowerCase().contains(query) ||
@@ -380,79 +788,16 @@ class _OrdersAndActivityWorkspaceState
 
     return AppCard(
       header: AppSectionHeader(
-        title: 'Orders (${filteredOrders.length})',
-        subtitle: 'Order instructions & lifecycle status — tap an order to inspect or cancel eligible open/pending orders',
-        trailing: const AppStatusBadge(
-          label: 'Demo Order Book',
-          variant: AppStatusVariant.neutral,
-        ),
+        title: 'Broker Orders (${filteredOrders.length})',
+        subtitle: 'Individual broker leg orders — tap to inspect or cancel eligible open orders',
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppSearchTextField(
-            controller: _orderSearchController,
-            hintText: 'Search orders by symbol or reference...',
-            semanticsLabel: 'Search orders',
-            onChanged: (v) => setState(() => _orderQuery = v),
-            onCleared: () => setState(() => _orderQuery = ''),
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          Wrap(
-            spacing: AppSpacing.s8,
-            runSpacing: AppSpacing.s8,
-            children: [
-              _FilterChipPill(
-                label: 'All Statuses',
-                selected: _statusFilter == null,
-                semanticsLabel: 'Filter orders by All Statuses',
-                onTap: () => setState(() => _statusFilter = null),
-              ),
-              for (final status in OrderStatus.values)
-                _FilterChipPill(
-                  label: status.label,
-                  selected: _statusFilter == status,
-                  semanticsLabel: 'Filter orders by ${status.label}',
-                  onTap: () => setState(() => _statusFilter = status),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s8),
-          Wrap(
-            spacing: AppSpacing.s8,
-            runSpacing: AppSpacing.s8,
-            children: [
-              for (final df in OrderDateFilter.values)
-                _FilterChipPill(
-                  label: df.label,
-                  selected: _dateFilter == df,
-                  semanticsLabel: 'Filter orders by ${df.label}',
-                  onTap: () => setState(() => _dateFilter = df),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s16),
-          if (filteredOrders.isEmpty)
-            AppEmptyState(
-              icon: const Icon(Icons.receipt_long_outlined),
+      child: filteredOrders.isEmpty
+          ? AppEmptyState(
+              icon: const Icon(Icons.swap_vert_circle_outlined),
               title: 'No Matching Orders',
-              description: 'No demonstration orders match the active status, date, or search filters.',
-              action: AppButton(
-                text: 'Reset order filters',
-                variant: AppButtonVariant.outlined,
-                size: AppButtonSize.small,
-                onPressed: () {
-                  _orderSearchController.clear();
-                  setState(() {
-                    _orderQuery = '';
-                    _statusFilter = null;
-                    _dateFilter = OrderDateFilter.all;
-                  });
-                },
-              ),
+              description: 'Broker orders submitted for your confirmed executions will appear here.',
             )
-          else
-            ListView.separated(
+          : ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: filteredOrders.length,
@@ -463,9 +808,7 @@ class _OrdersAndActivityWorkspaceState
                     ? 'Avg ${InrFormatter.format(order.averageExecutionPrice)}'
                     : (order.orderPrice != null
                           ? 'Limit ${InrFormatter.format(order.orderPrice!)}'
-                          : (order.triggerPrice != null
-                                ? 'Trigger ${InrFormatter.format(order.triggerPrice!)}'
-                                : 'Market'));
+                          : 'Market');
 
                 return InkWell(
                   onTap: () => _showOrderDetailsDialog(context, order),
@@ -503,28 +846,24 @@ class _OrdersAndActivityWorkspaceState
                                   label: order.status.label,
                                   variant: _orderStatusVariant(order.status),
                                 ),
-                                if (order.isStrategyLeg)
-                                  AppStatusBadge(
-                                    label: 'Leg #${order.legNumber}',
-                                    variant: AppStatusVariant.neutral,
-                                  ),
                               ],
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${order.orderReference} • ${order.exchangeCode} • ${order.orderType.label} • ${order.productType.code}'
-                              '${order.brokerAccountLabel != null ? ' • ${order.brokerAccountLabel}' : ''}',
+                              '${order.orderReference} • ${order.exchangeCode} • ${order.productType.code} • ${_resolveBrokerLabel(accountId: order.brokerAccountId, fallbackLabel: order.brokerAccountLabel, fallbackBrokerName: order.brokerName)}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: palette.textSecondary,
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _formatDateTime(order.submittedAt),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: palette.textMuted,
+                            if (order.rejectionReason.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Reason: ${order.rejectionReason}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: palette.textSecondary,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         );
 
@@ -534,7 +873,7 @@ class _OrdersAndActivityWorkspaceState
                               : CrossAxisAlignment.end,
                           children: [
                             Text(
-                              'Exec ${order.executedQuantity}/${order.quantity}',
+                              'Filled ${order.executedQuantity}/${order.quantity}',
                               style: AppTypography.financialNumber(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
@@ -556,8 +895,9 @@ class _OrdersAndActivityWorkspaceState
                                 text: 'Cancel',
                                 variant: AppButtonVariant.outlined,
                                 size: AppButtonSize.small,
+                                enabled: !widget.orderRepository.isLoading,
                                 onPressed: () => widget.orderRepository
-                                    .cancelOrder(order.id),
+                                    .cancelOrderAsync(order.id),
                               ),
                             ],
                           ],
@@ -588,175 +928,39 @@ class _OrdersAndActivityWorkspaceState
                 );
               },
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStrategiesSection(
-    BuildContext context, {
-    required AppColorPalette palette,
-  }) {
-    final theme = Theme.of(context);
-    final executions = widget.orderRepository.strategyExecutions;
-
-    return AppCard(
-      header: AppSectionHeader(
-        title: 'Multi-Leg Strategy Executions (${executions.length})',
-        subtitle: 'Overall strategy batch status tracked independently from individual leg statuses (Demo)',
-      ),
-      child: executions.isEmpty
-          ? const AppEmptyState(
-              title: 'No Strategy Executions',
-              description: 'Submit a multi-leg strategy from the Trade tab to inspect leg-level execution status.',
-            )
-          : ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: executions.length,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: AppSpacing.s16),
-              itemBuilder: (context, index) {
-                final exec = executions[index];
-                return Container(
-                  padding: const EdgeInsets.all(AppSpacing.s12),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceSubtle,
-                    borderRadius: AppRadius.mediumAll,
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: AppSpacing.s8,
-                        runSpacing: AppSpacing.s8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            exec.strategyName,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          AppStatusBadge(
-                            label: 'Strategy: ${exec.status.label}',
-                            variant: _strategyStatusVariant(exec.status),
-                          ),
-                          Text(
-                            exec.executionCode,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${exec.underlyingSymbol} • Expiry ${exec.expiryDate} • ${exec.isNetDebit ? 'Est. Net Debit' : 'Est. Net Credit'}: ${InrFormatter.format(exec.netPremiumAmount)}'
-                        '${exec.brokerAccountLabel != null ? ' • ${exec.brokerAccountLabel}' : ''}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s12),
-                      const AppDivider(),
-                      const SizedBox(height: AppSpacing.s8),
-                      for (final leg in exec.legs) ...[
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.s4,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Wrap(
-                                      spacing: AppSpacing.s8,
-                                      runSpacing: AppSpacing.s4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        AppStatusBadge(
-                                          label: leg.side.code,
-                                          variant: leg.side == TradeSide.buy
-                                              ? AppStatusVariant.success
-                                              : AppStatusVariant.danger,
-                                        ),
-                                        Text(
-                                          'Leg #${leg.legNumber}: ${leg.tradingSymbol}',
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                color: palette.textPrimary,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                        ),
-                                        AppStatusBadge(
-                                          label: 'Leg: ${leg.status.label}',
-                                          variant: _legStatusVariant(
-                                            leg.status,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Filled ${leg.filledQuantity}/${leg.requestedQuantity}'
-                                      '${leg.averageFillPrice > 0 ? ' @ ${InrFormatter.format(leg.averageFillPrice)}' : (leg.limitPrice != null ? ' • Limit ${InrFormatter.format(leg.limitPrice!)}' : '')}',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: palette.textSecondary,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (leg.status.isCancellable) ...[
-                                const SizedBox(width: AppSpacing.s8),
-                                AppButton(
-                                  text: 'Cancel Leg',
-                                  variant: AppButtonVariant.outlined,
-                                  size: AppButtonSize.small,
-                                  onPressed: () => widget.orderRepository
-                                      .cancelOrder(leg.linkedOrderId),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
     );
   }
 
   Widget _buildTradesSection(
     BuildContext context, {
     required AppColorPalette palette,
+    required DateTime now,
+    required bool isSimulated,
   }) {
     final theme = Theme.of(context);
-    final trades = widget.orderRepository.trades;
+    final query = _query.trim().toLowerCase();
+    final trades = widget.orderRepository.trades
+        .where((trade) {
+          if (!_matchesDateFilter(trade.executedAt, now)) return false;
+          if (query.isEmpty) return true;
+          return trade.tradingSymbol.toLowerCase().contains(query) ||
+              trade.orderReference.toLowerCase().contains(query) ||
+              trade.tradeId.toLowerCase().contains(query);
+        })
+        .toList(growable: false);
 
     return AppCard(
       header: AppSectionHeader(
-        title: 'Executed Trades (${trades.length})',
-        subtitle: 'Actual partial and full fills generated by simulated orders (distinct from order instructions)',
-        trailing: const AppStatusBadge(
-          label: 'Demo Fills',
-          variant: AppStatusVariant.neutral,
-        ),
+        title: 'Trade History & Executed Fills (${trades.length})',
+        subtitle:
+            'Actual partial and full fills recorded across your broker orders',
       ),
       child: trades.isEmpty
           ? const AppEmptyState(
-              title: 'No Executed Trades',
-              description: 'Filled simulated orders will appear here.',
+              icon: Icon(Icons.history_rounded),
+              title: 'No Executed Fills',
+              description:
+                  'Actual fills from executed broker orders will appear here.',
             )
           : ListView.separated(
               shrinkWrap: true,
@@ -821,13 +1025,15 @@ class _OrdersAndActivityWorkspaceState
                               color: palette.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Est. fees: ${InrFormatter.format(trade.charges)}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: palette.textMuted,
+                          if (trade.charges > 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Charges: ${InrFormatter.format(trade.charges)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: palette.textMuted,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       );
 
@@ -854,177 +1060,6 @@ class _OrdersAndActivityWorkspaceState
                 );
               },
             ),
-    );
-  }
-
-  Widget _buildAccountActivitySection(
-    BuildContext context, {
-    required AppColorPalette palette,
-  }) {
-    final theme = Theme.of(context);
-    final activities = widget.orderRepository.activities
-        .where(
-          (a) =>
-              _activityCategoryFilter == null ||
-              a.category == _activityCategoryFilter,
-        )
-        .toList(growable: false);
-
-    return AppCard(
-      header: AppSectionHeader(
-        title: 'Account Activity & Ledger (${activities.length})',
-        subtitle: 'Broader financial activity: trades, SIP installments, dividends, and statutory charges (Demo)',
-        trailing: const AppStatusBadge(
-          label: 'Demo Ledger',
-          variant: AppStatusVariant.neutral,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: AppSpacing.s8,
-            runSpacing: AppSpacing.s8,
-            children: [
-              _FilterChipPill(
-                label: 'All Activity',
-                selected: _activityCategoryFilter == null,
-                semanticsLabel: 'Filter account activity by All',
-                onTap: () => setState(() => _activityCategoryFilter = null),
-              ),
-              for (final cat in AccountActivityCategory.values)
-                _FilterChipPill(
-                  label: cat.label,
-                  selected: _activityCategoryFilter == cat,
-                  semanticsLabel: 'Filter account activity by ${cat.label}',
-                  onTap: () => setState(() => _activityCategoryFilter = cat),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s16),
-          if (activities.isEmpty)
-            AppEmptyState(
-              icon: const Icon(Icons.account_balance_wallet_outlined),
-              title: 'No Account Activity',
-              description:
-                  'No transactions match the selected activity category.',
-              action: _activityCategoryFilter != null
-                  ? AppButton(
-                      text: 'Show All Activity',
-                      variant: AppButtonVariant.outlined,
-                      size: AppButtonSize.small,
-                      onPressed: () =>
-                          setState(() => _activityCategoryFilter = null),
-                    )
-                  : null,
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: activities.length,
-              separatorBuilder: (_, _) => const AppDivider(),
-              itemBuilder: (context, index) {
-                final item = activities[index];
-                final semantics =
-                    Theme.of(context).brightness == Brightness.dark
-                    ? AppSemanticColors.dark
-                    : AppSemanticColors.light;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isCompact = constraints.maxWidth < 460;
-                      final left = Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: AppSpacing.s8,
-                            runSpacing: AppSpacing.s4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              AppStatusBadge(
-                                label: item.category.label,
-                                variant: switch (item.category) {
-                                  AccountActivityCategory.dividend =>
-                                    AppStatusVariant.success,
-                                  AccountActivityCategory.charges =>
-                                    AppStatusVariant.warning,
-                                  _ => AppStatusVariant.info,
-                                },
-                              ),
-                              Text(
-                                item.title,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: palette.textPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${item.symbol} • ${item.quantityLabel} • ${InrFormatter.formatDate(item.timestamp)}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                      );
-
-                      final right = Column(
-                        crossAxisAlignment: isCompact
-                            ? CrossAxisAlignment.start
-                            : CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            InrFormatter.format(
-                              item.isCredit ? item.amount : -item.amount,
-                              signed: true,
-                            ),
-                            style: AppTypography.financialNumber(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: item.isCredit
-                                  ? semantics.positive
-                                  : palette.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.statusLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                      );
-
-                      if (isCompact) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            left,
-                            const SizedBox(height: AppSpacing.s8),
-                            right,
-                          ],
-                        );
-                      }
-
-                      return Row(
-                        children: [
-                          Expanded(child: left),
-                          const SizedBox(width: AppSpacing.s12),
-                          right,
-                        ],
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
     );
   }
 }

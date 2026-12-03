@@ -20,18 +20,20 @@ enum ChartDisplayMode {
 }
 
 /// Interactive OHLC Candlestick + Volume + Line chart with timeframe selection
-/// and clearly labelled simulated historical data.
+/// and source-aware header badge.
 class CandlestickChartWidget extends StatefulWidget {
   const CandlestickChartWidget({
     super.key,
     required this.chartData,
     required this.selectedTimeframe,
     required this.onTimeframeChanged,
+    this.isLoading = false,
   });
 
   final InstrumentChartData chartData;
   final ChartTimeframe selectedTimeframe;
   final ValueChanged<ChartTimeframe> onTimeframeChanged;
+  final bool isLoading;
 
   @override
   State<CandlestickChartWidget> createState() => _CandlestickChartWidgetState();
@@ -73,6 +75,7 @@ class _CandlestickChartWidgetState extends State<CandlestickChartWidget> {
     final semantic = theme.extension<AppSemanticColors>();
 
     final candles = widget.chartData.candles;
+    final isSimulated = widget.chartData.isSimulated;
     final activeCandle = candles.isEmpty
         ? null
         : candles[(_inspectedIndex ?? (candles.length - 1)).clamp(
@@ -83,14 +86,28 @@ class _CandlestickChartWidgetState extends State<CandlestickChartWidget> {
     final bullishColor = semantic?.positive ?? const Color(0xFF16A34A);
     final bearishColor = semantic?.negative ?? const Color(0xFFDC2626);
 
+    final subtitle =
+        isSimulated && widget.selectedTimeframe == ChartTimeframe.oneYear
+        ? 'Past 1 year (daily simulated candles)'
+        : widget.selectedTimeframe.description;
+    final sourceLabel = isSimulated
+        ? 'Simulated Chart'
+        : (candles.isNotEmpty && candles.first.source != null
+              ? 'Source: ${candles.first.source}'
+              : 'Backend OHLC');
+
     return AppCard(
       header: AppSectionHeader(
         title: 'Price & OHLC Chart',
-        subtitle: widget.selectedTimeframe.description,
-        trailing: const AppStatusBadge(
-          label: 'Simulated Chart',
-          variant: AppStatusVariant.neutral,
-          semanticsLabel: 'Simulated historical chart data',
+        subtitle: subtitle,
+        trailing: AppStatusBadge(
+          label: sourceLabel,
+          variant: isSimulated
+              ? AppStatusVariant.neutral
+              : AppStatusVariant.info,
+          semanticsLabel: isSimulated
+              ? 'Simulated historical chart data'
+              : 'Backend OHLC chart data',
         ),
       ),
       child: Column(
@@ -130,6 +147,10 @@ class _CandlestickChartWidgetState extends State<CandlestickChartWidget> {
               ),
             ],
           ),
+          if (widget.isLoading) ...[
+            const SizedBox(height: AppSpacing.s12),
+            const LinearProgressIndicator(),
+          ],
           if (activeCandle != null) ...[
             const SizedBox(height: AppSpacing.s12),
             Container(
@@ -173,13 +194,17 @@ class _CandlestickChartWidgetState extends State<CandlestickChartWidget> {
             ),
           ],
           const SizedBox(height: AppSpacing.s12),
-          if (candles.isEmpty)
-            const AppEmptyState(
+          if (candles.isEmpty && !widget.isLoading)
+            AppEmptyState(
               title: 'No Chart Data',
-              description: 'Simulated historical candles are unavailable.',
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
+              description:
+                  widget.chartData.errorMessage ??
+                  (isSimulated
+                      ? 'Simulated historical candles are unavailable.'
+                      : 'Historical OHLC candles are unavailable from the backend.'),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.s24),
             )
-          else
+          else if (candles.isNotEmpty)
             Semantics(
               label:
                   'Interactive ${_mode.label} chart for ${widget.chartData.tradingSymbol} over ${widget.selectedTimeframe.label}. Tap or drag to inspect OHLC candles.',

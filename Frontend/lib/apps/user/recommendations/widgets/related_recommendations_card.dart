@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../data/suggestion_decision_repository.dart';
 import '../models/recommendation_models.dart';
 
-/// Displays WiseInvestor research recommendations linked to a specific
-/// instrument or multi-leg strategy workspace.
+/// Displays researcher-published suggestions linked to a specific instrument.
 class RelatedRecommendationsCard extends StatelessWidget {
   const RelatedRecommendationsCard({
     super.key,
@@ -14,24 +14,45 @@ class RelatedRecommendationsCard extends StatelessWidget {
     required this.subtitle,
     required this.recommendations,
     required this.onSelectRecommendation,
+    this.decisionRepository,
+    this.clock,
+    this.isDemo = false,
     this.emptyMessage =
-        'No demonstration recommendations are linked to this instrument yet.',
+        'No researcher suggestions are linked to this instrument yet.',
   });
 
   final String title;
   final String subtitle;
   final List<WiseRecommendation> recommendations;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
+  final SuggestionDecisionRepository? decisionRepository;
+  final DateTime Function()? clock;
+  final bool isDemo;
   final String emptyMessage;
 
-  AppStatusVariant _statusVariant(RecommendationStatus status) {
-    return switch (status) {
+  AppStatusVariant _statusVariant(
+    WiseRecommendation rec,
+    SuggestionEffectiveState? effectiveState,
+  ) {
+    if (effectiveState != null) {
+      return switch (effectiveState) {
+        SuggestionEffectiveState.newSuggestion => AppStatusVariant.info,
+        SuggestionEffectiveState.accepted => AppStatusVariant.success,
+        SuggestionEffectiveState.updated => AppStatusVariant.warning,
+        SuggestionEffectiveState.declined => AppStatusVariant.neutral,
+        SuggestionEffectiveState.expired => AppStatusVariant.neutral,
+        SuggestionEffectiveState.cancelled => AppStatusVariant.danger,
+        SuggestionEffectiveState.paused => AppStatusVariant.warning,
+        SuggestionEffectiveState.closed => AppStatusVariant.info,
+      };
+    }
+    return switch (rec.status) {
       RecommendationStatus.active ||
       RecommendationStatus.published => AppStatusVariant.success,
       RecommendationStatus.completed => AppStatusVariant.info,
       RecommendationStatus.paused => AppStatusVariant.warning,
-      RecommendationStatus.expired ||
-      RecommendationStatus.withdrawn => AppStatusVariant.neutral,
+      RecommendationStatus.expired => AppStatusVariant.neutral,
+      RecommendationStatus.withdrawn => AppStatusVariant.danger,
     };
   }
 
@@ -40,20 +61,23 @@ class RelatedRecommendationsCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
+    final now = (clock ?? DateTime.now)();
+    final showDemoBadge =
+        isDemo || recommendations.any((r) => r.isSimulatedDemo);
 
     return AppCard(
       header: AppSectionHeader(
         title: title,
         subtitle: subtitle,
-        trailing: const AppStatusBadge(
-          label: 'Demo Research',
+        trailing: AppStatusBadge(
+          label: showDemoBadge ? 'Demo Suggestions' : 'Suggestions',
           variant: AppStatusVariant.info,
         ),
       ),
       child: recommendations.isEmpty
           ? AppEmptyState(
               icon: const Icon(Icons.analytics_outlined),
-              title: 'No Linked Recommendations',
+              title: 'No Linked Suggestions',
               description: emptyMessage,
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
@@ -64,6 +88,11 @@ class RelatedRecommendationsCard extends StatelessWidget {
               separatorBuilder: (_, _) => const AppDivider(),
               itemBuilder: (context, index) {
                 final rec = recommendations[index];
+                final effectiveState = decisionRepository?.resolveState(
+                  rec,
+                  now,
+                );
+                final label = effectiveState?.label ?? rec.status.label;
                 return InkWell(
                   onTap: () => onSelectRecommendation(rec),
                   borderRadius: AppRadius.smallAll,
@@ -91,11 +120,14 @@ class RelatedRecommendationsCard extends StatelessWidget {
                                         ),
                                   ),
                                   AppStatusBadge(
-                                    label: rec.status.label,
-                                    variant: _statusVariant(rec.status),
+                                    label: label,
+                                    variant: _statusVariant(
+                                      rec,
+                                      effectiveState,
+                                    ),
                                   ),
                                   AppStatusBadge(
-                                    label: rec.strategyType.label,
+                                    label: rec.directionSummary,
                                     variant: AppStatusVariant.neutral,
                                   ),
                                 ],
@@ -110,7 +142,7 @@ class RelatedRecommendationsCard extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${rec.validity.label} • ${rec.riskLevel.label} • ${rec.legs.length} leg(s)',
+                                '${rec.validity.label} • ${rec.riskLevel.label} • ${rec.resolvedLegCount} leg(s)',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: palette.textSecondary,
                                 ),

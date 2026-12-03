@@ -28,6 +28,25 @@ abstract final class InrFormatter {
     'Sunday',
   ];
 
+  /// Formats [amount] or returns [unavailableText] (`—`) when null.
+  static String formatOrUnavailable(
+    double? amount, {
+    bool includeSymbol = true,
+    bool signed = false,
+    int decimalDigits = 2,
+    String unavailableText = '—',
+  }) {
+    if (amount == null || amount.isNaN || amount.isInfinite) {
+      return unavailableText;
+    }
+    return format(
+      amount,
+      includeSymbol: includeSymbol,
+      signed: signed,
+      decimalDigits: decimalDigits,
+    );
+  }
+
   /// Formats [amount] using Indian comma grouping (e.g. `₹12,65,000.00`).
   static String format(
     double amount, {
@@ -88,6 +107,14 @@ abstract final class InrFormatter {
   static String formatDate(DateTime date) {
     final month = _months[date.month - 1];
     return '${date.day} $month ${date.year}';
+  }
+
+  /// Formats a date and time as `30 Nov 2026, 10:15`.
+  static String formatTimestamp(DateTime date) {
+    final local = date.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${formatDate(local)}, $hour:$minute';
   }
 
   /// Formats a date with weekday as `Monday, 30 Nov 2026`.

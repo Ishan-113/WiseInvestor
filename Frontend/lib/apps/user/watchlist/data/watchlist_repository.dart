@@ -28,6 +28,14 @@ abstract class WatchlistRepository extends ChangeNotifier {
 
   Set<String> get trackedSymbols;
 
+  bool get isLoading => false;
+
+  bool get isSimulatedMode => false;
+
+  bool get supportsRemove => true;
+
+  String? get errorMessage => null;
+
   bool isWatched(String tradingSymbol);
 
   Future<void> load();
@@ -37,6 +45,8 @@ abstract class WatchlistRepository extends ChangeNotifier {
   Future<void> removeInstrument(String tradingSymbol);
 
   Future<bool> toggleInstrument(String tradingSymbol);
+
+  void clearError() {}
 }
 
 /// Session + local persistence Watchlist repository using [SharedPreferences]
@@ -75,6 +85,9 @@ class LocalWatchlistRepository extends WatchlistRepository {
   final bool enablePersistence;
   final List<WatchlistEntry> _entries = <WatchlistEntry>[];
   bool _hasLoaded = false;
+
+  @override
+  bool get isSimulatedMode => true;
 
   @override
   List<WatchlistEntry> get entries =>
@@ -166,4 +179,30 @@ class LocalWatchlistRepository extends WatchlistRepository {
       // Safe fallback when SharedPreferences is unavailable.
     }
   }
+}
+
+/// Empty production watchlist fallback when no backend client is available.
+class EmptyWatchlistRepository extends WatchlistRepository {
+  EmptyWatchlistRepository();
+
+  @override
+  List<WatchlistEntry> get entries => const <WatchlistEntry>[];
+
+  @override
+  Set<String> get trackedSymbols => const <String>{};
+
+  @override
+  bool isWatched(String tradingSymbol) => false;
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> addInstrument(String tradingSymbol, {String? notes}) async {}
+
+  @override
+  Future<void> removeInstrument(String tradingSymbol) async {}
+
+  @override
+  Future<bool> toggleInstrument(String tradingSymbol) async => false;
 }

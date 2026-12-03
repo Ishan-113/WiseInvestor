@@ -1,77 +1,96 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
-import '../../account/data/broker_repository.dart';
+import '../../../../shared/themes/theme_scope.dart';
+import '../../account/data/api_broker_repository.dart';
+import '../../account/data/api_user_profile_repository.dart';
 import '../../account/screens/account_workspace.dart';
-import '../../account/screens/subscription_screen.dart';
-import '../../account/widgets/subscription_entry_section.dart';
+import '../../markets/data/api_market_repository.dart';
 import '../../markets/data/market_repository.dart';
 import '../../markets/models/market_models.dart';
 import '../../markets/screens/instrument_detail_screen.dart';
 import '../../markets/screens/markets_workspace.dart';
+import '../../notifications/data/notification_repository.dart';
+import '../../notifications/screens/notifications_screen.dart';
+import '../../portfolio/data/api_broker_portfolio_repository.dart';
 import '../../portfolio/data/broker_portfolio_repository.dart';
 import '../../portfolio/widgets/broker_portfolio_workspace.dart';
+import '../../recommendations/data/api_recommendation_repository.dart';
 import '../../recommendations/data/recommendation_repository.dart';
+import '../../recommendations/data/suggestion_decision_repository.dart';
 import '../../recommendations/models/recommendation_models.dart';
 import '../../recommendations/screens/recommendation_detail_screen.dart';
-import '../../recommendations/screens/recommendations_screen.dart';
+import '../../recommendations/screens/suggestions_workspace.dart';
 import '../../recommendations/widgets/recommendations_preview_section.dart';
 import '../../shared/broker_boundary.dart';
+import '../../trading/data/api_order_repository.dart';
 import '../../trading/data/order_repository.dart';
-import '../../trading/models/trading_models.dart';
 import '../../trading/screens/orders_and_activity_workspace.dart';
-import '../../trading/screens/trade_workspace.dart';
+import '../../watchlist/data/api_watchlist_repository.dart';
 import '../../watchlist/data/watchlist_repository.dart';
 import '../../watchlist/screens/watchlist_workspace.dart';
+import '../data/api_user_dashboard_repository.dart';
 import '../data/mock_user_dashboard_repository.dart';
 import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
+import 'active_executions_section.dart';
 import 'asset_allocation_section.dart';
 import 'dashboard_header.dart';
 import 'market_watchlist_section.dart';
+import 'my_positions_section.dart';
 import 'portfolio_overview_section.dart';
 import 'portfolio_performance_section.dart';
 import 'recent_activity_section.dart';
 
-/// Shared, authentication-agnostic presentation shell for the User App.
+/// Shared presentation shell for the User App.
 ///
-/// Hosts the User App workspaces (Dashboard, Allocation, Markets, Watchlist,
-/// Trade, Activity, Account) and is reused by both the authenticated production
-/// [UserHomeScreen] and the development-only preview entry point.
+/// Hosts the 6 main User App navigation items (Dashboard, Suggestions, Markets,
+/// Watchlist, My Trades, Account) plus the top-right Notification Bell, and is
+/// reused by both the authenticated production [UserHomeScreen] and the
+/// isolated [UserDashboardPreviewApp].
 class UserDashboardScaffold extends StatefulWidget {
   const UserDashboardScaffold({
     super.key,
     required this.profile,
     required this.environmentLabel,
+    this.apiClient,
     this.repository,
     this.marketRepository,
     this.watchlistRepository,
     this.orderRepository,
     this.recommendationRepository,
+    this.decisionRepository,
+    this.notificationRepository,
     this.brokerGateway,
     this.brokerRepository,
     this.portfolioRepository,
+    this.userProfileRepository,
     this.authService,
     this.clock,
     this.appBarActions,
     this.topBanner,
-    this.sidebarFooterLabel = 'Demo Portfolio Mode',
+    this.sidebarFooterLabel = 'WiseInvestor Account',
   });
 
   final UserDisplayProfile profile;
   final String environmentLabel;
+  final ApiClient? apiClient;
   final UserDashboardRepository? repository;
   final MarketRepository? marketRepository;
   final WatchlistRepository? watchlistRepository;
   final OrderRepository? orderRepository;
   final RecommendationRepository? recommendationRepository;
+  final SuggestionDecisionRepository? decisionRepository;
+  final NotificationRepository? notificationRepository;
   final BrokerGateway? brokerGateway;
   final BrokerConnectionRepository? brokerRepository;
   final BrokerPortfolioRepository? portfolioRepository;
+  final UserProfileRepository? userProfileRepository;
   final AuthService? authService;
   final DateTime Function()? clock;
   final List<Widget>? appBarActions;
@@ -84,11 +103,10 @@ class UserDashboardScaffold extends StatefulWidget {
 
 class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   static const String _navDashboard = 'dashboard';
-  static const String _navAllocation = 'allocation';
+  static const String _navSuggestions = 'suggestions';
   static const String _navMarkets = 'markets';
   static const String _navWatchlist = 'watchlist';
-  static const String _navTrade = 'trade';
-  static const String _navActivity = 'activity';
+  static const String _navMyTrades = 'my_trades';
   static const String _navAccount = 'account';
 
   static const List<AppNavItem> _navItems = <AppNavItem>[
@@ -99,10 +117,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       activeIcon: Icons.dashboard_rounded,
     ),
     AppNavItem(
-      id: _navAllocation,
-      label: 'Allocation',
-      icon: Icons.pie_chart_outline_rounded,
-      activeIcon: Icons.pie_chart_rounded,
+      id: _navSuggestions,
+      label: 'Suggestions',
+      icon: Icons.lightbulb_outline_rounded,
+      activeIcon: Icons.lightbulb_rounded,
     ),
     AppNavItem(
       id: _navMarkets,
@@ -117,14 +135,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       activeIcon: Icons.bookmark_rounded,
     ),
     AppNavItem(
-      id: _navTrade,
-      label: 'Trade',
-      icon: Icons.swap_horiz_rounded,
-      activeIcon: Icons.swap_horiz_rounded,
-    ),
-    AppNavItem(
-      id: _navActivity,
-      label: 'Activity',
+      id: _navMyTrades,
+      label: 'My Trades',
       icon: Icons.receipt_long_outlined,
       activeIcon: Icons.receipt_long_rounded,
     ),
@@ -138,9 +150,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   static const List<String> _mobilePrimaryNavIds = <String>[
     _navDashboard,
+    _navSuggestions,
     _navMarkets,
-    _navWatchlist,
-    _navTrade,
+    _navMyTrades,
   ];
 
   late UserDashboardRepository _repository;
@@ -148,12 +160,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   late WatchlistRepository _watchlistRepository;
   late OrderRepository _orderRepository;
   late RecommendationRepository _recommendationRepository;
-  late BrokerGateway _brokerGateway;
+  late SuggestionDecisionRepository _decisionRepository;
+  late NotificationRepository _notificationRepository;
   late BrokerConnectionRepository _brokerRepository;
   late BrokerPortfolioRepository _portfolioRepository;
+  UserProfileRepository? _profileRepository;
 
+  bool _ownsMarketRepository = false;
   bool _ownsWatchlistRepository = false;
   bool _ownsOrderRepository = false;
+  bool _ownsRecommendationRepository = false;
+  bool _ownsDecisionRepository = false;
+  bool _ownsNotificationRepository = false;
   bool _ownsBrokerRepository = false;
 
   UserDashboardSnapshot? _snapshot;
@@ -161,55 +179,202 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   Object? _loadError;
   bool _isInitialLoading = false;
   bool _isRefreshing = false;
-  bool _showDemoNotice = true;
+  bool _demoNoticeDismissed = false;
   String _selectedNavId = _navDashboard;
   UserDisplayProfile? _localProfileDraft;
 
-  TradeModeTab _tradeTab = TradeModeTab.equity;
-  MarketInstrument? _tradeInstrument;
-  TradeSide _tradeSide = TradeSide.buy;
-  WiseRecommendation? _tradeRecommendation;
   ActivityWorkspaceTab _activityTab = ActivityWorkspaceTab.all;
 
   @override
   void initState() {
     super.initState();
-    _repository = widget.repository ?? const MockUserDashboardRepository();
-    _marketRepository = widget.marketRepository ?? const MockMarketRepository();
+    _initRepositories();
+    _loadInitialData();
+  }
+
+  void _initRepositories() {
+    final client = widget.apiClient;
+
+    _repository =
+        widget.repository ??
+        (client != null
+            ? ApiUserDashboardRepository(apiClient: client)
+            : const EmptyUserDashboardRepository());
+
+    if (widget.marketRepository != null) {
+      _marketRepository = widget.marketRepository!;
+      _ownsMarketRepository = false;
+    } else if (client != null) {
+      _marketRepository = ApiMarketRepository(apiClient: client);
+      _ownsMarketRepository = true;
+    } else {
+      _marketRepository = const EmptyMarketRepository();
+      _ownsMarketRepository = false;
+    }
+
     if (widget.watchlistRepository != null) {
       _watchlistRepository = widget.watchlistRepository!;
       _ownsWatchlistRepository = false;
+    } else if (client != null) {
+      _watchlistRepository = ApiWatchlistRepository(
+        apiClient: client,
+        marketRepository: _marketRepository,
+        clock: widget.clock,
+      );
+      _ownsWatchlistRepository = true;
     } else {
-      _watchlistRepository = LocalWatchlistRepository(clock: widget.clock);
+      _watchlistRepository = EmptyWatchlistRepository();
       _ownsWatchlistRepository = true;
     }
+
     if (widget.orderRepository != null) {
       _orderRepository = widget.orderRepository!;
       _ownsOrderRepository = false;
+    } else if (client != null) {
+      _orderRepository = ApiOrderRepository(
+        apiClient: client,
+        clock: widget.clock,
+      );
+      _ownsOrderRepository = true;
     } else {
-      _orderRepository = MockOrderRepository(clock: widget.clock);
+      _orderRepository = EmptyOrderRepository();
       _ownsOrderRepository = true;
     }
-    _recommendationRepository =
-        widget.recommendationRepository ?? const MockRecommendationRepository();
-    _brokerGateway = widget.brokerGateway ?? const SimulatedBrokerGateway();
+
+    if (widget.recommendationRepository != null) {
+      _recommendationRepository = widget.recommendationRepository!;
+      _ownsRecommendationRepository = false;
+    } else if (client != null) {
+      _recommendationRepository = ApiRecommendationRepository(
+        apiClient: client,
+        clock: widget.clock,
+      );
+      _ownsRecommendationRepository = true;
+    } else {
+      _recommendationRepository = const EmptyRecommendationRepository();
+      _ownsRecommendationRepository = false;
+    }
+
+    if (widget.decisionRepository != null) {
+      _decisionRepository = widget.decisionRepository!;
+      _ownsDecisionRepository = false;
+    } else {
+      _decisionRepository = LocalSuggestionDecisionRepository(
+        persistToStorage: client != null,
+        clock: widget.clock,
+      );
+      _ownsDecisionRepository = true;
+    }
+
+    if (widget.notificationRepository != null) {
+      _notificationRepository = widget.notificationRepository!;
+      _ownsNotificationRepository = false;
+    } else if (client != null) {
+      _notificationRepository = ApiNotificationRepository(
+        apiClient: client,
+        clock: widget.clock,
+      );
+      _ownsNotificationRepository = true;
+    } else {
+      _notificationRepository = EmptyNotificationRepository();
+      _ownsNotificationRepository = true;
+    }
+
     if (widget.brokerRepository != null) {
       _brokerRepository = widget.brokerRepository!;
       _ownsBrokerRepository = false;
+    } else if (client != null) {
+      _brokerRepository = ApiBrokerConnectionRepository(
+        apiClient: client,
+        clock: widget.clock,
+      );
+      _ownsBrokerRepository = true;
     } else {
-      _brokerRepository = MockBrokerRepository(clock: widget.clock);
+      _brokerRepository = EmptyBrokerConnectionRepository();
       _ownsBrokerRepository = true;
     }
+
     _portfolioRepository =
         widget.portfolioRepository ??
-        MockBrokerPortfolioRepository(clock: widget.clock);
+        (client != null
+            ? ApiBrokerPortfolioRepository(
+                apiClient: client,
+                clock: widget.clock,
+              )
+            : EmptyBrokerPortfolioRepository(clock: widget.clock));
 
+    _profileRepository =
+        widget.userProfileRepository ??
+        (client != null
+            ? ApiUserProfileRepository(
+                apiClient: client,
+                authService: widget.authService,
+              )
+            : null);
+  }
+
+  String _decisionUserKey() {
+    final email = widget.profile.email?.trim();
+    if (email != null && email.isNotEmpty) return email;
+    final name = widget.profile.displayName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return 'default';
+  }
+
+  void _loadInitialData() {
     _recommendations = _recommendationRepository.getInitialRecommendations();
     _watchlistRepository.load();
+    _decisionRepository.loadForUser(_decisionUserKey());
+
+    if (_notificationRepository is ApiNotificationRepository) {
+      _notificationRepository.refresh();
+    }
+    if (_brokerRepository is ApiBrokerConnectionRepository) {
+      _brokerRepository.refresh();
+    }
+    if (_marketRepository is ApiMarketRepository) {
+      _marketRepository.fetchOverview();
+    }
+    if (_orderRepository is ApiOrderRepository) {
+      _orderRepository.refresh();
+    }
+
+    _recommendationRepository
+        .fetchRecommendations()
+        .then((items) {
+          if (!mounted) return;
+          setState(() => _recommendations = items);
+        })
+        .catchError((_) {});
 
     _snapshot = _repository.getInitialSnapshot();
     if (_snapshot == null) {
       _loadInitialDashboard();
+    }
+  }
+
+  void _disposeOwnedRepositories() {
+    if (_ownsMarketRepository && _marketRepository is ChangeNotifier) {
+      (_marketRepository as ChangeNotifier).dispose();
+    }
+    if (_ownsWatchlistRepository) {
+      _watchlistRepository.dispose();
+    }
+    if (_ownsOrderRepository) {
+      _orderRepository.dispose();
+    }
+    if (_ownsRecommendationRepository &&
+        _recommendationRepository is ChangeNotifier) {
+      (_recommendationRepository as ChangeNotifier).dispose();
+    }
+    if (_ownsDecisionRepository) {
+      _decisionRepository.dispose();
+    }
+    if (_ownsNotificationRepository) {
+      _notificationRepository.dispose();
+    }
+    if (_ownsBrokerRepository) {
+      _brokerRepository.dispose();
     }
   }
 
@@ -218,83 +383,33 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     super.didUpdateWidget(oldWidget);
     if (widget.profile != oldWidget.profile) {
       _localProfileDraft = null;
+      _decisionRepository.loadForUser(_decisionUserKey());
     }
-    if (widget.repository != oldWidget.repository) {
-      _repository = widget.repository ?? const MockUserDashboardRepository();
-      _snapshot = _repository.getInitialSnapshot();
+    final changedRepo =
+        widget.apiClient != oldWidget.apiClient ||
+        widget.repository != oldWidget.repository ||
+        widget.marketRepository != oldWidget.marketRepository ||
+        widget.watchlistRepository != oldWidget.watchlistRepository ||
+        widget.orderRepository != oldWidget.orderRepository ||
+        widget.recommendationRepository != oldWidget.recommendationRepository ||
+        widget.decisionRepository != oldWidget.decisionRepository ||
+        widget.notificationRepository != oldWidget.notificationRepository ||
+        widget.brokerGateway != oldWidget.brokerGateway ||
+        widget.brokerRepository != oldWidget.brokerRepository ||
+        widget.portfolioRepository != oldWidget.portfolioRepository ||
+        widget.userProfileRepository != oldWidget.userProfileRepository;
+
+    if (changedRepo) {
+      _disposeOwnedRepositories();
+      _initRepositories();
       _loadError = null;
-      if (_snapshot == null) {
-        _loadInitialDashboard();
-      }
-    }
-    if (widget.marketRepository != oldWidget.marketRepository) {
-      _marketRepository =
-          widget.marketRepository ?? const MockMarketRepository();
-    }
-    if (widget.watchlistRepository != oldWidget.watchlistRepository) {
-      if (_ownsWatchlistRepository) {
-        _watchlistRepository.dispose();
-      }
-      if (widget.watchlistRepository != null) {
-        _watchlistRepository = widget.watchlistRepository!;
-        _ownsWatchlistRepository = false;
-      } else {
-        _watchlistRepository = LocalWatchlistRepository(clock: widget.clock);
-        _ownsWatchlistRepository = true;
-      }
-      _watchlistRepository.load();
-    }
-    if (widget.orderRepository != oldWidget.orderRepository) {
-      if (_ownsOrderRepository) {
-        _orderRepository.dispose();
-      }
-      if (widget.orderRepository != null) {
-        _orderRepository = widget.orderRepository!;
-        _ownsOrderRepository = false;
-      } else {
-        _orderRepository = MockOrderRepository(clock: widget.clock);
-        _ownsOrderRepository = true;
-      }
-    }
-    if (widget.recommendationRepository != oldWidget.recommendationRepository) {
-      _recommendationRepository =
-          widget.recommendationRepository ??
-          const MockRecommendationRepository();
-      _recommendations = _recommendationRepository.getInitialRecommendations();
-    }
-    if (widget.brokerGateway != oldWidget.brokerGateway) {
-      _brokerGateway = widget.brokerGateway ?? const SimulatedBrokerGateway();
-    }
-    if (widget.brokerRepository != oldWidget.brokerRepository) {
-      if (_ownsBrokerRepository) {
-        _brokerRepository.dispose();
-      }
-      if (widget.brokerRepository != null) {
-        _brokerRepository = widget.brokerRepository!;
-        _ownsBrokerRepository = false;
-      } else {
-        _brokerRepository = MockBrokerRepository(clock: widget.clock);
-        _ownsBrokerRepository = true;
-      }
-    }
-    if (widget.portfolioRepository != oldWidget.portfolioRepository) {
-      _portfolioRepository =
-          widget.portfolioRepository ??
-          MockBrokerPortfolioRepository(clock: widget.clock);
+      _loadInitialData();
     }
   }
 
   @override
   void dispose() {
-    if (_ownsWatchlistRepository) {
-      _watchlistRepository.dispose();
-    }
-    if (_ownsOrderRepository) {
-      _orderRepository.dispose();
-    }
-    if (_ownsBrokerRepository) {
-      _brokerRepository.dispose();
-    }
+    _disposeOwnedRepositories();
     super.dispose();
   }
 
@@ -326,10 +441,17 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _loadError = null;
     });
     try {
-      final snapshot = await _repository.fetchDashboard();
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        _repository.fetchDashboard(),
+        _brokerRepository.refresh(),
+        _recommendationRepository.fetchRecommendations(),
+        _orderRepository.refresh(),
+        _notificationRepository.refresh(),
+      ]);
       if (!mounted) return;
       setState(() {
-        _snapshot = snapshot;
+        _snapshot = results[0] as UserDashboardSnapshot;
+        _recommendations = results[2] as List<WiseRecommendation>;
         _isRefreshing = false;
       });
     } catch (error) {
@@ -344,7 +466,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   void _selectNav(String navId) {
     setState(() {
       _selectedNavId = navId;
-      if (navId == _navActivity) {
+      if (navId == _navMyTrades) {
         _activityTab = ActivityWorkspaceTab.all;
       }
     });
@@ -358,8 +480,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           marketRepository: _marketRepository,
           watchlistRepository: _watchlistRepository,
           recommendationRepository: _recommendationRepository,
+          decisionRepository: _decisionRepository,
           onSelectRecommendation: _openRecommendationDetail,
-          onStartTrade: (inst, side) => _startEquityTrade(inst, side),
+          clock: widget.clock,
         ),
       ),
     );
@@ -370,81 +493,173 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       MaterialPageRoute<void>(
         builder: (context) => RecommendationDetailScreen(
           recommendation: recommendation,
-          onLoadIntoTrade: _loadRecommendationIntoTrade,
+          recommendationRepository: _recommendationRepository,
+          decisionRepository: _decisionRepository,
+          brokerRepository: _brokerRepository,
+          orderRepository: _orderRepository,
+          onOpenAccount: () => _selectNav(_navAccount),
+          onOpenOrders: () => _openActivityOrders(ActivityWorkspaceTab.active),
+          clock: widget.clock,
         ),
       ),
     );
   }
 
-  void _openRecommendationsScreen() {
+  Future<void> _openRecommendationById(int recommendationId) async {
+    WiseRecommendation? found;
+    for (final rec in _recommendations) {
+      if (rec.id == recommendationId) {
+        found = rec;
+        break;
+      }
+    }
+    found ??= await _recommendationRepository.fetchById(recommendationId);
+    if (!mounted) return;
+    if (found != null) {
+      _openRecommendationDetail(found);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Suggestion #$recommendationId is currently unavailable.',
+        ),
+      ),
+    );
+  }
+
+  void _openNotificationsScreen() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => RecommendationsScreen(
-          recommendationRepository: _recommendationRepository,
-          onLoadIntoTrade: _loadRecommendationIntoTrade,
+        builder: (context) => NotificationsScreen(
+          notificationRepository: _notificationRepository,
+          onOpenSuggestion: _openRecommendationById,
+          onOpenTrades: () => _selectNav(_navMyTrades),
+          onOpenAccount: () => _selectNav(_navAccount),
+          onOpenPreferences: () => _selectNav(_navAccount),
         ),
       ),
     );
   }
 
-  void _openSubscriptionScreen() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SubscriptionScreen()));
+  void _openBrokerPortfolioScreen(UserDashboardSnapshot snapshot) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Broker Holdings & Funds')),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.s24),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    BrokerPortfolioWorkspace(
+                      brokerRepository: _brokerRepository,
+                      portfolioRepository: _portfolioRepository,
+                      onOpenAccount: () {
+                        Navigator.of(context).pop();
+                        _selectNav(_navAccount);
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.s24),
+                    PortfolioPerformanceSection(
+                      performanceByTimeframe: snapshot.performanceByTimeframe,
+                    ),
+                    if (snapshot.allocations.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.s24),
+                      AssetAllocationSection(allocations: snapshot.allocations),
+                      const SizedBox(height: AppSpacing.s24),
+                      _AllocationHoldingsTable(
+                        allocations: snapshot.allocations,
+                        isDemo: snapshot.isDemo,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _openInstrumentBySymbol(String symbol) {
     final inst = _marketRepository.findBySymbol(symbol);
     if (inst != null) {
       _openInstrumentDetail(inst);
+    } else {
+      _selectNav(_navMarkets);
     }
-  }
-
-  void _startEquityTrade(MarketInstrument instrument, TradeSide side) {
-    setState(() {
-      _selectedNavId = _navTrade;
-      _tradeTab = TradeModeTab.equity;
-      _tradeInstrument = instrument;
-      _tradeSide = side;
-      _tradeRecommendation = null;
-    });
-  }
-
-  void _loadRecommendationIntoTrade(WiseRecommendation recommendation) {
-    if (recommendation.isMultiLegStrategy) {
-      setState(() {
-        _selectedNavId = _navTrade;
-        _tradeTab = TradeModeTab.strategy;
-        _tradeRecommendation = recommendation;
-      });
-      return;
-    }
-
-    final inst =
-        _marketRepository.findBySymbol(recommendation.underlyingSymbol) ??
-        _marketRepository.getAllInstruments().firstWhere(
-          (i) => i.category != InstrumentCategory.marketIndex,
-        );
-    final side =
-        recommendation.legs.isNotEmpty &&
-            recommendation.legs.first.transactionType == 'SELL'
-        ? TradeSide.sell
-        : TradeSide.buy;
-
-    setState(() {
-      _selectedNavId = _navTrade;
-      _tradeTab = TradeModeTab.equity;
-      _tradeInstrument = inst;
-      _tradeSide = side;
-      _tradeRecommendation = null;
-    });
   }
 
   void _openActivityOrders(ActivityWorkspaceTab tab) {
     setState(() {
-      _selectedNavId = _navActivity;
+      _selectedNavId = _navMyTrades;
       _activityTab = tab;
     });
+  }
+
+  List<ActivityTransaction> _buildMergedRecentActivity(
+    UserDashboardSnapshot snapshot,
+  ) {
+    final items = <ActivityTransaction>[];
+
+    for (final dec in _decisionRepository.allDecisions) {
+      items.add(
+        ActivityTransaction(
+          id: 'DEC-${dec.recommendationId}-${dec.acceptedVersion}',
+          type: ActivityType.suggestion,
+          instrumentName: dec.title ?? dec.recommendationCode,
+          instrumentSymbol: dec.underlyingSymbol ?? dec.recommendationCode,
+          dateLabel: InrFormatter.formatTimestamp(dec.decidedAt),
+          amount: null,
+          quantityLabel: 'Suggestion ${dec.decision.label}',
+          statusLabel: dec.decision.label,
+          timestamp: dec.decidedAt,
+        ),
+      );
+    }
+
+    for (final exec in _orderRepository.strategyExecutions) {
+      final hasSameExecution = snapshot.recentActivity.any(
+        (existing) => existing.id == exec.id,
+      );
+      if (hasSameExecution) continue;
+      final lotText = exec.totalLots != null
+          ? '${exec.totalLots} lot${exec.totalLots == 1 ? '' : 's'} • '
+          : '';
+      items.add(
+        ActivityTransaction(
+          id: 'EXE-${exec.id}',
+          type: ActivityType.execution,
+          instrumentName: exec.strategyName,
+          instrumentSymbol: exec.underlyingSymbol,
+          dateLabel: InrFormatter.formatTimestamp(exec.initiatedAt),
+          amount: exec.actualNetPnl,
+          quantityLabel:
+              '$lotText${exec.legs.length} leg${exec.legs.length == 1 ? '' : 's'}',
+          statusLabel: exec.status.label,
+          timestamp: exec.initiatedAt,
+        ),
+      );
+    }
+
+    items.addAll(snapshot.recentActivity);
+
+    items.sort((a, b) {
+      final at = a.timestamp;
+      final bt = b.timestamp;
+      if (at != null && bt != null) return bt.compareTo(at);
+      if (at != null) return -1;
+      if (bt != null) return 1;
+      return 0;
+    });
+
+    return items;
   }
 
   @override
@@ -452,6 +667,26 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final notificationBell = ListenableBuilder(
+      listenable: _notificationRepository,
+      builder: (context, _) {
+        final unread = _notificationRepository.unreadCount;
+        return Semantics(
+          button: true,
+          label: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
+          child: IconButton(
+            tooltip: 'Notifications',
+            onPressed: _openNotificationsScreen,
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text(unread > 99 ? '99+' : '$unread'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
+        );
+      },
+    );
 
     final appBar = AppBar(
       title: Row(
@@ -476,7 +711,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           ),
         ],
       ),
-      actions: widget.appBarActions,
+      actions: <Widget>[notificationBell, ...?widget.appBarActions],
     );
 
     final navHeader = Padding(
@@ -486,7 +721,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Portfolio Workspace',
+            'Investment Workspace',
             style: theme.textTheme.labelLarge?.copyWith(
               color: palette.textPrimary,
             ),
@@ -559,7 +794,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           constraints: const BoxConstraints(maxWidth: 480),
           child: AppErrorState(
             title: 'Unable to Load Dashboard',
-            description: 'We could not prepare your portfolio summary right now. Please try again.',
+            description: 'We could not retrieve your portfolio summary from the backend. Please try again.',
             onRetry: _loadInitialDashboard,
           ),
         ),
@@ -570,6 +805,11 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     if (snapshot == null) {
       return const SizedBox.shrink();
     }
+
+    final showDemoNotice =
+        snapshot.isDemo &&
+        !_demoNoticeDismissed &&
+        snapshot.dataNotice.trim().isNotEmpty;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -615,25 +855,27 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                             connectedBrokerCount:
                                 _brokerRepository.usableAccounts.length,
                             onOpenAccount: () => _selectNav(_navAccount),
+                            isDemo: snapshot.isDemo,
                           );
                         },
                       ),
-                      if (_showDemoNotice) ...[
+                      if (showDemoNotice) ...[
                         const SizedBox(height: AppSpacing.s16),
                         AppFeedbackBanner(
                           title: 'Demonstration Mode',
                           message: snapshot.dataNotice,
                           variant: AppFeedbackVariant.info,
                           onDismiss: () {
-                            setState(() => _showDemoNotice = false);
+                            setState(() => _demoNoticeDismissed = true);
                           },
                         ),
                       ],
-                      if (_loadError != null) ...[
+                      if (_loadError != null ||
+                          snapshot.errorMessage != null) ...[
                         const SizedBox(height: AppSpacing.s16),
                         AppFeedbackBanner(
-                          title: 'Refresh Failed',
-                          message: 'Could not refresh dashboard figures. Showing last available demo snapshot.',
+                          title: 'Backend Sync Notice',
+                          message: snapshot.errorMessage ?? 'Could not refresh dashboard figures. Check backend connectivity and retry.',
                           variant: AppFeedbackVariant.warning,
                           action: AppButton(
                             text: 'Retry',
@@ -669,59 +911,45 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final isWideDesktop = availableWidth >= 900;
 
     return switch (_selectedNavId) {
-      _navAllocation => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BrokerPortfolioWorkspace(
-            brokerRepository: _brokerRepository,
-            portfolioRepository: _portfolioRepository,
-          ),
-          const SizedBox(height: AppSpacing.s24),
-          PortfolioOverviewSection(summary: snapshot.summary),
-          const SizedBox(height: AppSpacing.s24),
-          AssetAllocationSection(allocations: snapshot.allocations),
-          const SizedBox(height: AppSpacing.s24),
-          _AllocationHoldingsTable(allocations: snapshot.allocations),
-        ],
+      _navSuggestions => SuggestionsWorkspace(
+        recommendationRepository: _recommendationRepository,
+        decisionRepository: _decisionRepository,
+        brokerRepository: _brokerRepository,
+        orderRepository: _orderRepository,
+        onOpenAccount: () => _selectNav(_navAccount),
+        onOpenTrades: () => _selectNav(_navMyTrades),
+        clock: widget.clock,
       ),
       _navMarkets => MarketsWorkspace(
         marketRepository: _marketRepository,
         watchlistRepository: _watchlistRepository,
         onOpenInstrument: _openInstrumentDetail,
-        onStartTrade: _startEquityTrade,
       ),
       _navWatchlist => WatchlistWorkspace(
         watchlistRepository: _watchlistRepository,
         marketRepository: _marketRepository,
+        recommendationRepository: _recommendationRepository,
+        decisionRepository: _decisionRepository,
         onOpenInstrument: _openInstrumentDetail,
         onOpenMarkets: () => _selectNav(_navMarkets),
-        onStartTrade: _startEquityTrade,
-      ),
-      _navTrade => TradeWorkspace(
-        marketRepository: _marketRepository,
-        orderRepository: _orderRepository,
-        recommendationRepository: _recommendationRepository,
-        brokerGateway: _brokerGateway,
-        brokerRepository: _brokerRepository,
         onSelectRecommendation: _openRecommendationDetail,
-        initialTab: _tradeTab,
-        initialInstrument: _tradeInstrument,
-        initialSide: _tradeSide,
-        initialRecommendation: _tradeRecommendation,
-        onViewOrders: () => _openActivityOrders(ActivityWorkspaceTab.orders),
-        onViewStrategyOrders: () =>
-            _openActivityOrders(ActivityWorkspaceTab.strategies),
+        clock: widget.clock,
       ),
-      _navActivity => OrdersAndActivityWorkspace(
+      _navMyTrades => OrdersAndActivityWorkspace(
         orderRepository: _orderRepository,
+        brokerRepository: _brokerRepository,
         initialTab: _activityTab,
+        onOpenSuggestion: _openRecommendationById,
         clock: widget.clock,
       ),
       _navAccount => AccountWorkspace(
         profile: _localProfileDraft ?? widget.profile,
         environmentLabel: widget.environmentLabel,
         brokerRepository: _brokerRepository,
+        notificationRepository: _notificationRepository,
+        profileRepository: _profileRepository,
         authService: widget.authService,
+        themeController: ThemeScope.maybeOf(context),
         hasLocalProfileDraft: _localProfileDraft != null,
         onProfileDraftSaved: (updated) {
           setState(() => _localProfileDraft = updated);
@@ -733,91 +961,148 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PortfolioOverviewSection(summary: snapshot.summary),
+          // 1. Portfolio Overview
+          PortfolioOverviewSection(
+            summary: snapshot.summary,
+            onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+          ),
           const SizedBox(height: AppSpacing.s24),
+          // 2. Latest Suggestions & 3. Active Executions
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  flex: 7,
-                  child: PortfolioPerformanceSection(
-                    performanceByTimeframe: snapshot.performanceByTimeframe,
+                  flex: 6,
+                  child: ListenableBuilder(
+                    listenable: _decisionRepository,
+                    builder: (context, _) {
+                      return RecommendationsPreviewSection(
+                        recommendations: _recommendations,
+                        decisionRepository: _decisionRepository,
+                        maxItems: 5,
+                        onSelectRecommendation: _openRecommendationDetail,
+                        onViewAll: () => _selectNav(_navSuggestions),
+                        clock: widget.clock,
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: AppSpacing.s16),
                 Expanded(
                   flex: 5,
-                  child: AssetAllocationSection(
-                    allocations: snapshot.allocations,
-                    onViewDetails: () => _selectNav(_navAllocation),
+                  child: ListenableBuilder(
+                    listenable: _orderRepository,
+                    builder: (context, _) {
+                      return ActiveExecutionsSection(
+                        executions: _orderRepository.strategyExecutions,
+                        onViewMyTrades: () =>
+                            _openActivityOrders(ActivityWorkspaceTab.active),
+                      );
+                    },
                   ),
                 ),
               ],
             )
           else ...[
-            PortfolioPerformanceSection(
-              performanceByTimeframe: snapshot.performanceByTimeframe,
+            ListenableBuilder(
+              listenable: _decisionRepository,
+              builder: (context, _) {
+                return RecommendationsPreviewSection(
+                  recommendations: _recommendations,
+                  decisionRepository: _decisionRepository,
+                  maxItems: 5,
+                  onSelectRecommendation: _openRecommendationDetail,
+                  onViewAll: () => _selectNav(_navSuggestions),
+                  clock: widget.clock,
+                );
+              },
             ),
             const SizedBox(height: AppSpacing.s24),
-            AssetAllocationSection(
-              allocations: snapshot.allocations,
-              onViewDetails: () => _selectNav(_navAllocation),
+            ListenableBuilder(
+              listenable: _orderRepository,
+              builder: (context, _) {
+                return ActiveExecutionsSection(
+                  executions: _orderRepository.strategyExecutions,
+                  onViewMyTrades: () =>
+                      _openActivityOrders(ActivityWorkspaceTab.active),
+                );
+              },
             ),
           ],
           const SizedBox(height: AppSpacing.s24),
+          // 4. My Positions & 5. Market Overview
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
+                  child: ListenableBuilder(
+                    listenable: _brokerRepository,
+                    builder: (context, _) {
+                      return MyPositionsSection(
+                        positions: snapshot.positions,
+                        connectedBrokerCount:
+                            _brokerRepository.usableAccounts.length,
+                        onOpenBrokers: () => _selectNav(_navAccount),
+                        onOpenPortfolio: () =>
+                            _openBrokerPortfolioScreen(snapshot),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.s16),
+                Expanded(
                   child: MarketWatchlistSection(
                     marketIndices: snapshot.marketIndices,
                     watchlist: snapshot.watchlist,
                     maxWatchlistItems: 4,
+                    isDemo: snapshot.isDemo,
                     onViewAll: () => _selectNav(_navWatchlist),
                     onOpenMarkets: () => _selectNav(_navMarkets),
                     onSelectSymbol: _openInstrumentBySymbol,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.s16),
-                Expanded(
-                  child: RecentActivitySection(
-                    activities: snapshot.recentActivity,
-                    isLoading: _isRefreshing,
-                    maxItems: 5,
-                    onViewAll: () => _selectNav(_navActivity),
-                  ),
-                ),
               ],
             )
           else ...[
+            ListenableBuilder(
+              listenable: _brokerRepository,
+              builder: (context, _) {
+                return MyPositionsSection(
+                  positions: snapshot.positions,
+                  connectedBrokerCount: _brokerRepository.usableAccounts.length,
+                  onOpenBrokers: () => _selectNav(_navAccount),
+                  onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.s24),
             MarketWatchlistSection(
               marketIndices: snapshot.marketIndices,
               watchlist: snapshot.watchlist,
               maxWatchlistItems: 4,
+              isDemo: snapshot.isDemo,
               onViewAll: () => _selectNav(_navWatchlist),
               onOpenMarkets: () => _selectNav(_navMarkets),
               onSelectSymbol: _openInstrumentBySymbol,
             ),
-            const SizedBox(height: AppSpacing.s24),
-            RecentActivitySection(
-              activities: snapshot.recentActivity,
-              isLoading: _isRefreshing,
-              maxItems: 5,
-              onViewAll: () => _selectNav(_navActivity),
-            ),
           ],
           const SizedBox(height: AppSpacing.s24),
-          RecommendationsPreviewSection(
-            recommendations: _recommendations,
-            onSelectRecommendation: _openRecommendationDetail,
-            onViewAll: _openRecommendationsScreen,
-          ),
-          const SizedBox(height: AppSpacing.s24),
-          SubscriptionEntrySection(
-            compact: true,
-            onOpenSubscription: _openSubscriptionScreen,
+          // 6. Recent Activity
+          ListenableBuilder(
+            listenable: Listenable.merge(<Listenable>[
+              _decisionRepository,
+              _orderRepository,
+            ]),
+            builder: (context, _) {
+              return RecentActivitySection(
+                activities: _buildMergedRecentActivity(snapshot),
+                isLoading: _isRefreshing,
+                maxItems: 5,
+                onViewAll: () => _selectNav(_navMyTrades),
+              );
+            },
           ),
         ],
       ),
@@ -826,9 +1111,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 }
 
 class _AllocationHoldingsTable extends StatelessWidget {
-  const _AllocationHoldingsTable({required this.allocations});
+  const _AllocationHoldingsTable({
+    required this.allocations,
+    this.isDemo = false,
+  });
 
   final List<AssetAllocationItem> allocations;
+  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -882,9 +1171,11 @@ class _AllocationHoldingsTable extends StatelessWidget {
     );
 
     return AppCard(
-      header: const AppSectionHeader(
+      header: AppSectionHeader(
         title: 'Category Summary',
-        subtitle: 'Asset class weights and INR valuation (Demo Data)',
+        subtitle: isDemo
+            ? 'Asset class weights and INR valuation (Demo Data)'
+            : 'Asset class weights and INR valuation',
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

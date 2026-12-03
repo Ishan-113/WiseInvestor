@@ -32,6 +32,8 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
 
   AppStatusVariant _variantForType(ActivityType type) {
     return switch (type) {
+      ActivityType.suggestion => AppStatusVariant.info,
+      ActivityType.execution => AppStatusVariant.success,
       ActivityType.buy => AppStatusVariant.info,
       ActivityType.sip => AppStatusVariant.success,
       ActivityType.dividend => AppStatusVariant.success,
@@ -58,7 +60,7 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
     return AppCard(
       header: AppSectionHeader(
         title: 'Recent Activity',
-        subtitle: 'Sample transaction ledger (Demo Data)',
+        subtitle: 'Suggestion decisions, executions & order updates',
         trailing: widget.onViewAll == null
             ? null
             : AppButton(
@@ -104,7 +106,7 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
                   : 'No ${_selectedFilter!.label} Transactions',
               description: _selectedFilter == null
                   ? 'Investment transactions will appear here once recorded.'
-                  : 'No sample ${_selectedFilter!.label.toLowerCase()} transactions match this filter.',
+                  : 'No ${_selectedFilter!.label.toLowerCase()} transactions match this filter.',
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.s24),
               action: _selectedFilter == null
                   ? null
@@ -213,68 +215,147 @@ class _ActivityRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formattedAmount = InrFormatter.format(item.amount);
-    final signedPrefix = item.type == ActivityType.dividend ? '+' : '';
+    final formattedAmount = item.amount != null
+        ? InrFormatter.format(item.amount!)
+        : '—';
+    final signedPrefix =
+        item.amount != null && item.type == ActivityType.dividend ? '+' : '';
 
     return Semantics(
       label:
           '${item.type.label} ${item.instrumentName} on ${item.dateLabel} for $signedPrefix$formattedAmount',
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            AppStatusBadge(label: item.type.label, variant: badgeVariant),
-            const SizedBox(width: AppSpacing.s12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 420) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    item.instrumentName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: palette.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      AppStatusBadge(
+                        label: item.type.label,
+                        variant: badgeVariant,
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: Text(
+                          item.instrumentName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Text(
+                        '$signedPrefix$formattedAmount',
+                        style: AppTypography.financialNumber(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${item.instrumentSymbol} • ${item.dateLabel} • ${item.quantityLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${item.instrumentSymbol} • ${item.dateLabel} • ${item.quantityLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Flexible(
+                        child: Text(
+                          item.statusLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.s12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  '$signedPrefix$formattedAmount',
-                  style: AppTypography.financialNumber(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
+                AppStatusBadge(label: item.type.label, variant: badgeVariant),
+                const SizedBox(width: AppSpacing.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.instrumentName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${item.instrumentSymbol} • ${item.dateLabel} • ${item.quantityLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  item.statusLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: palette.textSecondary,
+                const SizedBox(width: AppSpacing.s12),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$signedPrefix$formattedAmount',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.financialNumber(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );

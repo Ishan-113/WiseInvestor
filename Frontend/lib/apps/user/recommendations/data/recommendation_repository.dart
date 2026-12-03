@@ -11,6 +11,8 @@ abstract class RecommendationRepository {
 
   Future<List<WiseRecommendation>> fetchRecommendations();
 
+  Future<WiseRecommendation?> fetchById(int id) async => getById(id);
+
   List<WiseRecommendation> forInstrument(String symbol);
 
   List<WiseRecommendation> forStrategies();
@@ -27,6 +29,7 @@ class MockRecommendationRepository implements RecommendationRepository {
 
   static final List<WiseRecommendation> _samples = <WiseRecommendation>[
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 101,
       recommendationCode: 'REC-DEMO-101',
       title: 'Large-Cap Energy & Retail Momentum Idea',
@@ -67,6 +70,7 @@ class MockRecommendationRepository implements RecommendationRepository {
       ],
     ),
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 102,
       recommendationCode: 'REC-DEMO-102',
       title: 'NIFTY Bull Call Spread Strategy',
@@ -127,6 +131,7 @@ class MockRecommendationRepository implements RecommendationRepository {
       ],
     ),
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 103,
       recommendationCode: 'REC-DEMO-103',
       title: 'IT Services Swing Accumulation',
@@ -167,6 +172,7 @@ class MockRecommendationRepository implements RecommendationRepository {
       ],
     ),
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 104,
       recommendationCode: 'REC-DEMO-104',
       title: 'NIFTY Range-Bound Bear Call / Put Hedge',
@@ -225,6 +231,7 @@ class MockRecommendationRepository implements RecommendationRepository {
       ],
     ),
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 105,
       recommendationCode: 'REC-DEMO-105',
       title: 'Private Banking Mean Reversion (Completed)',
@@ -266,6 +273,7 @@ class MockRecommendationRepository implements RecommendationRepository {
       ],
     ),
     WiseRecommendation(
+      isSimulatedDemo: true,
       id: 106,
       recommendationCode: 'REC-DEMO-106',
       title: 'Banking Pullback Short Watch (Withdrawn)',
@@ -337,10 +345,40 @@ class MockRecommendationRepository implements RecommendationRepository {
   }
 
   @override
+  Future<WiseRecommendation?> fetchById(int id) async => getById(id);
+
+  @override
   WiseRecommendation? getById(int id) {
     for (final rec in _samples) {
       if (rec.id == id) return rec;
     }
     return null;
   }
+}
+
+/// Production-path repository supplying an empty list when no research
+/// recommendations are published on the backend.
+class EmptyRecommendationRepository implements RecommendationRepository {
+  const EmptyRecommendationRepository();
+
+  @override
+  List<WiseRecommendation> getInitialRecommendations() =>
+      const <WiseRecommendation>[];
+
+  @override
+  Future<List<WiseRecommendation>> fetchRecommendations() async =>
+      const <WiseRecommendation>[];
+
+  @override
+  List<WiseRecommendation> forInstrument(String symbol) =>
+      const <WiseRecommendation>[];
+
+  @override
+  List<WiseRecommendation> forStrategies() => const <WiseRecommendation>[];
+
+  @override
+  Future<WiseRecommendation?> fetchById(int id) async => null;
+
+  @override
+  WiseRecommendation? getById(int id) => null;
 }

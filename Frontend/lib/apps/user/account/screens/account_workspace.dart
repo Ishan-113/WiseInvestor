@@ -5,24 +5,30 @@ import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/theme_controller.dart';
 import '../../dashboard/widgets/dashboard_header.dart';
+import '../../notifications/data/notification_repository.dart';
+import '../../notifications/widgets/notification_preferences_card.dart';
+import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
+import '../data/api_user_profile_repository.dart';
 import '../widgets/broker_connections_section.dart';
+import '../widgets/help_support_section.dart';
 import '../widgets/preferences_section.dart';
 import '../widgets/profile_section.dart';
 import '../widgets/security_section.dart';
 import '../widgets/subscription_entry_section.dart';
 
-/// User Account, Profile, Preferences, Security & Broker Connections workspace
-/// hosted in the User App shell.
-///
-/// Keeps WiseInvestor account profile, theme preferences, and authentication
-/// security controls separate from optional broker account links.
+/// User Account workspace covering:
+/// My Profile, Connected Brokers, Preferences / Theme Settings, Notification
+/// Settings, Subscription, Security, Help & Support, and Logout.
 class AccountWorkspace extends StatelessWidget {
   const AccountWorkspace({
     super.key,
     required this.profile,
     required this.environmentLabel,
     required this.brokerRepository,
+    this.notificationRepository,
+    this.profileRepository,
+    this.authLauncher,
     this.authService,
     this.themeController,
     this.hasLocalProfileDraft = false,
@@ -34,6 +40,9 @@ class AccountWorkspace extends StatelessWidget {
   final UserDisplayProfile profile;
   final String environmentLabel;
   final BrokerConnectionRepository brokerRepository;
+  final NotificationRepository? notificationRepository;
+  final UserProfileRepository? profileRepository;
+  final BrokerAuthLauncher? authLauncher;
   final AuthService? authService;
   final ThemeController? themeController;
   final bool hasLocalProfileDraft;
@@ -47,6 +56,7 @@ class AccountWorkspace extends StatelessWidget {
     final profileSection = ProfileSection(
       profile: profile,
       environmentLabel: environmentLabel,
+      profileRepository: profileRepository,
       hasLocalDraft: hasLocalProfileDraft,
       onDraftSaved: onProfileDraftSaved,
       onDraftReset: onProfileDraftReset,
@@ -57,6 +67,12 @@ class AccountWorkspace extends StatelessWidget {
       themeController: themeController,
     );
 
+    final notificationPrefs = notificationRepository != null
+        ? NotificationPreferencesCard(
+            notificationRepository: notificationRepository!,
+          )
+        : null;
+
     final securitySection = SecuritySection(
       profile: profile,
       environmentLabel: environmentLabel,
@@ -64,6 +80,7 @@ class AccountWorkspace extends StatelessWidget {
     );
 
     const subscriptionSection = SubscriptionEntrySection();
+    const helpSupportSection = HelpSupportSection();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -73,8 +90,8 @@ class AccountWorkspace extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const AppSectionHeader(
-              title: 'Investor Account & Profile',
-              subtitle: 'Manage your WiseInvestor profile, preferences, security, and optional broker connections',
+              title: 'Account & Settings',
+              subtitle: 'Manage your profile, connected brokers, theme & notification preferences, security, and support',
             ),
             const SizedBox(height: AppSpacing.s16),
             if (isWide)
@@ -87,6 +104,10 @@ class AccountWorkspace extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         profileSection,
+                        if (notificationPrefs != null) ...[
+                          const SizedBox(height: AppSpacing.s24),
+                          notificationPrefs,
+                        ],
                         const SizedBox(height: AppSpacing.s24),
                         subscriptionSection,
                       ],
@@ -101,6 +122,8 @@ class AccountWorkspace extends StatelessWidget {
                         preferencesSection,
                         const SizedBox(height: AppSpacing.s24),
                         securitySection,
+                        const SizedBox(height: AppSpacing.s24),
+                        helpSupportSection,
                       ],
                     ),
                   ),
@@ -110,10 +133,16 @@ class AccountWorkspace extends StatelessWidget {
               profileSection,
               const SizedBox(height: AppSpacing.s24),
               preferencesSection,
+              if (notificationPrefs != null) ...[
+                const SizedBox(height: AppSpacing.s24),
+                notificationPrefs,
+              ],
+              const SizedBox(height: AppSpacing.s24),
+              subscriptionSection,
               const SizedBox(height: AppSpacing.s24),
               securitySection,
               const SizedBox(height: AppSpacing.s24),
-              subscriptionSection,
+              helpSupportSection,
             ],
             const SizedBox(height: AppSpacing.s32),
             const AppDivider(),
@@ -124,7 +153,7 @@ class AccountWorkspace extends StatelessWidget {
                 final usableCount = brokerRepository.usableAccounts.length;
                 final totalCount = brokerRepository.accounts.length;
                 final statusLabel = usableCount > 0
-                    ? '$usableCount Active Broker${usableCount == 1 ? '' : 's'} (Demo)'
+                    ? '$usableCount Active Broker${usableCount == 1 ? '' : 's'}'
                     : (totalCount > 0
                           ? 'Reconnect Required'
                           : 'No Broker Connected (Optional)');
@@ -135,8 +164,8 @@ class AccountWorkspace extends StatelessWidget {
                           : AppStatusVariant.neutral);
 
                 return AppSectionHeader(
-                  title: 'Broker Accounts & Connections',
-                  subtitle: 'Optional simulated broker accounts kept separate from your WiseInvestor credentials',
+                  title: 'Connected Brokers',
+                  subtitle: 'Optional broker accounts kept separate from your WiseInvestor credentials',
                   trailing: AppStatusBadge(
                     label: statusLabel,
                     variant: statusVariant,
@@ -145,7 +174,10 @@ class AccountWorkspace extends StatelessWidget {
               },
             ),
             const SizedBox(height: AppSpacing.s16),
-            BrokerConnectionsSection(brokerRepository: brokerRepository),
+            BrokerConnectionsSection(
+              brokerRepository: brokerRepository,
+              authLauncher: authLauncher,
+            ),
           ],
         );
       },

@@ -6,8 +6,13 @@ import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/dashboard/models/user_dashboard_models.dart';
 import 'package:wise_investor/apps/user/dashboard/utils/inr_formatter.dart';
+import 'package:wise_investor/apps/user/dashboard/widgets/asset_allocation_section.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/dashboard_header.dart';
+import 'package:wise_investor/apps/user/dashboard/widgets/portfolio_performance_section.dart';
+import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
+import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
+import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/shared/components/components.dart';
 import 'package:wise_investor/shared/themes/theme_controller.dart';
@@ -146,6 +151,8 @@ void main() {
           home: UserHomeScreen(
             environmentLabel: 'development',
             authService: auth,
+            repository: const MockUserDashboardRepository(),
+            marketRepository: const MockMarketRepository(),
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
         ),
@@ -159,94 +166,91 @@ void main() {
       expect(find.text('Demo Data'), findsOneWidget);
       expect(find.text('Sign out'), findsOneWidget);
 
-      // B. Portfolio Overview
+      // 1. Portfolio Overview
       expect(find.text('Portfolio Overview'), findsOneWidget);
-      expect(find.text('Total Invested'), findsOneWidget);
-      expect(find.text('₹11,00,000.00'), findsOneWidget);
-      expect(find.text('Current Value'), findsOneWidget);
-      expect(find.text('₹12,65,000.00'), findsWidgets);
-      expect(find.text('Overall Profit / Loss'), findsOneWidget);
+      expect(find.text('Portfolio Value'), findsOneWidget);
+      expect(find.text('₹12,65,000.00'), findsOneWidget);
+      expect(find.text('Available Funds'), findsOneWidget);
+      expect(find.text('₹2,45,000.00'), findsOneWidget);
+      expect(find.text('Daily P&L'), findsOneWidget);
+      expect(find.text('+₹8,450.00'), findsOneWidget);
+      expect(find.text('Overall P&L'), findsOneWidget);
       expect(find.text('+₹1,65,000.00'), findsOneWidget);
-      expect(find.text('Overall Return'), findsOneWidget);
-      expect(find.text('+15.00%'), findsOneWidget);
 
-      // C. Portfolio Performance
-      expect(find.text('Portfolio Performance'), findsOneWidget);
-      for (final tf in PerformanceTimeframe.values) {
-        expect(find.text(tf.label), findsOneWidget);
-      }
+      // 2. Latest Suggestions
+      expect(find.text('Latest Suggestions'), findsOneWidget);
 
-      // D. Asset Allocation
-      expect(find.text('Asset Allocation'), findsOneWidget);
-      expect(find.text('Domestic Equities'), findsOneWidget);
-      expect(find.text('44.0%'), findsOneWidget);
-      expect(find.text('100.0%'), findsWidgets);
+      // 3. Active Executions
+      expect(find.text('Active Executions'), findsOneWidget);
 
-      // E. Market Snapshot & Watchlist Preview
+      // 4. My Positions
+      expect(find.text('My Positions'), findsOneWidget);
+      expect(find.text('RELIANCE'), findsWidgets);
+
+      // 5. Market Overview
       expect(find.text('Market Snapshot & Watchlist'), findsOneWidget);
       expect(find.text('Demo Quotes'), findsOneWidget);
       expect(find.text('NIFTY 50'), findsOneWidget);
       expect(find.text('Reliance Industries Ltd.'), findsOneWidget);
 
-      // F. Recent Activity
+      // 6. Recent Activity
       expect(find.text('Recent Activity'), findsOneWidget);
       expect(find.text('Nippon India ETF Nifty 50 BeES'), findsOneWidget);
     });
 
     testWidgets(
-      'selecting chart periods updates performance summary and labels',
+      'Holdings & Funds screen shows chart periods and asset allocation donut interactions',
       (WidgetTester tester) async {
         await tester.pumpWidget(
           MaterialApp(
             theme: UserTheme.light,
             home: UserHomeScreen(
               environmentLabel: 'development',
+              repository: const MockUserDashboardRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Default is 1M (+₹46,500.00 (+3.82%))
+        await tester.tap(find.text('Holdings & Funds'));
+        await tester.pumpAndSettle();
+
+        // Portfolio Performance: Default is 1M (+₹46,500.00 (+3.82%))
+        expect(find.text('Portfolio Performance'), findsOneWidget);
         expect(find.text('+₹46,500.00 (+3.82%)'), findsOneWidget);
 
-        // Switch to 1W (+₹16,800.00 (+1.35%))
-        await tester.ensureVisible(find.text('1W'));
-        await tester.tap(find.text('1W'));
+        final perf1w = find.descendant(
+          of: find.byType(PortfolioPerformanceSection),
+          matching: find.text('1W'),
+        );
+        await tester.ensureVisible(perf1w);
+        await tester.tap(perf1w);
         await tester.pumpAndSettle();
         expect(find.text('+₹16,800.00 (+1.35%)'), findsOneWidget);
 
-        // Switch to ALL (+₹1,65,000.00 (+15.00%))
-        await tester.ensureVisible(find.text('ALL'));
-        await tester.tap(find.text('ALL'));
+        final perfAll = find.descendant(
+          of: find.byType(PortfolioPerformanceSection),
+          matching: find.text('ALL'),
+        );
+        await tester.ensureVisible(perfAll);
+        await tester.tap(perfAll);
         await tester.pumpAndSettle();
         expect(find.text('+₹1,65,000.00 (+15.00%)'), findsOneWidget);
+
+        // Asset Allocation: tapping row updates center donut readout
+        expect(find.text('Total Allocated'), findsOneWidget);
+        final fixedIncomeRow = find.descendant(
+          of: find.byType(AssetAllocationSection),
+          matching: find.text('Fixed Income & Bonds'),
+        );
+        await tester.ensureVisible(fixedIncomeRow);
+        await tester.tap(fixedIncomeRow);
+        await tester.pumpAndSettle();
+        expect(find.text('Total Allocated'), findsNothing);
+        expect(find.text('₹2.02L'), findsOneWidget);
       },
     );
-
-    testWidgets('tapping asset allocation row updates center donut readout', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: UserTheme.light,
-          home: UserHomeScreen(
-            environmentLabel: 'development',
-            clock: () => DateTime(2026, 11, 30, 10, 0),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Total Allocated'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Fixed Income & Bonds'));
-      await tester.tap(find.text('Fixed Income & Bonds'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Total Allocated'), findsNothing);
-      expect(find.text('₹2.02L'), findsOneWidget);
-    });
 
     testWidgets(
       'activity filter chips filter rows and show empty state when needed',
@@ -345,6 +349,16 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         tester.view.devicePixelRatio = 1.0;
 
+        final watchlistRepo = LocalWatchlistRepository(
+          initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
+          enablePersistence: false,
+        );
+        final orderRepo = MockOrderRepository(
+          clock: () => DateTime(2026, 11, 30, 10, 0),
+        );
+        addTearDown(watchlistRepo.dispose);
+        addTearDown(orderRepo.dispose);
+
         Widget buildApp() => MaterialApp(
           theme: UserTheme.light,
           home: UserHomeScreen(
@@ -352,6 +366,10 @@ void main() {
             authService: FakeAuthService(
               initialSession: FakeAuthService.authenticatedSession(),
             ),
+            repository: const MockUserDashboardRepository(),
+            marketRepository: const MockMarketRepository(),
+            watchlistRepository: watchlistRepo,
+            orderRepository: orderRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
         );
@@ -383,18 +401,37 @@ void main() {
         expect(find.byType(AppNavigationRailNav), findsNothing);
         expect(tester.takeException(), isNull);
 
-        // Switch tabs in desktop sidebar
-        await tester.tap(find.text('Allocation'));
-        await tester.pumpAndSettle();
-        expect(find.text('Category Summary'), findsOneWidget);
+        // Notification Bell in top-right header
+        expect(find.byTooltip('Notifications'), findsOneWidget);
 
-        await tester.tap(find.text('Watchlist'));
+        // Switch tabs in desktop sidebar
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AppSidebarNav),
+            matching: find.text('Suggestions'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Suggestions (0)'), findsOneWidget);
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AppSidebarNav),
+            matching: find.text('Watchlist'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Infosys Ltd.'), findsOneWidget);
 
-        await tester.tap(find.text('Activity'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AppSidebarNav),
+            matching: find.text('My Trades'),
+          ),
+        );
         await tester.pumpAndSettle();
-        expect(find.text('Parag Parikh Flexi Cap Fund'), findsOneWidget);
+        expect(find.text('Parag Parikh Flexi Cap Fund'), findsNothing);
+        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
       },
     );
 
@@ -461,6 +498,9 @@ void main() {
 
       expect(find.text('No Recent Activity'), findsOneWidget);
 
+      await tester.tap(find.text('Holdings & Funds'));
+      await tester.pumpAndSettle();
+
       // Tap near left side of performance chart to inspect an earlier point
       final chartFinder = find.byWidgetPredicate(
         (w) =>
@@ -486,6 +526,16 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(360, 780);
 
+      final watchlistRepo = LocalWatchlistRepository(
+        initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
+        enablePersistence: false,
+      );
+      final orderRepo = MockOrderRepository(
+        clock: () => DateTime(2026, 11, 30, 10, 0),
+      );
+      addTearDown(watchlistRepo.dispose);
+      addTearDown(orderRepo.dispose);
+
       await tester.pumpWidget(
         MaterialApp(
           theme: UserTheme.light,
@@ -494,6 +544,10 @@ void main() {
             authService: FakeAuthService(
               initialSession: FakeAuthService.authenticatedSession(),
             ),
+            repository: const MockUserDashboardRepository(),
+            marketRepository: const MockMarketRepository(),
+            watchlistRepository: watchlistRepo,
+            orderRepository: orderRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
         ),
@@ -501,33 +555,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('More'));
+      await tester.tap(find.text('Suggestions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Allocation'));
-      await tester.pumpAndSettle();
-      expect(find.text('Category Summary'), findsOneWidget);
+      expect(find.text('Suggestions (0)'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('Markets'));
       await tester.pumpAndSettle();
-      expect(find.text('Market Discovery'), findsOneWidget);
+      expect(find.text('Market Indices & Status'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      await tester.tap(find.text('My Trades'));
+      await tester.pumpAndSettle();
+      expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Watchlist'));
       await tester.pumpAndSettle();
       expect(find.text('Infosys Ltd.'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Trade'));
-      await tester.pumpAndSettle();
-      expect(find.text('Equity Order Ticket'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Activity'));
+      await tester.tap(find.text('Account'));
       await tester.pumpAndSettle();
-      expect(find.text('Parag Parikh Flexi Cap Fund'), findsOneWidget);
+      expect(find.text('Account & Settings'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

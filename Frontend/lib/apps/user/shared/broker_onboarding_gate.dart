@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/authentication/auth_service.dart';
+import '../../../core/network/api_client.dart';
 import '../screens/broker_onboarding_screen.dart';
+import 'broker_boundary.dart';
 
 /// Gating widget that presents the optional [BrokerOnboardingScreen] upon successful
 /// authentication if onboarding has not been completed or skipped.
@@ -11,11 +13,15 @@ class BrokerOnboardingGate extends StatelessWidget {
     required this.authService,
     required this.environmentLabel,
     required this.builder,
+    this.apiClient,
+    this.brokerRepository,
   });
 
   final AuthService authService;
   final String environmentLabel;
   final WidgetBuilder builder;
+  final ApiClient? apiClient;
+  final BrokerConnectionRepository? brokerRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +32,8 @@ class BrokerOnboardingGate extends StatelessWidget {
           return BrokerOnboardingScreen(
             authService: authService,
             environmentLabel: environmentLabel,
+            apiClient: apiClient,
+            brokerRepository: brokerRepository,
             onOnboardingFinished: () => authService.completeOnboarding(),
           );
         }

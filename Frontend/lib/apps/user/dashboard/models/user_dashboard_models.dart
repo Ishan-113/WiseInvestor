@@ -54,6 +54,13 @@ class PortfolioSummary {
     required this.dayChangeAmount,
     required this.dayChangePercent,
     required this.totalHoldingsCount,
+    this.hasData = true,
+    this.hasDayChange = true,
+    this.realizedPnl,
+    this.unrealizedPnl,
+    this.totalPnlOverride,
+    this.availableFunds,
+    this.connectedBrokerCount = 0,
   });
 
   final double totalInvested;
@@ -61,8 +68,15 @@ class PortfolioSummary {
   final double dayChangeAmount;
   final double dayChangePercent;
   final int totalHoldingsCount;
+  final bool hasData;
+  final bool hasDayChange;
+  final double? realizedPnl;
+  final double? unrealizedPnl;
+  final double? totalPnlOverride;
+  final double? availableFunds;
+  final int connectedBrokerCount;
 
-  double get profitLoss => currentValue - totalInvested;
+  double get profitLoss => totalPnlOverride ?? (currentValue - totalInvested);
 
   double get returnPercent =>
       totalInvested == 0 ? 0.0 : (profitLoss / totalInvested) * 100;
@@ -70,6 +84,36 @@ class PortfolioSummary {
   bool get isProfit => profitLoss >= 0;
 
   bool get isDayPositive => dayChangeAmount >= 0;
+}
+
+/// Concise open/recent position item displayed on the Dashboard `My Positions` section.
+@immutable
+class DashboardPositionItem {
+  const DashboardPositionItem({
+    required this.id,
+    required this.tradingSymbol,
+    required this.exchangeCode,
+    required this.productType,
+    required this.netQuantity,
+    required this.averagePrice,
+    required this.lastMarketPrice,
+    required this.realizedPnl,
+    required this.unrealizedPnl,
+    this.brokerCode,
+  });
+
+  final String id;
+  final String tradingSymbol;
+  final String exchangeCode;
+  final String productType;
+  final int netQuantity;
+  final double averagePrice;
+  final double lastMarketPrice;
+  final double realizedPnl;
+  final double unrealizedPnl;
+  final String? brokerCode;
+
+  double get totalPnl => realizedPnl + unrealizedPnl;
 }
 
 /// Asset categories used for allocation breakdown and charting.
@@ -99,7 +143,7 @@ class AssetAllocationItem {
   final int holdingsCount;
 }
 
-/// Compact benchmark index snapshot item (demonstration data).
+/// Compact benchmark index snapshot item.
 @immutable
 class MarketIndexItem {
   const MarketIndexItem({
@@ -119,7 +163,7 @@ class MarketIndexItem {
   bool get isPositive => changeAmount >= 0;
 }
 
-/// Watchlist preview instrument with simulated price and daily movement.
+/// Watchlist preview instrument with genuine price and daily movement.
 @immutable
 class WatchlistItem {
   const WatchlistItem({
@@ -145,6 +189,8 @@ class WatchlistItem {
 
 /// Supported activity transaction categories.
 enum ActivityType {
+  suggestion('Suggestion'),
+  execution('Execution'),
   buy('Buy'),
   sip('SIP'),
   dividend('Dividend'),
@@ -164,9 +210,10 @@ class ActivityTransaction {
     required this.instrumentName,
     required this.instrumentSymbol,
     required this.dateLabel,
-    required this.amount,
+    this.amount,
     required this.quantityLabel,
     required this.statusLabel,
+    this.timestamp,
   });
 
   final String id;
@@ -174,9 +221,10 @@ class ActivityTransaction {
   final String instrumentName;
   final String instrumentSymbol;
   final String dateLabel;
-  final double amount;
+  final double? amount;
   final String quantityLabel;
   final String statusLabel;
+  final DateTime? timestamp;
 }
 
 /// Complete snapshot rendered by the User Dashboard.
@@ -190,6 +238,10 @@ class UserDashboardSnapshot {
     required this.marketIndices,
     required this.watchlist,
     required this.recentActivity,
+    this.positions = const <DashboardPositionItem>[],
+    this.isDemo = false,
+    this.dataSourceLabel,
+    this.errorMessage,
   });
 
   final String dataNotice;
@@ -199,6 +251,10 @@ class UserDashboardSnapshot {
   final List<MarketIndexItem> marketIndices;
   final List<WatchlistItem> watchlist;
   final List<ActivityTransaction> recentActivity;
+  final List<DashboardPositionItem> positions;
+  final bool isDemo;
+  final String? dataSourceLabel;
+  final String? errorMessage;
 
   double get totalAllocationPercent => allocations.fold<double>(
     0.0,
@@ -211,8 +267,15 @@ class UserDashboardSnapshot {
   );
 
   PerformanceSeries seriesFor(PerformanceTimeframe timeframe) {
-    return performanceByTimeframe[timeframe] ??
-        performanceByTimeframe.values.first;
+    final direct = performanceByTimeframe[timeframe];
+    if (direct != null) return direct;
+    if (performanceByTimeframe.isNotEmpty) {
+      return performanceByTimeframe.values.first;
+    }
+    return PerformanceSeries(
+      timeframe: timeframe,
+      points: const <PerformancePoint>[],
+    );
   }
 
   UserDashboardSnapshot copyWith({
@@ -223,6 +286,10 @@ class UserDashboardSnapshot {
     List<MarketIndexItem>? marketIndices,
     List<WatchlistItem>? watchlist,
     List<ActivityTransaction>? recentActivity,
+    List<DashboardPositionItem>? positions,
+    bool? isDemo,
+    String? dataSourceLabel,
+    String? errorMessage,
   }) {
     return UserDashboardSnapshot(
       dataNotice: dataNotice ?? this.dataNotice,
@@ -233,6 +300,10 @@ class UserDashboardSnapshot {
       marketIndices: marketIndices ?? this.marketIndices,
       watchlist: watchlist ?? this.watchlist,
       recentActivity: recentActivity ?? this.recentActivity,
+      positions: positions ?? this.positions,
+      isDemo: isDemo ?? this.isDemo,
+      dataSourceLabel: dataSourceLabel ?? this.dataSourceLabel,
+      errorMessage: errorMessage ?? this.errorMessage,
     );
   }
 }

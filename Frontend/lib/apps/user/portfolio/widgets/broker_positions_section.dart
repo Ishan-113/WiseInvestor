@@ -16,11 +16,13 @@ class BrokerPositionsSection extends StatefulWidget {
     required this.accountLabel,
     required this.positions,
     required this.summary,
+    this.isSimulated = false,
   });
 
   final String accountLabel;
   final List<BrokerPositionItem> positions;
   final PositionsSummary summary;
+  final bool isSimulated;
 
   @override
   State<BrokerPositionsSection> createState() => _BrokerPositionsSectionState();
@@ -69,6 +71,8 @@ class _BrokerPositionsSectionState extends State<BrokerPositionsSection> {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final semantic = theme.extension<AppSemanticColors>();
+    final isSimulated =
+        widget.isSimulated || widget.positions.any((p) => p.isSimulated);
 
     final summary = widget.summary;
     final filtered = _filteredPositions();
@@ -103,9 +107,11 @@ class _BrokerPositionsSectionState extends State<BrokerPositionsSection> {
         title: 'Positions (${widget.positions.length})',
         subtitle:
             '${widget.accountLabel} • Realized vs. unrealized P&L separated',
-        trailing: const AppStatusBadge(
-          label: 'Demo Positions',
-          variant: AppStatusVariant.info,
+        trailing: AppStatusBadge(
+          label: isSimulated ? 'Demo Positions' : 'Broker Positions',
+          variant: isSimulated
+              ? AppStatusVariant.info
+              : AppStatusVariant.success,
         ),
       ),
       child: Column(
@@ -170,9 +176,11 @@ class _BrokerPositionsSectionState extends State<BrokerPositionsSection> {
           ),
           const SizedBox(height: AppSpacing.s16),
           if (widget.positions.isEmpty)
-            const AppEmptyState(
+            AppEmptyState(
               title: 'No Positions Found',
-              description: 'This connected demo broker account has no open or closed positions.',
+              description: isSimulated
+                  ? 'This connected demo broker account has no open or closed positions.'
+                  : 'This connected broker account has no open or closed positions.',
             )
           else if (filtered.isEmpty)
             AppEmptyState(
@@ -535,15 +543,15 @@ class _MobilePositionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.s4),
-          Row(
+          Wrap(
+            spacing: AppSpacing.s16,
+            runSpacing: AppSpacing.s4,
             children: [
-              Expanded(
-                child: Text(
-                  'Avg: ${InrFormatter.format(item.averagePrice)}',
-                  style: AppTypography.withTabularFigures(
-                    theme.textTheme.bodySmall!.copyWith(
-                      color: palette.textSecondary,
-                    ),
+              Text(
+                'Avg: ${InrFormatter.format(item.averagePrice)}',
+                style: AppTypography.withTabularFigures(
+                  theme.textTheme.bodySmall!.copyWith(
+                    color: palette.textSecondary,
                   ),
                 ),
               ),
@@ -558,16 +566,16 @@ class _MobilePositionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.s8),
-          Row(
+          Wrap(
+            spacing: AppSpacing.s16,
+            runSpacing: AppSpacing.s4,
             children: [
-              Expanded(
-                child: Text(
-                  'Realized: ${InrFormatter.format(item.realizedPnl, signed: true)}',
-                  style: AppTypography.financialNumber(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: realizedColor,
-                  ),
+              Text(
+                'Realized: ${InrFormatter.format(item.realizedPnl, signed: true)}',
+                style: AppTypography.financialNumber(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: realizedColor,
                 ),
               ),
               Text(

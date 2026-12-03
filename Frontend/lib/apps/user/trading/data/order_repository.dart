@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../recommendations/data/recommendation_repository.dart';
 import '../models/trading_models.dart';
 import '../utils/charges_calculator.dart';
 
@@ -22,6 +23,20 @@ abstract class OrderRepository extends ChangeNotifier {
 
   List<AccountActivityRecord> get activities;
 
+  bool get isSimulatedMode => false;
+
+  bool get supportsAdHocOrderPlacement => true;
+
+  bool get supportsActivityLedger => true;
+
+  bool get isLoading => false;
+
+  String? get errorMessage => null;
+
+  Future<void> refresh() async {}
+
+  void clearError() {}
+
   SimulatedOrderRecord submitEquityOrder(
     EquityOrderDraft draft, {
     OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
@@ -32,7 +47,32 @@ abstract class OrderRepository extends ChangeNotifier {
     OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
   });
 
+  Future<SimulatedStrategyExecution> executeRecommendation({
+    required int recommendationId,
+    required String executionMode,
+    String? brokerAccountId,
+    String? brokerAccountLabel,
+    String? brokerName,
+    String? recommendationCode,
+    int? recommendationVersion,
+    String? strategyName,
+    String? underlyingSymbol,
+    String? expiryDate,
+    int lots = 1,
+    String? idempotencyKey,
+  }) {
+    throw UnsupportedError(
+      'Backend recommendation execution is not supported by this repository.',
+    );
+  }
+
   bool cancelOrder(String orderId);
+
+  Future<bool> cancelOrderAsync(String orderId) async => cancelOrder(orderId);
+
+  Future<SimulatedStrategyExecution?> reconcileExecution(
+    String executionId,
+  ) async => null;
 }
 
 /// Deterministic in-memory session repository shared across Trade, Order
@@ -42,6 +82,9 @@ class MockOrderRepository extends OrderRepository {
     : _clock = clock ?? DateTime.now {
     _seedInitialData();
   }
+
+  @override
+  bool get isSimulatedMode => true;
 
   final DateTime Function() _clock;
 
@@ -90,6 +133,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-101',
       orderReference: 'DEMO-ORD-2026-101',
       tradingSymbol: 'TCS',
+      isDemo: true,
       instrumentName: 'Tata Consultancy Services Ltd.',
       exchangeCode: 'NSE',
       side: TradeSide.buy,
@@ -120,6 +164,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-102',
       orderReference: 'DEMO-ORD-2026-102',
       tradingSymbol: 'RELIANCE',
+      isDemo: true,
       instrumentName: 'Reliance Industries Ltd.',
       exchangeCode: 'NSE',
       side: TradeSide.buy,
@@ -147,6 +192,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-103',
       orderReference: 'DEMO-ORD-2026-103',
       tradingSymbol: 'INFY',
+      isDemo: true,
       instrumentName: 'Infosys Ltd.',
       exchangeCode: 'NSE',
       side: TradeSide.buy,
@@ -166,6 +212,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-104',
       orderReference: 'DEMO-ORD-2026-104',
       tradingSymbol: 'ICICIBANK',
+      isDemo: true,
       instrumentName: 'ICICI Bank Ltd.',
       exchangeCode: 'NSE',
       side: TradeSide.sell,
@@ -189,6 +236,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-105',
       orderReference: 'DEMO-ORD-2026-105',
       tradingSymbol: 'SBIN',
+      isDemo: true,
       instrumentName: 'State Bank of India',
       exchangeCode: 'NSE',
       side: TradeSide.buy,
@@ -211,6 +259,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-106',
       orderReference: 'DEMO-ORD-2026-106',
       tradingSymbol: 'HDFCBANK',
+      isDemo: true,
       instrumentName: 'HDFC Bank Ltd.',
       exchangeCode: 'BSE',
       side: TradeSide.sell,
@@ -235,6 +284,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-107',
       orderReference: 'DEMO-LEG-101-1',
       tradingSymbol: 'NIFTY26DEC24200CE',
+      isDemo: true,
       instrumentName: 'NIFTY Dec 24200 Call',
       exchangeCode: 'NFO',
       side: TradeSide.buy,
@@ -263,6 +313,7 @@ class MockOrderRepository extends OrderRepository {
       id: 'ORD-DEMO-108',
       orderReference: 'DEMO-LEG-101-2',
       tradingSymbol: 'NIFTY26DEC24500CE',
+      isDemo: true,
       instrumentName: 'NIFTY Dec 24500 Call',
       exchangeCode: 'NFO',
       side: TradeSide.sell,
@@ -288,6 +339,7 @@ class MockOrderRepository extends OrderRepository {
 
     final seededStrategy = SimulatedStrategyExecution(
       id: strategyId,
+      isDemo: true,
       executionCode: 'EXE-DEMO-101',
       strategyName: 'NIFTY Bull Call Spread (Demo)',
       description: 'Buy 24200 CE + Sell 24500 CE (Dec Expiry) — demonstrates partial leg execution.',
@@ -364,6 +416,7 @@ class MockOrderRepository extends OrderRepository {
         orderId: leg1Order.id,
         orderReference: leg1Order.orderReference,
         tradingSymbol: leg1Order.tradingSymbol,
+        isDemo: true,
         instrumentName: leg1Order.instrumentName,
         exchangeCode: leg1Order.exchangeCode,
         side: leg1Order.side,
@@ -379,6 +432,7 @@ class MockOrderRepository extends OrderRepository {
         orderId: partialEquity.id,
         orderReference: partialEquity.orderReference,
         tradingSymbol: partialEquity.tradingSymbol,
+        isDemo: true,
         instrumentName: partialEquity.instrumentName,
         exchangeCode: partialEquity.exchangeCode,
         side: partialEquity.side,
@@ -393,6 +447,7 @@ class MockOrderRepository extends OrderRepository {
         orderId: executedEquity.id,
         orderReference: executedEquity.orderReference,
         tradingSymbol: executedEquity.tradingSymbol,
+        isDemo: true,
         instrumentName: executedEquity.instrumentName,
         exchangeCode: executedEquity.exchangeCode,
         side: executedEquity.side,
@@ -407,6 +462,7 @@ class MockOrderRepository extends OrderRepository {
     _activities.addAll(<AccountActivityRecord>[
       AccountActivityRecord(
         id: 'ACT-DEMO-201',
+        isDemo: true,
         category: AccountActivityCategory.sip,
         title: 'Nippon India ETF Nifty 50 BeES',
         symbol: 'NIFTYBEES',
@@ -419,6 +475,7 @@ class MockOrderRepository extends OrderRepository {
       ),
       AccountActivityRecord(
         id: 'ACT-DEMO-202',
+        isDemo: true,
         category: AccountActivityCategory.trade,
         title: 'BUY 6 TCS @ ₹4,112.00 (Demo Fill)',
         symbol: 'TCS',
@@ -431,6 +488,7 @@ class MockOrderRepository extends OrderRepository {
       ),
       AccountActivityRecord(
         id: 'ACT-DEMO-203',
+        isDemo: true,
         category: AccountActivityCategory.dividend,
         title: 'ITC Ltd.',
         symbol: 'ITC',
@@ -443,6 +501,7 @@ class MockOrderRepository extends OrderRepository {
       ),
       AccountActivityRecord(
         id: 'ACT-DEMO-204',
+        isDemo: true,
         category: AccountActivityCategory.charges,
         title: 'Estimated Statutory & Exchange Charges (Demo Batch)',
         symbol: 'STT / GST / EXCH',
@@ -455,6 +514,7 @@ class MockOrderRepository extends OrderRepository {
       ),
       AccountActivityRecord(
         id: 'ACT-DEMO-205',
+        isDemo: true,
         category: AccountActivityCategory.sip,
         title: 'Parag Parikh Flexi Cap Fund',
         symbol: 'PPFCF',
@@ -509,6 +569,7 @@ class MockOrderRepository extends OrderRepository {
       id: orderId,
       orderReference: orderRef,
       tradingSymbol: draft.instrument.tradingSymbol,
+      isDemo: true,
       instrumentName: draft.instrument.name,
       exchangeCode: draft.exchangeCode,
       side: draft.side,
@@ -626,6 +687,7 @@ class MockOrderRepository extends OrderRepository {
         id: orderId,
         orderReference: orderRef,
         tradingSymbol: leg.tradingSymbol,
+        isDemo: true,
         instrumentName: leg.instrumentName,
         exchangeCode: leg.exchangeCode,
         side: leg.side,
@@ -702,6 +764,7 @@ class MockOrderRepository extends OrderRepository {
       brokerAccountId: draft.brokerAccountId,
       brokerName: draft.brokerName,
       brokerAccountLabel: draft.brokerAccountLabel,
+      isDemo: true,
     );
 
     _strategyExecutions.insert(0, execution);
@@ -754,6 +817,7 @@ class MockOrderRepository extends OrderRepository {
       charges: double.parse(chargesAmount.toStringAsFixed(2)),
       executedAt: timestamp,
       strategyExecutionId: order.strategyExecutionId,
+      isDemo: true,
     );
     _trades.insert(0, trade);
 
@@ -761,6 +825,7 @@ class MockOrderRepository extends OrderRepository {
       0,
       AccountActivityRecord(
         id: _nextId('ACT-DEMO'),
+        isDemo: true,
         category: AccountActivityCategory.trade,
         title:
             '${order.side.code} $filledQuantity ${order.tradingSymbol} @ ₹${fillPrice.toStringAsFixed(2)} (Demo)',
@@ -779,6 +844,7 @@ class MockOrderRepository extends OrderRepository {
         1,
         AccountActivityRecord(
           id: _nextId('ACT-DEMO'),
+          isDemo: true,
           category: AccountActivityCategory.charges,
           title: 'Est. Statutory Charges — ${order.tradingSymbol} (Demo)',
           symbol: order.tradingSymbol,
@@ -846,5 +912,209 @@ class MockOrderRepository extends OrderRepository {
       return StrategyExecutionStatus.submitted;
     }
     return StrategyExecutionStatus.pending;
+  }
+
+  @override
+  Future<SimulatedStrategyExecution> executeRecommendation({
+    required int recommendationId,
+    required String executionMode,
+    String? brokerAccountId,
+    String? brokerAccountLabel,
+    String? brokerName,
+    String? recommendationCode,
+    int? recommendationVersion,
+    String? strategyName,
+    String? underlyingSymbol,
+    String? expiryDate,
+    int lots = 1,
+    String? idempotencyKey,
+  }) async {
+    final rec = const MockRecommendationRepository().getById(recommendationId);
+    final now = _clock();
+
+    if (rec != null && rec.legs.isNotEmpty) {
+      final draftLegs = rec.legs
+          .map((leg) {
+            final side = leg.transactionType.toUpperCase() == 'SELL'
+                ? TradeSide.sell
+                : TradeSide.buy;
+            final product = switch (leg.productType.toUpperCase()) {
+              'MIS' => ProductType.mis,
+              'NRML' => ProductType.nrml,
+              _ => ProductType.cnc,
+            };
+            final isOption = leg.optionType != null;
+            final optionType = switch (leg.optionType?.toUpperCase()) {
+              'CE' => OptionType.ce,
+              'PE' => OptionType.pe,
+              _ => null,
+            };
+            final refPrice =
+                leg.entryPriceMax ??
+                leg.entryPriceMin ??
+                leg.targetPrice ??
+                100.0;
+            return StrategyLegDraft(
+              legNumber: leg.legNumber,
+              underlyingSymbol: rec.underlyingSymbol,
+              tradingSymbol: leg.tradingSymbol,
+              instrumentName: leg.instrumentName,
+              exchangeCode: leg.exchangeCode,
+              side: side,
+              isOption: isOption,
+              optionType: optionType,
+              strikePrice: leg.strikePrice,
+              expiryDate: leg.expiryDate ?? rec.expiryDate,
+              lotSize: leg.lotSize,
+              lots: (leg.recommendedQuantity * lots).clamp(1, 100000),
+              orderType: OrderType.limit,
+              productType: product,
+              simulatedLtp: refPrice,
+              limitPrice: refPrice,
+            );
+          })
+          .toList(growable: false);
+
+      final created = submitStrategyOrder(
+        MultiLegStrategyDraft(
+          strategyName: strategyName ?? rec.title,
+          description: rec.description,
+          underlyingSymbol: underlyingSymbol ?? rec.underlyingSymbol,
+          expiryDate: expiryDate ?? rec.expiryDate ?? '',
+          legs: draftLegs,
+          recommendationId: recommendationId,
+          brokerAccountId: brokerAccountId,
+          brokerName: brokerName,
+          brokerAccountLabel: brokerAccountLabel,
+        ),
+      );
+      final enriched = SimulatedStrategyExecution(
+        id: created.id,
+        executionCode: created.executionCode,
+        strategyName: created.strategyName,
+        description: created.description,
+        underlyingSymbol: created.underlyingSymbol,
+        expiryDate: created.expiryDate,
+        status: created.status,
+        legs: created.legs,
+        netPremiumAmount: created.netPremiumAmount,
+        isNetDebit: created.isNetDebit,
+        estimatedCharges: created.estimatedCharges,
+        initiatedAt: created.initiatedAt,
+        completedAt: created.completedAt,
+        recommendationId: recommendationId,
+        recommendationCode: recommendationCode ?? rec.recommendationCode,
+        recommendationVersion: recommendationVersion ?? rec.version,
+        totalLots: lots,
+        brokerAccountId: brokerAccountId,
+        brokerName: brokerName,
+        brokerAccountLabel: brokerAccountLabel,
+        isDemo: true,
+      );
+      _strategyExecutions[0] = enriched;
+      notifyListeners();
+      return enriched;
+    }
+
+    final stratId = _nextId('STRAT-DEMO');
+    final execCode = 'EXE-DEMO-$_sequence';
+    final execution = SimulatedStrategyExecution(
+      id: stratId,
+      executionCode: execCode,
+      strategyName:
+          strategyName ?? rec?.title ?? 'Suggestion #$recommendationId',
+      description:
+          rec?.description ??
+          'Demo execution for suggestion #$recommendationId.',
+      underlyingSymbol: underlyingSymbol ?? rec?.underlyingSymbol ?? '',
+      expiryDate: expiryDate ?? rec?.expiryDate ?? '',
+      status: StrategyExecutionStatus.completed,
+      legs: const <StrategyOrderLegRecord>[],
+      netPremiumAmount: 0,
+      isNetDebit: true,
+      estimatedCharges: const OrderChargesEstimate(
+        brokerage: 0,
+        exchangeCharges: 0,
+        stt: 0,
+        stampDuty: 0,
+        sebiCharges: 0,
+        gst: 0,
+      ),
+      initiatedAt: now,
+      completedAt: now,
+      recommendationId: recommendationId,
+      recommendationCode: recommendationCode ?? rec?.recommendationCode,
+      recommendationVersion: recommendationVersion ?? rec?.version,
+      totalLots: lots,
+      brokerAccountId: brokerAccountId,
+      brokerName: brokerName,
+      brokerAccountLabel: brokerAccountLabel,
+      isDemo: true,
+    );
+    _strategyExecutions.insert(0, execution);
+    notifyListeners();
+    return execution;
+  }
+}
+
+/// Production-path repository starting with empty order, execution, and activity lists.
+class EmptyOrderRepository extends OrderRepository {
+  EmptyOrderRepository();
+
+  final List<SimulatedOrderRecord> _orders = <SimulatedOrderRecord>[];
+  final List<SimulatedStrategyExecution> _strategyExecutions =
+      <SimulatedStrategyExecution>[];
+  final List<SimulatedTradeRecord> _trades = <SimulatedTradeRecord>[];
+  final List<AccountActivityRecord> _activities = <AccountActivityRecord>[];
+
+  @override
+  bool get supportsAdHocOrderPlacement => false;
+
+  @override
+  bool get supportsActivityLedger => false;
+
+  @override
+  List<SimulatedOrderRecord> get orders =>
+      List<SimulatedOrderRecord>.unmodifiable(_orders);
+
+  @override
+  List<SimulatedStrategyExecution> get strategyExecutions =>
+      List<SimulatedStrategyExecution>.unmodifiable(_strategyExecutions);
+
+  @override
+  List<SimulatedTradeRecord> get trades =>
+      List<SimulatedTradeRecord>.unmodifiable(_trades);
+
+  @override
+  List<AccountActivityRecord> get activities =>
+      List<AccountActivityRecord>.unmodifiable(_activities);
+
+  @override
+  SimulatedOrderRecord submitEquityOrder(
+    EquityOrderDraft draft, {
+    OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
+  }) {
+    throw StateError('Order placement requires a connected broker account.');
+  }
+
+  @override
+  SimulatedStrategyExecution submitStrategyOrder(
+    MultiLegStrategyDraft draft, {
+    OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
+  }) {
+    throw StateError(
+      'Strategy order placement requires a connected broker account.',
+    );
+  }
+
+  @override
+  bool cancelOrder(String orderId) {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx >= 0) {
+      _orders[idx] = _orders[idx].copyWith(status: OrderStatus.cancelled);
+      notifyListeners();
+      return true;
+    }
+    return false;
   }
 }

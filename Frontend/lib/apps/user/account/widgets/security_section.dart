@@ -106,10 +106,10 @@ class SecuritySection extends StatelessWidget {
         title: 'Security & Session',
         subtitle: 'Authentication status, password, and session sign-out',
         trailing: AppStatusBadge(
-          label: isAuthenticated ? 'Authenticated' : 'Demo Preview',
+          label: isAuthenticated ? 'Authenticated' : 'Unauthenticated',
           variant: isAuthenticated
               ? AppStatusVariant.success
-              : AppStatusVariant.warning,
+              : AppStatusVariant.neutral,
         ),
       ),
       child: Column(
@@ -117,9 +117,7 @@ class SecuritySection extends StatelessWidget {
         children: [
           AppInfoRow(
             label: 'Session Status',
-            value: isAuthenticated
-                ? 'Authenticated'
-                : 'Not signed in (Preview mode)',
+            value: isAuthenticated ? 'Authenticated' : 'Not signed in',
           ),
           if (isAuthenticated && signedInEmail != null) ...[
             const AppDivider(),
@@ -148,7 +146,7 @@ class SecuritySection extends StatelessWidget {
           _ActionRow(
             title: 'Password',
             subtitle: !isAuthenticated
-                ? 'Unavailable in demo preview. Sign in with a backend account to change your password.'
+                ? 'Sign in to change your password.'
                 : (auth.hasAuthApi
                       ? 'Update your WiseInvestor account password.'
                       : 'Backend auth client is not connected in this session; opening shows deferred status.'),

@@ -6,8 +6,9 @@ import '../../../../shared/themes/app_spacing.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../models/broker_portfolio_models.dart';
 
-/// Displays simulated funds and margin balances scoped to a single
-/// connected broker account.
+/// Displays funds and margin balances scoped to a single connected broker
+/// account. Renders `—` when [BrokerFundsSummary.hasData] is false rather than
+/// fabricating zero values.
 class BrokerFundsSummaryCard extends StatelessWidget {
   const BrokerFundsSummaryCard({super.key, required this.funds});
 
@@ -24,52 +25,85 @@ class BrokerFundsSummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
+    final isSimulated = funds.isSimulated;
+    final hasData = funds.hasData;
+
+    final balanceDisplay = InrFormatter.formatOrUnavailable(
+      hasData ? funds.availableBalance : null,
+    );
+    final usedMarginDisplay = InrFormatter.formatOrUnavailable(
+      hasData ? funds.usedMargin : null,
+    );
+    final availableMarginDisplay = InrFormatter.formatOrUnavailable(
+      hasData ? funds.availableMargin : null,
+    );
+    final collateralDisplay = InrFormatter.formatOrUnavailable(
+      hasData ? funds.collateral : null,
+    );
 
     final metrics = <Widget>[
       _FundsMetricTile(
         palette: palette,
         label: 'Available Balance',
-        value: InrFormatter.format(funds.availableBalance),
-        supportingText: 'Demo ledger balance',
-        semanticsLabel:
-            'Available Balance (Demo): ${InrFormatter.format(funds.availableBalance)}',
+        value: balanceDisplay,
+        supportingText: hasData
+            ? (isSimulated ? 'Demo ledger balance' : 'Ledger balance')
+            : 'Not available',
+        semanticsLabel: isSimulated
+            ? 'Available Balance (Demo): $balanceDisplay'
+            : 'Available Balance: $balanceDisplay',
       ),
       _FundsMetricTile(
         palette: palette,
         label: 'Used Margin',
-        value: InrFormatter.format(funds.usedMargin),
-        supportingText:
-            '${(funds.utilizationRatio * 100).toStringAsFixed(1)}% utilized',
-        semanticsLabel:
-            'Used Margin (Demo): ${InrFormatter.format(funds.usedMargin)}',
+        value: usedMarginDisplay,
+        supportingText: hasData
+            ? '${(funds.utilizationRatio * 100).toStringAsFixed(1)}% utilized'
+            : 'Not available',
+        semanticsLabel: isSimulated
+            ? 'Used Margin (Demo): $usedMarginDisplay'
+            : 'Used Margin: $usedMarginDisplay',
       ),
       _FundsMetricTile(
         palette: palette,
         label: 'Available Margin',
-        value: InrFormatter.format(funds.availableMargin),
-        supportingText: 'Demo trading power',
-        state: AppFinancialValueState.positive,
-        semanticsLabel:
-            'Available Margin (Demo): ${InrFormatter.format(funds.availableMargin)}',
+        value: availableMarginDisplay,
+        supportingText: hasData
+            ? (isSimulated ? 'Demo trading power' : 'Available trading power')
+            : 'Not available',
+        state: hasData && funds.availableMargin > 0
+            ? AppFinancialValueState.positive
+            : AppFinancialValueState.normal,
+        semanticsLabel: isSimulated
+            ? 'Available Margin (Demo): $availableMarginDisplay'
+            : 'Available Margin: $availableMarginDisplay',
       ),
       _FundsMetricTile(
         palette: palette,
         label: 'Collateral',
-        value: InrFormatter.format(funds.collateral),
-        supportingText: 'Simulated pledged margin',
-        semanticsLabel:
-            'Collateral (Demo): ${InrFormatter.format(funds.collateral)}',
+        value: collateralDisplay,
+        supportingText: hasData
+            ? (isSimulated ? 'Simulated pledged margin' : 'Pledged collateral')
+            : 'Not available',
+        semanticsLabel: isSimulated
+            ? 'Collateral (Demo): $collateralDisplay'
+            : 'Collateral: $collateralDisplay',
       ),
     ];
 
     return AppCard(
       header: AppSectionHeader(
-        title: 'Funds & Margin (Demo)',
-        subtitle:
-            '${funds.accountLabel} • Synced ${_formatSyncTime(funds.lastSyncedAt)}',
-        trailing: const AppStatusBadge(
-          label: 'Simulated Funds',
-          variant: AppStatusVariant.info,
+        title: isSimulated ? 'Funds & Margin (Demo)' : 'Funds & Margin',
+        subtitle: hasData
+            ? '${funds.accountLabel} • Synced ${_formatSyncTime(funds.lastSyncedAt)}'
+            : '${funds.accountLabel} • Funds unavailable',
+        trailing: AppStatusBadge(
+          label: isSimulated
+              ? 'Simulated Funds'
+              : (hasData ? 'Broker Funds' : 'Unavailable'),
+          variant: isSimulated
+              ? AppStatusVariant.info
+              : (hasData ? AppStatusVariant.success : AppStatusVariant.neutral),
         ),
       ),
       child: Column(
@@ -104,7 +138,9 @@ class BrokerFundsSummaryCard extends StatelessWidget {
                 ),
               ),
               Text(
-                '${(funds.utilizationRatio * 100).toStringAsFixed(1)}%',
+                hasData
+                    ? '${(funds.utilizationRatio * 100).toStringAsFixed(1)}%'
+                    : '—',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: palette.textPrimary,
                   fontWeight: FontWeight.w600,
@@ -116,7 +152,7 @@ class BrokerFundsSummaryCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
-              value: funds.utilizationRatio,
+              value: hasData ? funds.utilizationRatio : 0.0,
               minHeight: 6,
               backgroundColor: palette.surfaceMuted,
               valueColor: AlwaysStoppedAnimation<Color>(
@@ -133,9 +169,15 @@ class BrokerFundsSummaryCard extends StatelessWidget {
               border: Border.all(color: palette.border),
             ),
             child: Text(
-              funds.supportsWithdrawableCashDistinction
-                  ? 'DEMO DATA — Simulated broker funds snapshot.'
-                  : 'DEMO DATA — NOT LIVE BROKER INFORMATION. Simulated ledger & margin snapshot only; balances shown do not imply withdrawable cash.',
+              isSimulated
+                  ? (funds.supportsWithdrawableCashDistinction
+                        ? 'DEMO DATA — Simulated broker funds snapshot.'
+                        : 'DEMO DATA — NOT LIVE BROKER INFORMATION. Simulated ledger & margin snapshot only; balances shown do not imply withdrawable cash.')
+                  : (!hasData
+                        ? 'Funds and margin figures are currently unavailable from this broker account.'
+                        : (funds.supportsWithdrawableCashDistinction
+                              ? 'Ledger and withdrawable cash snapshot returned by the broker.'
+                              : 'Broker ledger & margin snapshot; withdrawable cash split is not separately exposed by the backend.')),
               style: theme.textTheme.labelSmall?.copyWith(
                 color: palette.textSecondary,
               ),

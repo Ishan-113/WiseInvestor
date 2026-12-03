@@ -39,6 +39,8 @@ class MockUserDashboardRepository implements UserDashboardRepository {
       dayChangeAmount: 8450.00,
       dayChangePercent: 0.67,
       totalHoldingsCount: 16,
+      availableFunds: 245000.00,
+      connectedBrokerCount: 1,
     );
 
     const allocations = <AssetAllocationItem>[
@@ -278,6 +280,33 @@ class MockUserDashboardRepository implements UserDashboardRepository {
       ),
     ];
 
+    const positions = <DashboardPositionItem>[
+      DashboardPositionItem(
+        id: 'POS-DEMO-1',
+        tradingSymbol: 'RELIANCE',
+        exchangeCode: 'NSE',
+        productType: 'CNC',
+        netQuantity: 25,
+        averagePrice: 2880.00,
+        lastMarketPrice: 2948.50,
+        realizedPnl: 0.0,
+        unrealizedPnl: 1712.50,
+        brokerCode: 'ZERODHA',
+      ),
+      DashboardPositionItem(
+        id: 'POS-DEMO-2',
+        tradingSymbol: 'NIFTY26DEC24500CE',
+        exchangeCode: 'NFO',
+        productType: 'NRML',
+        netQuantity: 75,
+        averagePrice: 182.00,
+        lastMarketPrice: 204.50,
+        realizedPnl: 450.0,
+        unrealizedPnl: 1687.50,
+        brokerCode: 'ZERODHA',
+      ),
+    ];
+
     return const UserDashboardSnapshot(
       dataNotice: 'Demonstration portfolio & simulated market figures are shown for preview. Values are not live market data.',
       summary: summary,
@@ -286,6 +315,44 @@ class MockUserDashboardRepository implements UserDashboardRepository {
       marketIndices: marketIndices,
       watchlist: watchlist,
       recentActivity: recentActivity,
+      positions: positions,
+      isDemo: true,
+      dataSourceLabel: 'Demo Data',
+    );
+  }
+}
+
+/// Production-path repository supplying an honest, zero-data snapshot when no
+/// backend/broker data is available.
+class EmptyUserDashboardRepository implements UserDashboardRepository {
+  const EmptyUserDashboardRepository();
+
+  @override
+  UserDashboardSnapshot? getInitialSnapshot() => buildEmptySnapshot();
+
+  @override
+  Future<UserDashboardSnapshot> fetchDashboard() async => buildEmptySnapshot();
+
+  static UserDashboardSnapshot buildEmptySnapshot() {
+    const summary = PortfolioSummary(
+      totalInvested: 0.0,
+      currentValue: 0.0,
+      dayChangeAmount: 0.0,
+      dayChangePercent: 0.0,
+      totalHoldingsCount: 0,
+      hasData: false,
+      hasDayChange: false,
+    );
+
+    return const UserDashboardSnapshot(
+      dataNotice: '',
+      summary: summary,
+      performanceByTimeframe: <PerformanceTimeframe, PerformanceSeries>{},
+      allocations: <AssetAllocationItem>[],
+      marketIndices: <MarketIndexItem>[],
+      watchlist: <WatchlistItem>[],
+      recentActivity: <ActivityTransaction>[],
+      isDemo: false,
     );
   }
 }

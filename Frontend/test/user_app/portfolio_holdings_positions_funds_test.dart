@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
+import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/dashboard/utils/inr_formatter.dart';
 import 'package:wise_investor/apps/user/portfolio/data/broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/models/broker_portfolio_models.dart';
@@ -384,7 +385,7 @@ void main() {
 
   group('Responsive Layout & Light/Dark Themes in UserHomeScreen', () {
     testWidgets(
-      'renders Holdings, Positions & Funds inside Allocation across Mobile, Tablet, and Desktop in Light and Dark themes without overflow',
+      'renders Holdings, Positions & Funds from Dashboard Holdings & Funds across Mobile, Tablet, and Desktop in Light and Dark themes without overflow',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -406,6 +407,7 @@ void main() {
             authService: FakeAuthService(
               initialSession: FakeAuthService.authenticatedSession(),
             ),
+            repository: const MockUserDashboardRepository(),
             brokerRepository: brokerRepo,
             portfolioRepository: portfolioRepo,
             clock: () => now,
@@ -416,9 +418,7 @@ void main() {
         tester.view.physicalSize = const Size(360, 780);
         await tester.pumpWidget(buildApp(UserTheme.light));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('More'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Allocation'));
+        await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
         expect(find.text('Broker Holdings, Positions & Funds'), findsOneWidget);
@@ -429,33 +429,27 @@ void main() {
         expect(find.byType(AppDataTable<BrokerHoldingItem>), findsNothing);
         expect(find.byType(AppDataTable<BrokerPositionItem>), findsNothing);
         expect(tester.takeException(), isNull);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
         // Tablet (800x600) Dark Theme -> uses structured AppDataTable
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildApp(UserTheme.dark));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppNavigationRailNav),
-            matching: find.text('Allocation'),
-          ),
-        );
+        await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
         expect(find.byType(AppDataTable<BrokerHoldingItem>), findsOneWidget);
         expect(find.byType(AppDataTable<BrokerPositionItem>), findsOneWidget);
         expect(tester.takeException(), isNull);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
         // Desktop (1280x900) Dark Theme -> structured AppDataTable & Funds tab switching
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(buildApp(UserTheme.dark));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppSidebarNav),
-            matching: find.text('Allocation'),
-          ),
-        );
+        await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
         expect(find.byType(AppDataTable<BrokerHoldingItem>), findsOneWidget);

@@ -76,7 +76,7 @@ class _AssetAllocationSectionState extends State<AssetAllocationSection> {
     return AppCard(
       header: AppSectionHeader(
         title: 'Asset Allocation',
-        subtitle: 'Portfolio distribution by asset class (Demo Data)',
+        subtitle: 'Portfolio distribution by asset class',
         trailing: widget.onViewDetails == null
             ? null
             : AppButton(
@@ -88,8 +88,9 @@ class _AssetAllocationSectionState extends State<AssetAllocationSection> {
       ),
       child: widget.allocations.isEmpty
           ? const AppEmptyState(
-              title: 'No Allocation Data',
-              description: 'Holdings allocation is not available.',
+              icon: Icon(Icons.pie_chart_outline_rounded),
+              title: 'No Asset Allocation Data',
+              description: 'No active holdings found. Connect a broker account to view your portfolio breakdown.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
             )
           : LayoutBuilder(

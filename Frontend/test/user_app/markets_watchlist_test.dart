@@ -8,7 +8,6 @@ import 'package:wise_investor/apps/user/markets/models/market_models.dart';
 import 'package:wise_investor/apps/user/markets/screens/instrument_detail_screen.dart';
 import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
-import 'package:wise_investor/apps/user/trading/models/trading_models.dart';
 import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/apps/user/watchlist/screens/watchlist_workspace.dart';
 
@@ -114,9 +113,6 @@ void main() {
         const recRepo = MockRecommendationRepository();
         addTearDown(watchlistRepo.dispose);
 
-        MarketInstrument? tradedInstrument;
-        TradeSide? tradedSide;
-
         await tester.pumpWidget(
           MaterialApp(
             theme: UserTheme.light,
@@ -127,10 +123,6 @@ void main() {
                   builder: (context) => MarketsWorkspace(
                     marketRepository: marketRepo,
                     watchlistRepository: watchlistRepo,
-                    onStartTrade: (inst, side) {
-                      tradedInstrument = inst;
-                      tradedSide = side;
-                    },
                     onOpenInstrument: (inst) {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -140,10 +132,6 @@ void main() {
                             watchlistRepository: watchlistRepo,
                             recommendationRepository: recRepo,
                             onSelectRecommendation: (_) {},
-                            onStartTrade: (i, s) {
-                              tradedInstrument = i;
-                              tradedSide = s;
-                            },
                           ),
                         ),
                       );
@@ -156,11 +144,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Market Overview'), findsOneWidget);
+        expect(find.text('Market Indices & Status'), findsOneWidget);
         expect(find.text('NIFTY 50'), findsWidgets);
         expect(find.text('SENSEX'), findsWidgets);
         expect(find.text('NIFTY BANK'), findsWidgets);
         expect(find.text('Simulated Quotes'), findsOneWidget);
+
+        // No manual trade entry buttons on Markets
+        expect(find.text('Trade'), findsNothing);
 
         // Filter by Derivatives
         await tester.ensureVisible(find.text('Derivatives'));
@@ -202,10 +193,11 @@ void main() {
         expect(find.text('SMA (14)'), findsOneWidget);
         expect(find.text('EMA (14)'), findsOneWidget);
         expect(find.text('RSI (14)'), findsOneWidget);
-        expect(
-          find.text('Related WiseInvestor Recommendations'),
-          findsOneWidget,
-        );
+        expect(find.text('Related Researcher Suggestions'), findsOneWidget);
+
+        // Read-only Market Details: no manual Buy/Sell buttons
+        expect(find.text('Buy (Demo)'), findsNothing);
+        expect(find.text('Sell (Demo)'), findsNothing);
 
         // Switch timeframe to 1Y and toggle Line chart
         await tester.ensureVisible(find.text('1Y'));
@@ -222,30 +214,23 @@ void main() {
         await tester.ensureVisible(find.text('Candles'));
         await tester.tap(find.text('Candles'));
         await tester.pumpAndSettle();
-
-        // Tap Buy (Demo) to trigger navigation callback
-        await tester.ensureVisible(find.text('Buy (Demo)'));
-        await tester.tap(find.text('Buy (Demo)'));
-        await tester.pumpAndSettle();
-        expect(tradedInstrument?.tradingSymbol, 'RELIANCE');
-        expect(tradedSide, TradeSide.buy);
       },
     );
   });
 
   group('WatchlistWorkspace', () {
     testWidgets(
-      'supports search, sorting, quick-add, removal, and Buy/Sell triggers',
+      'supports search, sorting, quick-add, removal, and displays related researcher suggestions without Buy/Sell buttons',
       (WidgetTester tester) async {
         const marketRepo = MockMarketRepository();
+        const recRepo = MockRecommendationRepository();
         final watchlistRepo = LocalWatchlistRepository(
           enablePersistence: false,
         );
         addTearDown(watchlistRepo.dispose);
 
-        MarketInstrument? tradedInst;
-        TradeSide? tradedSide;
         var openedMarkets = false;
+        int? openedSuggestionId;
 
         await tester.pumpWidget(
           MaterialApp(
@@ -256,12 +241,11 @@ void main() {
                 child: WatchlistWorkspace(
                   watchlistRepository: watchlistRepo,
                   marketRepository: marketRepo,
+                  recommendationRepository: recRepo,
                   onOpenInstrument: (_) {},
                   onOpenMarkets: () => openedMarkets = true,
-                  onStartTrade: (inst, side) {
-                    tradedInst = inst;
-                    tradedSide = side;
-                  },
+                  onSelectRecommendation: (rec) => openedSuggestionId = rec.id,
+                  clock: () => DateTime(2026, 11, 30, 10, 0),
                 ),
               ),
             ),
@@ -271,6 +255,11 @@ void main() {
 
         expect(find.text('My Watchlist (5)'), findsOneWidget);
         expect(find.text('Infosys Ltd.'), findsOneWidget);
+        expect(find.text('Buy'), findsNothing);
+        expect(find.text('Sell'), findsNothing);
+
+        // Related researcher suggestion shown on RELIANCE row
+        expect(find.textContaining('REC-DEMO-101'), findsOneWidget);
 
         // Remove INFY
         final removeInfy = find.byTooltip('Remove INFY from watchlist');
@@ -293,18 +282,16 @@ void main() {
         expect(find.text('My Watchlist (5)'), findsOneWidget);
         expect(find.text('State Bank of India'), findsOneWidget);
 
-        // Filter watchlist search
-        await tester.enterText(find.byType(TextField).first, 'TCS');
+        // Filter watchlist search to RELIANCE and tap linked suggestion pill
+        await tester.enterText(find.byType(TextField).first, 'RELIANCE');
         await tester.pumpAndSettle();
-        expect(find.text('Tata Consultancy Services Ltd.'), findsOneWidget);
+        expect(find.text('Reliance Industries Ltd.'), findsOneWidget);
         expect(find.text('State Bank of India'), findsNothing);
 
-        // Trigger Buy from watchlist row
-        await tester.ensureVisible(find.text('Buy'));
-        await tester.tap(find.text('Buy'));
+        await tester.ensureVisible(find.textContaining('REC-DEMO-101'));
+        await tester.tap(find.textContaining('REC-DEMO-101'));
         await tester.pumpAndSettle();
-        expect(tradedInst?.tradingSymbol, 'TCS');
-        expect(tradedSide, TradeSide.buy);
+        expect(openedSuggestionId, 101);
 
         // Browse Markets CTA
         await tester.ensureVisible(find.text('Browse Markets'));

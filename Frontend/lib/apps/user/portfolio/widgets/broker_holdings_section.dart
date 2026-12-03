@@ -16,11 +16,13 @@ class BrokerHoldingsSection extends StatefulWidget {
     required this.accountLabel,
     required this.holdings,
     required this.summary,
+    this.isSimulated = false,
   });
 
   final String accountLabel;
   final List<BrokerHoldingItem> holdings;
   final HoldingsSummary summary;
+  final bool isSimulated;
 
   @override
   State<BrokerHoldingsSection> createState() => _BrokerHoldingsSectionState();
@@ -76,6 +78,8 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final semantic = theme.extension<AppSemanticColors>();
+    final isSimulated =
+        widget.isSimulated || widget.holdings.any((h) => h.isSimulated);
 
     final exchanges = widget.holdings
         .map((h) => h.exchangeCode)
@@ -89,13 +93,17 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
         palette: palette,
         label: 'Total Invested',
         value: InrFormatter.format(summary.totalInvestedValue),
-        supportingText: '${summary.holdingsCount} holdings (Demo)',
+        supportingText: isSimulated
+            ? '${summary.holdingsCount} holdings (Demo)'
+            : '${summary.holdingsCount} holdings',
       ),
       _HoldingSummaryMetric(
         palette: palette,
         label: 'Current Value',
         value: InrFormatter.format(summary.totalCurrentValue),
-        supportingText: 'Simulated market valuation',
+        supportingText: isSimulated
+            ? 'Simulated market valuation'
+            : 'Current market valuation',
       ),
       _HoldingSummaryMetric(
         palette: palette,
@@ -117,10 +125,14 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
     return AppCard(
       header: AppSectionHeader(
         title: 'Holdings (${widget.holdings.length})',
-        subtitle: '${widget.accountLabel} • Simulated demat holdings snapshot',
-        trailing: const AppStatusBadge(
-          label: 'Demo Holdings',
-          variant: AppStatusVariant.info,
+        subtitle: isSimulated
+            ? '${widget.accountLabel} • Simulated demat holdings snapshot'
+            : '${widget.accountLabel} • Demat holdings',
+        trailing: AppStatusBadge(
+          label: isSimulated ? 'Demo Holdings' : 'Broker Holdings',
+          variant: isSimulated
+              ? AppStatusVariant.info
+              : AppStatusVariant.success,
         ),
       ),
       child: Column(
@@ -212,9 +224,11 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
           ],
           const SizedBox(height: AppSpacing.s16),
           if (widget.holdings.isEmpty)
-            const AppEmptyState(
+            AppEmptyState(
               title: 'No Holdings Found',
-              description: 'This connected demo broker account has no equity or ETF holdings.',
+              description: isSimulated
+                  ? 'This connected demo broker account has no equity or ETF holdings.'
+                  : 'This connected broker account has no equity or ETF holdings.',
             )
           else if (rows.isEmpty)
             AppEmptyState(

@@ -41,6 +41,8 @@ class FakeAuthService extends AuthService {
 
   static AuthSession authenticatedSession({
     List<String> roles = const <String>['USER'],
+    String email = 'test@example.com',
+    bool needsOnboarding = false,
   }) {
     return AuthSession(
       status: AuthStatus.authenticated,
@@ -52,16 +54,32 @@ class FakeAuthService extends AuthService {
         'id': 7,
         'first_name': 'Test',
         'last_name': 'User',
-        'email': 'test@example.com',
+        'email': email,
         'is_verified': true,
         'is_active': true,
         'roles': roles,
       },
+      needsOnboarding: needsOnboarding,
     );
   }
 
   AuthSession get _sessionAfterAuth =>
       authenticatedSession(roles: authenticatedRoles);
+
+  Future<AuthSession> _sessionForEmail(String email) async {
+    final session = authenticatedSession(
+      roles: authenticatedRoles,
+      email: email.isEmpty ? 'test@example.com' : email,
+    );
+    if (authenticatedRoles.contains('ADMIN') &&
+        !authenticatedRoles.contains('USER')) {
+      return session.copyWith(needsOnboarding: false);
+    }
+    final needsOnboarding = await AuthService.shouldShowBrokerOnboarding(
+      session.user,
+    );
+    return session.copyWith(needsOnboarding: needsOnboarding);
+  }
 
   bool didCall(String name) => calls.any((call) => call.name == name);
 
@@ -108,7 +126,7 @@ class FakeAuthService extends AuthService {
   Future<void> login({required String email, required String password}) async {
     _record('login', <String, Object?>{'email': email, 'password': password});
     await _maybeFail('login');
-    updateSession(_sessionAfterAuth);
+    updateSession(await _sessionForEmail(email));
   }
 
   @override
@@ -145,7 +163,7 @@ class FakeAuthService extends AuthService {
       'purpose': purpose,
     });
     await _maybeFail('verifyOtp');
-    updateSession(_sessionAfterAuth);
+    updateSession(await _sessionForEmail(email));
   }
 
   @override
@@ -161,7 +179,7 @@ class FakeAuthService extends AuthService {
   }) async {
     _record('verifyLoginOtp', <String, Object?>{'email': email, 'otp': otp});
     await _maybeFail('verifyLoginOtp');
-    updateSession(_sessionAfterAuth);
+    updateSession(await _sessionForEmail(email));
   }
 
   @override

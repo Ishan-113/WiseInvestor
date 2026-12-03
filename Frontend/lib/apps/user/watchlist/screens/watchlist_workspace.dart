@@ -5,9 +5,12 @@ import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
 import '../../dashboard/utils/inr_formatter.dart';
+import '../../markets/data/api_market_repository.dart';
 import '../../markets/data/market_repository.dart';
 import '../../markets/models/market_models.dart';
-import '../../trading/models/trading_models.dart';
+import '../../recommendations/data/recommendation_repository.dart';
+import '../../recommendations/data/suggestion_decision_repository.dart';
+import '../../recommendations/models/recommendation_models.dart';
 import '../data/watchlist_repository.dart';
 
 enum _WatchlistSort {
@@ -21,7 +24,11 @@ enum _WatchlistSort {
   final String label;
 }
 
-/// Personal Watchlist workspace (strictly independent of broker holdings).
+/// Personal Watchlist workspace displaying tracked symbols, genuine market
+/// quotes when available, and related researcher suggestions + statuses.
+///
+/// Manual Buy/Sell actions are excluded because WiseInvestor only executes
+/// researcher-published suggestions after detail review and confirmation.
 class WatchlistWorkspace extends StatefulWidget {
   const WatchlistWorkspace({
     super.key,
@@ -29,15 +36,20 @@ class WatchlistWorkspace extends StatefulWidget {
     required this.marketRepository,
     required this.onOpenInstrument,
     required this.onOpenMarkets,
-    this.onStartTrade,
+    this.recommendationRepository,
+    this.decisionRepository,
+    this.onSelectRecommendation,
+    this.clock,
   });
 
   final WatchlistRepository watchlistRepository;
   final MarketRepository marketRepository;
   final ValueChanged<MarketInstrument> onOpenInstrument;
   final VoidCallback onOpenMarkets;
-  final void Function(MarketInstrument instrument, TradeSide side)?
-  onStartTrade;
+  final RecommendationRepository? recommendationRepository;
+  final SuggestionDecisionRepository? decisionRepository;
+  final ValueChanged<WiseRecommendation>? onSelectRecommendation;
+  final DateTime Function()? clock;
 
   @override
   State<WatchlistWorkspace> createState() => _WatchlistWorkspaceState();
@@ -54,8 +66,23 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
     super.dispose();
   }
 
+  Future<void> _toggleWatchlistSafe(String symbol) async {
+    try {
+      await widget.watchlistRepository.toggleInstrument(symbol);
+    } catch (_) {
+      // Errors are surfaced via watchlistRepository.errorMessage.
+    }
+  }
+
+  Future<void> _removeWatchlistSafe(String symbol) async {
+    try {
+      await widget.watchlistRepository.removeInstrument(symbol);
+    } catch (_) {
+      // Errors are surfaced via watchlistRepository.errorMessage.
+    }
+  }
+
   Future<void> _showQuickAddDialog(BuildContext context) async {
-    final allInstruments = widget.marketRepository.getAllInstruments();
     var dialogQuery = '';
 
     await showDialog<void>(
@@ -63,6 +90,7 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final allInstruments = widget.marketRepository.getAllInstruments();
             final matches = allInstruments
                 .where((inst) {
                   if (dialogQuery.trim().isEmpty) return true;
@@ -85,7 +113,19 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                   children: [
                     AppSearchTextField(
                       hintText: 'Filter instruments...',
-                      onChanged: (v) => setDialogState(() => dialogQuery = v),
+                      onChanged: (v) async {
+                        setDialogState(() => dialogQuery = v);
+                        final repo = widget.marketRepository;
+                        if (repo is ApiMarketRepository &&
+                            v.trim().length >= 2) {
+                          try {
+                            await repo.searchRemote(query: v.trim());
+                            if (dialogContext.mounted) {
+                              setDialogState(() {});
+                            }
+                          } catch (_) {}
+                        }
+                      },
                       onCleared: () => setDialogState(() => dialogQuery = ''),
                     ),
                     const SizedBox(height: AppSpacing.s12),
@@ -162,12 +202,15 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                                                 ? AppButtonVariant.outlined
                                                 : AppButtonVariant.primary,
                                             size: AppButtonSize.small,
-                                            onPressed: () {
-                                              widget.watchlistRepository
-                                                  .toggleInstrument(
-                                                    inst.tradingSymbol,
-                                                  );
-                                            },
+                                            enabled:
+                                                !watched ||
+                                                widget
+                                                    .watchlistRepository
+                                                    .supportsRemove,
+                                            onPressed: () =>
+                                                _toggleWatchlistSafe(
+                                                  inst.tradingSymbol,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -196,23 +239,53 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
+    final now = (widget.clock ?? DateTime.now)();
+
+    final listenables = <Listenable>[
+      widget.watchlistRepository,
+      if (widget.marketRepository is Listenable)
+        widget.marketRepository as Listenable,
+      if (widget.recommendationRepository is Listenable)
+        widget.recommendationRepository as Listenable,
+      if (widget.decisionRepository != null) widget.decisionRepository!,
+    ];
 
     return ListenableBuilder(
-      listenable: widget.watchlistRepository,
+      listenable: Listenable.merge(listenables),
       builder: (context, _) {
         final entries = widget.watchlistRepository.entries;
         final resolved = <MarketInstrument>[];
         for (final entry in entries) {
-          final inst = widget.marketRepository.findBySymbol(
-            entry.tradingSymbol,
-          );
-          if (inst != null) {
-            resolved.add(inst);
-          }
+          final inst =
+              widget.marketRepository.findBySymbol(entry.tradingSymbol) ??
+              MarketInstrument(
+                id: 0,
+                tradingSymbol: entry.tradingSymbol,
+                underlyingSymbol: entry.tradingSymbol,
+                name: entry.tradingSymbol,
+                exchangeCode: 'NSE',
+                supportedExchanges: const <String>['NSE'],
+                category: InstrumentCategory.equity,
+                instrumentType: 'EQ',
+                segment: 'EQUITY',
+                sector: 'Watchlist',
+                lastPrice: 0,
+                openPrice: 0,
+                highPrice: 0,
+                lowPrice: 0,
+                previousClose: 0,
+                volume: 0,
+                hasQuote: false,
+                isSimulated: widget.watchlistRepository.isSimulatedMode,
+              );
+          resolved.add(inst);
         }
+
+        final isSimulated =
+            widget.watchlistRepository.isSimulatedMode ||
+            resolved.any((i) => i.isSimulated);
 
         final q = _query.trim().toLowerCase();
         var filtered = resolved
@@ -238,21 +311,31 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
             break;
         }
 
+        final errorMsg = widget.watchlistRepository.errorMessage;
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppCard(
               header: AppSectionHeader(
                 title: 'My Watchlist (${entries.length})',
-                subtitle: 'Tracked instruments stored locally for this session — independent from portfolio holdings (Demo Quotes)',
+                subtitle: isSimulated
+                    ? 'Tracked instruments and related researcher suggestions (Demo Quotes)'
+                    : 'Personal watchlist synced with WiseInvestor and linked researcher suggestions',
                 trailing: Wrap(
                   alignment: WrapAlignment.end,
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
                   children: [
-                    const AppStatusBadge(
-                      label: 'Demo Quotes',
-                      variant: AppStatusVariant.neutral,
+                    AppStatusBadge(
+                      label: isSimulated
+                          ? 'Demo Quotes'
+                          : (widget.watchlistRepository.isLoading
+                                ? 'Syncing...'
+                                : 'Backend Synced'),
+                      variant: isSimulated
+                          ? AppStatusVariant.neutral
+                          : AppStatusVariant.info,
                     ),
                     AppButton(
                       text: 'Add Instrument',
@@ -272,6 +355,19 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.watchlistRepository.isLoading) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: AppSpacing.s12),
+                  ],
+                  if (errorMsg != null) ...[
+                    AppFeedbackBanner(
+                      title: 'Watchlist Notice',
+                      message: errorMsg,
+                      variant: AppFeedbackVariant.warning,
+                      onDismiss: widget.watchlistRepository.clearError,
+                    ),
+                    const SizedBox(height: AppSpacing.s12),
+                  ],
                   AppSearchTextField(
                     controller: _searchController,
                     hintText: 'Filter tracked symbols or company names...',
@@ -297,7 +393,7 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                     AppEmptyState(
                       icon: const Icon(Icons.bookmark_border_rounded),
                       title: 'Your Watchlist Is Empty',
-                      description: 'Track stocks, ETFs, or derivatives from Markets without holding them in your portfolio.',
+                      description: 'Track stocks, ETFs, or derivatives from Markets to monitor quotes and linked researcher suggestions.',
                       action: AppButton(
                         text: 'Discover in Markets',
                         onPressed: widget.onOpenMarkets,
@@ -326,24 +422,24 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                       separatorBuilder: (_, _) => const AppDivider(),
                       itemBuilder: (context, index) {
                         final inst = filtered[index];
+                        final related =
+                            widget.recommendationRepository?.forInstrument(
+                              inst.tradingSymbol,
+                            ) ??
+                            const <WiseRecommendation>[];
+
                         return _WatchlistDetailRow(
                           instrument: inst,
+                          relatedSuggestions: related,
+                          decisionRepository: widget.decisionRepository,
+                          now: now,
                           palette: palette,
+                          supportsRemove:
+                              widget.watchlistRepository.supportsRemove,
                           onOpenDetail: () => widget.onOpenInstrument(inst),
-                          onRemove: () => widget.watchlistRepository
-                              .removeInstrument(inst.tradingSymbol),
-                          onBuy:
-                              widget.onStartTrade != null &&
-                                  inst.category !=
-                                      InstrumentCategory.marketIndex
-                              ? () => widget.onStartTrade!(inst, TradeSide.buy)
-                              : null,
-                          onSell:
-                              widget.onStartTrade != null &&
-                                  inst.category !=
-                                      InstrumentCategory.marketIndex
-                              ? () => widget.onStartTrade!(inst, TradeSide.sell)
-                              : null,
+                          onRemove: () =>
+                              _removeWatchlistSafe(inst.tradingSymbol),
+                          onSelectSuggestion: widget.onSelectRecommendation,
                         );
                       },
                     ),
@@ -360,25 +456,55 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
 class _WatchlistDetailRow extends StatelessWidget {
   const _WatchlistDetailRow({
     required this.instrument,
+    required this.relatedSuggestions,
+    required this.decisionRepository,
+    required this.now,
     required this.palette,
+    required this.supportsRemove,
     required this.onOpenDetail,
     required this.onRemove,
-    this.onBuy,
-    this.onSell,
+    this.onSelectSuggestion,
   });
 
   final MarketInstrument instrument;
+  final List<WiseRecommendation> relatedSuggestions;
+  final SuggestionDecisionRepository? decisionRepository;
+  final DateTime now;
   final AppColorPalette palette;
+  final bool supportsRemove;
   final VoidCallback onOpenDetail;
   final VoidCallback onRemove;
-  final VoidCallback? onBuy;
-  final VoidCallback? onSell;
+  final ValueChanged<WiseRecommendation>? onSelectSuggestion;
+
+  AppStatusVariant _suggestionBadgeVariant(
+    WiseRecommendation rec,
+    SuggestionEffectiveState? state,
+  ) {
+    if (state != null) {
+      return switch (state) {
+        SuggestionEffectiveState.newSuggestion => AppStatusVariant.info,
+        SuggestionEffectiveState.accepted => AppStatusVariant.success,
+        SuggestionEffectiveState.updated => AppStatusVariant.warning,
+        SuggestionEffectiveState.declined => AppStatusVariant.neutral,
+        SuggestionEffectiveState.expired => AppStatusVariant.neutral,
+        SuggestionEffectiveState.cancelled => AppStatusVariant.danger,
+        SuggestionEffectiveState.paused => AppStatusVariant.warning,
+        SuggestionEffectiveState.closed => AppStatusVariant.info,
+      };
+    }
+    return rec.status.isActionable
+        ? AppStatusVariant.info
+        : AppStatusVariant.neutral;
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final movementText =
         '${InrFormatter.format(instrument.changeAmount, signed: true)} (${InrFormatter.formatPercent(instrument.changePercent)})';
+    final dayRangeText = instrument.hasQuote
+        ? '${InrFormatter.format(instrument.lowPrice)} - ${InrFormatter.format(instrument.highPrice)}'
+        : '—';
 
     return InkWell(
       onTap: onOpenDetail,
@@ -411,11 +537,72 @@ class _WatchlistDetailRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${instrument.tradingSymbol} • ${instrument.sector} • Day Range: ${InrFormatter.format(instrument.lowPrice)} - ${InrFormatter.format(instrument.highPrice)}',
+                  '${instrument.tradingSymbol} • ${instrument.sector} • Day Range: $dayRangeText',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: palette.textSecondary,
                   ),
                 ),
+                if (relatedSuggestions.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s4,
+                    children: relatedSuggestions
+                        .map((rec) {
+                          final state = decisionRepository?.resolveState(
+                            rec,
+                            now,
+                          );
+                          final statusLabel = state?.label ?? rec.status.label;
+                          return ActionChip(
+                            avatar: const Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              '${rec.recommendationCode} • ${rec.directionSummary} • $statusLabel',
+                            ),
+                            onPressed: onSelectSuggestion != null
+                                ? () => onSelectSuggestion!(rec)
+                                : onOpenDetail,
+                          );
+                        })
+                        .toList(growable: false),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    children: const [
+                      AppStatusBadge(
+                        label: 'No active suggestion',
+                        variant: AppStatusVariant.neutral,
+                      ),
+                    ],
+                  ),
+                ],
+                if (relatedSuggestions.isNotEmpty &&
+                    decisionRepository != null) ...[
+                  // Keep state variant badge visible for quick scanning
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s4,
+                    children: relatedSuggestions
+                        .map((rec) {
+                          final state = decisionRepository?.resolveState(
+                            rec,
+                            now,
+                          );
+                          return AppStatusBadge(
+                            label:
+                                '${rec.recommendationCode}: ${state?.label ?? rec.status.label}',
+                            variant: _suggestionBadgeVariant(rec, state),
+                          );
+                        })
+                        .toList(growable: false),
+                  ),
+                ],
               ],
             );
 
@@ -425,7 +612,9 @@ class _WatchlistDetailRow extends StatelessWidget {
                   : CrossAxisAlignment.end,
               children: [
                 Text(
-                  InrFormatter.format(instrument.lastPrice),
+                  instrument.hasQuote
+                      ? InrFormatter.format(instrument.lastPrice)
+                      : InrFormatter.formatOrUnavailable(null),
                   style: AppTypography.financialNumber(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -433,13 +622,21 @@ class _WatchlistDetailRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                AppGainLossIndicator(
-                  text: movementText,
-                  direction: instrument.isPositive
-                      ? AppGainLossDirection.positive
-                      : AppGainLossDirection.negative,
-                  fontSize: 12,
-                ),
+                if (instrument.hasQuote)
+                  AppGainLossIndicator(
+                    text: movementText,
+                    direction: instrument.isPositive
+                        ? AppGainLossDirection.positive
+                        : AppGainLossDirection.negative,
+                    fontSize: 12,
+                  )
+                else
+                  Text(
+                    'Quote unavailable',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
               ],
             );
 
@@ -448,25 +645,22 @@ class _WatchlistDetailRow extends StatelessWidget {
               runSpacing: AppSpacing.s4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (onBuy != null)
-                  AppButton(
-                    text: 'Buy',
-                    size: AppButtonSize.small,
-                    onPressed: onBuy,
-                  ),
-                if (onSell != null)
-                  AppButton(
-                    text: 'Sell',
-                    variant: AppButtonVariant.outlined,
-                    size: AppButtonSize.small,
-                    onPressed: onSell,
-                  ),
+                AppButton(
+                  text: 'Details',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  onPressed: onOpenDetail,
+                ),
                 IconButton(
                   icon: Icon(
                     Icons.delete_outline_rounded,
-                    color: palette.textSecondary,
+                    color: supportsRemove
+                        ? palette.textSecondary
+                        : palette.textMuted,
                   ),
-                  tooltip: 'Remove ${instrument.tradingSymbol} from watchlist',
+                  tooltip: supportsRemove
+                      ? 'Remove ${instrument.tradingSymbol} from watchlist'
+                      : 'Watchlist removal is not yet supported by the backend API',
                   onPressed: onRemove,
                 ),
               ],

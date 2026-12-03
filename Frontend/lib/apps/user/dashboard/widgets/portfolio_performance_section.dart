@@ -40,8 +40,15 @@ class _PortfolioPerformanceSectionState
   }
 
   PerformanceSeries get _activeSeries {
-    return widget.performanceByTimeframe[_selectedTimeframe] ??
-        widget.performanceByTimeframe.values.first;
+    final direct = widget.performanceByTimeframe[_selectedTimeframe];
+    if (direct != null) return direct;
+    if (widget.performanceByTimeframe.isNotEmpty) {
+      return widget.performanceByTimeframe.values.first;
+    }
+    return PerformanceSeries(
+      timeframe: _selectedTimeframe,
+      points: const <PerformancePoint>[],
+    );
   }
 
   void _selectTimeframe(PerformanceTimeframe timeframe) {
@@ -96,16 +103,21 @@ class _PortfolioPerformanceSectionState
       header: AppSectionHeader(
         title: 'Portfolio Performance',
         subtitle:
-            '${_selectedTimeframe.description} • Simulated historical trend (Demo)',
-        trailing: AppGainLossIndicator(
-          text: periodChangeText,
-          direction: isPositive
-              ? AppGainLossDirection.positive
-              : AppGainLossDirection.negative,
-          fontSize: 13,
-          semanticsLabel:
-              '${_selectedTimeframe.label} period change: $periodChangeText',
-        ),
+            '${_selectedTimeframe.description} historical performance trend',
+        trailing: points.isEmpty
+            ? const AppStatusBadge(
+                label: 'Unavailable',
+                variant: AppStatusVariant.neutral,
+              )
+            : AppGainLossIndicator(
+                text: periodChangeText,
+                direction: isPositive
+                    ? AppGainLossDirection.positive
+                    : AppGainLossDirection.negative,
+                fontSize: 13,
+                semanticsLabel:
+                    '${_selectedTimeframe.label} period change: $periodChangeText',
+              ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -163,9 +175,10 @@ class _PortfolioPerformanceSectionState
           const SizedBox(height: AppSpacing.s16),
           if (points.isEmpty)
             const AppEmptyState(
-              title: 'No Performance History',
+              icon: Icon(Icons.show_chart_rounded),
+              title: 'Performance Chart Unavailable',
               description:
-                  'Performance series data is unavailable for this period.',
+                  'No historical portfolio performance snapshots recorded.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
             )
           else

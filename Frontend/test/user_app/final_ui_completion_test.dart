@@ -1,21 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
+import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/market_watchlist_section.dart';
 import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/markets/models/market_models.dart';
 import 'package:wise_investor/apps/user/markets/screens/instrument_detail_screen.dart';
 import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendations_screen.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
-import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
-import 'package:wise_investor/apps/user/trading/models/trading_models.dart';
 import 'package:wise_investor/apps/user/trading/screens/orders_and_activity_workspace.dart';
-import 'package:wise_investor/apps/user/trading/widgets/equity_trade_ticket.dart';
-import 'package:wise_investor/apps/user/trading/widgets/strategy_builder_view.dart';
 import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/apps/user/watchlist/screens/watchlist_workspace.dart';
 import 'package:wise_investor/shared/components/components.dart';
@@ -36,21 +34,12 @@ class _FailingThenRecoveringMarketRepository extends MockMarketRepository {
   }
 }
 
-class _NoDividendOrderRepository extends MockOrderRepository {
-  _NoDividendOrderRepository({required super.clock});
-
-  @override
-  List<AccountActivityRecord> get activities => super.activities
-      .where((a) => a.category != AccountActivityCategory.dividend)
-      .toList(growable: false);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Recommendations Directory & Historical Detail Handling', () {
+  group('Suggestions Directory & Historical/Cancelled/Expired Handling', () {
     testWidgets(
-      'Dashboard View all opens all 6 recommendations, filters historical ideas, and loads active strategy into Trade',
+      'Dashboard View All Suggestions opens full directory, handles Closed/Cancelled/Expired read-only states, and displays multi-leg details',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -65,107 +54,158 @@ void main() {
               authService: FakeAuthService(
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
+              repository: const MockUserDashboardRepository(),
+              marketRepository: const MockMarketRepository(),
+              recommendationRepository: const MockRecommendationRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // RecommendationsPreviewSection renders View all button next to Demo Research
-        final viewAllRecs = find.widgetWithText(AppButton, 'View all').last;
+        final viewAllRecs = find.text('View All Suggestions');
         await tester.ensureVisible(viewAllRecs);
         await tester.tap(viewAllRecs);
         await tester.pumpAndSettle();
 
-        expect(find.byType(RecommendationsScreen), findsOneWidget);
-        expect(
-          find.text('WiseInvestor Research Directory (6)'),
-          findsOneWidget,
-        );
+        expect(find.text('Suggestions (6)'), findsOneWidget);
 
-        // Filter to Historical / Closed and verify Completed + Withdrawn entries
-        final historicalChip = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label ==
-                  'Filter recommendations by Historical / Closed',
-        );
-        await tester.ensureVisible(historicalChip);
-        await tester.tap(historicalChip);
-        await tester.pumpAndSettle();
-        expect(
-          find.text('WiseInvestor Research Directory (2)'),
-          findsOneWidget,
-        );
-        expect(
+        // Open Completed recommendation detail and verify closed/non-actionable state
+        await tester.ensureVisible(
           find.text('Private Banking Mean Reversion (Completed)'),
-          findsOneWidget,
         );
-        expect(
-          find.text('Banking Pullback Short Watch (Withdrawn)'),
-          findsOneWidget,
-        );
-
-        // Open Completed recommendation detail and verify closed date + non-actionable notice
         await tester.tap(
           find.text('Private Banking Mean Reversion (Completed)'),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Closed / Archived On'), findsOneWidget);
-        expect(
-          find.text('Historical / Non-Actionable Status (Completed)'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('Draft Simulated Order in Trade (Demo)'),
-          findsNothing,
-        );
+        expect(find.text('Closed On'), findsOneWidget);
+        expect(find.text('YES, ACCEPT'), findsNothing);
+        expect(find.text('NO, DECLINE'), findsNothing);
 
-        // Go back to directory, reset to All Ideas, filter Options, and load REC-DEMO-102 into Trade
         await tester.pageBack();
         await tester.pumpAndSettle();
 
-        final allIdeasChip = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == 'Filter recommendations by All Ideas',
-        );
-        await tester.tap(allIdeasChip);
-        await tester.pumpAndSettle();
-
+        // Filter Options category and open NIFTY Bull Call Spread Strategy
         final optionsChip = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label ==
-                  'Filter recommendations by Options category',
+          (w) => w is Semantics && w.properties.label == 'Filter by Options',
         );
+        await tester.ensureVisible(optionsChip);
         await tester.tap(optionsChip);
         await tester.pumpAndSettle();
-        expect(
-          find.text('WiseInvestor Research Directory (2)'),
-          findsOneWidget,
-        );
+        expect(find.text('Suggestions (2)'), findsOneWidget);
 
         await tester.tap(find.text('NIFTY Bull Call Spread Strategy'));
         await tester.pumpAndSettle();
+        expect(find.text('Strategy Legs (2)'), findsOneWidget);
+        expect(find.text('YES, ACCEPT'), findsOneWidget);
+        expect(find.text('NO, DECLINE'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-        await tester.ensureVisible(
-          find.text('Load Strategy Draft in Trade (Demo)'),
+    testWidgets(
+      'RecommendationsScreen handles Expired, Cancelled, and Updated suggestion states safely',
+      (WidgetTester tester) async {
+        final now = DateTime(2026, 11, 30, 10, 0);
+        final expiredRec = WiseRecommendation(
+          id: 901,
+          recommendationCode: 'REC-EXP-901',
+          title: 'Expired Nifty Idea',
+          description: 'Validity window already elapsed.',
+          rationale: 'Sample',
+          strategyType: RecommendationStrategyType.bullish,
+          category: RecommendationCategory.equity,
+          underlyingSymbol: 'RELIANCE',
+          exchangeCode: 'NSE',
+          riskLevel: RecommendationRiskLevel.low,
+          validity: RecommendationValidity.intraday,
+          status: RecommendationStatus.active,
+          publishedAt: DateTime(2026, 11, 28, 9, 30),
+          entryEnd: DateTime(2026, 11, 29, 15, 30),
+          version: 1,
+          legs: const <RecommendationLegModel>[],
         );
-        await tester.tap(find.text('Load Strategy Draft in Trade (Demo)'));
+        final cancelledRec = WiseRecommendation(
+          id: 902,
+          recommendationCode: 'REC-CANC-902',
+          title: 'Cancelled Bank Nifty Idea',
+          description: 'Cancelled by research desk.',
+          rationale: 'Sample',
+          strategyType: RecommendationStrategyType.bearish,
+          category: RecommendationCategory.options,
+          underlyingSymbol: 'BANKNIFTY',
+          exchangeCode: 'NFO',
+          riskLevel: RecommendationRiskLevel.high,
+          validity: RecommendationValidity.swing,
+          status: RecommendationStatus.withdrawn,
+          publishedAt: DateTime(2026, 11, 29, 9, 30),
+          version: 1,
+          legs: const <RecommendationLegModel>[],
+        );
+
+        final decisionRepo = LocalSuggestionDecisionRepository(
+          persistToStorage: false,
+          clock: () => now,
+        );
+        addTearDown(decisionRepo.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: RecommendationsScreen(
+              recommendationRepository: _FixedListRecommendationRepository(
+                <WiseRecommendation>[expiredRec, cancelledRec],
+              ),
+              decisionRepository: decisionRepo,
+              clock: () => now,
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
 
-        // Directory should pop cleanly and land on Trade -> Strategy Builder
-        expect(find.byType(RecommendationsScreen), findsNothing);
-        expect(find.text('Multi-Leg Strategy Builder'), findsOneWidget);
-        expect(tester.takeException(), isNull);
+        expect(find.text('Suggestions (2)'), findsOneWidget);
+
+        // Expired filter shows expiredRec; opening detail disables Accept/Decline
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.label == 'Filter suggestions by Expired',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Suggestions (1)'), findsOneWidget);
+        await tester.tap(find.text('Expired Nifty Idea'));
+        await tester.pumpAndSettle();
+        expect(find.text('Suggestion Expired'), findsOneWidget);
+        expect(find.text('YES, ACCEPT'), findsNothing);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // All filter shows Cancelled status cleanly
+        final allChip = find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == 'Filter suggestions by All',
+        );
+        await tester.ensureVisible(allChip);
+        await tester.tap(allChip);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Cancelled Bank Nifty Idea'));
+        await tester.tap(find.text('Cancelled Bank Nifty Idea'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Suggestion Cancelled by Research Desk'),
+          findsOneWidget,
+        );
+        expect(find.text('YES, ACCEPT'), findsNothing);
       },
     );
   });
 
   group('Dashboard Market Snapshot & Instrument Detail Cross-Linking', () {
     testWidgets(
-      'tapping NIFTY 50 on Dashboard opens InstrumentDetailScreen with related NIFTY recommendations and Markets shortcut works',
+      'tapping NIFTY 50 on Dashboard opens InstrumentDetailScreen with related NIFTY suggestions and Markets shortcut works',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -180,6 +220,9 @@ void main() {
               authService: FakeAuthService(
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
+              repository: const MockUserDashboardRepository(),
+              marketRepository: const MockMarketRepository(),
+              recommendationRepository: const MockRecommendationRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
             ),
           ),
@@ -195,6 +238,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(InstrumentDetailScreen), findsOneWidget);
+        expect(find.text('Related Researcher Suggestions'), findsOneWidget);
         expect(find.text('NIFTY Bull Call Spread Strategy'), findsOneWidget);
 
         await tester.pageBack();
@@ -209,158 +253,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(MarketsWorkspace), findsOneWidget);
-        expect(find.text('Market Discovery'), findsOneWidget);
+        expect(find.text('Market Indices & Status'), findsOneWidget);
       },
     );
   });
 
-  group('EquityTradeTicket & StrategyBuilderView Fixes', () {
-    testWidgets(
-      'EquityTradeTicket Change button is enabled, shows picker empty state, and clears confirmation on new handoff',
-      (WidgetTester tester) async {
-        const marketRepo = MockMarketRepository();
-        final orderRepo = MockOrderRepository(
-          clock: () => DateTime(2026, 11, 30, 15, 0),
-        );
-        final brokerRepo = MockBrokerRepository(
-          initialAccounts: <ConnectedBrokerAccount>[
-            ConnectedBrokerAccount(
-              id: 'brk-1',
-              brokerCode: 'ZERODHA',
-              brokerName: 'Zerodha Kite',
-              brokerClientId: 'DEMO-ZR-01',
-              accountAlias: 'Primary Demo Account',
-              status: BrokerAccountStatus.connected,
-              lastAuthenticatedAt: DateTime(2026, 11, 30, 9, 0),
-              lastSyncAt: DateTime(2026, 11, 30, 9, 0),
-              availableDemoMargin: 250000,
-            ),
-          ],
-        );
-        addTearDown(orderRepo.dispose);
-        addTearDown(brokerRepo.dispose);
-
-        final reliance = marketRepo.findBySymbol('RELIANCE')!;
-        final infy = marketRepo.findBySymbol('INFY')!;
-
-        Widget buildTicket(MarketInstrument initial, TradeSide side) {
-          return MaterialApp(
-            theme: UserTheme.light,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: EquityTradeTicket(
-                  marketRepository: marketRepo,
-                  orderRepository: orderRepo,
-                  brokerGateway: const SimulatedBrokerGateway(),
-                  brokerRepository: brokerRepo,
-                  initialInstrument: initial,
-                  initialSide: side,
-                ),
-              ),
-            ),
-          );
-        }
-
-        await tester.pumpWidget(buildTicket(reliance, TradeSide.buy));
-        await tester.pumpAndSettle();
-
-        // Change button must have a live callback
-        final changeButton = tester.widget<AppButton>(
-          find.widgetWithText(AppButton, 'Change'),
-        );
-        expect(changeButton.onPressed, isNotNull);
-
-        await tester.ensureVisible(find.text('Change'));
-        await tester.tap(find.text('Change'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Select Instrument'), findsOneWidget);
-        await tester.enterText(find.byType(TextField).last, 'ZZZZ_NONE');
-        await tester.pumpAndSettle();
-        expect(find.text('No Matching Instruments'), findsOneWidget);
-
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-
-        // Submit an order to show DEMONSTRATION ORDER confirmation banner
-        await tester.ensureVisible(find.text('Review Buy Order'));
-        await tester.tap(find.text('Review Buy Order'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Submit Demo Order'));
-        await tester.pumpAndSettle();
-        expect(find.text('DEMONSTRATION ORDER'), findsOneWidget);
-
-        // External trade handoff with new instrument clears stale confirmation banner
-        await tester.pumpWidget(buildTicket(infy, TradeSide.sell));
-        await tester.pumpAndSettle();
-        expect(find.text('DEMONSTRATION ORDER'), findsNothing);
-        expect(find.textContaining('INFY — Infosys Ltd.'), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'StrategyBuilderView prefills leg limit prices and refreshes them cleanly on preset and underlying switches',
-      (WidgetTester tester) async {
-        final orderRepo = MockOrderRepository(
-          clock: () => DateTime(2026, 11, 30, 15, 0),
-        );
-        const recRepo = MockRecommendationRepository();
-        addTearDown(orderRepo.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.light,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: StrategyBuilderView(
-                  orderRepository: orderRepo,
-                  recommendationRepository: recRepo,
-                  onSelectRecommendation: (_) {},
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // Leg #1 (NIFTY 24200 CE) prefilled limit price should be visible as controller text
-        final leg1LimitField = find
-            .widgetWithText(AppTextField, 'Limit Price')
-            .first;
-        final initialText = tester
-            .widget<AppTextField>(leg1LimitField)
-            .controller
-            ?.text;
-        expect(initialText, isNotNull);
-        expect(initialText, isNotEmpty);
-
-        // Edit Leg #1 limit price manually
-        await tester.enterText(leg1LimitField, '999.00');
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<AppTextField>(leg1LimitField).controller?.text,
-          '999.00',
-        );
-
-        // Switching preset must overwrite stale edited text with new leg's simulated premium
-        await tester.ensureVisible(find.text('Bear Put Spread'));
-        await tester.tap(find.text('Bear Put Spread'));
-        await tester.pumpAndSettle();
-
-        final updatedText = tester
-            .widget<AppTextField>(leg1LimitField)
-            .controller
-            ?.text;
-        expect(updatedText, isNotNull);
-        expect(updatedText, isNot('999.00'));
-        expect(updatedText, isNotEmpty);
-      },
-    );
-  });
-
-  group('Markets, Watchlist & Orders Edge States', () {
+  group('Markets, Watchlist & My Trades Edge States', () {
     testWidgets('MarketsWorkspace handles refresh error with Retry recovery', (
       WidgetTester tester,
     ) async {
@@ -439,7 +337,7 @@ void main() {
     );
 
     testWidgets(
-      'OrdersAndActivityWorkspace dialog fits 360px mobile width and activity empty state can reset filter',
+      'OrdersAndActivityWorkspace dialog fits 360px mobile width cleanly',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -447,10 +345,9 @@ void main() {
         tester.view.physicalSize = const Size(360, 700);
 
         final now = DateTime(2026, 11, 30, 15, 0);
-        final orderRepo = _NoDividendOrderRepository(clock: () => now);
+        final orderRepo = MockOrderRepository(clock: () => now);
         addTearDown(orderRepo.dispose);
 
-        // Open an order details dialog on 360px mobile
         await tester.pumpWidget(
           MaterialApp(
             theme: UserTheme.light,
@@ -474,23 +371,6 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
-
-        // Filter Account Activity by Dividend (0 items) and verify Show All Activity reset button
-        final dividendFilter = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == 'Filter account activity by Dividend',
-        );
-        await tester.ensureVisible(dividendFilter);
-        await tester.tap(dividendFilter);
-        await tester.pumpAndSettle();
-        expect(find.text('No Account Activity'), findsOneWidget);
-        expect(find.text('Show All Activity'), findsOneWidget);
-
-        await tester.ensureVisible(find.text('Show All Activity'));
-        await tester.tap(find.text('Show All Activity'));
-        await tester.pumpAndSettle();
-        expect(find.text('No Account Activity'), findsNothing);
       },
     );
   });
@@ -499,7 +379,7 @@ void main() {
     for (final width in const <double>[360, 800, 1280]) {
       for (final isDark in const <bool>[false, true]) {
         testWidgets(
-          'navigates all destinations at ${width.toInt()}px in ${isDark ? "Dark" : "Light"} theme without layout errors',
+          'navigates all 6 destinations at ${width.toInt()}px in ${isDark ? "Dark" : "Light"} theme without layout errors',
           (WidgetTester tester) async {
             addTearDown(tester.view.resetPhysicalSize);
             addTearDown(tester.view.resetDevicePixelRatio);
@@ -523,11 +403,10 @@ void main() {
             if (width >= 1024) {
               // Desktop sidebar
               for (final dest in const <String>[
-                'Allocation',
+                'Suggestions',
                 'Markets',
                 'Watchlist',
-                'Trade',
-                'Activity',
+                'My Trades',
                 'Account',
                 'Dashboard',
               ]) {
@@ -542,11 +421,10 @@ void main() {
             } else if (width >= 600) {
               // Tablet navigation rail
               for (final dest in const <String>[
-                'Allocation',
+                'Suggestions',
                 'Markets',
                 'Watchlist',
-                'Trade',
-                'Activity',
+                'My Trades',
                 'Account',
                 'Dashboard',
               ]) {
@@ -561,9 +439,9 @@ void main() {
             } else {
               // Mobile bottom nav + More sheet
               for (final dest in const <String>[
+                'Suggestions',
                 'Markets',
-                'Watchlist',
-                'Trade',
+                'My Trades',
               ]) {
                 await tester.tap(
                   find.descendant(
@@ -574,8 +452,7 @@ void main() {
                 await tester.pumpAndSettle();
               }
               for (final overflowDest in const <String>[
-                'Allocation',
-                'Activity',
+                'Watchlist',
                 'Account',
               ]) {
                 await tester.tap(
@@ -596,4 +473,34 @@ void main() {
       }
     }
   });
+}
+
+class _FixedListRecommendationRepository implements RecommendationRepository {
+  const _FixedListRecommendationRepository(this.items);
+
+  final List<WiseRecommendation> items;
+
+  @override
+  Future<WiseRecommendation?> fetchById(int id) async => getById(id);
+
+  @override
+  Future<List<WiseRecommendation>> fetchRecommendations() async => items;
+
+  @override
+  List<WiseRecommendation> forInstrument(String symbol) =>
+      items.where((r) => r.underlyingSymbol == symbol).toList(growable: false);
+
+  @override
+  List<WiseRecommendation> forStrategies() => items;
+
+  @override
+  WiseRecommendation? getById(int id) {
+    for (final item in items) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  @override
+  List<WiseRecommendation> getInitialRecommendations() => items;
 }

@@ -2,23 +2,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../widgets/broker_connections_section.dart';
 
-/// Dedicated Broker Connections screen pushed from Trade order review flows
+/// Dedicated Broker Connections screen pushed from Trade / Recommendation flows
 /// or opened directly when managing broker links.
 class BrokerConnectionsScreen extends StatelessWidget {
   const BrokerConnectionsScreen({
     super.key,
     required this.brokerRepository,
+    this.authLauncher,
     this.returnToOrderReview = false,
   });
 
   final BrokerConnectionRepository brokerRepository;
+  final BrokerAuthLauncher? authLauncher;
   final bool returnToOrderReview;
 
   @override
   Widget build(BuildContext context) {
+    final isSimulated = brokerRepository.isSimulatedMode;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Broker Connections')),
       body: LayoutBuilder(
@@ -58,7 +63,9 @@ class BrokerConnectionsScreen extends StatelessWidget {
                                   : 'Connect a Broker Account to Continue',
                               message: hasUsable
                                   ? 'You can return to review your order now. Connecting an account never submits an order automatically.'
-                                  : 'Connect a simulated Zerodha account below, then return to review your order. No order will be submitted automatically.',
+                                  : (isSimulated
+                                        ? 'Connect a simulated Zerodha account below, then return to review your order. No order will be submitted automatically.'
+                                        : 'Authorize a supported broker account below, then return to review your order. No order will be submitted automatically.'),
                               variant: hasUsable
                                   ? AppFeedbackVariant.success
                                   : AppFeedbackVariant.warning,
@@ -76,6 +83,7 @@ class BrokerConnectionsScreen extends StatelessWidget {
                       ),
                     BrokerConnectionsSection(
                       brokerRepository: brokerRepository,
+                      authLauncher: authLauncher,
                     ),
                   ],
                 ),

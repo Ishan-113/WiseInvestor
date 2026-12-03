@@ -221,7 +221,7 @@ class SimulatedOrderRecord {
     this.brokerAccountId,
     this.brokerName,
     this.brokerAccountLabel,
-    this.isDemo = true,
+    this.isDemo = false,
   });
 
   final String id;
@@ -316,7 +316,7 @@ class SimulatedTradeRecord {
     required this.charges,
     required this.executedAt,
     this.strategyExecutionId,
-    this.isDemo = true,
+    this.isDemo = false,
   });
 
   final String tradeId;
@@ -363,7 +363,7 @@ class AccountActivityRecord {
     required this.statusLabel,
     required this.timestamp,
     this.referenceId,
-    this.isDemo = true,
+    this.isDemo = false,
   });
 
   final String id;
@@ -573,6 +573,7 @@ class StrategyOrderLegRecord {
     this.strikePrice,
     this.expiryDate,
     this.limitPrice,
+    this.remarks,
   });
 
   final int legNumber;
@@ -591,11 +592,13 @@ class StrategyOrderLegRecord {
   final double? strikePrice;
   final String? expiryDate;
   final double? limitPrice;
+  final String? remarks;
 
   StrategyOrderLegRecord copyWith({
     int? filledQuantity,
     double? averageFillPrice,
     StrategyLegStatus? status,
+    String? remarks,
   }) {
     return StrategyOrderLegRecord(
       legNumber: legNumber,
@@ -614,12 +617,13 @@ class StrategyOrderLegRecord {
       strikePrice: strikePrice,
       expiryDate: expiryDate,
       limitPrice: limitPrice,
+      remarks: remarks ?? this.remarks,
     );
   }
 }
 
-/// Simulated multi-leg strategy execution record, keeping overall strategy
-/// status separate from individual leg status.
+/// Strategy execution batch record, keeping overall strategy status separate
+/// from individual leg statuses.
 @immutable
 class SimulatedStrategyExecution {
   const SimulatedStrategyExecution({
@@ -637,10 +641,16 @@ class SimulatedStrategyExecution {
     required this.initiatedAt,
     this.completedAt,
     this.recommendationId,
+    this.recommendationCode,
+    this.recommendationVersion,
+    this.totalLots,
     this.brokerAccountId,
     this.brokerName,
     this.brokerAccountLabel,
-    this.isDemo = true,
+    this.actualRealizedPnl,
+    this.actualUnrealizedPnl,
+    this.remarks,
+    this.isDemo = false,
   });
 
   final String id;
@@ -657,15 +667,29 @@ class SimulatedStrategyExecution {
   final DateTime initiatedAt;
   final DateTime? completedAt;
   final int? recommendationId;
+  final String? recommendationCode;
+  final int? recommendationVersion;
+  final int? totalLots;
   final String? brokerAccountId;
   final String? brokerName;
   final String? brokerAccountLabel;
+  final double? actualRealizedPnl;
+  final double? actualUnrealizedPnl;
+  final String? remarks;
   final bool isDemo;
+
+  double? get actualNetPnl {
+    if (actualRealizedPnl == null && actualUnrealizedPnl == null) return null;
+    return (actualRealizedPnl ?? 0) + (actualUnrealizedPnl ?? 0);
+  }
 
   SimulatedStrategyExecution copyWith({
     StrategyExecutionStatus? status,
     List<StrategyOrderLegRecord>? legs,
     DateTime? completedAt,
+    double? actualRealizedPnl,
+    double? actualUnrealizedPnl,
+    String? remarks,
   }) {
     return SimulatedStrategyExecution(
       id: id,
@@ -682,9 +706,15 @@ class SimulatedStrategyExecution {
       initiatedAt: initiatedAt,
       completedAt: completedAt ?? this.completedAt,
       recommendationId: recommendationId,
+      recommendationCode: recommendationCode,
+      recommendationVersion: recommendationVersion,
+      totalLots: totalLots,
       brokerAccountId: brokerAccountId,
       brokerName: brokerName,
       brokerAccountLabel: brokerAccountLabel,
+      actualRealizedPnl: actualRealizedPnl ?? this.actualRealizedPnl,
+      actualUnrealizedPnl: actualUnrealizedPnl ?? this.actualUnrealizedPnl,
+      remarks: remarks ?? this.remarks,
       isDemo: isDemo,
     );
   }
