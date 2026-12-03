@@ -12,6 +12,7 @@ from drf_spectacular.views import (
 )
 
 
+from apps.organizations.researcher_views import PublicPlatformAnalystDirectoryView
 from apps.organizations.superadmin_views import RootEntryView
 
 
@@ -36,6 +37,7 @@ def health_check_view(request):
 
 urlpatterns = [
     path("", RootEntryView.as_view(), name="api-root"),
+    path("analysts/", PublicPlatformAnalystDirectoryView.as_view(), name="analyst-directory"),
     path("superadmin/", include("apps.organizations.superadmin_urls")),
     path("o/<slug:organization_slug>/", include("apps.organizations.org_portal_urls")),
     path("django-admin/", admin.site.urls),

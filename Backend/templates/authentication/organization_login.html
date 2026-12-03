@@ -56,7 +56,8 @@
         </div>
         <button type="submit" class="wi-btn wi-btn--primary" style="width:100%;">Sign In to {{ organization.name }}</button>
         <div class="wi-text-muted" style="font-size:12px;text-align:center;">
-          Portal: <span class="wi-font-mono">/o/{{ organization.slug }}/</span> • Sign in using your user email &amp; password
+          Portal: <span class="wi-font-mono">/o/{{ organization.slug }}/</span> •
+          <a href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}" style="font-weight:600;">Browse Research Analysts</a>
         </div>
       </form>
     </section>
