@@ -1,0 +1,11 @@
+{% if status == "PUBLISHED" or status == "ACTIVE" %}
+  <span class="wi-badge wi-badge--success">{{ status }}</span>
+{% elif status == "REVIEW" or status == "PAUSED" %}
+  <span class="wi-badge wi-badge--warning">{{ status }}</span>
+{% elif status == "CANCELLED" %}
+  <span class="wi-badge wi-badge--danger">{{ status }}</span>
+{% elif status == "DRAFT" %}
+  <span class="wi-badge wi-badge--info">{{ status }}</span>
+{% else %}
+  <span class="wi-badge wi-badge--neutral">{{ status }}</span>
+{% endif %}
