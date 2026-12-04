@@ -66,14 +66,7 @@ def _get_subscriber_research_queryset(request):
     if org is not None:
         return qs.filter(organization=org)
 
-    org_ids = list(
-        OrganizationMembership.objects.filter(
-            user=request.user, is_active=True, organization__is_active=True
-        ).values_list("organization_id", flat=True)
-    )
-    if org_ids:
-        return qs.filter(Q(organization_id__in=org_ids) | Q(organization__isnull=True))
-    return qs.filter(organization__isnull=True)
+    return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True))
 
 
 class ResearchArticleListView(APIView):
