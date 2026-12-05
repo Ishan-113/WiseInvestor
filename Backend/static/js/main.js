@@ -38,8 +38,8 @@
     const mobileBtn = document.getElementById("wi-mobile-menu");
     const backdrop = document.getElementById("wi-backdrop");
 
-    // Initialize theme state
-    let initialTheme = document.documentElement.getAttribute("data-theme") || "light";
+    // Initialize theme state (default: dark)
+    let initialTheme = document.documentElement.getAttribute("data-theme") || "dark";
     try {
       const saved = window.localStorage.getItem(THEME_KEY);
       if (saved === "dark" || saved === "light") {
