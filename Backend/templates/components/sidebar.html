@@ -1,15 +1,32 @@
 <aside class="wi-sidebar" aria-label="Primary Navigation">
-  <div class="wi-sidebar__brand">
+  <div class="wi-sidebar__brand" style="position:relative;">
     <div class="wi-sidebar__logo">W</div>
-    <div class="wi-sidebar__brand-text">
+    <div class="wi-sidebar__brand-text" style="flex:1;min-width:0;">
       {% if portal_mode == "organization" and organization %}
-        <p class="wi-sidebar__title">{{ organization.name }}</p>
+        <p class="wi-sidebar__title" style="overflow:hidden;text-overflow:ellipsis;">{{ organization.name }}</p>
         <p class="wi-sidebar__subtitle">{{ organization.code }} Tenant Portal</p>
       {% else %}
         <p class="wi-sidebar__title">WiseInvestor</p>
         <p class="wi-sidebar__subtitle">Super Admin Platform</p>
       {% endif %}
     </div>
+    {% if portal_mode == "organization" and organization and request.user.is_authenticated %}
+      <div class="wi-dropdown wi-sidebar-brand-dd" data-dropdown>
+        <button type="button" class="wi-icon-btn wi-icon-btn--dark" style="width:26px;height:26px;" data-dropdown-trigger title="Organization Menu" aria-label="Organization Menu">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="wi-dropdown__menu" style="right:0;left:auto;min-width:205px;">
+          <div class="wi-dropdown__meta">
+            <div style="font-weight:700;font-size:12.5px;color:var(--wi-text-primary);">{{ request.user.full_name|default:request.user.email }}</div>
+            <div class="wi-text-muted" style="font-size:11px;">{{ organization.name }}{% if membership %} • {{ membership.role.role_name }}{% endif %}</div>
+          </div>
+          <form method="post" action="{% url 'org_portal:logout' organization_slug=organization.slug %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-dropdown__item" style="color:var(--wi-danger);font-weight:600;">Log Out</button>
+          </form>
+        </div>
+      </div>
+    {% endif %}
   </div>
 
   <nav class="wi-sidebar__nav">

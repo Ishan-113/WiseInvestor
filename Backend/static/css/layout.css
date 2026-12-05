@@ -69,7 +69,8 @@
 
 .wi-shell.is-collapsed .wi-sidebar__brand-text,
 .wi-shell.is-collapsed .wi-nav-label,
-.wi-shell.is-collapsed .wi-sidebar__footer-text {
+.wi-shell.is-collapsed .wi-sidebar__footer-text,
+.wi-shell.is-collapsed .wi-sidebar-brand-dd {
   display: none;
 }
 
