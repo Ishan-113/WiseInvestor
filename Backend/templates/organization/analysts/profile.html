@@ -3,16 +3,23 @@
 {% block title %}{{ analyst_name }} — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  <!-- Profile Header Card -->
   <section class="wi-glass-card">
-    <div class="wi-section-head">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <h2 class="wi-section-title" style="font-size:22px;">{{ analyst_name }}</h2>
-          <span class="wi-badge wi-badge--info">Research Analyst</span>
+    <div class="wi-section-head" style="margin-bottom:12px;">
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+        <div class="wi-sidebar__logo" style="width:44px;height:44px;font-size:18px;border-radius:10px;">
+          {{ analyst_name|slice:":1"|upper }}
         </div>
-        <p class="wi-text-muted" style="margin:6px 0 0;font-size:13.5px;">
-          {{ organization.name }} ({{ organization.code }}) • Active since {{ analyst_joined_at|date:"M Y" }}
-        </p>
+        <div style="min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 class="wi-section-title" style="font-size:18px;">{{ analyst_name }}</h2>
+            <span class="wi-badge wi-badge--info">Research Analyst</span>
+            <span class="wi-badge wi-badge--success">Verified</span>
+          </div>
+          <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">
+            {{ organization.name }} (<span class="wi-font-mono">{{ organization.code }}</span>) • Active since {{ analyst_joined_at|date:"M Y" }}
+          </p>
+        </div>
       </div>
       <div class="wi-table-actions">
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}">All Analysts</a>
@@ -24,28 +31,36 @@
       </div>
     </div>
 
-    <div class="wi-copy-box" style="margin-top:12px;">
-      <label class="wi-label" for="analyst-share-url" style="margin:0;">Public Profile Link:</label>
-      <input id="analyst-share-url" class="wi-input wi-font-mono" style="max-width:460px;padding:7px 10px;font-size:12.5px;" type="text" readonly value="{{ shareable_profile_url }}">
+    <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
+      <label class="wi-label" for="analyst-share-url" style="margin:0;">Public Profile URL</label>
+      <input id="analyst-share-url" class="wi-input wi-font-mono" style="max-width:460px;padding:5px 9px;font-size:12px;" type="text" readonly value="{{ shareable_profile_url }}">
       <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="analyst-share-url">Copy Link</button>
-    </div>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:18px;">
-      <div class="wi-stat-card" style="padding:14px;border-radius:12px;background:rgba(241,245,249,0.75);">
-        <span class="wi-stat-card__label">Published Recommendations</span>
-        <span class="wi-stat-card__value">{{ published_rec_count }}</span>
-      </div>
-      <div class="wi-stat-card" style="padding:14px;border-radius:12px;background:rgba(241,245,249,0.75);">
-        <span class="wi-stat-card__label">Published Research Articles</span>
-        <span class="wi-stat-card__value">{{ published_article_count }}</span>
-      </div>
     </div>
   </section>
 
+  <!-- KPI Summary Strip (matching Super Admin Dashboard) -->
+  <section class="wi-kpi-grid">
+    {% include "components/stat_card.html" with label="Published Recommendations" value=published_rec_count badge="Live Calls" tone="success" meta="Publicly visible strategies" %}
+    {% include "components/stat_card.html" with label="Published Research" value=published_article_count badge="Articles" tone="info" meta="Market & sector notes" %}
+    {% include "components/stat_card.html" with label="Advisory Organization" value=organization.code badge=organization.name tone="info" meta="Tenant portal" %}
+    <div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
+      <div class="wi-stat-card__top">
+        <span class="wi-stat-card__label">Analyst Tenure</span>
+        <span class="wi-badge wi-badge--success">Active</span>
+      </div>
+      <div class="wi-stat-card__value" style="font-size:21px;">{{ analyst_joined_at|date:"M Y" }}</div>
+      <div class="wi-stat-card__meta">Member since</div>
+    </div>
+  </section>
+
+  <!-- Published Recommendations -->
   <section class="wi-glass-card">
     <div class="wi-section-head">
-      <h3 class="wi-section-title">Published Recommendations</h3>
-      <span class="wi-text-muted" style="font-size:12.5px;">Public summary only • Drafts and in-review items are private</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h3 class="wi-section-title">Published Recommendations</h3>
+        <span class="wi-badge wi-badge--info wi-font-mono">{{ published_rec_count }}</span>
+      </div>
+      <span class="wi-badge wi-badge--neutral">Public summary • Drafts &amp; review items private</span>
     </div>
 
     {% if published_recs %}
@@ -68,16 +83,16 @@
           <tbody>
             {% for rec in published_recs %}
               <tr>
-                <td class="wi-font-mono">{{ rec.recommendation_code }}</td>
+                <td class="wi-font-mono" style="font-weight:600;">{{ rec.recommendation_code }}</td>
                 <td style="font-weight:600;">{{ rec.title }}</td>
-                <td class="wi-font-mono">{{ rec.underlying_symbol }} ({{ rec.exchange.exchange_code }})</td>
+                <td class="wi-font-mono">{{ rec.underlying_symbol }} <span class="wi-text-muted">({{ rec.exchange.exchange_code }})</span></td>
                 <td>{{ rec.get_strategy_type_display }}</td>
                 <td>{{ rec.get_category_display }}</td>
                 <td>{{ rec.get_risk_level_display }}</td>
-                <td>{{ rec.leg_count }}</td>
+                <td><span class="wi-badge wi-badge--neutral wi-num">{{ rec.leg_count }}</span></td>
                 <td><span class="wi-badge wi-badge--neutral">{{ rec.visibility }}</span></td>
                 <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>
-                <td>{% if rec.published_at %}{{ rec.published_at|date:"M d, Y" }}{% else %}{{ rec.created_at|date:"M d, Y" }}{% endif %}</td>
+                <td class="wi-num wi-text-muted">{% if rec.published_at %}{{ rec.published_at|date:"M d, Y" }}{% else %}{{ rec.created_at|date:"M d, Y" }}{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -88,10 +103,16 @@
     {% endif %}
   </section>
 
+  <!-- Published Research Articles -->
   <section class="wi-glass-card">
     <div class="wi-section-head">
-      <h3 class="wi-section-title">Published Research Articles</h3>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h3 class="wi-section-title">Published Research Articles</h3>
+        <span class="wi-badge wi-badge--info wi-font-mono">{{ published_article_count }}</span>
+      </div>
+      <span class="wi-badge wi-badge--neutral">Research Notes</span>
     </div>
+
     {% if published_articles %}
       <div class="wi-table-scroll">
         <table class="wi-table">
@@ -109,7 +130,7 @@
                 <td style="font-weight:600;">{{ art.title }}</td>
                 <td>{% if art.visibility == 'FREE' %}{{ art.summary|default:"—"|truncatechars:140 }}{% else %}<span class="wi-text-muted">Subscriber-only research summary</span>{% endif %}</td>
                 <td><span class="wi-badge wi-badge--neutral">{{ art.visibility }}</span></td>
-                <td>{% if art.published_at %}{{ art.published_at|date:"M d, Y" }}{% else %}{{ art.created_at|date:"M d, Y" }}{% endif %}</td>
+                <td class="wi-num wi-text-muted">{% if art.published_at %}{{ art.published_at|date:"M d, Y" }}{% else %}{{ art.created_at|date:"M d, Y" }}{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
