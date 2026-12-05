@@ -1,56 +1,4 @@
 :root,
-[data-theme="light"] {
-  color-scheme: light;
-  --wi-bg: #F4F6F9;
-  --wi-surface: #FFFFFF;
-  --wi-surface-alt: #F8FAFC;
-  --wi-surface-elevated: #FFFFFF;
-  --wi-sidebar: #131924;
-  --wi-sidebar-border: rgba(255, 255, 255, 0.08);
-  --wi-sidebar-hover: rgba(255, 255, 255, 0.07);
-  --wi-topbar-bg: rgba(255, 255, 255, 0.94);
-
-  --wi-primary: #2962FF;
-  --wi-primary-hover: #1E53E5;
-  --wi-primary-soft: rgba(41, 92, 255, 0.10);
-
-  --wi-buy: #2962FF;
-  --wi-buy-hover: #1E53E5;
-  --wi-buy-soft: rgba(41, 98, 255, 0.10);
-  --wi-sell: #E8533F;
-  --wi-sell-hover: #D24330;
-  --wi-sell-soft: rgba(232, 83, 63, 0.11);
-
-  --wi-border-subtle: #E2E8F0;
-  --wi-border-strong: #CBD5E1;
-  --wi-white: #FFFFFF;
-  --wi-glass-surface: #FFFFFF;
-  --wi-glass-surface-strong: #FFFFFF;
-
-  --wi-text-primary: #0F172A;
-  --wi-text-secondary: #5B687A;
-  --wi-text-muted: #7B8798;
-
-  --wi-input-bg: #FFFFFF;
-  --wi-input-disabled: #F1F5F9;
-  --wi-table-hover: #F8FAFC;
-  --wi-table-head: #F8FAFC;
-
-  --wi-success: #16A34A;
-  --wi-success-soft: rgba(22, 163, 74, 0.12);
-  --wi-warning: #D97706;
-  --wi-warning-soft: rgba(217, 119, 6, 0.12);
-  --wi-danger: #DC2626;
-  --wi-danger-soft: rgba(220, 38, 38, 0.11);
-
-  --wi-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --wi-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --wi-radius-sm: 6px;
-  --wi-radius-md: 8px;
-  --wi-radius-lg: 10px;
-  --wi-transition: 0.16s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
 [data-theme="dark"] {
   color-scheme: dark;
   --wi-bg: #0D1117;
@@ -97,6 +45,58 @@
 
   --wi-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
   --wi-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --wi-radius-sm: 6px;
+  --wi-radius-md: 8px;
+  --wi-radius-lg: 10px;
+  --wi-transition: 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --wi-bg: #F4F6F9;
+  --wi-surface: #FFFFFF;
+  --wi-surface-alt: #F8FAFC;
+  --wi-surface-elevated: #FFFFFF;
+  --wi-sidebar: #131924;
+  --wi-sidebar-border: rgba(255, 255, 255, 0.08);
+  --wi-sidebar-hover: rgba(255, 255, 255, 0.07);
+  --wi-topbar-bg: rgba(255, 255, 255, 0.94);
+
+  --wi-primary: #2962FF;
+  --wi-primary-hover: #1E53E5;
+  --wi-primary-soft: rgba(41, 92, 255, 0.10);
+
+  --wi-buy: #2962FF;
+  --wi-buy-hover: #1E53E5;
+  --wi-buy-soft: rgba(41, 98, 255, 0.10);
+  --wi-sell: #E8533F;
+  --wi-sell-hover: #D24330;
+  --wi-sell-soft: rgba(232, 83, 63, 0.11);
+
+  --wi-border-subtle: #E2E8F0;
+  --wi-border-strong: #CBD5E1;
+  --wi-white: #FFFFFF;
+  --wi-glass-surface: #FFFFFF;
+  --wi-glass-surface-strong: #FFFFFF;
+
+  --wi-text-primary: #0F172A;
+  --wi-text-secondary: #5B687A;
+  --wi-text-muted: #7B8798;
+
+  --wi-input-bg: #FFFFFF;
+  --wi-input-disabled: #F1F5F9;
+  --wi-table-hover: #F8FAFC;
+  --wi-table-head: #F8FAFC;
+
+  --wi-success: #16A34A;
+  --wi-success-soft: rgba(22, 163, 74, 0.12);
+  --wi-warning: #D97706;
+  --wi-warning-soft: rgba(217, 119, 6, 0.12);
+  --wi-danger: #DC2626;
+  --wi-danger-soft: rgba(220, 38, 38, 0.11);
+
+  --wi-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --wi-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
 }
 
 *,
