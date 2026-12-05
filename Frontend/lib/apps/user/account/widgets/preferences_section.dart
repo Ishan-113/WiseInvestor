@@ -63,7 +63,7 @@ class PreferencesSection extends StatelessWidget {
                 value: ThemeMode.system,
                 groupValue: activeMode,
                 label: 'System',
-                helperText: 'Follow your device appearance setting (default)',
+                helperText: 'Follow your device appearance setting',
                 semanticsLabel: 'Theme: System',
                 onChanged: (mode) {
                   if (mode != null) controller.setThemeMode(mode);
@@ -85,7 +85,7 @@ class PreferencesSection extends StatelessWidget {
                 value: ThemeMode.dark,
                 groupValue: activeMode,
                 label: 'Dark',
-                helperText: 'Low-glare Deep Navy dark workspace',
+                helperText: 'Low-glare Deep Navy dark workspace (default)',
                 semanticsLabel: 'Theme: Dark',
                 onChanged: (mode) {
                   if (mode != null) controller.setThemeMode(mode);

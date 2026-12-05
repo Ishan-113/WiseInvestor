@@ -637,7 +637,7 @@ void main() {
 
         expect(find.text('RELIANCE'), findsOneWidget);
         expect(
-          find.text('DEMO DATA — NOT LIVE BROKER INFORMATION'),
+          find.text('Simulated portfolio data'),
           findsNothing,
         );
         expect(find.text('Funds & Margin (Demo)'), findsNothing);
@@ -879,6 +879,8 @@ void main() {
 
         expect(find.text('Broker Orders (1)'), findsOneWidget);
         expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        await tester.tap(find.byType(ExpansionTile).first);
+        await tester.pumpAndSettle();
         expect(find.text('Reconcile Status'), findsOneWidget);
         expect(find.text('Simulated Orders Only'), findsNothing);
       },

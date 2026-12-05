@@ -6,9 +6,7 @@ import '../../../../shared/themes/app_spacing.dart';
 import '../data/notification_repository.dart';
 import '../models/notification_models.dart';
 
-/// Account Settings card managing backend notification delivery preferences
-/// via `GET /api/v1/notifications/preferences/` and
-/// `PUT /api/v1/notifications/preferences/`.
+/// Account notification delivery preferences.
 class NotificationPreferencesCard extends StatefulWidget {
   const NotificationPreferencesCard({
     super.key,
@@ -28,27 +26,29 @@ class _NotificationPreferencesCardState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        widget.notificationRepository.loadPreferences();
-      }
+      if (mounted) widget.notificationRepository.loadPreferences();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = theme.brightness == Brightness.dark
+        ? AppColors.dark
+        : AppColors.light;
 
     return ListenableBuilder(
       listenable: widget.notificationRepository,
       builder: (context, _) {
         final repo = widget.notificationRepository;
+        final labelStyle = theme.textTheme.labelSmall?.copyWith(
+          color: palette.textMuted,
+          fontWeight: FontWeight.w600,
+        );
 
         return AppCard(
           header: AppSectionHeader(
             title: 'Notification Settings',
-            subtitle: 'Configure in-app and email alert preferences for suggestions and executions',
             trailing: repo.isLoadingPreferences
                 ? const SizedBox(
                     width: 16,
@@ -60,123 +60,135 @@ class _NotificationPreferencesCardState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!repo.supportsPushDelivery) ...[
-                const AppFeedbackBanner(
-                  title: 'In-App & Email Preferences Active',
-                  message: 'In-app notifications are active. Remote device push notifications (FCM/APNs) are not yet configured on this client build.',
-                  variant: AppFeedbackVariant.info,
-                ),
-                const SizedBox(height: AppSpacing.s16),
-              ],
-              ...NotificationEventCatalog.defaults.map((definition) {
-                final inAppEnabled = repo.isPreferenceEnabled(
-                  NotificationPreferenceChannel.inApp,
-                  definition.eventType,
-                  defaultValue: true,
-                );
-                final emailEnabled = repo.isPreferenceEnabled(
-                  NotificationPreferenceChannel.email,
-                  definition.eventType,
-                  defaultValue: false,
-                );
-
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.s12),
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.s12),
-                    decoration: BoxDecoration(
-                      color: palette.surfaceSubtle,
-                      borderRadius: AppRadius.mediumAll,
-                      border: Border.all(
-                        color: palette.border,
-                        width: AppBorderWidth.standard,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          definition.title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.s4),
-                        Text(
-                          definition.description,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.s8),
-                        Wrap(
-                          spacing: AppSpacing.s16,
-                          runSpacing: AppSpacing.s8,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'In-App',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: palette.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.s8),
-                                AppSwitch(
-                                  value: inAppEnabled,
-                                  onChanged: repo.isLoadingPreferences
-                                      ? null
-                                      : (value) {
-                                          repo.updatePreference(
-                                            channel:
-                                                NotificationPreferenceChannel
-                                                    .inApp,
-                                            eventType: definition.eventType,
-                                            enabled: value,
-                                          );
-                                        },
-                                ),
-                              ],
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Email',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: palette.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.s8),
-                                AppSwitch(
-                                  value: emailEnabled,
-                                  onChanged: repo.isLoadingPreferences
-                                      ? null
-                                      : (value) {
-                                          repo.updatePreference(
-                                            channel:
-                                                NotificationPreferenceChannel
-                                                    .email,
-                                            eventType: definition.eventType,
-                                            enabled: value,
-                                          );
-                                        },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+              Row(
+                children: [
+                  const Expanded(flex: 5, child: SizedBox()),
+                  SizedBox(width: 72, child: Center(child: Text('In-App', style: labelStyle))),
+                  SizedBox(width: 72, child: Center(child: Text('Email', style: labelStyle))),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.s4),
+              for (var index = 0; index < NotificationEventCatalog.defaults.length; index++) ...[
+                if (index > 0) const AppDivider(),
+                _PreferenceRow(
+                  title: NotificationEventCatalog.defaults[index].title,
+                  inAppEnabled: repo.isPreferenceEnabled(
+                    NotificationPreferenceChannel.inApp,
+                    NotificationEventCatalog.defaults[index].eventType,
+                    defaultValue: true,
                   ),
-                );
-              }),
+                  emailEnabled: repo.isPreferenceEnabled(
+                    NotificationPreferenceChannel.email,
+                    NotificationEventCatalog.defaults[index].eventType,
+                    defaultValue: false,
+                  ),
+                  enabled: !repo.isLoadingPreferences,
+                  palette: palette,
+                  onChanged: (channel, value) => repo.updatePreference(
+                    channel: channel,
+                    eventType: NotificationEventCatalog.defaults[index].eventType,
+                    enabled: value,
+                  ),
+                ),
+              ],
+              if (!repo.supportsPushDelivery) ...[
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'Remote push delivery is not configured on this client.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _PreferenceRow extends StatelessWidget {
+  const _PreferenceRow({
+    required this.title,
+    required this.inAppEnabled,
+    required this.emailEnabled,
+    required this.enabled,
+    required this.palette,
+    required this.onChanged,
+  });
+
+  final String title;
+  final bool inAppEnabled;
+  final bool emailEnabled;
+  final bool enabled;
+  final AppColorPalette palette;
+  final void Function(NotificationPreferenceChannel, bool) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final titleWidget = Text(
+      title,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: palette.textPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    final inApp = SizedBox(
+      width: 72,
+      child: Center(
+        child: AppSwitch(
+          value: inAppEnabled,
+          onChanged: enabled
+              ? (value) => onChanged(NotificationPreferenceChannel.inApp, value)
+              : null,
+        ),
+      ),
+    );
+    final email = SizedBox(
+      width: 72,
+      child: Center(
+        child: AppSwitch(
+          value: emailEnabled,
+          onChanged: enabled
+              ? (value) => onChanged(NotificationPreferenceChannel.email, value)
+              : null,
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 340) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                titleWidget,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text('In-App', style: theme.textTheme.labelSmall),
+                    inApp,
+                    Text('Email', style: theme.textTheme.labelSmall),
+                    email,
+                  ],
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(flex: 5, child: titleWidget),
+              inApp,
+              email,
+            ],
+          );
+        },
+      ),
     );
   }
 }

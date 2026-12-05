@@ -5,11 +5,11 @@ import '../utilities/app_logger.dart';
 
 /// Centralized, persisted controller for WiseInvestor's active [ThemeMode].
 ///
-/// Defaults to [ThemeMode.system] on first launch and persists explicit
+/// Defaults to [ThemeMode.dark] on first launch and persists explicit
 /// user selections (`system`, `light`, `dark`) via [SharedPreferences].
 class ThemeController extends ChangeNotifier {
   ThemeController({
-    ThemeMode initialMode = ThemeMode.system,
+    ThemeMode initialMode = ThemeMode.dark,
     this._preferences,
   }) : _themeMode = initialMode;
 
@@ -25,7 +25,7 @@ class ThemeController extends ChangeNotifier {
 
   /// Asynchronously initializes a [ThemeController] from [SharedPreferences].
   ///
-  /// Falls back to [ThemeMode.system] if no preference exists, the stored value
+  /// Falls back to [ThemeMode.dark] if no preference exists, the stored value
   /// is invalid, or preferences cannot be read. Never overwrites existing
   /// stored values during initialization.
   static Future<ThemeController> create({
@@ -33,7 +33,7 @@ class ThemeController extends ChangeNotifier {
     void Function(ThemeController controller)? onCreated,
   }) async {
     SharedPreferences? preferences;
-    var restoredMode = ThemeMode.system;
+    var restoredMode = ThemeMode.dark;
 
     try {
       preferences = await (preferencesLoader ?? SharedPreferences.getInstance)();
@@ -41,7 +41,7 @@ class ThemeController extends ChangeNotifier {
       restoredMode = parseThemeMode(rawValue);
     } catch (error) {
       AppLogger.info('Failed to load saved theme preference: $error');
-      restoredMode = ThemeMode.system;
+      restoredMode = ThemeMode.dark;
     }
 
     final controller = ThemeController(
@@ -84,17 +84,17 @@ class ThemeController extends ChangeNotifier {
   }
 
   /// Parses a stored preference string into a [ThemeMode], defaulting to
-  /// [ThemeMode.system] for missing or unrecognized values.
+  /// [ThemeMode.dark] for missing or unrecognized values.
   static ThemeMode parseThemeMode(String? value) {
     if (value == null) {
-      return ThemeMode.system;
+      return ThemeMode.dark;
     }
 
     return switch (value.trim().toLowerCase()) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       'system' => ThemeMode.system,
-      _ => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
   }
 

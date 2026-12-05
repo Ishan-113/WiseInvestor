@@ -49,8 +49,6 @@ class UserDashboardPreviewApp extends StatefulWidget {
     initials: 'AM',
   );
 
-  static const String previewIndicatorText = 'DEMO PREVIEW — NOT AUTHENTICATED';
-
   final ThemeController? themeController;
   final Future<SharedPreferences> Function()? preferencesLoader;
   final UserDashboardRepository? repository;
@@ -209,7 +207,7 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
               brokerRepository: _previewBrokerRepo,
               portfolioRepository: _previewPortfolioRepo,
               clock: widget.clock,
-              sidebarFooterLabel: 'Preview Mode (Unauthenticated)',
+              sidebarFooterLabel: null,
               appBarActions: const <Widget>[
                 Padding(
                   padding: EdgeInsets.only(right: AppSpacing.s12),
@@ -221,11 +219,6 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
                   ),
                 ),
               ],
-              topBanner: const AppFeedbackBanner(
-                title: UserDashboardPreviewApp.previewIndicatorText,
-                message: 'Local development preview using deterministic mock data. No login session or backend server is connected.',
-                variant: AppFeedbackVariant.warning,
-              ),
             ),
           );
         },

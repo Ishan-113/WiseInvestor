@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart';
 ///   - `DELETE brokers/accounts/<account_id>/`
 ///   - `GET brokers/accounts/<account_id>/funds/`
 enum BrokerConnectionState {
-  simulatedDemo('Demo Simulation', 'Local simulation — no broker connected'),
+  simulatedDemo('Simulated Trading', 'Local simulation — no broker connected'),
   disconnected('Not Connected', 'Connect a supported broker via Backend'),
   connected('Connected', 'Authenticated via WiseInvestor Backend');
 
@@ -45,8 +45,9 @@ enum BrokerAccountStatus {
   String labelFor({required bool isSimulated}) {
     if (!isSimulated) return label;
     return switch (this) {
-      BrokerAccountStatus.connected => 'Connected (Demo)',
-      BrokerAccountStatus.reconnectRequired => 'Reconnect Required (Demo)',
+      BrokerAccountStatus.connected => 'Connected (Simulated)',
+      BrokerAccountStatus.reconnectRequired =>
+        'Reconnect Required (Simulated)',
       BrokerAccountStatus.disconnected => 'Disconnected',
     };
   }
@@ -450,8 +451,8 @@ class SimulatedBrokerGateway implements BrokerGateway {
     return const BrokerAccountSummary(
       accountId: 'DEMO-SIM-001',
       brokerCode: 'SIMULATED',
-      brokerName: 'Simulated Execution Sandbox',
-      accountAlias: 'Demo Sandbox (No Live Broker)',
+      brokerName: 'Simulated account',
+      accountAlias: 'Local simulated account',
       connectionState: BrokerConnectionState.simulatedDemo,
       supportedExchanges: <String>['NSE', 'BSE', 'NFO'],
       supportedOrderTypes: <String>['MARKET', 'LIMIT', 'SL', 'SL-M'],

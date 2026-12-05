@@ -3,11 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
-import '../../../../shared/themes/app_typography.dart';
-import '../../dashboard/utils/inr_formatter.dart';
 import '../../shared/broker_boundary.dart';
 import '../../trading/data/order_repository.dart';
-import '../../trading/models/trading_models.dart';
 import '../data/api_recommendation_repository.dart';
 import '../data/recommendation_repository.dart';
 import '../data/suggestion_decision_repository.dart';
@@ -53,11 +50,6 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
   RecommendationCategory? _categoryFilter;
   bool _isRefreshing = false;
   String? _loadError;
-
-  bool get _isDemoMode =>
-      _suggestions.any((r) => r.isSimulatedDemo) ||
-      (widget.orderRepository?.isSimulatedMode ?? false) ||
-      widget.recommendationRepository is MockRecommendationRepository;
 
   @override
   void initState() {
@@ -182,17 +174,6 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
     };
   }
 
-  SimulatedStrategyExecution? _latestExecutionFor(int recommendationId) {
-    final execs =
-        widget.orderRepository?.strategyExecutions
-            .where((e) => e.recommendationId == recommendationId)
-            .toList() ??
-        const <SimulatedStrategyExecution>[];
-    if (execs.isEmpty) return null;
-    execs.sort((a, b) => b.initiatedAt.compareTo(a.initiatedAt));
-    return execs.first;
-  }
-
   void _openDetail(WiseRecommendation recommendation) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -224,7 +205,6 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final now = (widget.clock ?? DateTime.now)();
-    final isDemo = _isDemoMode;
 
     final listenables = <Listenable>[
       widget.decisionRepository,
@@ -239,20 +219,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (isDemo)
-              const AppFeedbackBanner(
-                title: 'DEMO SUGGESTIONS — NOT LIVE ADVISORY',
-                message: 'Sample researcher-published suggestions illustrating single-leg and multi-leg workflows. Review details before accepting.',
-                variant: AppFeedbackVariant.info,
-              )
-            else
-              const AppFeedbackBanner(
-                title: 'Researcher Suggestions',
-                message: 'Strategies are defined completely by WiseInvestor researchers. Open any suggestion to inspect full legs and decide whether to accept or decline.',
-                variant: AppFeedbackVariant.info,
-              ),
             if (_loadError != null) ...[
-              const SizedBox(height: AppSpacing.s16),
               AppFeedbackBanner(
                 title: 'Refresh Unavailable',
                 message: _loadError!,
@@ -264,43 +231,47 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                   onPressed: _refresh,
                 ),
               ),
+              const SizedBox(height: AppSpacing.s16),
             ],
-            const SizedBox(height: AppSpacing.s16),
             AppCard(
+              padding: const EdgeInsets.all(AppSpacing.s12),
               header: AppSectionHeader(
                 title: 'Suggestions (${filtered.length})',
-                subtitle: 'Filter by lifecycle state or asset category. Open View Details to review full strategy legs.',
-                trailing: AppIconButton(
-                  icon: _isRefreshing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                  variant: AppIconButtonVariant.outlined,
-                  size: AppButtonSize.small,
-                  tooltip: 'Refresh suggestions',
-                  semanticsLabel: 'Refresh suggestions',
-                  onPressed: _isRefreshing ? null : _refresh,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppIconButton(
+                      icon: _isRefreshing
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded),
+                      variant: AppIconButtonVariant.outlined,
+                      size: AppButtonSize.small,
+                      tooltip: 'Refresh suggestions',
+                      semanticsLabel: 'Refresh suggestions',
+                      onPressed: _isRefreshing ? null : _refresh,
+                    ),
+                  ],
                 ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_isRefreshing) ...[
-                    const LinearProgressIndicator(),
-                    const SizedBox(height: AppSpacing.s12),
+                    const LinearProgressIndicator(minHeight: 2),
+                    const SizedBox(height: AppSpacing.s8),
                   ],
                   AppSearchTextField(
                     controller: _searchController,
-                    hintText:
-                        'Search by instrument, title, or suggestion code...',
+                    hintText: 'Search symbol or code...',
                     semanticsLabel: 'Search suggestions',
                     onChanged: (value) => setState(() => _query = value),
                     onCleared: () => setState(() => _query = ''),
                   ),
-                  const SizedBox(height: AppSpacing.s12),
+                  const SizedBox(height: AppSpacing.s8),
                   Wrap(
                     spacing: AppSpacing.s8,
                     runSpacing: AppSpacing.s8,
@@ -335,52 +306,108 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.s16),
+                  const SizedBox(height: AppSpacing.s12),
                   if (filtered.isEmpty)
                     AppEmptyState(
                       icon: const Icon(Icons.lightbulb_outline_rounded),
-                      title: _suggestions.isEmpty
-                          ? 'No Suggestions Available'
-                          : 'No Matching Suggestions',
-                      description: _suggestions.isEmpty
-                          ? 'Researcher-published investment and strategy suggestions will appear here.'
-                          : 'No suggestions match the selected status or search query.',
-                      action: _suggestions.isEmpty
-                          ? AppButton(
-                              text: 'Refresh',
-                              variant: AppButtonVariant.outlined,
-                              size: AppButtonSize.small,
-                              onPressed: _refresh,
-                            )
-                          : AppButton(
-                              text: 'Reset Filters',
-                              variant: AppButtonVariant.outlined,
-                              size: AppButtonSize.small,
-                              onPressed: _resetFilters,
-                            ),
+                      title: 'No Matching Suggestions',
+                      description: 'No suggestions match the selected filters or search query.',
+                      action: AppButton(
+                        text: 'Reset Filters',
+                        variant: AppButtonVariant.outlined,
+                        size: AppButtonSize.small,
+                        onPressed: _resetFilters,
+                      ),
                     )
                   else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.s12),
-                      itemBuilder: (context, index) {
-                        final rec = filtered[index];
-                        final state = widget.decisionRepository.resolveState(
-                          rec,
-                          now,
-                        );
-                        final exec = _latestExecutionFor(rec.id);
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        // A 700 px usable content width leaves at least 330 px
+                        // for each card after the column gap.
+                        final isDesktopGrid = constraints.maxWidth >= 700;
+                        if (!isDesktopGrid) {
+                          return ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: AppSpacing.s12),
+                            itemBuilder: (context, index) {
+                              final rec = filtered[index];
+                              final state = widget.decisionRepository
+                                  .resolveState(rec, now);
+                              return _SuggestionListingCard(
+                                recommendation: rec,
+                                effectiveState: state,
+                                stateVariant: _effectiveStateVariant(state),
+                                palette: palette,
+                                onViewDetails: () => _openDetail(rec),
+                              );
+                            },
+                          );
+                        }
 
-                        return _SuggestionListingCard(
-                          recommendation: rec,
-                          effectiveState: state,
-                          stateVariant: _effectiveStateVariant(state),
-                          latestExecution: exec,
-                          palette: palette,
-                          onViewDetails: () => _openDetail(rec),
+                        // Desktop: Exactly two columns per row
+                        final rows = <Widget>[];
+                        for (var i = 0; i < filtered.length; i += 2) {
+                          final rec1 = filtered[i];
+                          final state1 = widget.decisionRepository.resolveState(
+                            rec1,
+                            now,
+                          );
+
+                          WiseRecommendation? rec2;
+                          SuggestionEffectiveState? state2;
+                          if (i + 1 < filtered.length) {
+                            rec2 = filtered[i + 1];
+                            state2 = widget.decisionRepository.resolveState(
+                              rec2,
+                              now,
+                            );
+                          }
+
+                          rows.add(
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: _SuggestionListingCard(
+                                      recommendation: rec1,
+                                      effectiveState: state1,
+                                      stateVariant: _effectiveStateVariant(
+                                        state1,
+                                      ),
+                                      palette: palette,
+                                      onViewDetails: () => _openDetail(rec1),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.s16),
+                                  Expanded(
+                                    child: rec2 != null
+                                        ? _SuggestionListingCard(
+                                            recommendation: rec2,
+                                            effectiveState: state2!,
+                                            stateVariant:
+                                                _effectiveStateVariant(state2),
+                                            palette: palette,
+                                            onViewDetails: () =>
+                                                _openDetail(rec2!),
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (i + 2 < filtered.length) {
+                            rows.add(const SizedBox(height: AppSpacing.s12));
+                          }
+                        }
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: rows,
                         );
                       },
                     ),
@@ -399,7 +426,6 @@ class _SuggestionListingCard extends StatelessWidget {
     required this.recommendation,
     required this.effectiveState,
     required this.stateVariant,
-    required this.latestExecution,
     required this.palette,
     required this.onViewDetails,
   });
@@ -407,34 +433,12 @@ class _SuggestionListingCard extends StatelessWidget {
   final WiseRecommendation recommendation;
   final SuggestionEffectiveState effectiveState;
   final AppStatusVariant stateVariant;
-  final SimulatedStrategyExecution? latestExecution;
   final AppColorPalette palette;
   final VoidCallback onViewDetails;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final entryMin = recommendation.effectiveEntryMin;
-    final entryMax = recommendation.effectiveEntryMax;
-    final target = recommendation.effectiveTarget;
-    final sl = recommendation.effectiveStopLoss;
-
-    final entryText = entryMin != null && entryMax != null
-        ? '${InrFormatter.format(entryMin)} - ${InrFormatter.format(entryMax)}'
-        : (entryMin != null
-              ? InrFormatter.format(entryMin)
-              : (recommendation.isMultiLegStrategy
-                    ? 'Multi-leg pricing in details'
-                    : 'Market / see details'));
-
-    final executionVariant = latestExecution == null
-        ? AppStatusVariant.neutral
-        : switch (latestExecution!.status) {
-            StrategyExecutionStatus.completed => AppStatusVariant.success,
-            StrategyExecutionStatus.failed => AppStatusVariant.danger,
-            StrategyExecutionStatus.cancelled => AppStatusVariant.neutral,
-            _ => AppStatusVariant.info,
-          };
 
     return Semantics(
       button: true,
@@ -450,112 +454,97 @@ class _SuggestionListingCard extends StatelessWidget {
         child: InkWell(
           onTap: onViewDetails,
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.s16),
+            padding: const EdgeInsets.all(AppSpacing.s12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${recommendation.underlyingSymbol} • ${recommendation.recommendationCode}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: palette.interactiveLink,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            recommendation.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: palette.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    AppStatusBadge(
+                      label: effectiveState.label,
+                      variant: stateVariant,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.s8),
                 Wrap(
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      '${recommendation.underlyingSymbol} (${recommendation.exchangeCode}) • ${recommendation.recommendationCode}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: palette.interactiveLink,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    AppStatusBadge(
-                      label: effectiveState.label,
-                      variant: stateVariant,
-                    ),
-                    if (latestExecution != null)
-                      AppStatusBadge(
-                        label: 'Execution: ${latestExecution!.status.label}',
-                        variant: executionVariant,
-                      ),
                     AppStatusBadge(
                       label: recommendation.directionSummary,
                       variant:
                           recommendation.strategyType ==
                               RecommendationStrategyType.bearish
                           ? AppStatusVariant.danger
-                          : (recommendation.strategyType ==
-                                    RecommendationStrategyType.bullish
-                                ? AppStatusVariant.success
-                                : AppStatusVariant.neutral),
+                          : AppStatusVariant.success,
                     ),
                     AppStatusBadge(
-                      label:
-                          '${recommendation.category.label} • ${recommendation.strategyType.label}',
+                      label: recommendation.category.label,
                       variant: AppStatusVariant.neutral,
+                    ),
+                    AppStatusBadge(
+                      label: recommendation.isLocked ? 'PREMIUM' : 'FREE',
+                      variant: recommendation.isLocked
+                          ? AppStatusVariant.warning
+                          : AppStatusVariant.success,
                     ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.s8),
-                Text(
-                  recommendation.title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (recommendation.description.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.s4),
-                  Text(
-                    recommendation.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.s12),
-                Wrap(
-                  spacing: AppSpacing.s16,
-                  runSpacing: AppSpacing.s4,
-                  children: [
-                    _DirMetric(label: 'Entry', value: entryText),
-                    if (target != null)
-                      _DirMetric(
-                        label: 'Target',
-                        value: InrFormatter.format(target),
-                      ),
-                    if (sl != null)
-                      _DirMetric(
-                        label: 'Stop-Loss',
-                        value: InrFormatter.format(sl),
-                      ),
-                    if (recommendation.expiryDate != null)
-                      _DirMetric(
-                        label: 'Expiry',
-                        value: recommendation.expiryDate!,
-                      ),
-                    _DirMetric(
-                      label: 'Validity',
-                      value: recommendation.validity.label,
-                    ),
-                    _DirMetric(
-                      label: 'Risk',
-                      value: recommendation.riskLevel.label,
-                    ),
-                    _DirMetric(
-                      label: 'Legs',
-                      value: '${recommendation.resolvedLegCount}',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.s12),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
+                    Expanded(
+                      child: Text(
+                        recommendation.expiryDate == null
+                            ? recommendation.validity.label
+                            : 'Valid until ${recommendation.expiryDate}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
                     AppButton(
                       text: 'View Details',
                       variant: AppButtonVariant.outlined,
                       size: AppButtonSize.small,
-                      icon: const Icon(Icons.visibility_outlined),
+                      icon: const Icon(Icons.visibility_outlined, size: 14),
                       onPressed: onViewDetails,
                     ),
                   ],
@@ -564,39 +553,6 @@ class _SuggestionListingCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DirMetric extends StatelessWidget {
-  const _DirMetric({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
-
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '$label: ',
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: palette.textSecondary),
-          ),
-          TextSpan(
-            text: value,
-            style: AppTypography.financialNumber(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: palette.textPrimary,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -617,8 +573,7 @@ class _SuggestionFilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
 
     return Semantics(
@@ -638,12 +593,12 @@ class _SuggestionFilterPill extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s12,
-              vertical: AppSpacing.s8,
+              horizontal: AppSpacing.s8,
+              vertical: AppSpacing.s4,
             ),
             child: Text(
               label,
-              style: theme.textTheme.labelMedium?.copyWith(
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: selected
                     ? palette.onInteractiveContainer
                     : palette.textSecondary,

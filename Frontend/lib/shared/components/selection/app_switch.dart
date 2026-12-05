@@ -104,12 +104,19 @@ class AppSwitch extends StatelessWidget {
       child: InkWell(
         onTap: _isInteractive ? _handleToggle : null,
         borderRadius: AppRadius.mediumAll,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: AppSpacing.s8,
-            horizontal: AppSpacing.s8,
-          ),
-          child: content,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final horizontalPadding = constraints.maxWidth < 80
+                ? AppSpacing.s4
+                : AppSpacing.s8;
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                vertical: AppSpacing.s8,
+                horizontal: horizontalPadding,
+              ),
+              child: content,
+            );
+          },
         ),
       ),
     );

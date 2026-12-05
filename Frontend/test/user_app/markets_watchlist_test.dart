@@ -189,7 +189,7 @@ void main() {
         await tester.tap(find.text('Reliance Industries Ltd.'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Simulated Market Quote (Demo)'), findsOneWidget);
+        expect(find.text('Simulated quote'), findsOneWidget);
         expect(find.text('SMA (14)'), findsOneWidget);
         expect(find.text('EMA (14)'), findsOneWidget);
         expect(find.text('RSI (14)'), findsOneWidget);

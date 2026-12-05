@@ -227,7 +227,6 @@ class DashboardHeader extends StatelessWidget {
     required this.onRefresh,
     this.connectedBrokerCount,
     this.onOpenAccount,
-    this.isDemo = false,
   });
 
   final AuthSession? session;
@@ -238,7 +237,6 @@ class DashboardHeader extends StatelessWidget {
   final VoidCallback onRefresh;
   final int? connectedBrokerCount;
   final VoidCallback? onOpenAccount;
-  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -401,13 +399,6 @@ class DashboardHeader extends StatelessWidget {
       runSpacing: AppSpacing.s8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (isDemo)
-          const AppStatusBadge(
-            label: 'Demo Data',
-            variant: AppStatusVariant.warning,
-            icon: Icon(Icons.science_outlined),
-            semanticsLabel: 'Demonstration data mode',
-          ),
         if (brokerStatusChip != null)
           brokerStatusChip
         else if (connectedBrokerCount == null || connectedBrokerCount == 0)
@@ -458,32 +449,38 @@ class DashboardHeader extends StatelessWidget {
     );
 
     return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.s16),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s16,
+        vertical: AppSpacing.s12,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 680;
+          final isCompact = constraints.maxWidth < 720;
           final titleBlock = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'Investment Dashboard',
-                style: theme.textTheme.labelMedium?.copyWith(
+                style: theme.textTheme.labelSmall?.copyWith(
                   color: palette.interactiveLink,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
                 ),
               ),
-              const SizedBox(height: AppSpacing.s4),
+              const SizedBox(height: 2),
               Text(
                 greeting,
-                style: theme.textTheme.headlineSmall?.copyWith(
+                style: theme.textTheme.titleLarge?.copyWith(
                   color: palette.textPrimary,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: AppSpacing.s4),
+              const SizedBox(height: 2),
               Text(
                 subtitleParts.join(' • '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: palette.textSecondary,
                 ),
@@ -496,7 +493,7 @@ class DashboardHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 titleBlock,
-                const SizedBox(height: AppSpacing.s12),
+                const SizedBox(height: AppSpacing.s8),
                 actionControls,
               ],
             );
@@ -506,7 +503,7 @@ class DashboardHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(child: titleBlock),
-              const SizedBox(width: AppSpacing.s16),
+              const SizedBox(width: AppSpacing.s12),
               Flexible(child: actionControls),
             ],
           );

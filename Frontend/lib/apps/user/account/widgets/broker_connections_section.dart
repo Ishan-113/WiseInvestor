@@ -133,7 +133,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       setState(() {
         _localErrorMessage = null;
         _successMessage =
-            '${connected.displayLabel} connected in demo mode. No orders will be submitted automatically.';
+            '${connected.displayLabel} connected in simulation mode. No orders will be submitted automatically.';
       });
       widget.onAccountConnected?.call(connected);
     }
@@ -172,7 +172,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       if (!mounted) return;
       setState(() {
         _successMessage =
-            '${updated.displayLabel} reconnected (Demo session refreshed).';
+            '${updated.displayLabel} reconnected (simulation session refreshed).';
       });
     } catch (error) {
       if (!mounted) return;
@@ -297,7 +297,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         final activeError = _localErrorMessage ?? repo.errorMessage;
         final connectButtonLabel = isSimulated
             ? (accounts.isEmpty
-                  ? 'Connect Zerodha (Demo)'
+                  ? 'Connect Zerodha (Simulated)'
                   : 'Add Another Account')
             : (accounts.isEmpty
                   ? 'Connect ${primaryProvider.brokerName}'
@@ -392,7 +392,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                           : 'Connecting a broker is optional. You can browse your Dashboard, Markets, Watchlist, and Recommendations freely without linking an account. Connect a supported broker via backend OAuth when ready to sync holdings or execute recommendations.',
                       action: AppButton(
                         text: isSimulated
-                            ? 'Connect Zerodha (Demo)'
+                            ? 'Connect Zerodha (Simulated)'
                             : 'Connect ${primaryProvider.brokerName}',
                         icon: const Icon(Icons.link_rounded),
                         enabled: !repo.isLoading,
@@ -553,7 +553,7 @@ class _ConnectedAccountCard extends StatelessWidget {
         : 'Client ID: ${account.brokerClientId}';
     final summaryLine = margin != null
         ? (isSimulated
-              ? '$clientLabel • Demo Margin: ${InrFormatter.format(margin)}'
+              ? '$clientLabel • Simulated margin: ${InrFormatter.format(margin)}'
               : '$clientLabel • Available Margin: ${InrFormatter.format(margin)}')
         : clientLabel;
     final statusLine = isConnected
@@ -1199,7 +1199,7 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
     if (alias.isEmpty || clientId.isEmpty) {
       setState(() {
         _aliasError = alias.isEmpty ? 'Enter an account alias.' : null;
-        _clientIdError = clientId.isEmpty ? 'Enter a demo client ID.' : null;
+        _clientIdError = clientId.isEmpty ? 'Enter a client ID.' : null;
       });
       return;
     }
@@ -1236,7 +1236,7 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
     );
 
     return AlertDialog(
-      title: Text('Connect ${widget.provider.brokerName} (Demo)'),
+      title: Text('Connect ${widget.provider.brokerName} (Simulated)'),
       content: SizedBox(
         width: dialogWidth,
         child: SingleChildScrollView(
@@ -1245,8 +1245,8 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const AppFeedbackBanner(
-                title: 'Simulated Connection — No Live Credentials',
-                message: 'In production, WiseInvestor opens broker authentication through the Django Backend so API secrets and tokens never touch the app. Enter demo details below to test multi-account workflows.',
+                title: 'Simulated connection',
+                message: 'This creates a local sample account only. No broker credentials, authentication, or orders are sent.',
                 variant: AppFeedbackVariant.info,
               ),
               const SizedBox(height: AppSpacing.s12),
@@ -1273,9 +1273,9 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
               const SizedBox(height: AppSpacing.s12),
               AppTextField(
                 controller: _clientIdController,
-                label: '${widget.provider.brokerName} Client ID (Demo)',
+                label: '${widget.provider.brokerName} Client ID',
                 isRequired: true,
-                hintText: 'e.g. ZD-DEMO-101',
+                hintText: 'Enter the client ID',
                 errorText: _clientIdError,
                 enabled: !_submitting,
                 onChanged: (_) => setState(() {
@@ -1295,7 +1295,7 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         AppButton(
-          text: 'Connect Demo Account',
+          text: 'Connect simulated account',
           isLoading: _submitting,
           enabled: !_submitting,
           onPressed: _submit,

@@ -40,7 +40,7 @@ import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 import 'active_executions_section.dart';
 import 'asset_allocation_section.dart';
-import 'dashboard_header.dart';
+import 'dashboard_header.dart' show UserDisplayProfile;
 import 'market_watchlist_section.dart';
 import 'my_positions_section.dart';
 import 'portfolio_overview_section.dart';
@@ -95,7 +95,7 @@ class UserDashboardScaffold extends StatefulWidget {
   final DateTime Function()? clock;
   final List<Widget>? appBarActions;
   final Widget? topBanner;
-  final String sidebarFooterLabel;
+  final String? sidebarFooterLabel;
 
   @override
   State<UserDashboardScaffold> createState() => _UserDashboardScaffoldState();
@@ -564,17 +564,16 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                         _selectNav(_navAccount);
                       },
                     ),
-                    const SizedBox(height: AppSpacing.s24),
+                    const SizedBox(height: AppSpacing.s16),
                     PortfolioPerformanceSection(
                       performanceByTimeframe: snapshot.performanceByTimeframe,
                     ),
                     if (snapshot.allocations.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.s24),
+                      const SizedBox(height: AppSpacing.s16),
                       AssetAllocationSection(allocations: snapshot.allocations),
-                      const SizedBox(height: AppSpacing.s24),
+                      const SizedBox(height: AppSpacing.s16),
                       _AllocationHoldingsTable(
                         allocations: snapshot.allocations,
-                        isDemo: snapshot.isDemo,
                       ),
                     ],
                   ],
@@ -667,6 +666,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
+    final themeController = ThemeScope.maybeOf(context);
+    final isMobileLayout =
+        AppBreakpoints.getScreenType(MediaQuery.sizeOf(context).width) ==
+        AppScreenType.mobile;
 
     final notificationBell = ListenableBuilder(
       listenable: _notificationRepository,
@@ -711,7 +714,34 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           ),
         ],
       ),
-      actions: <Widget>[notificationBell, ...?widget.appBarActions],
+      actions: <Widget>[
+        if (!isMobileLayout && themeController != null)
+          IconButton(
+            tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
+            onPressed: () {
+              themeController.setThemeMode(
+                isDark ? ThemeMode.light : ThemeMode.dark,
+              );
+            },
+            icon: Icon(
+              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            ),
+          ),
+        if (!isMobileLayout)
+          IconButton(
+            tooltip: 'Refresh dashboard data',
+            onPressed: _isRefreshing ? null : _refreshDashboard,
+            icon: _isRefreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
+          ),
+        notificationBell,
+        ...?widget.appBarActions,
+      ],
     );
 
     final navHeader = Padding(
@@ -728,7 +758,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           ),
           const SizedBox(height: 2),
           Text(
-            'Environment: ${widget.environmentLabel}',
+            'Trading workspace',
             style: theme.textTheme.labelSmall?.copyWith(
               color: palette.textSecondary,
             ),
@@ -737,28 +767,31 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       ),
     );
 
-    final navFooter = Padding(
-      padding: const EdgeInsets.all(AppSpacing.s16),
-      child: Row(
-        children: [
-          Icon(
-            Icons.verified_user_outlined,
-            size: 16,
-            color: palette.textSecondary,
-          ),
-          const SizedBox(width: AppSpacing.s8),
-          Expanded(
-            child: Text(
-              widget.sidebarFooterLabel,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: palette.textSecondary,
-              ),
+    final sidebarFooterLabel = widget.sidebarFooterLabel;
+    final navFooter = sidebarFooterLabel == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.all(AppSpacing.s16),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.verified_user_outlined,
+                  size: 16,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(width: AppSpacing.s8),
+                Expanded(
+                  child: Text(
+                    sidebarFooterLabel,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
+          );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -780,8 +813,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final now = (widget.clock ?? DateTime.now)();
-
     if (_isInitialLoading && _snapshot == null) {
       return const Center(
         child: AppLoadingIndicator(message: 'Loading investment dashboard...'),
@@ -806,11 +837,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       return const SizedBox.shrink();
     }
 
-    final showDemoNotice =
-        snapshot.isDemo &&
-        !_demoNoticeDismissed &&
-        snapshot.dataNotice.trim().isNotEmpty;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final screenType = AppBreakpoints.getScreenType(
@@ -820,8 +846,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ? AppSpacing.s16
             : AppSpacing.s24;
         final verticalPadding = screenType == AppScreenType.mobile
-            ? AppSpacing.s16
-            : AppSpacing.s24;
+            ? AppSpacing.s12
+            : AppSpacing.s16;
 
         return RefreshIndicator(
           onRefresh: _refreshDashboard,
@@ -843,49 +869,25 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                         widget.topBanner!,
                         const SizedBox(height: AppSpacing.s16),
                       ],
-                      ListenableBuilder(
-                        listenable: _brokerRepository,
-                        builder: (context, _) {
-                          return DashboardHeader(
-                            profile: _localProfileDraft ?? widget.profile,
-                            now: now,
-                            environmentLabel: widget.environmentLabel,
-                            isRefreshing: _isRefreshing,
-                            onRefresh: _refreshDashboard,
-                            connectedBrokerCount:
-                                _brokerRepository.usableAccounts.length,
-                            onOpenAccount: () => _selectNav(_navAccount),
-                            isDemo: snapshot.isDemo,
-                          );
-                        },
-                      ),
-                      if (showDemoNotice) ...[
-                        const SizedBox(height: AppSpacing.s16),
-                        AppFeedbackBanner(
-                          title: 'Demonstration Mode',
-                          message: snapshot.dataNotice,
-                          variant: AppFeedbackVariant.info,
-                          onDismiss: () {
-                            setState(() => _demoNoticeDismissed = true);
-                          },
-                        ),
-                      ],
-                      if (_loadError != null ||
-                          snapshot.errorMessage != null) ...[
-                        const SizedBox(height: AppSpacing.s16),
-                        AppFeedbackBanner(
-                          title: 'Backend Sync Notice',
-                          message: snapshot.errorMessage ?? 'Could not refresh dashboard figures. Check backend connectivity and retry.',
-                          variant: AppFeedbackVariant.warning,
-                          action: AppButton(
-                            text: 'Retry',
-                            variant: AppButtonVariant.outlined,
-                            size: AppButtonSize.small,
-                            onPressed: _refreshDashboard,
+                      if (_selectedNavId == _navDashboard) ...[
+                        if (_loadError != null ||
+                            snapshot.errorMessage != null) ...[
+                          const SizedBox(height: AppSpacing.s8),
+                          AppFeedbackBanner(
+                            title: 'Backend Sync Notice',
+                            message: snapshot.errorMessage ??
+                                'Could not refresh dashboard figures. Check backend connectivity and retry.',
+                            variant: AppFeedbackVariant.warning,
+                            action: AppButton(
+                              text: 'Retry',
+                              variant: AppButtonVariant.outlined,
+                              size: AppButtonSize.small,
+                              onPressed: _refreshDashboard,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: AppSpacing.s8),
+                        ],
                       ],
-                      const SizedBox(height: AppSpacing.s24),
                       _buildActiveSectionContent(
                         context,
                         snapshot: snapshot,
@@ -909,6 +911,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     required double availableWidth,
   }) {
     final isWideDesktop = availableWidth >= 900;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = isDark ? AppColors.dark : AppColors.light;
+    final showDemoNotice =
+        snapshot.isDemo &&
+        !_demoNoticeDismissed &&
+        snapshot.dataNotice.trim().isNotEmpty;
 
     return switch (_selectedNavId) {
       _navSuggestions => SuggestionsWorkspace(
@@ -961,13 +969,71 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (showDemoNotice) ...[
+            const SizedBox(height: AppSpacing.s8),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s12,
+                vertical: AppSpacing.s8,
+              ),
+              decoration: BoxDecoration(
+                color: palette.surfaceSubtle,
+                borderRadius: AppRadius.smallAll,
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: palette.textMuted,
+                  ),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(
+                    child: Text(
+                      snapshot.dataNotice,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Dismiss demo data notice',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: () {
+                      setState(() => _demoNoticeDismissed = true);
+                    },
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.s12),
           // 1. Portfolio Overview
           PortfolioOverviewSection(
             summary: snapshot.summary,
             onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
           ),
-          const SizedBox(height: AppSpacing.s24),
-          // 2. Latest Suggestions & 3. Active Executions
+          const SizedBox(height: AppSpacing.s12),
+          // Market overview immediately follows the portfolio summary.
+          MarketWatchlistSection(
+            marketIndices: snapshot.marketIndices,
+            watchlist: snapshot.watchlist,
+            maxWatchlistItems: 4,
+            onViewAll: () => _selectNav(_navWatchlist),
+            onOpenMarkets: () => _selectNav(_navMarkets),
+            onSelectSymbol: _openInstrumentBySymbol,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          // Latest Suggestions & Active Executions
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1018,7 +1084,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                 );
               },
             ),
-            const SizedBox(height: AppSpacing.s24),
+            const SizedBox(height: AppSpacing.s16),
             ListenableBuilder(
               listenable: _orderRepository,
               builder: (context, _) {
@@ -1030,66 +1096,24 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
               },
             ),
           ],
-          const SizedBox(height: AppSpacing.s24),
-          // 4. My Positions & 5. Market Overview
-          if (isWideDesktop)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: ListenableBuilder(
-                    listenable: _brokerRepository,
-                    builder: (context, _) {
-                      return MyPositionsSection(
-                        positions: snapshot.positions,
-                        connectedBrokerCount:
-                            _brokerRepository.usableAccounts.length,
-                        onOpenBrokers: () => _selectNav(_navAccount),
-                        onOpenPortfolio: () =>
-                            _openBrokerPortfolioScreen(snapshot),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.s16),
-                Expanded(
-                  child: MarketWatchlistSection(
-                    marketIndices: snapshot.marketIndices,
-                    watchlist: snapshot.watchlist,
-                    maxWatchlistItems: 4,
-                    isDemo: snapshot.isDemo,
-                    onViewAll: () => _selectNav(_navWatchlist),
-                    onOpenMarkets: () => _selectNav(_navMarkets),
-                    onSelectSymbol: _openInstrumentBySymbol,
-                  ),
-                ),
-              ],
-            )
-          else ...[
-            ListenableBuilder(
-              listenable: _brokerRepository,
-              builder: (context, _) {
-                return MyPositionsSection(
-                  positions: snapshot.positions,
-                  connectedBrokerCount: _brokerRepository.usableAccounts.length,
-                  onOpenBrokers: () => _selectNav(_navAccount),
-                  onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.s24),
-            MarketWatchlistSection(
-              marketIndices: snapshot.marketIndices,
-              watchlist: snapshot.watchlist,
-              maxWatchlistItems: 4,
-              isDemo: snapshot.isDemo,
-              onViewAll: () => _selectNav(_navWatchlist),
-              onOpenMarkets: () => _selectNav(_navMarkets),
-              onSelectSymbol: _openInstrumentBySymbol,
-            ),
-          ],
-          const SizedBox(height: AppSpacing.s24),
-          // 6. Recent Activity
+          const SizedBox(height: AppSpacing.s12),
+          ListenableBuilder(
+            listenable: _brokerRepository,
+            builder: (context, _) {
+              return MyPositionsSection(
+                positions: snapshot.positions,
+                connectedBrokerCount: _brokerRepository.usableAccounts.length,
+                onOpenBrokers: () => _selectNav(_navAccount),
+                onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          PortfolioPerformanceSection(
+            performanceByTimeframe: snapshot.performanceByTimeframe,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          // Recent Activity
           ListenableBuilder(
             listenable: Listenable.merge(<Listenable>[
               _decisionRepository,
@@ -1113,11 +1137,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 class _AllocationHoldingsTable extends StatelessWidget {
   const _AllocationHoldingsTable({
     required this.allocations,
-    this.isDemo = false,
   });
 
   final List<AssetAllocationItem> allocations;
-  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -1173,9 +1195,7 @@ class _AllocationHoldingsTable extends StatelessWidget {
     return AppCard(
       header: AppSectionHeader(
         title: 'Category Summary',
-        subtitle: isDemo
-            ? 'Asset class weights and INR valuation (Demo Data)'
-            : 'Asset class weights and INR valuation',
+        subtitle: 'Asset class weights and INR valuation',
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

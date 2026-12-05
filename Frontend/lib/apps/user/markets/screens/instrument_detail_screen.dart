@@ -198,7 +198,7 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                               ),
                               if (inst.isSimulated)
                                 const AppStatusBadge(
-                                  label: 'Simulated Market Quote (Demo)',
+                                  label: 'Simulated quote',
                                   variant: AppStatusVariant.warning,
                                 )
                               else if (inst.provider != null)

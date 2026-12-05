@@ -309,10 +309,8 @@ void main() {
         await tester.tap(find.text('Open My Trades'));
         await tester.pumpAndSettle();
         expect(find.byType(NotificationsScreen), findsNothing);
-        expect(
-          find.text('My Trades — Executions & Fills (Demo)'),
-          findsOneWidget,
-        );
+        expect(find.text('My Trades'), findsWidgets);
+        expect(find.text('Simulated'), findsOneWidget);
         // Notification #2 was marked read on tap -> 2 unread left.
         expect(
           find.bySemanticsLabel('Notifications, 2 unread'),

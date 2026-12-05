@@ -70,7 +70,7 @@ class RelatedRecommendationsCard extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         trailing: AppStatusBadge(
-          label: showDemoBadge ? 'Demo Suggestions' : 'Suggestions',
+          label: showDemoBadge ? 'Sample ideas' : 'Suggestions',
           variant: AppStatusVariant.info,
         ),
       ),

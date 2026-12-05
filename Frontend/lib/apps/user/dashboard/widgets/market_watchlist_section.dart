@@ -7,7 +7,7 @@ import '../../../../shared/themes/app_typography.dart';
 import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 
-/// Compact market overview and watchlist preview marked clearly as demo data.
+/// Compact market overview and watchlist preview for the dashboard.
 class MarketWatchlistSection extends StatelessWidget {
   const MarketWatchlistSection({
     super.key,
@@ -17,7 +17,6 @@ class MarketWatchlistSection extends StatelessWidget {
     this.onViewAll,
     this.onOpenMarkets,
     this.onSelectSymbol,
-    this.isDemo = false,
   });
 
   final List<MarketIndexItem> marketIndices;
@@ -26,7 +25,6 @@ class MarketWatchlistSection extends StatelessWidget {
   final VoidCallback? onViewAll;
   final VoidCallback? onOpenMarkets;
   final ValueChanged<String>? onSelectSymbol;
-  final bool isDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -39,35 +37,67 @@ class MarketWatchlistSection extends StatelessWidget {
         : watchlist.take(maxWatchlistItems!).toList(growable: false);
 
     return AppCard(
-      header: AppSectionHeader(
-        title: 'Market Snapshot & Watchlist',
-        subtitle: 'Market snapshot & watchlist quotes',
-        trailing: Wrap(
-          spacing: AppSpacing.s4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (isDemo)
-              const AppStatusBadge(
-                label: 'Demo Quotes',
-                variant: AppStatusVariant.warning,
-                semanticsLabel: 'Simulated demo market quotes',
-              ),
-            if (onOpenMarkets != null)
-              AppButton(
-                text: 'Markets',
-                variant: AppButtonVariant.text,
-                size: AppButtonSize.small,
-                onPressed: onOpenMarkets,
-              ),
-            if (onViewAll != null)
-              AppButton(
-                text: 'View all',
-                variant: AppButtonVariant.text,
-                size: AppButtonSize.small,
-                onPressed: onViewAll,
-              ),
-          ],
-        ),
+      header: LayoutBuilder(
+        builder: (context, constraints) {
+          final actions = Wrap(
+            spacing: AppSpacing.s4,
+            runSpacing: AppSpacing.s4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (onOpenMarkets != null)
+                TextButton(
+                  onPressed: onOpenMarkets,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s4,
+                    ),
+                  ),
+                  child: const Text('Markets'),
+                ),
+              if (onViewAll != null)
+                TextButton(
+                  onPressed: onViewAll,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.s4,
+                    ),
+                  ),
+                  child: const Text('View all'),
+                ),
+            ],
+          );
+          final title = Text(
+            'Market Snapshot & Watchlist',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: palette.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          );
+
+          if (constraints.maxWidth < 1000) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                title,
+                const SizedBox(height: AppSpacing.s4),
+                actions,
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(child: title),
+              actions,
+            ],
+          );
+        },
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -175,7 +205,7 @@ class _MarketIndexTile extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label:
-          '${index.symbol} demo index: $formattedValue, daily movement $movementText',
+          '${index.symbol} simulated index: $formattedValue, daily movement $movementText',
       child: Material(
         color: palette.surfaceSubtle,
         shape: RoundedRectangleBorder(
@@ -302,7 +332,7 @@ class _WatchlistRow extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label:
-          '${item.name}, symbol ${item.symbol}, demo price ${InrFormatter.format(item.price)}, '
+          '${item.name}, symbol ${item.symbol}, simulated price ${InrFormatter.format(item.price)}, '
           'daily change $movementText',
       child: onTap == null
           ? row

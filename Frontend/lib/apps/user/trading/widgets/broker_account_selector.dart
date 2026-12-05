@@ -199,7 +199,7 @@ class BrokerAccountSelectorCard extends StatelessWidget {
                     ),
                     AppStatusBadge(
                       label: account.isSimulated
-                          ? 'Preselected (Demo)'
+                          ? 'Preselected'
                           : 'Preselected',
                       variant: AppStatusVariant.success,
                     ),
@@ -216,7 +216,7 @@ class BrokerAccountSelectorCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   account.isSimulated
-                      ? 'Demo Margin: ${InrFormatter.format(account.availableDemoMargin)}'
+                      ? 'Simulated margin: ${InrFormatter.format(account.availableDemoMargin)}'
                       : (account.marginIfKnown != null
                             ? 'Available Margin: ${InrFormatter.format(account.marginIfKnown!)}'
                             : 'Client ID: ${account.brokerClientId} • Ready for execution'),

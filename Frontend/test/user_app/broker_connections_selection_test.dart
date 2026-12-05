@@ -194,9 +194,9 @@ void main() {
         expect(find.text('Upstox'), findsOneWidget);
 
         // Attempt connect while simulateConnectError = true -> error inside dialog
-        await tester.tap(find.text('Connect Zerodha (Demo)').first);
+        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Demo Account'));
+        await tester.tap(find.text('Connect simulated account'));
         await tester.pump(const Duration(milliseconds: 20));
         expect(find.byType(CircularProgressIndicator), findsWidgets);
         await tester.pumpAndSettle();
@@ -204,14 +204,14 @@ void main() {
 
         // Fix error and retry -> succeeds
         repo.simulateConnectError = false;
-        await tester.tap(find.text('Connect Demo Account'));
+        await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
         expect(find.text('Broker Connection Updated'), findsOneWidget);
         expect(find.text('Connected Broker Accounts (1)'), findsOneWidget);
         expect(find.text('Personal Trading'), findsOneWidget);
-        expect(find.text('Connected (Demo)'), findsOneWidget);
+        expect(find.text('Connected (Simulated)'), findsOneWidget);
 
-        // Simulate session expiry -> Reconnect Required -> Reconnect restores Connected (Demo)
+        // Simulate session expiry -> Reconnect Required -> Reconnect restores Connected (Simulated)
         await tester.ensureVisible(
           find.byTooltip('Account simulation options'),
         );
@@ -219,13 +219,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Simulate Session Expiry'));
         await tester.pumpAndSettle();
-        expect(find.text('Reconnect Required (Demo)'), findsOneWidget);
+        expect(find.text('Reconnect Required (Simulated)'), findsOneWidget);
         expect(find.text('Reconnect'), findsOneWidget);
 
         await tester.ensureVisible(find.text('Reconnect'));
         await tester.tap(find.text('Reconnect'));
         await tester.pumpAndSettle();
-        expect(find.text('Connected (Demo)'), findsOneWidget);
+        expect(find.text('Connected (Simulated)'), findsOneWidget);
 
         // Disconnect dialog: Keep Connected keeps it; Disconnect Account removes it
         await tester.ensureVisible(find.text('Disconnect'));
@@ -300,9 +300,9 @@ void main() {
         await tester.ensureVisible(find.text('Connect Broker'));
         await tester.tap(find.text('Connect Broker'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Zerodha (Demo)').first);
+        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Demo Account'));
+        await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
         expect(orderRepo.strategyExecutions.length, initialExecutions);
 
@@ -310,7 +310,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Returned to Suggestion Detail with 1 preselected account, still NO order placed
-        expect(find.text('Preselected (Demo)'), findsOneWidget);
+        expect(find.text('Preselected'), findsOneWidget);
         expect(
           find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
           findsOneWidget,
@@ -401,28 +401,38 @@ void main() {
           ),
         );
 
-        // Mobile 360px Light: Dashboard loads with No Broker chip; tapping chip opens Account
+        // Mobile 360px Light: Dashboard loads and the hamburger opens the navigation drawer
         tester.view.physicalSize = const Size(360, 780);
         await tester.pumpWidget(buildShell(UserTheme.light));
         await tester.pumpAndSettle();
         expect(find.text('Portfolio Overview'), findsOneWidget);
-        expect(find.text('No Broker'), findsOneWidget);
         expect(find.byTooltip('Notifications'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.text('No Broker'));
+        await tester.tap(find.byTooltip('Open navigation menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Drawer),
+            matching: find.text('Account'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Account & Settings'), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Connect 1 Zerodha account -> header updates to '1 Broker'
-        await tester.ensureVisible(find.text('Connect Zerodha (Demo)').first);
-        await tester.tap(find.text('Connect Zerodha (Demo)').first);
+        await tester.ensureVisible(
+          find.text('Connect Zerodha (Simulated)').first,
+        );
+        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Demo Account'));
+        await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
-        expect(find.text('1 Broker'), findsOneWidget);
+        await tester.tap(find.text('Dashboard'));
+        await tester.pumpAndSettle();
+        expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Mobile More menu lists Watchlist and Account

@@ -94,7 +94,7 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
         label: 'Total Invested',
         value: InrFormatter.format(summary.totalInvestedValue),
         supportingText: isSimulated
-            ? '${summary.holdingsCount} holdings (Demo)'
+            ? '${summary.holdingsCount} holdings'
             : '${summary.holdingsCount} holdings',
       ),
       _HoldingSummaryMetric(
@@ -126,10 +126,10 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
       header: AppSectionHeader(
         title: 'Holdings (${widget.holdings.length})',
         subtitle: isSimulated
-            ? '${widget.accountLabel} • Simulated demat holdings snapshot'
+            ? '${widget.accountLabel} • Simulated holdings snapshot'
             : '${widget.accountLabel} • Demat holdings',
         trailing: AppStatusBadge(
-          label: isSimulated ? 'Demo Holdings' : 'Broker Holdings',
+          label: isSimulated ? 'Simulated' : 'Broker Holdings',
           variant: isSimulated
               ? AppStatusVariant.info
               : AppStatusVariant.success,
@@ -227,7 +227,7 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
             AppEmptyState(
               title: 'No Holdings Found',
               description: isSimulated
-                  ? 'This connected demo broker account has no equity or ETF holdings.'
+                  ? 'This simulated broker account has no equity or ETF holdings.'
                   : 'This connected broker account has no equity or ETF holdings.',
             )
           else if (rows.isEmpty)

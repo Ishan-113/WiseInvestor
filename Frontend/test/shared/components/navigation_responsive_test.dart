@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wise_investor/shared/components/components.dart';
 
 void main() {
@@ -154,6 +155,81 @@ void main() {
 
       expect(find.text('Mobile View'), findsNothing);
       expect(find.text('Desktop View'), findsOneWidget);
+    });
+
+    testWidgets('desktop hamburger toggles the compact navigation rail', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppResponsiveNav(
+            items: testNavItems,
+            selectedId: 'home',
+            onItemSelected: (_) {},
+            appBar: AppBar(title: const Text('Trading')),
+            body: const Center(child: Text('Main content')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
+      await tester.tap(find.byTooltip('Collapse navigation'));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 72);
+      expect(find.byTooltip('Home'), findsOneWidget);
+      expect(find.text('Main content'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Expand navigation'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
+    });
+
+    testWidgets('mobile hamburger opens drawer and selection closes it', (
+      WidgetTester tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      String? selectedId;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppResponsiveNav(
+            items: testNavItems,
+            selectedId: 'home',
+            onItemSelected: (id) => selectedId = id,
+            appBar: AppBar(title: const Text('Trading')),
+            body: const Center(child: Text('Main content')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      final drawerPortfolio = find.descendant(
+        of: find.byType(Drawer),
+        matching: find.text('Portfolio'),
+      );
+      expect(drawerPortfolio, findsOneWidget);
+
+      await tester.tap(drawerPortfolio);
+      await tester.pumpAndSettle();
+
+      expect(selectedId, 'portfolio');
+      expect(drawerPortfolio, findsNothing);
     });
   });
 

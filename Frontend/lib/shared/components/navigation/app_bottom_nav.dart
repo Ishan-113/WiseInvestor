@@ -40,6 +40,10 @@ class AppBottomNav extends StatelessWidget {
       backgroundColor: palette.surface,
       indicatorColor: palette.interactiveContainer,
       elevation: 0,
+      labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+      labelTextStyle: WidgetStatePropertyAll(
+        theme.textTheme.labelSmall?.copyWith(fontSize: 11),
+      ),
       destinations: [
         for (final item in items)
           NavigationDestination(

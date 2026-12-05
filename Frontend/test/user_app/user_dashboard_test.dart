@@ -159,20 +159,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // A. Header
-      expect(find.text('Investment Dashboard'), findsOneWidget);
-      expect(find.text('Good morning, Test User'), findsOneWidget);
-      expect(find.textContaining('Monday, 30 Nov 2026'), findsOneWidget);
-      expect(find.text('Demo Data'), findsOneWidget);
-      expect(find.text('Sign out'), findsOneWidget);
+      // A. Dashboard opens directly on the portfolio workspace.
+      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Good morning, Test User'), findsNothing);
+      expect(find.textContaining('Monday, 30 Nov 2026'), findsNothing);
 
       // 1. Portfolio Overview
       expect(find.text('Portfolio Overview'), findsOneWidget);
-      expect(find.text('Portfolio Value'), findsOneWidget);
-      expect(find.text('₹12,65,000.00'), findsOneWidget);
+      expect(find.text('PORTFOLIO VALUE'), findsOneWidget);
+      expect(find.text('₹12,65,000.00'), findsWidgets);
       expect(find.text('Available Funds'), findsOneWidget);
       expect(find.text('₹2,45,000.00'), findsOneWidget);
-      expect(find.text('Daily P&L'), findsOneWidget);
+      expect(find.text("Today's P&L"), findsOneWidget);
       expect(find.text('+₹8,450.00'), findsOneWidget);
       expect(find.text('Overall P&L'), findsOneWidget);
       expect(find.text('+₹1,65,000.00'), findsOneWidget);
@@ -189,7 +187,7 @@ void main() {
 
       // 5. Market Overview
       expect(find.text('Market Snapshot & Watchlist'), findsOneWidget);
-      expect(find.text('Demo Quotes'), findsOneWidget);
+      expect(find.textContaining('not live market data'), findsOneWidget);
       expect(find.text('NIFTY 50'), findsOneWidget);
       expect(find.text('Reliance Industries Ltd.'), findsOneWidget);
 
@@ -462,7 +460,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      var context = tester.element(find.text('Investment Dashboard'));
+      var context = tester.element(find.text('Portfolio Overview'));
       expect(Theme.of(context).brightness, Brightness.dark);
 
       final toggleButton = find.byTooltip('Switch to light theme');
@@ -470,7 +468,7 @@ void main() {
       await tester.tap(toggleButton);
       await tester.pumpAndSettle();
 
-      context = tester.element(find.text('Investment Dashboard'));
+      context = tester.element(find.text('Portfolio Overview'));
       expect(Theme.of(context).brightness, Brightness.light);
     });
 

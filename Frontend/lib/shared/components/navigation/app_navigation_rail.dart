@@ -102,7 +102,12 @@ class AppNavigationRailNav extends StatelessWidget {
                     NavigationRailDestination(
                       icon: Icon(item.icon),
                       selectedIcon: Icon(item.activeIcon ?? item.icon),
-                      label: Text(item.label),
+                      label: Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                 ],
               ),
