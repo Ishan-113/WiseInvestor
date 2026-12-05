@@ -8,7 +8,7 @@
   <script>
     (function () {
       try {
-        var t = localStorage.getItem("wi-theme") || "dark";
+        var t = localStorage.getItem("wi-theme-v2") || "dark";
         document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
       } catch (e) {}
     })();
@@ -21,48 +21,64 @@
   {% block extra_css %}{% endblock %}
 </head>
 <body class="wi-ambient-bg">
-  <div style="min-height:100vh;display:flex;flex-direction:column;">
-    <header class="wi-topbar">
-      <div class="wi-topbar__left">
-        <div class="wi-sidebar__logo" style="width:34px;height:34px;font-size:14px;">W</div>
-        <h1 class="wi-topbar__heading">
-          {% if organization %}{{ organization.name }} — Research Analysts{% else %}WiseInvestor — Research Analysts{% endif %}
-        </h1>
-        {% if organization %}
-          <span class="wi-badge wi-badge--info">{{ organization.code }}</span>
-        {% endif %}
-      </div>
-      <div class="wi-topbar__right">
-        <button type="button" class="wi-icon-btn wi-theme-toggle" data-theme-toggle title="Toggle Light/Dark Theme" aria-label="Toggle theme">
-          <svg class="wi-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <svg class="wi-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        </button>
-        {% block topbar_actions %}
+  {% if org_nav_items and organization %}
+    <div id="wi-shell" class="wi-shell">
+      <div id="wi-backdrop" class="wi-backdrop"></div>
+      {% include "components/sidebar.html" with portal_mode="organization" %}
+      <div class="wi-main">
+        {% include "components/topbar.html" with portal_mode="organization" %}
+        <main class="wi-content">
+  {% else %}
+    <div style="min-height:100vh;display:flex;flex-direction:column;">
+      <header class="wi-topbar">
+        <div class="wi-topbar__left">
+          <div class="wi-sidebar__logo" style="width:34px;height:34px;font-size:14px;">W</div>
+          <h1 class="wi-topbar__heading">
+            {% if organization %}{{ organization.name }} — Research Analysts{% else %}WiseInvestor — Research Analysts{% endif %}
+          </h1>
           {% if organization %}
-            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}">All Analysts</a>
-            {% if request.user.is_authenticated %}
-              <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">My Workspace</a>
-            {% else %}
-              <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:login' organization_slug=organization.slug %}?next={% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Analyst Sign In</a>
-            {% endif %}
-          {% else %}
-            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'analyst-directory' %}">All Analysts</a>
+            <span class="wi-badge wi-badge--info">{{ organization.code }}</span>
           {% endif %}
-        {% endblock %}
-      </div>
-    </header>
-
-    <main class="wi-content" style="max-width:1180px;width:100%;margin:0 auto;">
-      {% if messages %}
-        <div class="wi-alerts">
-          {% for message in messages %}
-            <div class="wi-alert wi-alert--{{ message.tags|default:'info' }}">{{ message }}</div>
-          {% endfor %}
         </div>
-      {% endif %}
-      {% block content %}{% endblock %}
-    </main>
-  </div>
+        <div class="wi-topbar__right">
+          <button type="button" class="wi-icon-btn wi-theme-toggle" data-theme-toggle title="Toggle Light/Dark Theme" aria-label="Toggle theme">
+            <svg class="wi-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="wi-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </button>
+          {% block topbar_actions %}
+            {% if organization %}
+              <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}">All Analysts</a>
+              {% if request.user.is_authenticated %}
+                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">My Workspace</a>
+              {% else %}
+                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:login' organization_slug=organization.slug %}?next={% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Analyst Sign In</a>
+              {% endif %}
+            {% else %}
+              <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'analyst-directory' %}">All Analysts</a>
+            {% endif %}
+          {% endblock %}
+        </div>
+      </header>
+      <main class="wi-content" style="max-width:1180px;width:100%;margin:0 auto;">
+  {% endif %}
+
+          {% if messages %}
+            <div class="wi-alerts">
+              {% for message in messages %}
+                <div class="wi-alert wi-alert--{{ message.tags|default:'info' }}">{{ message }}</div>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% block content %}{% endblock %}
+
+  {% if org_nav_items and organization %}
+        </main>
+      </div>
+    </div>
+  {% else %}
+      </main>
+    </div>
+  {% endif %}
   <script src="{% static 'js/main.js' %}" defer></script>
   {% block extra_js %}{% endblock %}
 </body>

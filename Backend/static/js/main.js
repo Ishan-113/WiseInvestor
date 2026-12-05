@@ -1,5 +1,5 @@
 (function () {
-  const THEME_KEY = "wi-theme";
+  const THEME_KEY = "wi-theme-v2";
   const SIDEBAR_KEY = "wi-sidebar-collapsed";
 
   function showToast(message) {

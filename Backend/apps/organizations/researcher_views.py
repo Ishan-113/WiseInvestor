@@ -20,8 +20,10 @@ from apps.organizations.forms import (
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.portal_utils import (
     OrganizationPortalMixin,
+    build_org_nav_items,
     build_portal_base_url,
     get_analyst_public_identifier,
+    is_platform_super_admin,
     paginate_queryset,
     resolve_analyst_by_identifier,
     user_has_any_perm,
@@ -50,6 +52,26 @@ EDITABLE_REC_STATUSES = (
 
 def _public_analyst_display_name(membership: OrganizationMembership) -> str:
     return membership.user.full_name or "Research Analyst"
+
+
+def _optional_portal_nav_context(request, organization: Organization) -> dict:
+    """Provide sidebar navigation context when an authenticated org member or super admin views a public analyst page."""
+    if not getattr(request, "user", None) or not request.user.is_authenticated:
+        return {}
+    membership = (
+        OrganizationMembership.objects.select_related("role")
+        .filter(organization=organization, user=request.user, is_active=True)
+        .first()
+    )
+    if membership is None and not is_platform_super_admin(request.user):
+        return {}
+    return {
+        "org_nav_items": build_org_nav_items(
+            request.user, organization, membership=membership
+        ),
+        "membership": membership,
+        "active_nav": "org_analysts",
+    }
 
 
 def _build_public_analyst_cards(memberships, request, organization: Organization | None = None):
@@ -468,6 +490,7 @@ class OrganizationAnalystDirectoryView(OrganizationPortalMixin, View):
                 "query_string": query_string,
                 "analyst_login_url": f"{login_url}?{urlencode({'next': workspace_url})}",
                 "workspace_url": workspace_url,
+                **_optional_portal_nav_context(request, self.organization),
             },
         )
 
@@ -537,6 +560,7 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                 "is_own_profile": is_own_profile,
                 "workspace_url": workspace_path,
                 "login_workspace_url": f"{login_path}?{urlencode({'next': workspace_path})}",
+                **_optional_portal_nav_context(request, self.organization),
             },
         )
 
