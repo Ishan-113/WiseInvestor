@@ -35,7 +35,6 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     const shell = document.getElementById("wi-shell");
-    const collapseBtn = document.getElementById("wi-sidebar-collapse");
     const mobileBtn = document.getElementById("wi-mobile-menu");
     const backdrop = document.getElementById("wi-backdrop");
 
@@ -65,18 +64,16 @@
       } catch (e) {}
     }
 
-    if (collapseBtn && shell) {
-      collapseBtn.addEventListener("click", function () {
-        shell.classList.toggle("is-collapsed");
-        try {
-          window.localStorage.setItem(SIDEBAR_KEY, shell.classList.contains("is-collapsed") ? "1" : "0");
-        } catch (e) {}
-      });
-    }
-
     if (mobileBtn && shell) {
       mobileBtn.addEventListener("click", function () {
-        shell.classList.toggle("is-mobile-open");
+        if (window.innerWidth <= 960) {
+          shell.classList.toggle("is-mobile-open");
+        } else {
+          shell.classList.toggle("is-collapsed");
+          try {
+            window.localStorage.setItem(SIDEBAR_KEY, shell.classList.contains("is-collapsed") ? "1" : "0");
+          } catch (e) {}
+        }
       });
     }
 
