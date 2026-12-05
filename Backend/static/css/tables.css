@@ -1,9 +1,9 @@
 .wi-filter-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .wi-filter-bar .wi-input {
@@ -11,40 +11,48 @@
 }
 
 .wi-filter-bar .wi-select {
-  max-width: 200px;
+  max-width: 190px;
 }
 
 .wi-table-scroll {
   width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--wi-border-subtle);
+  border-radius: var(--wi-radius-md);
 }
 
 .wi-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .wi-table th {
   text-align: left;
-  padding: 11px 12px;
-  font-size: 11.5px;
+  padding: 9px 12px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--wi-text-secondary);
+  background: var(--wi-table-head);
   border-bottom: 1px solid var(--wi-border-subtle);
   white-space: nowrap;
 }
 
 .wi-table td {
-  padding: 12px;
-  border-bottom: 1px solid rgba(203, 213, 225, 0.45);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--wi-border-subtle);
   vertical-align: middle;
+  color: var(--wi-text-primary);
+}
+
+.wi-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .wi-table tbody tr:hover {
-  background: rgba(37, 99, 235, 0.04);
+  background: var(--wi-table-hover);
 }
 
 .wi-table-actions {
@@ -60,9 +68,9 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(203, 213, 225, 0.5);
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--wi-border-subtle);
 }
 
 .wi-pagination__pages {
@@ -72,7 +80,8 @@
 }
 
 .wi-empty {
-  padding: 36px 16px;
+  padding: 32px 16px;
   text-align: center;
   color: var(--wi-text-secondary);
+  font-size: 13px;
 }
