@@ -955,10 +955,12 @@ class _OrdersAndActivityWorkspaceState
                 children: [
                   Icon(Icons.receipt_long_outlined, color: palette.textMuted),
                   const SizedBox(width: AppSpacing.s8),
-                  Text(
-                    'No executions match the selected filters.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
+                  Expanded(
+                    child: Text(
+                      'No executions match the selected filters.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: palette.textSecondary,
+                      ),
                     ),
                   ),
                 ],
