@@ -28,9 +28,9 @@
         </div>
         <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">
           {% if mode == 'edit' %}
-            Modify strategy parameters or reconfigure individual execution legs. Saving creates a new version snapshot.
+            Modify strategy parameters or reconfigure individual execution legs across dedicated workspace tabs. Saving creates a new version snapshot.
           {% else %}
-            Configure strategy metadata and add one or more independent execution legs.
+            Configure strategy metadata, independent execution legs, and risk parameters across dedicated workspace tabs.
           {% endif %}
         </p>
       </div>
@@ -55,6 +55,7 @@
       </div>
     {% endif %}
 
+    <!-- Single Form Container preserving all field states across tabs -->
     <form
       method="post"
       id="wi-rec-authoring-form"
@@ -64,287 +65,247 @@
     >
       {% csrf_token %}
 
-      <!-- 1. Strategy Identity & Classification -->
-      <div class="wi-section-panel">
-        <h3 class="wi-section-panel__title">1. Strategy Identity &amp; Classification</h3>
-        <div class="wi-form-grid--4">
-          <div class="wi-form-group wi-form-group--full">
-            <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
-            {{ form.title }}
-            {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
-            {{ form.category }}
-            {% if form.category.errors %}<span class="wi-field-error">{{ form.category.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.exchange.id_for_label }}">{{ form.exchange.label }}</label>
-            {{ form.exchange }}
-            {% if form.exchange.errors %}<span class="wi-field-error">{{ form.exchange.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group wi-underlying-group">
-            <label class="wi-label" for="wi-underlying-dropdown">{{ form.underlying_symbol.label }}</label>
-            <div class="wi-underlying-controls">
-              <input id="wi-underlying-search" class="wi-input" type="search" placeholder="Search company or symbol...">
-              <select id="wi-underlying-dropdown" class="wi-select" aria-label="Underlying Symbol">
-                <option value="">-- Select Stock / Underlying --</option>
-              </select>
-            </div>
-            <div style="display:none;">{{ form.underlying_symbol }}</div>
-            {% if form.underlying_symbol.errors %}<span class="wi-field-error">{{ form.underlying_symbol.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group" id="wi-strategy-type-group">
-            <label class="wi-label" for="{{ form.strategy_type.id_for_label }}">{{ form.strategy_type.label }}</label>
-            {{ form.strategy_type }}
-            {% if form.strategy_type.errors %}<span class="wi-field-error">{{ form.strategy_type.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group" id="wi-equity-direction-group" style="display:none;">
-            <label class="wi-label" for="{{ form.equity_direction.id_for_label }}">{{ form.equity_direction.label }}</label>
-            {{ form.equity_direction }}
-            {% if form.equity_direction.errors %}<span class="wi-field-error">{{ form.equity_direction.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.risk_level.id_for_label }}">{{ form.risk_level.label }}</label>
-            {{ form.risk_level }}
-            {% if form.risk_level.errors %}<span class="wi-field-error">{{ form.risk_level.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group" id="wi-validity-group">
-            <label class="wi-label" for="{{ form.validity.id_for_label }}">{{ form.validity.label }}</label>
-            {{ form.validity }}
-            {% if form.validity.errors %}<span class="wi-field-error">{{ form.validity.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.recommendation_type.id_for_label }}">{{ form.recommendation_type.label }}</label>
-            {{ form.recommendation_type }}
-            {% if form.recommendation_type.errors %}<span class="wi-field-error">{{ form.recommendation_type.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group" id="wi-expiry-group">
-            <label class="wi-label" for="{{ form.expiry_date.id_for_label }}">{{ form.expiry_date.label }}</label>
-            {{ form.expiry_date }}
-            {% if form.expiry_date.errors %}<span class="wi-field-error">{{ form.expiry_date.errors|striptags }}</span>{% endif %}
-          </div>
-        </div>
-
-        <!-- Live Market Price & Estimated Total Value Bar -->
-        <div id="wi-quote-summary-bar" style="margin-top:12px;padding:10px 12px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:center;">
-          <div>
-            <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;">Selected Instrument</div>
-            <strong id="wi-quote-company" style="font-size:13px;">Select an underlying stock</strong>
-          </div>
-          <div>
-            <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;">Market Price (Live / Latest)</div>
-            <strong id="wi-quote-price" class="wi-font-mono" style="font-size:14px;">—</strong>
-            <div id="wi-quote-meta" class="wi-text-muted" style="font-size:11px;"></div>
-          </div>
-          <div>
-            <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;">Quantity (Leg #1)</div>
-            <strong id="wi-quote-qty" class="wi-font-mono" style="font-size:14px;">1</strong>
-          </div>
-          <div>
-            <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;">Estimated Total Value</div>
-            <strong id="wi-quote-total" class="wi-font-mono" style="font-size:15px;color:var(--wi-primary);">—</strong>
-          </div>
-        </div>
+      <!-- Tab Navigation Bar -->
+      <div class="wi-tabs-nav" role="tablist" aria-label="Recommendation Sections">
+        <button type="button" class="wi-tab-btn is-active" data-tab-target="wi-tab-identity" role="tab" aria-selected="true" aria-controls="wi-tab-identity" id="tab-identity-btn">
+          <span class="wi-tab-num">1</span>
+          <span class="wi-tab-title">Strategy Identity &amp; Classification</span>
+        </button>
+        <button type="button" class="wi-tab-btn" data-tab-target="wi-tab-legs" role="tab" aria-selected="false" aria-controls="wi-tab-legs" id="tab-legs-btn">
+          <span class="wi-tab-num">2</span>
+          <span class="wi-tab-title">Leg Details</span>
+          <span id="wi-tab-leg-badge" class="wi-badge wi-badge--info wi-font-mono" style="margin-left:6px;font-size:11px;">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
+        </button>
+        <button type="button" class="wi-tab-btn" data-tab-target="wi-tab-risk" role="tab" aria-selected="false" aria-controls="wi-tab-risk" id="tab-risk-btn">
+          <span class="wi-tab-num">3</span>
+          <span class="wi-tab-title">Risk &amp; Capital</span>
+        </button>
       </div>
 
-      <!-- 2. Targets, Capital, Window & Access -->
-      <div class="wi-section-panel">
-        <h3 class="wi-section-panel__title">2. Risk, Capital, Execution Window &amp; Access</h3>
-        <div class="wi-form-grid--4">
-          <div class="wi-form-group">
-            <label class="wi-label" id="wi-target-label" for="{{ form.target_value.id_for_label }}">{{ form.target_value.label }}</label>
-            {{ form.target_value }}
-            {% if form.target_value.errors %}<span class="wi-field-error">{{ form.target_value.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" id="wi-sl-label" for="{{ form.stop_loss_value.id_for_label }}">{{ form.stop_loss_value.label }}</label>
-            {{ form.stop_loss_value }}
-            {% if form.stop_loss_value.errors %}<span class="wi-field-error">{{ form.stop_loss_value.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.estimated_capital.id_for_label }}">{{ form.estimated_capital.label }}</label>
-            {{ form.estimated_capital }}
-            {% if form.estimated_capital.errors %}<span class="wi-field-error">{{ form.estimated_capital.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.capital_source.id_for_label }}">{{ form.capital_source.label }}</label>
-            {{ form.capital_source }}
-            {% if form.capital_source.errors %}<span class="wi-field-error">{{ form.capital_source.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.entry_start.id_for_label }}">{{ form.entry_start.label }}</label>
-            {{ form.entry_start }}
-            {% if form.entry_start.errors %}<span class="wi-field-error">{{ form.entry_start.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.entry_end.id_for_label }}">{{ form.entry_end.label }}</label>
-            {{ form.entry_end }}
-            {% if form.entry_end.errors %}<span class="wi-field-error">{{ form.entry_end.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.visibility.id_for_label }}">{{ form.visibility.label }}</label>
-            {{ form.visibility }}
-            {% if form.visibility.errors %}<span class="wi-field-error">{{ form.visibility.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.required_plan_code.id_for_label }}">{{ form.required_plan_code.label }}</label>
-            {{ form.required_plan_code }}
-            {% if form.required_plan_code.errors %}<span class="wi-field-error">{{ form.required_plan_code.errors|striptags }}</span>{% endif %}
-          </div>
-
-          <div class="wi-form-group wi-form-group--full">
-            <label class="wi-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
-            {{ form.description }}
-            {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
-          </div>
-
-          {% if mode == 'edit' %}
+      <!-- TAB 1: Strategy Identity & Classification -->
+      <div id="wi-tab-identity" class="wi-tab-panel is-active" role="tabpanel" aria-labelledby="tab-identity-btn">
+        <div class="wi-section-panel">
+          <h3 class="wi-section-panel__title">1. Strategy Identity &amp; Classification</h3>
+          <div class="wi-form-grid--4">
             <div class="wi-form-group wi-form-group--full">
-              <label class="wi-label" for="{{ form.change_reason.id_for_label }}">{{ form.change_reason.label }}</label>
-              {{ form.change_reason }}
-              {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
+              <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+              {{ form.title }}
+              {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
             </div>
-          {% else %}
-            {{ form.change_reason }}
-            {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
-          {% endif %}
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+              {{ form.category }}
+              {% if form.category.errors %}<span class="wi-field-error">{{ form.category.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.exchange.id_for_label }}">{{ form.exchange.label }}</label>
+              {{ form.exchange }}
+              {% if form.exchange.errors %}<span class="wi-field-error">{{ form.exchange.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group wi-underlying-group">
+              <label class="wi-label" for="wi-underlying-dropdown">{{ form.underlying_symbol.label }}</label>
+              <div class="wi-underlying-controls">
+                <input id="wi-underlying-search" class="wi-input" type="search" placeholder="Search company or symbol...">
+                <select id="wi-underlying-dropdown" class="wi-select" aria-label="Underlying Symbol">
+                  <option value="">-- Select Stock / Underlying --</option>
+                </select>
+              </div>
+              <div style="display:none;">{{ form.underlying_symbol }}</div>
+              {% if form.underlying_symbol.errors %}<span class="wi-field-error">{{ form.underlying_symbol.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group" id="wi-strategy-type-group">
+              <label class="wi-label" for="{{ form.strategy_type.id_for_label }}">{{ form.strategy_type.label }}</label>
+              {{ form.strategy_type }}
+              {% if form.strategy_type.errors %}<span class="wi-field-error">{{ form.strategy_type.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group" id="wi-equity-direction-group" style="display:none;">
+              <label class="wi-label" for="{{ form.equity_direction.id_for_label }}">{{ form.equity_direction.label }}</label>
+              {{ form.equity_direction }}
+              {% if form.equity_direction.errors %}<span class="wi-field-error">{{ form.equity_direction.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.risk_level.id_for_label }}">{{ form.risk_level.label }}</label>
+              {{ form.risk_level }}
+              {% if form.risk_level.errors %}<span class="wi-field-error">{{ form.risk_level.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group" id="wi-validity-group">
+              <label class="wi-label" for="{{ form.validity.id_for_label }}">{{ form.validity.label }}</label>
+              {{ form.validity }}
+              {% if form.validity.errors %}<span class="wi-field-error">{{ form.validity.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.recommendation_type.id_for_label }}">{{ form.recommendation_type.label }}</label>
+              {{ form.recommendation_type }}
+              {% if form.recommendation_type.errors %}<span class="wi-field-error">{{ form.recommendation_type.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group" id="wi-expiry-group">
+              <label class="wi-label" for="{{ form.expiry_date.id_for_label }}">{{ form.expiry_date.label }}</label>
+              <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;">
+                {{ form.expiry_date }}
+                <input type="date" id="wi-expiry-date-picker" style="position:absolute;right:8px;opacity:0;width:28px;height:28px;cursor:pointer;" tabindex="-1" aria-hidden="true">
+                <button type="button" id="wi-expiry-picker-btn" class="wi-date-picker-btn" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:14px;padding:2px 6px;" title="Pick Expiry Date">📅</button>
+              </div>
+              <small class="wi-text-muted" style="font-size:11px;margin-top:2px;display:block;">Display format: DD-MMM-YYYY (e.g. 06-Dec-2026)</small>
+              {% if form.expiry_date.errors %}<span class="wi-field-error">{{ form.expiry_date.errors|striptags }}</span>{% endif %}
+            </div>
+          </div>
+
+          <!-- Live Market Price Bar (Quantity & Est. Total Value items moved to Leg Details) -->
+          <div id="wi-quote-summary-bar" style="margin-top:14px;padding:12px 14px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:center;">
+            <div>
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Selected Instrument</div>
+              <strong id="wi-quote-company" style="font-size:13.5px;">Select an underlying stock</strong>
+            </div>
+            <div>
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Market Price (Live / Latest)</div>
+              <strong id="wi-quote-price" class="wi-font-mono" style="font-size:14px;">—</strong>
+              <div id="wi-quote-meta" class="wi-text-muted" style="font-size:11px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:flex-end;">
+          <button type="button" class="wi-btn wi-btn--primary" data-tab-switch="wi-tab-legs">Next: Leg Details &rarr;</button>
         </div>
       </div>
 
-      <!-- 3. Strategy Legs (Zerodha-Inspired Order Ticket Panels) -->
-      <div>
-        <div class="wi-section-head" style="margin-bottom:10px;">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <h3 class="wi-section-title">3. Strategy Legs</h3>
-              <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
-            </div>
-            <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-              Configure each leg independently: side, product, quantity, entry range, target, and stop-loss.
-            </p>
-          </div>
-          <div class="wi-table-actions">
-            <button type="button" id="wi-add-leg-js" class="wi-btn wi-btn--primary wi-btn--sm">+ Add Leg</button>
-            <noscript>
-              <button type="submit" name="add_leg" value="1" formnovalidate class="wi-btn wi-btn--ghost wi-btn--sm">+ Add Leg Row</button>
-            </noscript>
-          </div>
-        </div>
-
-        {{ leg_formset.management_form }}
-        {% if leg_formset.management_form.errors %}
-          <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ leg_formset.management_form.errors|striptags }}</div>
-        {% endif %}
-
-        <div id="wi-legs-container" style="display:flex;flex-direction:column;gap:12px;">
-          {% for leg_form in leg_formset %}
-            <div class="wi-leg-ticket {% if leg_form.transaction_type.value == 'SELL' %}is-sell{% endif %}" data-leg-row>
-              <div class="wi-leg-ticket__head">
-                <div class="wi-leg-ticket__head-left">
-                  <span class="wi-leg-ticket__num" data-leg-num-badge>LEG #{{ leg_form.leg_number.value|default:forloop.counter }}</span>
-                  <span class="wi-leg-ticket__symbol" data-leg-symbol-preview>Select Instrument</span>
-                  <span class="wi-leg-ticket__pill" data-leg-side-pill>{{ leg_form.transaction_type.value|default:"BUY" }}</span>
-                  <span class="wi-leg-ticket__pill" data-leg-product-pill>{{ leg_form.product_type.value|default:"MIS" }}</span>
-                </div>
-                <div class="wi-leg-ticket__head-actions">
-                  <button type="button" class="wi-ticket-head-btn" data-leg-collapse>Collapse</button>
-                  <button type="button" class="wi-ticket-head-btn wi-ticket-head-btn--danger wi-remove-leg-js">Remove</button>
-                </div>
+      <!-- TAB 2: Leg Details -->
+      <div id="wi-tab-legs" class="wi-tab-panel" role="tabpanel" aria-labelledby="tab-legs-btn">
+        <div class="wi-section-panel">
+          <div class="wi-section-head" style="margin-bottom:12px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 class="wi-section-title">2. Leg Details</h3>
+                <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
               </div>
+              <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+                Configure each execution leg independently: side, product (default NRML), quantity, entry range, and leg notes.
+              </p>
+            </div>
+            <div class="wi-table-actions">
+              <button type="button" id="wi-add-leg-js" class="wi-btn wi-btn--primary wi-btn--sm">+ Add Leg</button>
+              <noscript>
+                <button type="submit" name="add_leg" value="1" formnovalidate class="wi-btn wi-btn--ghost wi-btn--sm">+ Add Leg Row</button>
+              </noscript>
+            </div>
+          </div>
 
-              <div class="wi-leg-ticket__body">
-                {% if leg_form.non_field_errors %}
-                  <div class="wi-alert wi-alert--error">{{ leg_form.non_field_errors|striptags }}</div>
-                {% endif %}
+          <!-- Total Strategy Estimated Value Summary Bar in Leg Details -->
+          <div id="wi-strategy-calc-bar" style="margin-bottom:14px;padding:12px 14px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div>
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Strategy Quantity &amp; Lot Breakdown</div>
+              <div id="wi-strategy-qty-summary" class="wi-font-mono" style="font-size:13px;font-weight:600;color:var(--wi-text-main);">1 leg configured</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Estimated Strategy Total Value</div>
+              <strong id="wi-strategy-total-value" class="wi-font-mono" style="font-size:16px;color:var(--wi-primary);">—</strong>
+            </div>
+          </div>
 
-                <!-- Top Control Strip: Side + Product + Instrument -->
-                <div class="wi-leg-controls-row">
-                  <div class="wi-form-group">
-                    <span class="wi-label">Side</span>
-                    <div class="wi-seg-group" data-seg-for="transaction_type">
-                      <button type="button" class="wi-seg-btn" data-seg-val="BUY">BUY</button>
-                      <button type="button" class="wi-seg-btn" data-seg-val="SELL">SELL</button>
-                    </div>
-                    <div class="wi-native-select-hidden">{{ leg_form.transaction_type }}</div>
-                    {% if leg_form.transaction_type.errors %}<span class="wi-field-error">{{ leg_form.transaction_type.errors|striptags }}</span>{% endif %}
+          {{ leg_formset.management_form }}
+          {% if leg_formset.management_form.errors %}
+            <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ leg_formset.management_form.errors|striptags }}</div>
+          {% endif %}
+
+          <div id="wi-legs-container" style="display:flex;flex-direction:column;gap:12px;">
+            {% for leg_form in leg_formset %}
+              <div class="wi-leg-ticket {% if leg_form.transaction_type.value == 'SELL' %}is-sell{% endif %}" data-leg-row>
+                <div class="wi-leg-ticket__head">
+                  <div class="wi-leg-ticket__head-left">
+                    <span class="wi-leg-ticket__num" data-leg-num-badge>LEG #{{ leg_form.leg_number.value|default:forloop.counter }}</span>
+                    <span class="wi-leg-ticket__symbol" data-leg-symbol-preview>Select Instrument</span>
+                    <span class="wi-leg-ticket__pill" data-leg-side-pill>{{ leg_form.transaction_type.value|default:"BUY" }}</span>
+                    <span class="wi-leg-ticket__pill" data-leg-product-pill>{{ leg_form.product_type.value|default:"NRML" }}</span>
                   </div>
-
-                  <div class="wi-form-group">
-                    <span class="wi-label">Product</span>
-                    <div class="wi-seg-group" data-seg-for="product_type">
-                      <button type="button" class="wi-seg-btn" data-seg-val="MIS">Intraday MIS</button>
-                      <button type="button" class="wi-seg-btn" data-seg-val="NRML">Overnight NRML</button>
-                      <button type="button" class="wi-seg-btn" data-seg-val="CNC">Delivery CNC</button>
-                    </div>
-                    <div class="wi-native-select-hidden">{{ leg_form.product_type }}</div>
-                    {% if leg_form.product_type.errors %}<span class="wi-field-error">{{ leg_form.product_type.errors|striptags }}</span>{% endif %}
-                  </div>
-
-                  <div class="wi-form-group" style="flex:1;min-width:240px;">
-                    <label class="wi-label" for="{{ leg_form.instrument.id_for_label }}">{{ leg_form.instrument.label }}</label>
-                    {{ leg_form.instrument }}
-                    {% if leg_form.instrument.errors %}<span class="wi-field-error">{{ leg_form.instrument.errors|striptags }}</span>{% endif %}
-                  </div>
-                </div>
-
-                <!-- Core Order Row: Qty Type + Qty + Entry Min + Entry Max -->
-                <div class="wi-form-grid--4">
-                  <div class="wi-form-group">
-                    <span class="wi-label">Qty Type</span>
-                    <div class="wi-seg-group" data-seg-for="quantity_type">
-                      <button type="button" class="wi-seg-btn" data-seg-val="LOTS">Lots</button>
-                      <button type="button" class="wi-seg-btn" data-seg-val="UNITS">Units</button>
-                    </div>
-                    <div class="wi-native-select-hidden">{{ leg_form.quantity_type }}</div>
-                    {% if leg_form.quantity_type.errors %}<span class="wi-field-error">{{ leg_form.quantity_type.errors|striptags }}</span>{% endif %}
-                  </div>
-
-                  <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_form.recommended_quantity.id_for_label }}">{{ leg_form.recommended_quantity.label }}</label>
-                    {{ leg_form.recommended_quantity }}
-                    {% if leg_form.recommended_quantity.errors %}<span class="wi-field-error">{{ leg_form.recommended_quantity.errors|striptags }}</span>{% endif %}
-                  </div>
-
-                  <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_form.entry_price_min.id_for_label }}">{{ leg_form.entry_price_min.label }}</label>
-                    {{ leg_form.entry_price_min }}
-                    {% if leg_form.entry_price_min.errors %}<span class="wi-field-error">{{ leg_form.entry_price_min.errors|striptags }}</span>{% endif %}
-                  </div>
-
-                  <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_form.entry_price_max.id_for_label }}">{{ leg_form.entry_price_max.label }}</label>
-                    {{ leg_form.entry_price_max }}
-                    {% if leg_form.entry_price_max.errors %}<span class="wi-field-error">{{ leg_form.entry_price_max.errors|striptags }}</span>{% endif %}
+                  <div class="wi-leg-ticket__head-actions">
+                    <button type="button" class="wi-ticket-head-btn" data-leg-collapse>Collapse</button>
+                    <button type="button" class="wi-ticket-head-btn wi-ticket-head-btn--danger wi-remove-leg-js">Remove</button>
                   </div>
                 </div>
 
-                <!-- Expandable Advanced / Target & Stop-Loss -->
-                <div class="wi-leg-adv-bar">
-                  <button type="button" class="wi-leg-adv-toggle" data-leg-adv-toggle>
-                    <span>Advanced (Target, Stop-Loss, Leg #, Notes)</span>
-                    <span data-leg-adv-chevron>▾</span>
-                  </button>
-                </div>
+                <div class="wi-leg-ticket__body">
+                  {% if leg_form.non_field_errors %}
+                    <div class="wi-alert wi-alert--error">{{ leg_form.non_field_errors|striptags }}</div>
+                  {% endif %}
 
-                <div class="wi-leg-adv-panel {% if leg_form.target_price.value or leg_form.stop_loss_price.value or leg_form.notes.value or leg_form.target_price.errors or leg_form.stop_loss_price.errors or leg_form.leg_number.errors %}is-open{% endif %}" data-leg-adv-panel>
+                  <!-- Control Strip: Side + Product (Default NRML) + Instrument -->
+                  <div class="wi-leg-controls-row">
+                    <div class="wi-form-group">
+                      <span class="wi-label">Side</span>
+                      <div class="wi-seg-group" data-seg-for="transaction_type">
+                        <button type="button" class="wi-seg-btn {% if leg_form.transaction_type.value == 'BUY' or not leg_form.transaction_type.value %}is-active{% endif %}" data-seg-val="BUY">BUY</button>
+                        <button type="button" class="wi-seg-btn {% if leg_form.transaction_type.value == 'SELL' %}is-active{% endif %}" data-seg-val="SELL">SELL</button>
+                      </div>
+                      <div class="wi-native-select-hidden">{{ leg_form.transaction_type }}</div>
+                      {% if leg_form.transaction_type.errors %}<span class="wi-field-error">{{ leg_form.transaction_type.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group">
+                      <span class="wi-label">Product</span>
+                      <div class="wi-seg-group" data-seg-for="product_type">
+                        <button type="button" class="wi-seg-btn {% if leg_form.product_type.value == 'MIS' %}is-active{% endif %}" data-seg-val="MIS">Intraday MIS</button>
+                        <button type="button" class="wi-seg-btn {% if leg_form.product_type.value == 'NRML' or not leg_form.product_type.value %}is-active{% endif %}" data-seg-val="NRML">Overnight NRML</button>
+                        <button type="button" class="wi-seg-btn {% if leg_form.product_type.value == 'CNC' %}is-active{% endif %}" data-seg-val="CNC">Delivery CNC</button>
+                      </div>
+                      <div class="wi-native-select-hidden">{{ leg_form.product_type }}</div>
+                      {% if leg_form.product_type.errors %}<span class="wi-field-error">{{ leg_form.product_type.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group" style="flex:1;min-width:240px;">
+                      <label class="wi-label" for="{{ leg_form.instrument.id_for_label }}">{{ leg_form.instrument.label }}</label>
+                      {{ leg_form.instrument }}
+                      {% if leg_form.instrument.errors %}<span class="wi-field-error">{{ leg_form.instrument.errors|striptags }}</span>{% endif %}
+                    </div>
+                  </div>
+
+                  <!-- Order Grid 1: Quantity & Entry Prices -->
                   <div class="wi-form-grid--4">
+                    <div class="wi-form-group">
+                      <span class="wi-label">Qty Type</span>
+                      <div class="wi-seg-group" data-seg-for="quantity_type">
+                        <button type="button" class="wi-seg-btn {% if leg_form.quantity_type.value == 'LOTS' or not leg_form.quantity_type.value %}is-active{% endif %}" data-seg-val="LOTS">Lots</button>
+                        <button type="button" class="wi-seg-btn {% if leg_form.quantity_type.value == 'UNITS' %}is-active{% endif %}" data-seg-val="UNITS">Units</button>
+                      </div>
+                      <div class="wi-native-select-hidden">{{ leg_form.quantity_type }}</div>
+                      {% if leg_form.quantity_type.errors %}<span class="wi-field-error">{{ leg_form.quantity_type.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.recommended_quantity.id_for_label }}">{{ leg_form.recommended_quantity.label }}</label>
+                      {{ leg_form.recommended_quantity }}
+                      {% if leg_form.recommended_quantity.errors %}<span class="wi-field-error">{{ leg_form.recommended_quantity.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.entry_price_min.id_for_label }}">{{ leg_form.entry_price_min.label }}</label>
+                      {{ leg_form.entry_price_min }}
+                      {% if leg_form.entry_price_min.errors %}<span class="wi-field-error">{{ leg_form.entry_price_min.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.entry_price_max.id_for_label }}">{{ leg_form.entry_price_max.label }}</label>
+                      {{ leg_form.entry_price_max }}
+                      {% if leg_form.entry_price_max.errors %}<span class="wi-field-error">{{ leg_form.entry_price_max.errors|striptags }}</span>{% endif %}
+                    </div>
+                  </div>
+
+                  <!-- Direct Leg Details (No collapsible duplicate Advanced bar) -->
+                  <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
+                      {{ leg_form.leg_number }}
+                      {% if leg_form.leg_number.errors %}<span class="wi-field-error">{{ leg_form.leg_number.errors|striptags }}</span>{% endif %}
+                    </div>
+
                     <div class="wi-form-group">
                       <label class="wi-label" for="{{ leg_form.target_price.id_for_label }}">{{ leg_form.target_price.label }}</label>
                       {{ leg_form.target_price }}
@@ -358,109 +319,99 @@
                     </div>
 
                     <div class="wi-form-group">
-                      <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
-                      {{ leg_form.leg_number }}
-                      {% if leg_form.leg_number.errors %}<span class="wi-field-error">{{ leg_form.leg_number.errors|striptags }}</span>{% endif %}
-                    </div>
-
-                    <div class="wi-form-group wi-form-group--full">
                       <label class="wi-label" for="{{ leg_form.notes.id_for_label }}">{{ leg_form.notes.label }}</label>
                       {{ leg_form.notes }}
                       {% if leg_form.notes.errors %}<span class="wi-field-error">{{ leg_form.notes.errors|striptags }}</span>{% endif %}
                     </div>
                   </div>
                 </div>
+
+                <div class="wi-leg-ticket__footer">
+                  <span class="wi-font-mono" data-leg-summary>Ready to configure</span>
+                  {% if leg_formset.can_delete %}
+                    <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--wi-text-muted);cursor:pointer;">
+                      {{ leg_form.DELETE }} Mark for removal
+                    </label>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+
+          <!-- Empty Form Template for Dynamic Leg Addition -->
+          <template id="wi-empty-leg-template">
+            <div class="wi-leg-ticket" data-leg-row>
+              <div class="wi-leg-ticket__head">
+                <div class="wi-leg-ticket__head-left">
+                  <span class="wi-leg-ticket__num" data-leg-num-badge>LEG #__num__</span>
+                  <span class="wi-leg-ticket__symbol" data-leg-symbol-preview>Select Instrument</span>
+                  <span class="wi-leg-ticket__pill" data-leg-side-pill>BUY</span>
+                  <span class="wi-leg-ticket__pill" data-leg-product-pill>NRML</span>
+                </div>
+                <div class="wi-leg-ticket__head-actions">
+                  <button type="button" class="wi-ticket-head-btn" data-leg-collapse>Collapse</button>
+                  <button type="button" class="wi-ticket-head-btn wi-ticket-head-btn--danger wi-remove-leg-js">Remove</button>
+                </div>
               </div>
 
-              <div class="wi-leg-ticket__footer">
-                <span class="wi-font-mono" data-leg-summary>Ready to configure</span>
-                {% if leg_formset.can_delete %}
-                  <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--wi-text-muted);cursor:pointer;">
-                    {{ leg_form.DELETE }} Mark for removal
-                  </label>
-                {% endif %}
-              </div>
-            </div>
-          {% endfor %}
-        </div>
-
-        <template id="wi-empty-leg-template">
-          <div class="wi-leg-ticket" data-leg-row>
-            <div class="wi-leg-ticket__head">
-              <div class="wi-leg-ticket__head-left">
-                <span class="wi-leg-ticket__num" data-leg-num-badge>LEG #__num__</span>
-                <span class="wi-leg-ticket__symbol" data-leg-symbol-preview>Select Instrument</span>
-                <span class="wi-leg-ticket__pill" data-leg-side-pill>BUY</span>
-                <span class="wi-leg-ticket__pill" data-leg-product-pill>MIS</span>
-              </div>
-              <div class="wi-leg-ticket__head-actions">
-                <button type="button" class="wi-ticket-head-btn" data-leg-collapse>Collapse</button>
-                <button type="button" class="wi-ticket-head-btn wi-ticket-head-btn--danger wi-remove-leg-js">Remove</button>
-              </div>
-            </div>
-
-            <div class="wi-leg-ticket__body">
-              <div class="wi-leg-controls-row">
-                <div class="wi-form-group">
-                  <span class="wi-label">Side</span>
-                  <div class="wi-seg-group" data-seg-for="transaction_type">
-                    <button type="button" class="wi-seg-btn" data-seg-val="BUY">BUY</button>
-                    <button type="button" class="wi-seg-btn" data-seg-val="SELL">SELL</button>
+              <div class="wi-leg-ticket__body">
+                <div class="wi-leg-controls-row">
+                  <div class="wi-form-group">
+                    <span class="wi-label">Side</span>
+                    <div class="wi-seg-group" data-seg-for="transaction_type">
+                      <button type="button" class="wi-seg-btn is-active" data-seg-val="BUY">BUY</button>
+                      <button type="button" class="wi-seg-btn" data-seg-val="SELL">SELL</button>
+                    </div>
+                    <div class="wi-native-select-hidden">{{ leg_formset.empty_form.transaction_type }}</div>
                   </div>
-                  <div class="wi-native-select-hidden">{{ leg_formset.empty_form.transaction_type }}</div>
-                </div>
 
-                <div class="wi-form-group">
-                  <span class="wi-label">Product</span>
-                  <div class="wi-seg-group" data-seg-for="product_type">
-                    <button type="button" class="wi-seg-btn" data-seg-val="MIS">Intraday MIS</button>
-                    <button type="button" class="wi-seg-btn" data-seg-val="NRML">Overnight NRML</button>
-                    <button type="button" class="wi-seg-btn" data-seg-val="CNC">Delivery CNC</button>
+                  <div class="wi-form-group">
+                    <span class="wi-label">Product</span>
+                    <div class="wi-seg-group" data-seg-for="product_type">
+                      <button type="button" class="wi-seg-btn" data-seg-val="MIS">Intraday MIS</button>
+                      <button type="button" class="wi-seg-btn is-active" data-seg-val="NRML">Overnight NRML</button>
+                      <button type="button" class="wi-seg-btn" data-seg-val="CNC">Delivery CNC</button>
+                    </div>
+                    <div class="wi-native-select-hidden">{{ leg_formset.empty_form.product_type }}</div>
                   </div>
-                  <div class="wi-native-select-hidden">{{ leg_formset.empty_form.product_type }}</div>
-                </div>
 
-                <div class="wi-form-group" style="flex:1;min-width:240px;">
-                  <label class="wi-label" for="{{ leg_formset.empty_form.instrument.id_for_label }}">{{ leg_formset.empty_form.instrument.label }}</label>
-                  {{ leg_formset.empty_form.instrument }}
-                </div>
-              </div>
-
-              <div class="wi-form-grid--4">
-                <div class="wi-form-group">
-                  <span class="wi-label">Qty Type</span>
-                  <div class="wi-seg-group" data-seg-for="quantity_type">
-                    <button type="button" class="wi-seg-btn" data-seg-val="LOTS">Lots</button>
-                    <button type="button" class="wi-seg-btn" data-seg-val="UNITS">Units</button>
+                  <div class="wi-form-group" style="flex:1;min-width:240px;">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.instrument.id_for_label }}">{{ leg_formset.empty_form.instrument.label }}</label>
+                    {{ leg_formset.empty_form.instrument }}
                   </div>
-                  <div class="wi-native-select-hidden">{{ leg_formset.empty_form.quantity_type }}</div>
                 </div>
 
-                <div class="wi-form-group">
-                  <label class="wi-label" for="{{ leg_formset.empty_form.recommended_quantity.id_for_label }}">{{ leg_formset.empty_form.recommended_quantity.label }}</label>
-                  {{ leg_formset.empty_form.recommended_quantity }}
-                </div>
-
-                <div class="wi-form-group">
-                  <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_min.id_for_label }}">{{ leg_formset.empty_form.entry_price_min.label }}</label>
-                  {{ leg_formset.empty_form.entry_price_min }}
-                </div>
-
-                <div class="wi-form-group">
-                  <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_max.id_for_label }}">{{ leg_formset.empty_form.entry_price_max.label }}</label>
-                  {{ leg_formset.empty_form.entry_price_max }}
-                </div>
-              </div>
-
-              <div class="wi-leg-adv-bar">
-                <button type="button" class="wi-leg-adv-toggle" data-leg-adv-toggle>
-                  <span>Advanced (Target, Stop-Loss, Leg #, Notes)</span>
-                  <span data-leg-adv-chevron>▾</span>
-                </button>
-              </div>
-
-              <div class="wi-leg-adv-panel" data-leg-adv-panel>
                 <div class="wi-form-grid--4">
+                  <div class="wi-form-group">
+                    <span class="wi-label">Qty Type</span>
+                    <div class="wi-seg-group" data-seg-for="quantity_type">
+                      <button type="button" class="wi-seg-btn is-active" data-seg-val="LOTS">Lots</button>
+                      <button type="button" class="wi-seg-btn" data-seg-val="UNITS">Units</button>
+                    </div>
+                    <div class="wi-native-select-hidden">{{ leg_formset.empty_form.quantity_type }}</div>
+                  </div>
+
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.recommended_quantity.id_for_label }}">{{ leg_formset.empty_form.recommended_quantity.label }}</label>
+                    {{ leg_formset.empty_form.recommended_quantity }}
+                  </div>
+
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_min.id_for_label }}">{{ leg_formset.empty_form.entry_price_min.label }}</label>
+                    {{ leg_formset.empty_form.entry_price_min }}
+                  </div>
+
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.entry_price_max.id_for_label }}">{{ leg_formset.empty_form.entry_price_max.label }}</label>
+                    {{ leg_formset.empty_form.entry_price_max }}
+                  </div>
+                </div>
+
+                <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.leg_number.id_for_label }}">{{ leg_formset.empty_form.leg_number.label }}</label>
+                    {{ leg_formset.empty_form.leg_number }}
+                  </div>
                   <div class="wi-form-group">
                     <label class="wi-label" for="{{ leg_formset.empty_form.target_price.id_for_label }}">{{ leg_formset.empty_form.target_price.label }}</label>
                     {{ leg_formset.empty_form.target_price }}
@@ -470,29 +421,104 @@
                     {{ leg_formset.empty_form.stop_loss_price }}
                   </div>
                   <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_formset.empty_form.leg_number.id_for_label }}">{{ leg_formset.empty_form.leg_number.label }}</label>
-                    {{ leg_formset.empty_form.leg_number }}
-                  </div>
-                  <div class="wi-form-group wi-form-group--full">
                     <label class="wi-label" for="{{ leg_formset.empty_form.notes.id_for_label }}">{{ leg_formset.empty_form.notes.label }}</label>
                     {{ leg_formset.empty_form.notes }}
                   </div>
                 </div>
               </div>
+
+              <div class="wi-leg-ticket__footer">
+                <span class="wi-font-mono" data-leg-summary>Ready to configure</span>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--wi-text-muted);cursor:pointer;">
+                  {{ leg_formset.empty_form.DELETE }} Mark for removal
+                </label>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:space-between;gap:10px;">
+          <button type="button" class="wi-btn wi-btn--ghost" data-tab-switch="wi-tab-identity">&larr; Back: Identity</button>
+          <button type="button" class="wi-btn wi-btn--primary" data-tab-switch="wi-tab-risk">Next: Risk &amp; Capital &rarr;</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: Risk & Capital -->
+      <div id="wi-tab-risk" class="wi-tab-panel" role="tabpanel" aria-labelledby="tab-risk-btn">
+        <div class="wi-section-panel">
+          <h3 class="wi-section-panel__title">3. Risk, Capital, Execution Window &amp; Access</h3>
+          <div class="wi-form-grid--4">
+            <div class="wi-form-group">
+              <label class="wi-label" id="wi-target-label" for="{{ form.target_value.id_for_label }}">{{ form.target_value.label }}</label>
+              {{ form.target_value }}
+              {% if form.target_value.errors %}<span class="wi-field-error">{{ form.target_value.errors|striptags }}</span>{% endif %}
             </div>
 
-            <div class="wi-leg-ticket__footer">
-              <span class="wi-font-mono" data-leg-summary>Ready to configure</span>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--wi-text-muted);cursor:pointer;">
-                {{ leg_formset.empty_form.DELETE }} Mark for removal
-              </label>
+            <div class="wi-form-group">
+              <label class="wi-label" id="wi-sl-label" for="{{ form.stop_loss_value.id_for_label }}">{{ form.stop_loss_value.label }}</label>
+              {{ form.stop_loss_value }}
+              {% if form.stop_loss_value.errors %}<span class="wi-field-error">{{ form.stop_loss_value.errors|striptags }}</span>{% endif %}
             </div>
+
+            <div class="wi-form-group">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <label class="wi-label" for="{{ form.estimated_capital.id_for_label }}">{{ form.estimated_capital.label }}</label>
+                <button type="button" id="wi-copy-legs-total-btn" class="wi-btn-text" style="font-size:11px;color:var(--wi-primary);background:none;border:none;cursor:pointer;padding:0;" title="Fill from leg calculations">Use Legs Total</button>
+              </div>
+              {{ form.estimated_capital }}
+              {% if form.estimated_capital.errors %}<span class="wi-field-error">{{ form.estimated_capital.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.capital_source.id_for_label }}">{{ form.capital_source.label }}</label>
+              {{ form.capital_source }}
+              {% if form.capital_source.errors %}<span class="wi-field-error">{{ form.capital_source.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.entry_start.id_for_label }}">{{ form.entry_start.label }}</label>
+              {{ form.entry_start }}
+              {% if form.entry_start.errors %}<span class="wi-field-error">{{ form.entry_start.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.entry_end.id_for_label }}">{{ form.entry_end.label }}</label>
+              {{ form.entry_end }}
+              {% if form.entry_end.errors %}<span class="wi-field-error">{{ form.entry_end.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group">
+              <label class="wi-label" for="{{ form.visibility.id_for_label }}">{{ form.visibility.label }}</label>
+              {{ form.visibility }}
+              {% if form.visibility.errors %}<span class="wi-field-error">{{ form.visibility.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group wi-form-group--full">
+              <label class="wi-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+              {{ form.description }}
+              {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
+            </div>
+
+            {% if mode == 'edit' %}
+              <div class="wi-form-group wi-form-group--full">
+                <label class="wi-label" for="{{ form.change_reason.id_for_label }}">{{ form.change_reason.label }}</label>
+                {{ form.change_reason }}
+                {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
+              </div>
+            {% else %}
+              {{ form.change_reason }}
+              {% if form.change_reason.errors %}<span class="wi-field-error">{{ form.change_reason.errors|striptags }}</span>{% endif %}
+            {% endif %}
           </div>
-        </template>
+        </div>
+
+        <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:space-between;gap:10px;">
+          <button type="button" class="wi-btn wi-btn--ghost" data-tab-switch="wi-tab-legs">&larr; Back: Leg Details</button>
+        </div>
       </div>
 
       <!-- Submit Bar -->
-      <div class="wi-section-panel" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div class="wi-section-panel" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:6px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           {% if mode == 'create' %}
             <button type="submit" name="submit_action" value="draft" class="wi-btn wi-btn--ghost">Save as Draft</button>
@@ -519,6 +545,96 @@
   const totalInput = document.getElementById("id_legs-TOTAL_FORMS");
   const tpl = document.getElementById("wi-empty-leg-template");
   const activeCountBadge = document.getElementById("wi-active-leg-count");
+  const tabLegBadge = document.getElementById("wi-tab-leg-badge");
+  const copyLegsTotalBtn = document.getElementById("wi-copy-legs-total-btn");
+  const estimatedCapitalInput = document.getElementById("id_estimated_capital");
+
+  // Tab Switching Logic
+  const tabButtons = Array.from(document.querySelectorAll(".wi-tab-btn[data-tab-target]"));
+  const tabPanels = Array.from(document.querySelectorAll(".wi-tab-panel"));
+
+  function activateTab(targetId) {
+    tabButtons.forEach(function (btn) {
+      const isTarget = btn.getAttribute("data-tab-target") === targetId;
+      btn.classList.toggle("is-active", isTarget);
+      btn.setAttribute("aria-selected", isTarget ? "true" : "false");
+    });
+    tabPanels.forEach(function (panel) {
+      const isTarget = panel.id === targetId;
+      panel.classList.toggle("is-active", isTarget);
+    });
+  }
+
+  tabButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const targetId = btn.getAttribute("data-tab-target");
+      if (targetId) activateTab(targetId);
+    });
+  });
+
+  document.querySelectorAll("[data-tab-switch]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const targetId = btn.getAttribute("data-tab-switch");
+      if (targetId) {
+        activateTab(targetId);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  });
+
+  // Check for validation errors and switch tab if necessary
+  function highlightErrorTabs() {
+    let firstErrorTabId = null;
+    tabPanels.forEach(function (panel) {
+      const tabId = panel.id;
+      const btn = document.querySelector(`.wi-tab-btn[data-tab-target="${tabId}"]`);
+      const hasErrors = Boolean(panel.querySelector(".wi-field-error, .wi-alert--error"));
+      if (btn) btn.classList.toggle("has-error", hasErrors);
+      if (hasErrors && !firstErrorTabId) firstErrorTabId = tabId;
+    });
+    if (firstErrorTabId) {
+      activateTab(firstErrorTabId);
+    }
+  }
+
+  highlightErrorTabs();
+
+  // Date Picker Helper Sync
+  const expiryInput = document.getElementById("id_expiry_date");
+  const expiryPicker = document.getElementById("wi-expiry-date-picker");
+  const expiryPickerBtn = document.getElementById("wi-expiry-picker-btn");
+
+  const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function formatISOToDDMMM YYYY(isoStr) {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || "";
+    const parts = isoStr.split("-");
+    const year = parts[0];
+    const monthIdx = parseInt(parts[1], 10) - 1;
+    const day = parts[2];
+    if (monthIdx >= 0 && monthIdx < 12) {
+      return `${day}-${MONTHS_SHORT[monthIdx]}-${year}`;
+    }
+    return isoStr;
+  }
+
+  if (expiryPicker && expiryInput) {
+    if (expiryPickerBtn) {
+      expiryPickerBtn.addEventListener("click", function () {
+        if (typeof expiryPicker.showPicker === "function") {
+          expiryPicker.showPicker();
+        } else {
+          expiryPicker.click();
+        }
+      });
+    }
+    expiryPicker.addEventListener("change", function () {
+      if (expiryPicker.value) {
+        expiryInput.value = formatISOToDDMMM YYYY(expiryPicker.value);
+        expiryInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+  }
 
   if (authoringForm) {
     let isSubmitting = false;
@@ -556,6 +672,7 @@
       }
       if (typeof authoringForm.checkValidity === "function" && !authoringForm.checkValidity()) {
         resetSubmitButtons();
+        highlightErrorTabs();
         return;
       }
       isSubmitting = true;
@@ -592,11 +709,12 @@
   if (!container || !addBtn || !totalInput || !tpl) return;
 
   function updateActiveLegCount() {
-    if (!activeCountBadge) return;
     const visible = Array.from(container.querySelectorAll("[data-leg-row]")).filter(function (r) {
       return r.style.display !== "none";
     }).length;
-    activeCountBadge.textContent = visible + (visible === 1 ? " leg" : " legs");
+    const txt = visible + (visible === 1 ? " leg" : " legs");
+    if (activeCountBadge) activeCountBadge.textContent = txt;
+    if (tabLegBadge) tabLegBadge.textContent = txt;
   }
 
   function syncLegVisuals(row) {
@@ -612,7 +730,7 @@
     const slInput = row.querySelector('input[name$="-stop_loss_price"]');
 
     const side = sideSel ? sideSel.value : "BUY";
-    const prod = prodSel ? prodSel.value : "MIS";
+    const prod = prodSel ? prodSel.value : "NRML";
     const qtyType = qtyTypeSel ? qtyTypeSel.value : "LOTS";
     const qty = qtyInput && qtyInput.value ? qtyInput.value : "1";
     const legNum = legNumInput && legNumInput.value ? legNumInput.value : "";
@@ -634,7 +752,7 @@
       symPreview.textContent = opt && opt.value ? opt.text : "Select Instrument";
     }
 
-    // Sync segmented buttons inside this leg only
+    // Sync segmented buttons inside this leg
     row.querySelectorAll("[data-seg-for]").forEach(function (group) {
       const fieldSuffix = group.getAttribute("data-seg-for");
       const sel = row.querySelector('select[name$="-' + fieldSuffix + '"]');
@@ -686,20 +804,6 @@
       });
     }
 
-    // Advanced toggle
-    const advToggle = row.querySelector("[data-leg-adv-toggle]");
-    const advPanel = row.querySelector("[data-leg-adv-panel]");
-    const advChev = row.querySelector("[data-leg-adv-chevron]");
-    if (advToggle && advPanel) {
-      if (advPanel.classList.contains("is-open") && advChev) {
-        advChev.textContent = "▴";
-      }
-      advToggle.addEventListener("click", function () {
-        const isOpen = advPanel.classList.toggle("is-open");
-        if (advChev) advChev.textContent = isOpen ? "▴" : "▾";
-      });
-    }
-
     // Remove button
     const removeBtn = row.querySelector(".wi-remove-leg-js");
     if (removeBtn) {
@@ -739,11 +843,23 @@
     const node = wrapper.firstElementChild;
     const legNumInput = node.querySelector('input[name$="-leg_number"]');
     if (legNumInput) legNumInput.value = String(idx + 1);
+    const prodSelect = node.querySelector('select[name$="-product_type"]');
+    if (prodSelect) prodSelect.value = "NRML";
     container.appendChild(node);
     totalInput.value = String(idx + 1);
     initLegTicket(node);
     updateActiveLegCount();
   });
+
+  if (copyLegsTotalBtn && estimatedCapitalInput) {
+    copyLegsTotalBtn.addEventListener("click", function () {
+      const totalValEl = document.getElementById("wi-strategy-total-value");
+      if (totalValEl && totalValEl.dataset.rawTotal) {
+        estimatedCapitalInput.value = totalValEl.dataset.rawTotal;
+        estimatedCapitalInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+  }
 })();
 </script>
 <script src="{% static 'js/workbench.js' %}" defer></script>

@@ -25,17 +25,34 @@
   const quoteCompanyEl = document.getElementById("wi-quote-company");
   const quotePriceEl = document.getElementById("wi-quote-price");
   const quoteMetaEl = document.getElementById("wi-quote-meta");
-  const quoteQtyEl = document.getElementById("wi-quote-qty");
-  const quoteTotalEl = document.getElementById("wi-quote-total");
+
+  const strategyQtySummaryEl = document.getElementById("wi-strategy-qty-summary");
+  const strategyTotalValueEl = document.getElementById("wi-strategy-total-value");
 
   let currentPrice = null;
   let currentLotSize = 1;
   let searchTimer = null;
   let instrumentCache = new Map();
 
+  const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
   function formatINR(val) {
     if (val === null || val === undefined || isNaN(val)) return "—";
     return "₹" + Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function formatISOToDDMMM YYYY(dateStr) {
+    if (!dateStr) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const parts = dateStr.split("-");
+      const year = parts[0];
+      const monthIdx = parseInt(parts[1], 10) - 1;
+      const day = parts[2];
+      if (monthIdx >= 0 && monthIdx < 12) {
+        return `${day}-${MONTHS_SHORT[monthIdx]}-${year}`;
+      }
+    }
+    return dateStr;
   }
 
   function getSelectedExchangeCode() {
@@ -44,40 +61,62 @@
     return opt ? opt.text.trim().toUpperCase() : "";
   }
 
-  function getLeg1QtyInput() {
-    const firstRow = document.querySelector("[data-leg-row]");
-    return firstRow ? firstRow.querySelector('input[name$="-recommended_quantity"]') : null;
-  }
-
-  function getLeg1QtyTypeSelect() {
-    const firstRow = document.querySelector("[data-leg-row]");
-    return firstRow ? firstRow.querySelector('select[name$="-quantity_type"]') : null;
-  }
-
-  function getLeg1InstrumentSelect() {
-    const firstRow = document.querySelector("[data-leg-row]");
-    return firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
-  }
-
   function updateEstimatedTotal() {
-    const qtyInput = getLeg1QtyInput();
-    const qtyTypeSel = getLeg1QtyTypeSelect();
-    const rawQty = qtyInput ? parseInt(qtyInput.value || "0", 10) : 1;
-    const qty = isNaN(rawQty) || rawQty < 0 ? 0 : rawQty;
-    const isLots = qtyTypeSel && qtyTypeSel.value === "LOTS";
-    const effectiveUnits = isLots ? qty * Math.max(1, currentLotSize) : qty;
+    const legRows = Array.from(document.querySelectorAll("[data-leg-row]")).filter(function (r) {
+      return r.style.display !== "none";
+    });
 
-    if (quoteQtyEl) {
-      quoteQtyEl.textContent = isLots && currentLotSize > 1
-        ? qty + " lot(s) (" + effectiveUnits + " units)"
-        : String(qty);
+    let totalEstVal = 0;
+    let hasPrice = false;
+    let totalLots = 0;
+    let totalUnits = 0;
+
+    legRows.forEach(function (row) {
+      const qtyInput = row.querySelector('input[name$="-recommended_quantity"]');
+      const qtyTypeSel = row.querySelector('select[name$="-quantity_type"]');
+      const minInput = row.querySelector('input[name$="-entry_price_min"]');
+      const maxInput = row.querySelector('input[name$="-entry_price_max"]');
+
+      const rawQty = qtyInput ? parseInt(qtyInput.value || "0", 10) : 1;
+      const qty = isNaN(rawQty) || rawQty < 0 ? 0 : rawQty;
+      const isLots = qtyTypeSel ? qtyTypeSel.value === "LOTS" : true;
+
+      const pMin = minInput && minInput.value ? parseFloat(minInput.value) : null;
+      const pMax = maxInput && maxInput.value ? parseFloat(maxInput.value) : null;
+      const legPrice = pMin !== null ? pMin : (pMax !== null ? pMax : currentPrice);
+
+      const effectiveUnits = isLots ? qty * Math.max(1, currentLotSize) : qty;
+      if (isLots) {
+        totalLots += qty;
+        totalUnits += effectiveUnits;
+      } else {
+        totalUnits += qty;
+      }
+
+      if (legPrice !== null && !isNaN(legPrice) && effectiveUnits > 0) {
+        totalEstVal += legPrice * effectiveUnits;
+        hasPrice = true;
+      }
+    });
+
+    if (strategyQtySummaryEl) {
+      const legCount = legRows.length;
+      let summaryText = legCount + (legCount === 1 ? " leg configured" : " legs configured");
+      if (totalLots > 0) {
+        summaryText += " • " + totalLots + " lot(s) (" + totalUnits + " units)";
+      } else if (totalUnits > 0) {
+        summaryText += " • " + totalUnits + " units";
+      }
+      strategyQtySummaryEl.textContent = summaryText;
     }
 
-    if (quoteTotalEl) {
-      if (currentPrice !== null && effectiveUnits > 0) {
-        quoteTotalEl.textContent = formatINR(currentPrice * effectiveUnits);
+    if (strategyTotalValueEl) {
+      if (hasPrice && totalEstVal > 0) {
+        strategyTotalValueEl.textContent = formatINR(totalEstVal);
+        strategyTotalValueEl.dataset.rawTotal = totalEstVal.toFixed(2);
       } else {
-        quoteTotalEl.textContent = "—";
+        strategyTotalValueEl.textContent = "—";
+        delete strategyTotalValueEl.dataset.rawTotal;
       }
     }
   }
@@ -120,10 +159,10 @@
     }
 
     if (targetLabel) {
-      targetLabel.textContent = isEquity ? "Target Price" : "Strategy Target Value";
+      targetLabel.textContent = isEquity ? "Target Point" : "Strategy Target Point";
     }
     if (slLabel) {
-      slLabel.textContent = isEquity ? "Stop-Loss Price" : "Strategy Stop-Loss Value";
+      slLabel.textContent = isEquity ? "Stop-Loss Point" : "Strategy Stop-Loss Point";
     }
   }
 
@@ -218,7 +257,7 @@
         const opt = document.createElement("option");
         opt.value = String(inst.id);
         let label = (inst.company_name || inst.underlying_symbol) + " (" + inst.trading_symbol + ")";
-        if (inst.expiry_date) label += " • Exp " + inst.expiry_date;
+        if (inst.expiry_date) label += " • Exp " + formatISOToDDMMM YYYY(inst.expiry_date);
         opt.textContent = label;
         opt.dataset.symbol = inst.underlying_symbol;
         underlyingDropdown.appendChild(opt);
@@ -256,10 +295,11 @@
         hiddenUnderlying.value = inst.underlying_symbol;
       }
       if (expiryInput && inst.expiry_date && categorySelect && categorySelect.value !== "EQUITY") {
-        expiryInput.value = inst.expiry_date;
+        expiryInput.value = formatISOToDDMMM YYYY(inst.expiry_date);
       }
       syncCategoryFields(Boolean(inst.expiry_date));
-      const leg1Inst = getLeg1InstrumentSelect();
+      const firstRow = document.querySelector("[data-leg-row]");
+      const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
       ensureLegOption(leg1Inst, inst);
       fetchMarketQuote(inst.id);
     });
@@ -299,19 +339,34 @@
     });
   }
 
-  // Listen to quantity, qty-type, and leg-1 instrument changes across the form
+  // Listen to quantity, price, and instrument changes across all legs
   document.addEventListener("input", function (event) {
-    if (event.target && event.target.name && event.target.name.endsWith("-recommended_quantity")) {
+    if (!event.target || !event.target.name) return;
+    if (
+      event.target.name.endsWith("-recommended_quantity") ||
+      event.target.name.endsWith("-entry_price_min") ||
+      event.target.name.endsWith("-entry_price_max")
+    ) {
       updateEstimatedTotal();
     }
   });
   document.addEventListener("change", function (event) {
     if (!event.target || !event.target.name) return;
-    if (event.target.name.endsWith("-quantity_type") || event.target.name.endsWith("-recommended_quantity")) {
+    if (
+      event.target.name.endsWith("-quantity_type") ||
+      event.target.name.endsWith("-recommended_quantity") ||
+      event.target.name.endsWith("-entry_price_min") ||
+      event.target.name.endsWith("-entry_price_max")
+    ) {
       updateEstimatedTotal();
     }
-    if (event.target.name === "legs-0-instrument" && event.target.value) {
-      fetchMarketQuote(event.target.value);
+    if (event.target.name.endsWith("-instrument") && event.target.value) {
+      const firstRow = document.querySelector("[data-leg-row]");
+      if (firstRow && event.target === firstRow.querySelector('select[name$="-instrument"]')) {
+        fetchMarketQuote(event.target.value);
+      } else {
+        updateEstimatedTotal();
+      }
     }
   });
 
@@ -321,7 +376,8 @@
     if (underlyingDropdown && underlyingDropdown.value) {
       fetchMarketQuote(underlyingDropdown.value);
     } else {
-      const leg1Inst = getLeg1InstrumentSelect();
+      const firstRow = document.querySelector("[data-leg-row]");
+      const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
       if (leg1Inst && leg1Inst.value) {
         fetchMarketQuote(leg1Inst.value);
       }

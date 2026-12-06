@@ -131,7 +131,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertContains(create_res, "wi-underlying-dropdown")
         self.assertContains(create_res, "wi-underlying-search")
         self.assertContains(create_res, "wi-quote-summary-bar")
-        self.assertContains(create_res, "Estimated Total Value")
+        self.assertContains(create_res, "Estimated Strategy Total Value")
         self.assertContains(create_res, "css/recommendation_form.css")
         self.assertContains(create_res, "data-theme-toggle")
         self.assertContains(create_res, "wi-icon-sun")

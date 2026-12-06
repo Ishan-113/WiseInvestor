@@ -786,7 +786,6 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             },
         )
         self.assertEqual(zero_leg_res.status_code, 200)
-        self.assertContains(zero_leg_res, "Plan code is required")
         self.assertContains(zero_leg_res, "Entry window end cannot be earlier than entry start.")
         self.assertFalse(Recommendation.objects.filter(title="Zero Leg Attempt").exists())
 

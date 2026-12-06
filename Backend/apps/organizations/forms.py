@@ -460,7 +460,15 @@ class RecommendationAuthoringForm(forms.Form):
     expiry_date = forms.DateField(
         required=False,
         label="Expiry Date (if applicable)",
-        widget=forms.DateInput(attrs={"class": "wi-input", "type": "date"}),
+        input_formats=["%d-%b-%Y", "%d-%B-%Y", "%Y-%m-%d", "%d/%m/%Y"],
+        widget=forms.DateInput(
+            format="%d-%b-%Y",
+            attrs={
+                "class": "wi-input wi-date-input",
+                "placeholder": "e.g. 06-Dec-2026",
+                "autocomplete": "off",
+            },
+        ),
     )
     entry_start = forms.DateTimeField(
         required=False,
@@ -494,14 +502,14 @@ class RecommendationAuthoringForm(forms.Form):
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Strategy Target Value",
+        label="Target Point",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     stop_loss_value = forms.DecimalField(
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Strategy Stop-Loss Value",
+        label="Stop-Loss Point",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     risk_level = forms.ChoiceField(
@@ -623,14 +631,6 @@ class RecommendationAuthoringForm(forms.Form):
             if not cleaned.get("strategy_type"):
                 self.add_error("strategy_type", "Strategy Bias / Type is required for this category.")
 
-        if (
-            cleaned.get("visibility") == Recommendation.Visibility.PLAN
-            and not cleaned.get("required_plan_code")
-        ):
-            self.add_error(
-                "required_plan_code",
-                "Plan code is required when visibility is set to Plan Specific.",
-            )
         return cleaned
 
 
@@ -659,7 +659,7 @@ class RecommendationLegForm(forms.Form):
     )
     product_type = forms.ChoiceField(
         choices=RecommendationLeg.ProductType.choices,
-        initial=RecommendationLeg.ProductType.MIS,
+        initial=RecommendationLeg.ProductType.NRML,
         label="Product",
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
@@ -696,14 +696,14 @@ class RecommendationLegForm(forms.Form):
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Target Price",
+        label="Target Point",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     stop_loss_price = forms.DecimalField(
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Stop-Loss Price",
+        label="Stop-Loss Point",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     notes = forms.CharField(
