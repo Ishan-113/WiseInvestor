@@ -465,7 +465,7 @@ class RecommendationAuthoringForm(forms.Form):
             format="%d-%b-%Y",
             attrs={
                 "class": "wi-input wi-date-input",
-                "placeholder": "e.g. 06-Dec-2026",
+                "placeholder": "Select expiry date",
                 "autocomplete": "off",
             },
         ),

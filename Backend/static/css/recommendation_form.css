@@ -27,6 +27,79 @@
   outline-offset: 2px;
 }
 
+/* Custom Calendar Popup */
+.wi-custom-calendar {
+  animation: wi-fade-in 0.15s ease;
+  z-index: 99999;
+}
+
+@keyframes wi-fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.wi-cal-day {
+  padding: 6px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--wi-text-main, #f8fafc);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wi-cal-day:hover {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--wi-primary, #38bdf8);
+}
+
+.wi-cal-day.is-muted {
+  color: var(--wi-text-muted, #64748b);
+  opacity: 0.5;
+}
+
+.wi-cal-day.is-selected {
+  background: var(--wi-primary, #38bdf8);
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.wi-cal-day.is-today {
+  border: 1px solid var(--wi-primary, #38bdf8);
+}
+
+.wi-cal-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--wi-text-main, #f8fafc);
+}
+
+/* Autocomplete Suggestions Dropdown */
+.wi-autocomplete-dropdown {
+  background: var(--wi-surface, #1e293b);
+  border: 1px solid var(--wi-border, rgba(255, 255, 255, 0.15));
+  border-radius: var(--wi-radius-md, 8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  margin-top: 4px;
+}
+
+.wi-autocomplete-item {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--wi-text-main, #f8fafc);
+  cursor: pointer;
+  border-bottom: 1px solid var(--wi-border-subtle, rgba(255, 255, 255, 0.05));
+  transition: background 0.15s ease;
+}
+
+.wi-autocomplete-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wi-autocomplete-empty {
+  padding: 12px;
+  font-size: 13px;
+  color: var(--wi-text-muted, #94a3b8);
+  text-align: center;
+}
+
 /* Workspace Tab Navigation Bar */
 .wi-tabs-nav {
   display: flex;

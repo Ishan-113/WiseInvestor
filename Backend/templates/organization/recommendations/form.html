@@ -106,12 +106,10 @@
             </div>
 
             <div class="wi-form-group wi-underlying-group">
-              <label class="wi-label" for="wi-underlying-dropdown">{{ form.underlying_symbol.label }}</label>
-              <div class="wi-underlying-controls">
-                <input id="wi-underlying-search" class="wi-input" type="search" placeholder="Search company or symbol...">
-                <select id="wi-underlying-dropdown" class="wi-select" aria-label="Underlying Symbol">
-                  <option value="">-- Select Stock / Underlying --</option>
-                </select>
+              <label class="wi-label" for="wi-underlying-autocomplete">{{ form.underlying_symbol.label }}</label>
+              <div style="position:relative;">
+                <input id="wi-underlying-autocomplete" class="wi-input" type="search" placeholder="Type company name, symbol or initials..." autocomplete="off">
+                <div id="wi-underlying-suggestions" class="wi-autocomplete-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:50;max-height:240px;overflow-y:auto;"></div>
               </div>
               <div style="display:none;">{{ form.underlying_symbol }}</div>
               {% if form.underlying_symbol.errors %}<span class="wi-field-error">{{ form.underlying_symbol.errors|striptags }}</span>{% endif %}
@@ -147,19 +145,36 @@
               {% if form.recommendation_type.errors %}<span class="wi-field-error">{{ form.recommendation_type.errors|striptags }}</span>{% endif %}
             </div>
 
-            <div class="wi-form-group" id="wi-expiry-group">
+            <!-- Expiry Date with Visible Custom Calendar Popup -->
+            <div class="wi-form-group" id="wi-expiry-group" style="position:relative;">
               <label class="wi-label" for="{{ form.expiry_date.id_for_label }}">{{ form.expiry_date.label }}</label>
               <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;">
                 {{ form.expiry_date }}
-                <input type="date" id="wi-expiry-date-picker" style="position:absolute;right:8px;opacity:0;width:28px;height:28px;cursor:pointer;" tabindex="-1" aria-hidden="true">
-                <button type="button" id="wi-expiry-picker-btn" class="wi-date-picker-btn" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:14px;padding:2px 6px;" title="Pick Expiry Date">📅</button>
+                <button type="button" id="wi-expiry-picker-btn" class="wi-date-picker-btn" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
               </div>
-              <small class="wi-text-muted" style="font-size:11px;margin-top:2px;display:block;">Display format: DD-MMM-YYYY (e.g. 06-Dec-2026)</small>
+              <small class="wi-text-muted" style="font-size:11px;margin-top:2px;display:block;">Select date (displays as DD-MMM-YYYY)</small>
               {% if form.expiry_date.errors %}<span class="wi-field-error">{{ form.expiry_date.errors|striptags }}</span>{% endif %}
+
+              <!-- Visible Custom Calendar Popup -->
+              <div id="wi-custom-calendar" class="wi-custom-calendar" style="display:none; position:absolute; z-index:99999; top:calc(100% + 4px); left:0; width:280px; background:var(--wi-surface, #1e293b); border:1px solid var(--wi-border, rgba(255,255,255,0.15)); border-radius:var(--wi-radius-md, 10px); box-shadow:0 10px 25px rgba(0,0,0,0.4); padding:14px; color:var(--wi-text-main, #f8fafc);">
+                <div class="wi-cal-header" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+                  <button type="button" id="wi-cal-prev" class="wi-cal-nav-btn" style="background:none; border:none; color:var(--wi-text-muted); cursor:pointer; font-size:16px; padding:4px 8px; border-radius:4px;" title="Previous Month">&lsaquo;</button>
+                  <div id="wi-cal-month-year" style="font-weight:600; font-size:13.5px;">December 2026</div>
+                  <button type="button" id="wi-cal-next" class="wi-cal-nav-btn" style="background:none; border:none; color:var(--wi-text-muted); cursor:pointer; font-size:16px; padding:4px 8px; border-radius:4px;" title="Next Month">&rsaquo;</button>
+                </div>
+                <div class="wi-cal-weekdays" style="display:grid; grid-template-columns:repeat(7, 1fr); text-align:center; font-size:11px; font-weight:600; color:var(--wi-text-muted); margin-bottom:6px;">
+                  <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+                </div>
+                <div id="wi-cal-grid" class="wi-cal-grid" style="display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; text-align:center; font-size:12.5px;"></div>
+                <div class="wi-cal-footer" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:1px solid var(--wi-border-subtle, rgba(255,255,255,0.08));">
+                  <button type="button" id="wi-cal-clear" style="background:none; border:none; color:var(--wi-text-muted); font-size:11.5px; cursor:pointer;" title="Clear date">Clear</button>
+                  <button type="button" id="wi-cal-today" style="background:none; border:none; color:var(--wi-primary, #38bdf8); font-size:11.5px; font-weight:600; cursor:pointer;" title="Select today">Today</button>
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- Live Market Price Bar (Quantity & Est. Total Value items moved to Leg Details) -->
+          <!-- Live Market Price Bar -->
           <div id="wi-quote-summary-bar" style="margin-top:14px;padding:12px 14px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:center;">
             <div>
               <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Selected Instrument</div>
@@ -174,7 +189,7 @@
         </div>
 
         <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:flex-end;">
-          <button type="button" class="wi-btn wi-btn--primary" data-tab-switch="wi-tab-legs">Next: Leg Details &rarr;</button>
+          <button type="button" class="wi-btn wi-btn--primary" id="wi-next-to-legs-btn" data-tab-switch="wi-tab-legs">Next: Leg Details &rarr;</button>
         </div>
       </div>
 
@@ -298,7 +313,7 @@
                     </div>
                   </div>
 
-                  <!-- Direct Leg Details (No collapsible duplicate Advanced bar) -->
+                  <!-- Direct Leg Details -->
                   <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
                     <div class="wi-form-group">
                       <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
@@ -566,14 +581,74 @@
   }
 
   tabButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
+    btn.addEventListener("click", function (event) {
+      event.preventDefault();
       const targetId = btn.getAttribute("data-tab-target");
-      if (targetId) activateTab(targetId);
+      if (targetId) {
+        activateTab(targetId);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
   });
 
+  // Tab 1 Validation for Next Button
+  const nextToLegsBtn = document.getElementById("wi-next-to-legs-btn");
+  if (nextToLegsBtn) {
+    nextToLegsBtn.addEventListener("click", function (event) {
+      event.preventDefault();
+
+      const titleInput = document.getElementById("id_title");
+      const underlyingInput = document.getElementById("wi-underlying-autocomplete");
+      const hiddenUnderlyingInput = document.getElementById("id_underlying_symbol");
+      const exchangeSelect = document.getElementById("id_exchange");
+      const categorySelect = document.getElementById("id_category");
+
+      // Clear previous inline errors in Tab 1
+      document.querySelectorAll("#wi-tab-identity .wi-field-error").forEach(function (el) { el.remove(); });
+      document.querySelectorAll("#wi-tab-identity .wi-input, #wi-tab-identity .wi-select").forEach(function (el) { el.classList.remove("is-invalid"); });
+
+      let firstInvalid = null;
+
+      function markInvalid(el, msg) {
+        if (!el) return;
+        el.classList.add("is-invalid");
+        const errSpan = document.createElement("span");
+        errSpan.className = "wi-field-error";
+        errSpan.textContent = msg;
+        if (el.parentElement) {
+          el.parentElement.appendChild(errSpan);
+        }
+        if (!firstInvalid) firstInvalid = el;
+      }
+
+      if (titleInput && !titleInput.value.trim()) {
+        markInvalid(titleInput, "Strategy title is required.");
+      }
+      if (categorySelect && !categorySelect.value) {
+        markInvalid(categorySelect, "Category is required.");
+      }
+      if (exchangeSelect && !exchangeSelect.value) {
+        markInvalid(exchangeSelect, "Exchange is required.");
+      }
+      if (underlyingInput && (!underlyingInput.value.trim() || !hiddenUnderlyingInput || !hiddenUnderlyingInput.value.trim())) {
+        markInvalid(underlyingInput, "Underlying symbol is required. Please select an actual instrument suggestion.");
+      }
+
+      if (firstInvalid) {
+        firstInvalid.focus();
+        firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+
+      activateTab("wi-tab-legs");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
   document.querySelectorAll("[data-tab-switch]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
+    if (btn.id === "wi-next-to-legs-btn") return;
+    btn.addEventListener("click", function (event) {
+      event.preventDefault();
       const targetId = btn.getAttribute("data-tab-switch");
       if (targetId) {
         activateTab(targetId);
@@ -599,39 +674,176 @@
 
   highlightErrorTabs();
 
-  // Date Picker Helper Sync
+  // Custom Visible Calendar Popup Logic
   const expiryInput = document.getElementById("id_expiry_date");
-  const expiryPicker = document.getElementById("wi-expiry-date-picker");
   const expiryPickerBtn = document.getElementById("wi-expiry-picker-btn");
+  const calPopup = document.getElementById("wi-custom-calendar");
+  const calPrev = document.getElementById("wi-cal-prev");
+  const calNext = document.getElementById("wi-cal-next");
+  const calMonthYear = document.getElementById("wi-cal-month-year");
+  const calGrid = document.getElementById("wi-cal-grid");
+  const calClear = document.getElementById("wi-cal-clear");
+  const calToday = document.getElementById("wi-cal-today");
 
+  const MONTHS_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  function formatISOToDDMMM YYYY(isoStr) {
-    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || "";
-    const parts = isoStr.split("-");
-    const year = parts[0];
-    const monthIdx = parseInt(parts[1], 10) - 1;
-    const day = parts[2];
-    if (monthIdx >= 0 && monthIdx < 12) {
-      return `${day}-${MONTHS_SHORT[monthIdx]}-${year}`;
+  let viewDate = new Date();
+
+  function parseInputDate(str) {
+    if (!str) return null;
+    if (/^\d{2}-[A-Za-z]{3}-\d{4}$/.test(str)) {
+      const parts = str.split("-");
+      const d = parseInt(parts[0], 10);
+      const mStr = parts[1].toLowerCase();
+      const y = parseInt(parts[2], 10);
+      const m = MONTHS_SHORT.findIndex(function(mo) { return mo.toLowerCase() === mStr; });
+      if (m !== -1 && !isNaN(d) && !isNaN(y)) {
+        return new Date(y, m, d);
+      }
     }
-    return isoStr;
+    const parsed = new Date(str);
+    return isNaN(parsed.getTime()) ? null : parsed;
   }
 
-  if (expiryPicker && expiryInput) {
+  function formatDateToDDMMMYYYY(d) {
+    const day = String(d.getDate()).padStart(2, "0");
+    const month = MONTHS_SHORT[d.getMonth()];
+    const year = d.getFullYear();
+    return `${day}-${month}-${year}`;
+  }
+
+  function renderCalendar(year, month, selectedDate) {
+    calMonthYear.textContent = `${MONTHS_FULL[month]} ${year}`;
+    calGrid.innerHTML = "";
+
+    const firstDayIndex = new Date(year, month, 1).getDay();
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const prevTotalDays = new Date(year, month, 0).getDate();
+
+    for (let i = firstDayIndex - 1; i >= 0; i--) {
+      const dayNum = prevTotalDays - i;
+      const cell = document.createElement("div");
+      cell.className = "wi-cal-day is-muted";
+      cell.textContent = dayNum;
+      const dObj = new Date(year, month - 1, dayNum);
+      cell.addEventListener("click", function () {
+        selectDate(dObj);
+      });
+      calGrid.appendChild(cell);
+    }
+
+    const today = new Date();
+    for (let i = 1; i <= totalDays; i++) {
+      const cell = document.createElement("div");
+      cell.className = "wi-cal-day";
+      cell.textContent = i;
+      const dObj = new Date(year, month, i);
+
+      if (
+        selectedDate &&
+        dObj.getDate() === selectedDate.getDate() &&
+        dObj.getMonth() === selectedDate.getMonth() &&
+        dObj.getFullYear() === selectedDate.getFullYear()
+      ) {
+        cell.classList.add("is-selected");
+      }
+
+      if (
+        dObj.getDate() === today.getDate() &&
+        dObj.getMonth() === today.getMonth() &&
+        dObj.getFullYear() === today.getFullYear()
+      ) {
+        cell.classList.add("is-today");
+      }
+
+      cell.addEventListener("click", function () {
+        selectDate(dObj);
+      });
+      calGrid.appendChild(cell);
+    }
+
+    const currentCells = firstDayIndex + totalDays;
+    const remainingCells = currentCells <= 35 ? (35 - currentCells) : (42 - currentCells);
+    for (let i = 1; i <= remainingCells; i++) {
+      const cell = document.createElement("div");
+      cell.className = "wi-cal-day is-muted";
+      cell.textContent = i;
+      const dObj = new Date(year, month + 1, i);
+      cell.addEventListener("click", function () {
+        selectDate(dObj);
+      });
+      calGrid.appendChild(cell);
+    }
+  }
+
+  function selectDate(d) {
+    expiryInput.value = formatDateToDDMMMYYYY(d);
+    expiryInput.dispatchEvent(new Event("change", { bubbles: true }));
+    calPopup.style.display = "none";
+  }
+
+  function openCalendar() {
+    const currentVal = expiryInput ? expiryInput.value.trim() : "";
+    const parsed = parseInputDate(currentVal);
+    if (parsed) {
+      viewDate = new Date(parsed.getTime());
+    } else {
+      viewDate = new Date();
+    }
+    renderCalendar(viewDate.getFullYear(), viewDate.getMonth(), parsed);
+    calPopup.style.display = "block";
+  }
+
+  if (expiryInput && calPopup) {
+    expiryInput.addEventListener("click", function (e) {
+      e.stopPropagation();
+      openCalendar();
+    });
+    expiryInput.addEventListener("focus", function () {
+      openCalendar();
+    });
     if (expiryPickerBtn) {
-      expiryPickerBtn.addEventListener("click", function () {
-        if (typeof expiryPicker.showPicker === "function") {
-          expiryPicker.showPicker();
+      expiryPickerBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (calPopup.style.display === "block") {
+          calPopup.style.display = "none";
         } else {
-          expiryPicker.click();
+          openCalendar();
         }
       });
     }
-    expiryPicker.addEventListener("change", function () {
-      if (expiryPicker.value) {
-        expiryInput.value = formatISOToDDMMM YYYY(expiryPicker.value);
-        expiryInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+    calPrev.addEventListener("click", function (e) {
+      e.preventDefault();
+      viewDate.setMonth(viewDate.getMonth() - 1);
+      const parsed = parseInputDate(expiryInput.value);
+      renderCalendar(viewDate.getFullYear(), viewDate.getMonth(), parsed);
+    });
+
+    calNext.addEventListener("click", function (e) {
+      e.preventDefault();
+      viewDate.setMonth(viewDate.getMonth() + 1);
+      const parsed = parseInputDate(expiryInput.value);
+      renderCalendar(viewDate.getFullYear(), viewDate.getMonth(), parsed);
+    });
+
+    calClear.addEventListener("click", function (e) {
+      e.preventDefault();
+      expiryInput.value = "";
+      expiryInput.dispatchEvent(new Event("change", { bubbles: true }));
+      calPopup.style.display = "none";
+    });
+
+    calToday.addEventListener("click", function (e) {
+      e.preventDefault();
+      selectDate(new Date());
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!calPopup.contains(e.target) && !expiryInput.contains(e.target) && (!expiryPickerBtn || !expiryPickerBtn.contains(e.target))) {
+        calPopup.style.display = "none";
       }
     });
   }

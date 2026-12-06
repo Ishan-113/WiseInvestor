@@ -8,8 +8,8 @@
   const categorySelect = document.getElementById("id_category");
   const exchangeSelect = document.getElementById("id_exchange");
   const hiddenUnderlying = document.getElementById("id_underlying_symbol");
-  const underlyingSearch = document.getElementById("wi-underlying-search");
-  const underlyingDropdown = document.getElementById("wi-underlying-dropdown");
+  const underlyingAutocomplete = document.getElementById("wi-underlying-autocomplete");
+  const underlyingSuggestions = document.getElementById("wi-underlying-suggestions");
 
   const validityGroup = document.getElementById("wi-validity-group");
   const validitySelect = document.getElementById("id_validity");
@@ -53,6 +53,10 @@
       }
     }
     return dateStr;
+  }
+
+  if (underlyingAutocomplete && hiddenUnderlying && hiddenUnderlying.value) {
+    underlyingAutocomplete.value = hiddenUnderlying.value;
   }
 
   function getSelectedExchangeCode() {
@@ -220,19 +224,18 @@
     }
   }
 
-  async function refreshUnderlyingDropdown(options) {
-    if (!underlyingDropdown || !searchUrl) return;
-    const opts = options || {};
+  async function searchUnderlyingInstruments(query) {
+    if (!underlyingSuggestions || !searchUrl) return;
+    const q = (query || "").trim();
     const category = categorySelect ? categorySelect.value : "";
     const exchange = getSelectedExchangeCode();
-    const q = underlyingSearch ? underlyingSearch.value.trim() : "";
 
     const url =
       searchUrl +
       "?category=" + encodeURIComponent(category) +
       "&exchange=" + encodeURIComponent(exchange) +
       "&q=" + encodeURIComponent(q) +
-      "&limit=60";
+      "&limit=25";
 
     try {
       const res = await fetch(url, { credentials: "same-origin" });
@@ -241,67 +244,59 @@
       const results = data.results || [];
       instrumentCache.clear();
 
-      const previousSymbol = hiddenUnderlying ? hiddenUnderlying.value.trim().toUpperCase() : "";
-      underlyingDropdown.innerHTML = "";
+      underlyingSuggestions.innerHTML = "";
+      if (results.length === 0) {
+        underlyingSuggestions.innerHTML = '<div class="wi-autocomplete-empty">No matching instruments found</div>';
+        underlyingSuggestions.style.display = "block";
+        return;
+      }
 
-      const placeholder = document.createElement("option");
-      placeholder.value = "";
-      placeholder.textContent = results.length
-        ? "-- Select Stock / Underlying (" + results.length + ") --"
-        : "No matching instruments in Master";
-      underlyingDropdown.appendChild(placeholder);
-
-      let matchedInst = null;
       results.forEach(function (inst) {
         instrumentCache.set(String(inst.id), inst);
-        const opt = document.createElement("option");
-        opt.value = String(inst.id);
+        const item = document.createElement("div");
+        item.className = "wi-autocomplete-item";
         let label = (inst.company_name || inst.underlying_symbol) + " (" + inst.trading_symbol + ")";
         if (inst.expiry_date) label += " • Exp " + formatISOToDDMMM YYYY(inst.expiry_date);
-        opt.textContent = label;
-        opt.dataset.symbol = inst.underlying_symbol;
-        underlyingDropdown.appendChild(opt);
-
-        if (previousSymbol && (inst.underlying_symbol === previousSymbol || inst.trading_symbol === previousSymbol) && !matchedInst) {
-          matchedInst = inst;
-        }
+        item.textContent = label;
+        item.addEventListener("click", function () {
+          underlyingAutocomplete.value = inst.underlying_symbol;
+          if (hiddenUnderlying) hiddenUnderlying.value = inst.underlying_symbol;
+          if (expiryInput && inst.expiry_date && categorySelect && categorySelect.value !== "EQUITY") {
+            expiryInput.value = formatISOToDDMMM YYYY(inst.expiry_date);
+          }
+          syncCategoryFields(Boolean(inst.expiry_date));
+          const firstRow = document.querySelector("[data-leg-row]");
+          const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
+          ensureLegOption(leg1Inst, inst);
+          fetchMarketQuote(inst.id);
+          underlyingSuggestions.style.display = "none";
+        });
+        underlyingSuggestions.appendChild(item);
       });
-
-      if (matchedInst) {
-        underlyingDropdown.value = String(matchedInst.id);
-      } else if (opts.clearIfInvalid && hiddenUnderlying) {
-        hiddenUnderlying.value = "";
-        currentPrice = null;
-        if (quoteCompanyEl) quoteCompanyEl.textContent = "Select an underlying stock";
-        if (quotePriceEl) quotePriceEl.textContent = "—";
-        if (quoteMetaEl) quoteMetaEl.textContent = "";
-        updateEstimatedTotal();
-      }
+      underlyingSuggestions.style.display = "block";
     } catch (err) {
-      // Ignore transient network errors
+      underlyingSuggestions.style.display = "none";
     }
   }
 
-  if (underlyingDropdown) {
-    underlyingDropdown.addEventListener("change", function () {
-      const inst = instrumentCache.get(String(underlyingDropdown.value));
-      if (!inst) {
-        if (hiddenUnderlying) hiddenUnderlying.value = "";
-        currentPrice = null;
-        updateEstimatedTotal();
-        return;
+  if (underlyingAutocomplete) {
+    underlyingAutocomplete.addEventListener("input", function () {
+      window.clearTimeout(searchTimer);
+      const val = underlyingAutocomplete.value;
+      if (hiddenUnderlying) hiddenUnderlying.value = val.trim().toUpperCase();
+      searchTimer = window.setTimeout(function () {
+        searchUnderlyingInstruments(val);
+      }, 200);
+    });
+
+    underlyingAutocomplete.addEventListener("focus", function () {
+      searchUnderlyingInstruments(underlyingAutocomplete.value);
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!underlyingAutocomplete.contains(e.target) && !underlyingSuggestions.contains(e.target)) {
+        underlyingSuggestions.style.display = "none";
       }
-      if (hiddenUnderlying) {
-        hiddenUnderlying.value = inst.underlying_symbol;
-      }
-      if (expiryInput && inst.expiry_date && categorySelect && categorySelect.value !== "EQUITY") {
-        expiryInput.value = formatISOToDDMMM YYYY(inst.expiry_date);
-      }
-      syncCategoryFields(Boolean(inst.expiry_date));
-      const firstRow = document.querySelector("[data-leg-row]");
-      const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
-      ensureLegOption(leg1Inst, inst);
-      fetchMarketQuote(inst.id);
     });
   }
 
@@ -317,25 +312,16 @@
     });
   }
 
-  if (underlyingSearch) {
-    underlyingSearch.addEventListener("input", function () {
-      window.clearTimeout(searchTimer);
-      searchTimer = window.setTimeout(function () {
-        refreshUnderlyingDropdown({ clearIfInvalid: false });
-      }, 220);
-    });
-  }
-
   if (categorySelect) {
     categorySelect.addEventListener("change", function () {
       syncCategoryFields(false);
-      refreshUnderlyingDropdown({ clearIfInvalid: true });
+      searchUnderlyingInstruments(underlyingAutocomplete ? underlyingAutocomplete.value : "");
     });
   }
 
   if (exchangeSelect) {
     exchangeSelect.addEventListener("change", function () {
-      refreshUnderlyingDropdown({ clearIfInvalid: true });
+      searchUnderlyingInstruments(underlyingAutocomplete ? underlyingAutocomplete.value : "");
     });
   }
 
@@ -372,15 +358,9 @@
 
   // Initial setup
   syncCategoryFields(Boolean(expiryInput && expiryInput.value));
-  refreshUnderlyingDropdown({ clearIfInvalid: false }).then(function () {
-    if (underlyingDropdown && underlyingDropdown.value) {
-      fetchMarketQuote(underlyingDropdown.value);
-    } else {
-      const firstRow = document.querySelector("[data-leg-row]");
-      const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
-      if (leg1Inst && leg1Inst.value) {
-        fetchMarketQuote(leg1Inst.value);
-      }
-    }
-  });
+  const firstRow = document.querySelector("[data-leg-row]");
+  const leg1Inst = firstRow ? firstRow.querySelector('select[name$="-instrument"]') : null;
+  if (leg1Inst && leg1Inst.value) {
+    fetchMarketQuote(leg1Inst.value);
+  }
 })();
