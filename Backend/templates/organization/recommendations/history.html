@@ -20,7 +20,7 @@
     {% if history_entries %}
       <div style="display:flex;flex-direction:column;gap:14px;">
         {% for entry in history_entries %}
-          <article class="wi-glass-card" style="padding:16px;background:rgba(248,250,252,0.85);">
+          <article class="wi-glass-card" style="padding:16px;background:var(--wi-surface-alt);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="wi-badge wi-badge--info wi-font-mono">v{{ entry.version_number }}</span>
@@ -33,7 +33,7 @@
             </div>
 
             <div class="wi-form-grid">
-              <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,0.85);border:1px solid var(--wi-border-subtle);">
+              <div style="padding:10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface);border:1px solid var(--wi-border-subtle);">
                 <div class="wi-label" style="margin-bottom:4px;">Previous Snapshot</div>
                 <div style="font-size:12.5px;">
                   Title: {{ entry.previous_data.title|default:"—" }}<br>
@@ -43,7 +43,7 @@
                   Legs: {{ entry.previous_data.legs|length|default:0 }}
                 </div>
               </div>
-              <div style="padding:10px;border-radius:10px;background:rgba(255,255,255,0.85);border:1px solid var(--wi-border-subtle);">
+              <div style="padding:10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface);border:1px solid var(--wi-border-subtle);">
                 <div class="wi-label" style="margin-bottom:4px;">Updated Snapshot</div>
                 <div style="font-size:12.5px;">
                   Title: {{ entry.updated_data.title|default:"—" }}<br>

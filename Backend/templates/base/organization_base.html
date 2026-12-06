@@ -1,6 +1,6 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="{% if request.user.is_authenticated %}{{ request.user.theme_preference|default:'dark' }}{% else %}dark{% endif %}"{% if request.user.is_authenticated %} data-user-id="{{ request.user.pk }}" data-user-theme="{{ request.user.theme_preference|default:'dark' }}" data-theme-save-url="{% url 'user-theme-preference' %}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,8 +8,12 @@
   <script>
     (function () {
       try {
-        var t = localStorage.getItem("wi-theme-v2") || "dark";
-        document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+        var root = document.documentElement;
+        var uid = root.getAttribute("data-user-id");
+        var t = uid ? (root.getAttribute("data-user-theme") || "dark") : "dark";
+        var resolved = t === "light" ? "light" : "dark";
+        root.setAttribute("data-theme", resolved);
+        if (uid) localStorage.setItem("wi-theme-v2-user-" + uid, resolved);
       } catch (e) {}
     })();
   </script>

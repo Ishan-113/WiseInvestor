@@ -31,15 +31,15 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     },
     {
-        "nav_key": "org_profile",
-        "label": "Organisation Profile",
-        "url_name": "org_portal:profile",
-        "permissions": ("organizations.change_organization",),
-        "icon": '<path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/>',
+        "nav_key": "org_users",
+        "label": "User Management",
+        "url_name": "org_portal:user_list",
+        "permissions": ("accounts.view_user",),
+        "icon": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     },
     {
         "nav_key": "org_members",
-        "label": "Admin Management",
+        "label": "Research Analysts",
         "url_name": "org_portal:member_list",
         "fallback_create_url_name": "org_portal:member_create",
         "permissions": (
@@ -47,25 +47,32 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
             "organizations.add_organizationmembership",
             "organizations.change_organizationmembership",
         ),
+        "icon": '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    },
+    {
+        "nav_key": "org_roles",
+        "label": "Role & Permissions",
+        "url_name": "org_portal:roles_permissions",
+        "permissions": (
+            "organizations.view_organizationmembership",
+            "organizations.change_organizationmembership",
+        ),
         "icon": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     },
     {
-        "nav_key": "org_users",
-        "label": "Users",
-        "url_name": "org_portal:user_list",
-        "permissions": ("accounts.view_user",),
-        "icon": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-    },
-    {
-        "nav_key": "org_brokers",
-        "label": "Brokers",
-        "url_name": "org_portal:broker_list",
-        "permissions": ("brokers.view_broker",),
-        "icon": '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><polygon points="12 2 20 7 4 7"/>',
+        "nav_key": "org_settings",
+        "label": "Organisation Settings",
+        "url_name": "org_portal:settings_list",
+        "permissions": (
+            "configuration.view_systemsetting",
+            "configuration.change_systemsetting",
+            "configuration.add_systemsetting",
+        ),
+        "icon": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     },
     {
         "nav_key": "org_instruments",
-        "label": "Instruments",
+        "label": "Master",
         "url_name": "org_portal:instrument_list",
         "permissions": ("instruments.view_instrument",),
         "icon": '<path d="M9 5v4"/><rect x="7" y="9" width="4" height="6" rx="1"/><path d="M9 15v4"/><path d="M17 3v2"/><rect x="15" y="5" width="4" height="9" rx="1"/><path d="M17 14v5"/>',
@@ -79,16 +86,6 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
             "subscriptions.view_usersubscription",
         ),
         "icon": '<path d="M6 3h12l4 6-10 13L2 9z"/>',
-    },
-    {
-        "nav_key": "org_workspace",
-        "label": "My Workspace",
-        "url_name": "org_portal:researcher_workspace",
-        "permissions": (
-            "recommendations.add_recommendation",
-            "recommendations.change_recommendation",
-        ),
-        "icon": '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
     },
     {
         "nav_key": "org_recommendations",
@@ -121,22 +118,21 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     },
     {
+        "nav_key": "org_reports",
+        "label": "Reports & Analytics",
+        "url_name": "org_portal:reports",
+        "permissions": (
+            "organizations.view_organizationmembership",
+            "audit.view_adminauditlog",
+        ),
+        "icon": '<path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/>',
+    },
+    {
         "nav_key": "org_audit",
-        "label": "Audit Logs",
+        "label": "Activity Logs",
         "url_name": "org_portal:audit_list",
         "permissions": ("audit.view_adminauditlog",),
         "icon": '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
-    },
-    {
-        "nav_key": "org_settings",
-        "label": "Settings",
-        "url_name": "org_portal:settings_list",
-        "permissions": (
-            "configuration.view_systemsetting",
-            "configuration.change_systemsetting",
-            "configuration.add_systemsetting",
-        ),
-        "icon": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     },
 )
 
@@ -263,16 +259,12 @@ def get_first_permitted_org_url(user, organization: Organization) -> str:
             and membership.role.role_name == Role.RoleName.RESEARCH_ANALYST
             and user_has_any_perm(
                 user,
-                (
-                    "recommendations.add_recommendation",
-                    "recommendations.change_recommendation",
-                    "recommendations.view_recommendation",
-                ),
+                ("organizations.view_organization",),
                 membership=membership,
             )
         ):
             return reverse(
-                "org_portal:researcher_workspace",
+                "org_portal:dashboard",
                 kwargs={"organization_slug": organization.slug},
             )
 
@@ -458,7 +450,6 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("subscriptions", "view_subscriptionplan"),
         ("subscriptions", "view_usersubscription"),
         ("recommendations", "view_recommendation"),
-        ("recommendations", "add_recommendation"),
         ("recommendations", "change_recommendation"),
         ("research", "view_researcharticle"),
         ("audit", "view_adminauditlog"),
@@ -479,7 +470,6 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("subscriptions", "view_subscriptionplan"),
         ("subscriptions", "view_usersubscription"),
         ("recommendations", "view_recommendation"),
-        ("recommendations", "add_recommendation"),
         ("recommendations", "change_recommendation"),
         ("research", "view_researcharticle"),
         ("audit", "view_adminauditlog"),
@@ -813,8 +803,11 @@ class OrganizationPortalMixin:
                     ("configuration.change_systemsetting", "configuration.add_systemsetting"),
                     membership=mem,
                 ),
-                "can_add_recommendation": user_has_any_perm(
-                    user, ("recommendations.add_recommendation",), membership=mem
+                "can_add_recommendation": (
+                    not self.is_org_admin
+                    and user_has_any_perm(
+                        user, ("recommendations.add_recommendation",), membership=mem
+                    )
                 ),
                 "can_change_recommendation": user_has_any_perm(
                     user, ("recommendations.change_recommendation",), membership=mem

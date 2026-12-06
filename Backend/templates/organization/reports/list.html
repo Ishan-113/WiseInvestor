@@ -1,0 +1,99 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Reports &amp; Analytics — {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Reports &amp; Analytics</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Organisation-scoped membership, recommendation, Research Analyst performance, and activity reports for {{ organization.name }}.
+        </p>
+      </div>
+    </div>
+
+    <div class="wi-kpi-grid" style="margin-top:12px;">
+      {% include "components/stat_card.html" with label="Total Members" value=summary.total_members badge=summary.active_members|stringformat:"s active" tone="info" %}
+      {% include "components/stat_card.html" with label="Inactive Members" value=summary.inactive_members badge="Disabled" tone="neutral" %}
+      {% include "components/stat_card.html" with label="Total Recommendations" value=summary.total_recs badge="Org Calls" tone="success" %}
+      {% include "components/stat_card.html" with label="Research &amp; Activity" value=summary.total_articles badge=summary.total_logs|stringformat:"s logs" tone="warning" %}
+    </div>
+  </section>
+
+  <section class="wi-charts-grid">
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h3 class="wi-section-title">Recommendations by Status</h3>
+      </div>
+      {% if rec_by_status %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+          {% for row in rec_by_status %}
+            <div class="wi-activity-item" style="padding:10px 12px;">
+              <span class="wi-badge wi-badge--info">{{ row.status }}</span>
+              <strong style="font-size:16px;">{{ row.total }}</strong>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="wi-empty">No recommendations recorded yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="wi-glass-card">
+      <div class="wi-section-head">
+        <h3 class="wi-section-title">Recommendations by Category</h3>
+      </div>
+      {% if rec_by_category %}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+          {% for row in rec_by_category %}
+            <div class="wi-activity-item" style="padding:10px 12px;">
+              <span class="wi-badge wi-badge--neutral">{{ row.category }}</span>
+              <strong style="font-size:16px;">{{ row.total }}</strong>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="wi-empty">No category breakdown available yet.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h3 class="wi-section-title">Research Analyst Performance</h3>
+    </div>
+    {% if analyst_stats %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Analyst</th>
+              <th>Email</th>
+              <th>Status</th>
+              <th>Total Calls</th>
+              <th>Published / Active</th>
+              <th>Pending Review</th>
+              <th>Research Articles</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for a in analyst_stats %}
+              <tr>
+                <td style="font-weight:600;">{{ a.name }}</td>
+                <td class="wi-font-mono">{{ a.email }}</td>
+                <td>{% include "components/status_badge.html" with active=a.is_active %}</td>
+                <td class="wi-font-mono">{{ a.total_calls }}</td>
+                <td class="wi-font-mono">{{ a.published_calls }}</td>
+                <td class="wi-font-mono">{{ a.review_calls }}</td>
+                <td class="wi-font-mono">{{ a.articles }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No Research Analysts in {{ organization.name }} yet.</div>
+    {% endif %}
+  </section>
+{% endblock %}

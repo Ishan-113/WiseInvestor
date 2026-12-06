@@ -698,6 +698,19 @@
   background: var(--wi-primary-soft);
 }
 
+.wi-brand-dd-trigger {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.wi-brand-dd-menu {
+  left: 0;
+  right: auto;
+  min-width: 140px;
+}
+
 .wi-copy-box {
   display: flex;
   align-items: center;

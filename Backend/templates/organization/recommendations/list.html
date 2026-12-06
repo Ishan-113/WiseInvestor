@@ -83,6 +83,14 @@
                       {% endif %}
                     {% endif %}
                     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">History</a>
+                    {% if rec.status == 'CANCELLED' or rec.status == 'DRAFT' %}
+                      {% if is_org_admin or rec.created_by_id == request.user.id %}
+                        <form method="post" action="{% url 'org_portal:recommendation_delete' organization_slug=organization.slug rec_id=rec.id %}" style="display:inline;" onsubmit="return confirm('Delete recommendation {{ rec.recommendation_code }}?');">
+                          {% csrf_token %}
+                          <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Delete</button>
+                        </form>
+                      {% endif %}
+                    {% endif %}
                   </div>
                 </td>
               </tr>

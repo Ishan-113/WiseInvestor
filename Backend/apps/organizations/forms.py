@@ -428,7 +428,15 @@ class RecommendationAuthoringForm(forms.Form):
     strategy_type = forms.ChoiceField(
         choices=Recommendation.StrategyType.choices,
         initial=Recommendation.StrategyType.CUSTOM,
+        required=False,
         label="Strategy Bias / Type",
+        widget=forms.Select(attrs={"class": "wi-select"}),
+    )
+    equity_direction = forms.ChoiceField(
+        choices=[("BUY", "Buy"), ("SELL", "Sell"), ("HOLD", "Hold")],
+        initial="BUY",
+        required=False,
+        label="Recommendation Direction",
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
     category = forms.ChoiceField(
@@ -520,6 +528,7 @@ class RecommendationAuthoringForm(forms.Form):
     validity = forms.ChoiceField(
         choices=Recommendation.Validity.choices,
         initial=Recommendation.Validity.INTRADAY,
+        required=False,
         label="Validity",
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
@@ -562,6 +571,13 @@ class RecommendationAuthoringForm(forms.Form):
         self.fields["exchange"].queryset = exchanges_qs.order_by("exchange_code")
         if not is_edit:
             self.fields["change_reason"].widget = forms.HiddenInput()
+        if self.initial.get("category") == Recommendation.Category.EQUITY and not self.initial.get("equity_direction"):
+            st = self.initial.get("strategy_type")
+            self.initial["equity_direction"] = {
+                Recommendation.StrategyType.BULLISH: "BUY",
+                Recommendation.StrategyType.BEARISH: "SELL",
+                Recommendation.StrategyType.NEUTRAL: "HOLD",
+            }.get(st, "BUY")
 
     def clean_title(self):
         return (self.cleaned_data.get("title") or "").strip()
@@ -586,6 +602,26 @@ class RecommendationAuthoringForm(forms.Form):
             val = cleaned.get(field_name)
             if val is not None and val < 0:
                 self.add_error(field_name, "Value cannot be negative.")
+
+        if cleaned.get("category") == Recommendation.Category.EQUITY:
+            cleaned["expiry_date"] = None
+            if not cleaned.get("validity"):
+                cleaned["validity"] = Recommendation.Validity.POSITIONAL
+            direction = (cleaned.get("equity_direction") or "").upper()
+            direction_map = {
+                "BUY": Recommendation.StrategyType.BULLISH,
+                "SELL": Recommendation.StrategyType.BEARISH,
+                "HOLD": Recommendation.StrategyType.NEUTRAL,
+            }
+            if direction in direction_map:
+                cleaned["strategy_type"] = direction_map[direction]
+            elif not cleaned.get("strategy_type"):
+                cleaned["strategy_type"] = Recommendation.StrategyType.BULLISH
+        else:
+            if not cleaned.get("validity"):
+                self.add_error("validity", "Validity is required for this category.")
+            if not cleaned.get("strategy_type"):
+                self.add_error("strategy_type", "Strategy Bias / Type is required for this category.")
 
         if (
             cleaned.get("visibility") == Recommendation.Visibility.PLAN

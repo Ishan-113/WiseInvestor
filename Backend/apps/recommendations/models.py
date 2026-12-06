@@ -13,6 +13,7 @@ class Recommendation(models.Model):
 
     class Category(models.TextChoices):
         EQUITY = "EQUITY", "Equity"
+        INDEX = "INDEX", "Index"
         FUTURES = "FUTURES", "Futures"
         OPTIONS = "OPTIONS", "Options"
 

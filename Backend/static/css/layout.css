@@ -283,7 +283,8 @@
   .wi-sidebar {
     position: fixed;
     left: 0;
-    top: 0;
+    top: 52px;
+    height: calc(100vh - 52px);
     transform: translateX(-100%);
   }
 
@@ -293,6 +294,10 @@
 
   .wi-shell.is-mobile-open .wi-backdrop {
     display: block;
+  }
+
+  .wi-backdrop {
+    top: 52px;
   }
 
   .wi-content {

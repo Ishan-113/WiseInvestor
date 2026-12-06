@@ -12,6 +12,11 @@ class AuthProvider(models.TextChoices):
     GOOGLE = "GOOGLE", "Google"
 
 
+class ThemePreference(models.TextChoices):
+    DARK = "dark", "Dark"
+    LIGHT = "light", "Light"
+
+
 class User(AbstractBaseUser, PermissionsMixin):
     """
     Core platform user identified uniquely by email.
@@ -42,6 +47,11 @@ class User(AbstractBaseUser, PermissionsMixin):
         default=AuthProvider.EMAIL,
     )
     google_sub = models.CharField(max_length=255, blank=True, null=True)
+    theme_preference = models.CharField(
+        max_length=10,
+        choices=ThemePreference.choices,
+        default=ThemePreference.DARK,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

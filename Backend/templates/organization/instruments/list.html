@@ -1,13 +1,15 @@
 {% extends "base/organization_base.html" %}
 
-{% block title %}Instruments — {{ organization.name }}{% endblock %}
+{% block title %}Master — {{ organization.name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
-        <h2 class="wi-section-title">Exchanges & Tradable Instruments</h2>
-        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Tenant-scoped exchanges and instruments for {{ organization.name }}.</p>
+        <h2 class="wi-section-title">Instrument Master</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Reference stocks, indices, and derivatives imported from NSE Master ({{ total_master_count }} matching records).
+        </p>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         {% for ex in exchanges %}
@@ -17,7 +19,19 @@
     </div>
 
     <form method="get" class="wi-filter-bar">
-      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search symbol or underlying...">
+      <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search company name, symbol, ISIN...">
+      <select class="wi-select" name="exchange" aria-label="Filter by exchange">
+        <option value="">All Exchanges</option>
+        {% for ex in exchanges %}
+          <option value="{{ ex.exchange_code }}" {% if exchange_filter == ex.exchange_code %}selected{% endif %}>{{ ex.exchange_code }}</option>
+        {% endfor %}
+      </select>
+      <select class="wi-select" name="type" aria-label="Filter by category">
+        <option value="">All Categories</option>
+        {% for val, label in instrument_types %}
+          <option value="{{ val }}" {% if type_filter == val %}selected{% endif %}>{{ label }} ({{ val }})</option>
+        {% endfor %}
+      </select>
       <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
     </form>
 
@@ -26,24 +40,31 @@
         <table class="wi-table">
           <thead>
             <tr>
-              <th>ID</th>
+              <th>Company Name</th>
               <th>Symbol</th>
-              <th>Underlying</th>
               <th>Exchange</th>
-              <th>Type</th>
-              <th>Segment</th>
+              <th>Category</th>
+              <th>Identifiers</th>
+              <th>Expiry</th>
+              <th>Lot Size</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody>
             {% for inst in page_obj.object_list %}
               <tr>
-                <td class="wi-font-mono">#{{ inst.id }}</td>
-                <td style="font-weight:700;">{{ inst.trading_symbol }}</td>
-                <td>{{ inst.underlying_symbol }}</td>
+                <td style="font-weight:600;">{{ inst.company_name|default:inst.underlying_symbol }}</td>
+                <td class="wi-font-mono" style="font-weight:700;">{{ inst.trading_symbol }}</td>
                 <td class="wi-font-mono">{{ inst.exchange.exchange_code }}</td>
-                <td>{{ inst.instrument_type }}</td>
-                <td>{{ inst.segment }}</td>
+                <td><span class="wi-badge wi-badge--neutral">{{ inst.get_instrument_type_display }}</span></td>
+                <td class="wi-font-mono" style="font-size:12px;">
+                  {% if inst.series %}Series: {{ inst.series }}{% endif %}
+                  {% if inst.security_code %} • Code: {{ inst.security_code }}{% endif %}
+                  {% if inst.isin %} • ISIN: {{ inst.isin }}{% endif %}
+                  {% if not inst.series and not inst.security_code and not inst.isin %}{{ inst.segment|default:"—" }}{% endif %}
+                </td>
+                <td class="wi-font-mono">{{ inst.expiry_date|date:"Y-m-d"|default:"—" }}</td>
+                <td class="wi-font-mono">{{ inst.lot_size }}</td>
                 <td>{% include "components/status_badge.html" with active=inst.is_active %}</td>
               </tr>
             {% endfor %}
@@ -52,7 +73,7 @@
       </div>
       {% include "components/pagination.html" %}
     {% else %}
-      <div class="wi-empty">No instruments found for {{ organization.name }}.</div>
+      <div class="wi-empty">No instruments found in Master for {{ organization.name }}.</div>
     {% endif %}
   </section>
 {% endblock %}

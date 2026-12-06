@@ -1,6 +1,6 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="{% if request.user.is_authenticated %}{{ request.user.theme_preference|default:'dark' }}{% else %}dark{% endif %}"{% if request.user.is_authenticated %} data-user-id="{{ request.user.pk }}" data-user-theme="{{ request.user.theme_preference|default:'dark' }}" data-theme-save-url="{% url 'user-theme-preference' %}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,8 +8,12 @@
   <script>
     (function () {
       try {
-        var t = localStorage.getItem("wi-theme-v2") || "dark";
-        document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+        var root = document.documentElement;
+        var uid = root.getAttribute("data-user-id");
+        var t = uid ? (root.getAttribute("data-user-theme") || "dark") : "dark";
+        var resolved = t === "light" ? "light" : "dark";
+        root.setAttribute("data-theme", resolved);
+        if (uid) localStorage.setItem("wi-theme-v2-user-" + uid, resolved);
       } catch (e) {}
     })();
   </script>
@@ -39,6 +43,26 @@
           {% if organization %}
             <span class="wi-badge wi-badge--info">{{ organization.code }}</span>
           {% endif %}
+          {% if request.user.is_authenticated %}
+            <div class="wi-dropdown wi-sidebar-brand-dd" data-dropdown>
+              <button type="button" class="wi-icon-btn wi-brand-dd-trigger" data-dropdown-trigger aria-expanded="false" aria-haspopup="true" title="Logout Menu" aria-label="Logout Menu">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="wi-dropdown__menu wi-brand-dd-menu">
+                {% if organization %}
+                  <form method="post" action="{% url 'org_portal:logout' organization_slug=organization.slug %}">
+                    {% csrf_token %}
+                    <button type="submit" class="wi-dropdown__item" style="color:var(--wi-danger);font-weight:600;">Logout</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{% url 'superadmin:logout' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="wi-dropdown__item" style="color:var(--wi-danger);font-weight:600;">Logout</button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+          {% endif %}
         </div>
         <div class="wi-topbar__right">
           <button type="button" class="wi-icon-btn wi-theme-toggle" data-theme-toggle title="Toggle Light/Dark Theme" aria-label="Toggle theme">
@@ -49,9 +73,9 @@
             {% if organization %}
               <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}">All Analysts</a>
               {% if request.user.is_authenticated %}
-                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">My Workspace</a>
+                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">Dashboard</a>
               {% else %}
-                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:login' organization_slug=organization.slug %}?next={% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Analyst Sign In</a>
+                <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:login' organization_slug=organization.slug %}?next={% url 'org_portal:dashboard' organization_slug=organization.slug %}">Analyst Sign In</a>
               {% endif %}
             {% else %}
               <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'analyst-directory' %}">All Analysts</a>

@@ -717,6 +717,7 @@ def _apply_add_leg_post(request, organization: Organization):
 class ResearcherWorkspaceView(_ResearcherWorkspaceBaseView):
     """Dedicated Researcher Workspace (`/o/<slug>/workspace/`) scoped to logged-in user's strategies."""
 
+    allowed_org_roles = (Role.RoleName.RESEARCH_ANALYST,)
     required_permissions = (
         "recommendations.add_recommendation",
         "recommendations.change_recommendation",
@@ -762,6 +763,7 @@ class OrganizationRecommendationListView(_ResearcherWorkspaceBaseView):
 class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
     """Author a new single-leg or multi-leg recommendation with auto-generated Suggestion ID."""
 
+    allowed_org_roles = (Role.RoleName.RESEARCH_ANALYST,)
     required_permissions = ("recommendations.add_recommendation",)
     template_name = "organization/recommendations/form.html"
 
@@ -774,7 +776,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             self.template_name,
             {
                 **self.get_context_data(),
-                "active_nav": "org_workspace",
+                "active_nav": "org_recommendations",
                 "page_title": f"New Recommendation — {self.organization.name}",
                 "mode": "create",
                 "form": form,
@@ -1245,9 +1247,73 @@ class OrganizationRecommendationHistoryView(_ResearcherWorkspaceBaseView):
             self.template_name,
             {
                 **self.get_context_data(),
-                "active_nav": "org_workspace",
+                "active_nav": "org_recommendations",
                 "page_title": f"Version History — {rec.recommendation_code}",
                 "rec": rec,
                 "history_entries": history_entries,
             },
+        )
+
+
+class OrganizationRecommendationDeleteView(_ResearcherWorkspaceBaseView):
+    """Delete a cancelled (or draft) recommendation without execution records."""
+
+    required_permissions = (
+        "recommendations.change_recommendation",
+        "recommendations.delete_recommendation",
+    )
+
+    def post(self, request, organization_slug: str, rec_id: int):
+        rec = self._get_rec_or_forbidden(rec_id)
+        if rec is None:
+            return self._forbidden_response(
+                "You do not have permission to delete this recommendation."
+            )
+
+        if rec.status not in (
+            Recommendation.Status.CANCELLED,
+            Recommendation.Status.DRAFT,
+        ):
+            messages.error(
+                request,
+                f"Only Cancelled or Draft recommendations can be deleted (current status: {rec.status}).",
+            )
+            return redirect(
+                "org_portal:recommendation_detail",
+                organization_slug=self.organization.slug,
+                rec_id=rec.id,
+            )
+
+        if rec.executions.exists():
+            messages.error(
+                request,
+                "Cannot delete this recommendation because execution records are linked to it.",
+            )
+            return redirect(
+                "org_portal:recommendation_detail",
+                organization_slug=self.organization.slug,
+                rec_id=rec.id,
+            )
+
+        code = rec.recommendation_code
+        with transaction.atomic():
+            log_admin_action(
+                actor=request.user,
+                organization=self.organization,
+                action="ORG_PORTAL_RECOMMENDATION_DELETED",
+                entity_type="Recommendation",
+                entity_id=rec.id,
+                before_data={"recommendation_code": code, "status": rec.status},
+                ip_address=get_client_ip(request),
+            )
+            rec.delete()
+
+        messages.success(request, f"Recommendation {code} deleted.")
+        next_target = request.POST.get("next") or ""
+        if next_target == "dashboard":
+            return redirect(
+                "org_portal:dashboard", organization_slug=self.organization.slug
+            )
+        return redirect(
+            "org_portal:recommendation_list", organization_slug=self.organization.slug
         )

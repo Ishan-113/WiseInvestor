@@ -65,6 +65,10 @@ class Instrument(models.Model):
     instrument_token = models.CharField(max_length=64, blank=True, default="")
     trading_symbol = models.CharField(max_length=80)
     underlying_symbol = models.CharField(max_length=50)
+    company_name = models.CharField(max_length=160, blank=True, default="")
+    series = models.CharField(max_length=16, blank=True, default="")
+    security_code = models.CharField(max_length=32, blank=True, default="")
+    isin = models.CharField(max_length=20, blank=True, default="")
     instrument_type = models.CharField(
         max_length=10, choices=InstrumentType.choices, default=InstrumentType.EQ
     )

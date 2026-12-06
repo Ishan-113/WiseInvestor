@@ -1,4 +1,8 @@
 """DRF API views for WiseInvestor authentication, OTP, Google OAuth2, and RBAC."""
+import json
+
+from django.http import JsonResponse
+from django.views import View
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -8,7 +12,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts import services
 from apps.accounts.constants import OTPPurpose
-from apps.accounts.models import Role, User
+from apps.accounts.models import Role, ThemePreference, User
 from apps.accounts.serializers import (
     AuthSuccessPayloadSerializer,
     ChangePasswordSerializer,
@@ -437,3 +441,31 @@ class UserRoleRevokeView(APIView):
             data=UserSerializer(target_user).data,
             message=f"Role {data['role_name']} revoked successfully.",
         )
+
+
+class UserThemePreferenceView(View):
+    """Persist the authenticated user's global UI theme preference ('dark' or 'light')."""
+
+    def post(self, request):
+        if not request.user or not request.user.is_authenticated:
+            return JsonResponse({"detail": "Authentication required."}, status=401)
+        theme = None
+        if request.content_type and "application/json" in request.content_type:
+            try:
+                payload = json.loads(request.body.decode("utf-8") or "{}")
+                theme = payload.get("theme")
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse({"detail": "Invalid JSON payload."}, status=400)
+        else:
+            theme = request.POST.get("theme")
+
+        if theme not in (ThemePreference.DARK, ThemePreference.LIGHT):
+            return JsonResponse(
+                {"detail": "Invalid theme. Must be 'dark' or 'light'."}, status=400
+            )
+
+        if request.user.theme_preference != theme:
+            request.user.theme_preference = theme
+            request.user.save(update_fields=["theme_preference", "updated_at"])
+
+        return JsonResponse({"theme": request.user.theme_preference})

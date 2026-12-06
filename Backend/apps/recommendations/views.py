@@ -2,6 +2,7 @@
 from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.views import APIView
 
@@ -23,7 +24,7 @@ from apps.recommendations.serializers import (
 from apps.subscriptions.services import user_has_entitlement
 from common.exceptions import NotFoundError, SubscriptionRequiredError, ValidationError
 from common.pagination import StandardPageNumberPagination
-from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser
+from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser, get_user_roles, is_platform_super_admin
 from common.utilities import get_client_ip, success_response
 
 
@@ -215,6 +216,23 @@ class AdminRecommendationListCreateView(APIView):
         responses={201: RecommendationDetailSerializer},
     )
     def post(self, request):
+        if not is_platform_super_admin(request.user):
+            org = getattr(request, "organization", None)
+            is_analyst = False
+            if org is not None:
+                is_analyst = OrganizationMembership.objects.filter(
+                    organization=org,
+                    user=request.user,
+                    is_active=True,
+                    role__role_name="RESEARCH_ANALYST",
+                ).exists()
+            else:
+                is_analyst = "RESEARCH_ANALYST" in get_user_roles(request.user)
+            if not is_analyst:
+                raise PermissionDenied(
+                    "Organisation Admins cannot create recommendations. Only authorised Research Analysts may create recommendations."
+                )
+
         serializer = AdminRecommendationWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)

@@ -277,7 +277,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertNotContains(prof_res, "arjun.mehta@alpha.in")
         self.assertContains(
             prof_res,
-            "/o/alpha-advisory/login/?next=/o/alpha-advisory/workspace/",
+            "/o/alpha-advisory/login/?next=/o/alpha-advisory/dashboard/",
         )
 
         # Inactive analyst profile and cross-org analyst identifier return 404
@@ -313,12 +313,12 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             "AnalystAPassword!123",
         )
         self.assertEqual(direct_res.status_code, 302)
-        self.assertEqual(direct_res.url, "/o/alpha-advisory/workspace/")
+        self.assertEqual(direct_res.url, "/o/alpha-advisory/dashboard/")
 
-        # Sidebar shows Workspace, Recommendations, Research Analysts, Research — NOT Admin Management/Settings/Audit
-        ws_page = analyst_client.get("/o/alpha-advisory/workspace/")
+        # Sidebar shows Dashboard, Recommendations, Research Analysts, Research — NOT My Workspace/Admin Management/Settings/Audit
+        ws_page = analyst_client.get("/o/alpha-advisory/dashboard/")
         self.assertEqual(ws_page.status_code, 200)
-        self.assertContains(ws_page, "/o/alpha-advisory/workspace/")
+        self.assertContains(ws_page, "/o/alpha-advisory/dashboard/")
         self.assertContains(ws_page, "/o/alpha-advisory/recommendations/")
         self.assertContains(ws_page, "/o/alpha-advisory/analysts/")
         self.assertContains(ws_page, "/o/alpha-advisory/research/")
@@ -1248,7 +1248,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 next_url=unsafe_next,
             )
             self.assertEqual(post_login.status_code, 302)
-            self.assertEqual(post_login.url, "/o/alpha-advisory/workspace/")
+            self.assertEqual(post_login.url, "/o/alpha-advisory/dashboard/")
 
         # Admin and Super Admin default login redirects remain /dashboard/
         _, admin_login = self._login_web(
@@ -1624,7 +1624,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             self.assertContains(profile_res, "Enter Workspace")
             self.assertContains(
                 profile_res,
-                "/o/alpha-advisory/login/?next=/o/alpha-advisory/workspace/",
+                "/o/alpha-advisory/login/?next=/o/alpha-advisory/dashboard/",
             )
             self.assertNotContains(profile_res, "Arjun Private Draft")
             self.assertNotContains(profile_res, "Priya Private Draft")

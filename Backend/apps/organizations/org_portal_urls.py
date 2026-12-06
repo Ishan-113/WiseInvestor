@@ -19,7 +19,9 @@ from apps.organizations.org_portal_views import (
     OrganizationPortalLoginView,
     OrganizationPortalLogoutView,
     OrganizationProfileView,
+    OrganizationReportsView,
     OrganizationResearchListView,
+    OrganizationRolesPermissionsView,
     OrganizationSettingsListView,
     OrganizationSubscriptionListView,
     OrganizationUserListView,
@@ -28,12 +30,20 @@ from apps.organizations.researcher_views import (
     OrganizationAnalystDirectoryView,
     OrganizationAnalystProfileView,
     OrganizationRecommendationCreateView,
+    OrganizationRecommendationDeleteView,
     OrganizationRecommendationDetailView,
     OrganizationRecommendationEditView,
     OrganizationRecommendationHistoryView,
     OrganizationRecommendationListView,
     OrganizationRecommendationTransitionView,
     ResearcherWorkspaceView,
+)
+from apps.organizations.workbench_views import (
+    WorkbenchAIAssistView,
+    WorkbenchInstrumentAnalyzeView,
+    WorkbenchInstrumentMetaView,
+    WorkbenchInstrumentSearchView,
+    WorkbenchPayoffView,
 )
 
 app_name = "org_portal"
@@ -110,7 +120,40 @@ urlpatterns = [
         OrganizationRecommendationHistoryView.as_view(),
         name="recommendation_history",
     ),
+    path(
+        "recommendations/<int:rec_id>/delete/",
+        OrganizationRecommendationDeleteView.as_view(),
+        name="recommendation_delete",
+    ),
     path("research/", OrganizationResearchListView.as_view(), name="research_list"),
     path("audit/", OrganizationAuditListView.as_view(), name="audit_list"),
+    path("roles/", OrganizationRolesPermissionsView.as_view(), name="roles_permissions"),
+    path("reports/", OrganizationReportsView.as_view(), name="reports"),
     path("settings/", OrganizationSettingsListView.as_view(), name="settings_list"),
+    # Intelligent Research Analyst Workbench APIs
+    path(
+        "api/workbench/instruments/meta/",
+        WorkbenchInstrumentMetaView.as_view(),
+        name="workbench_instrument_meta",
+    ),
+    path(
+        "api/workbench/instruments/search/",
+        WorkbenchInstrumentSearchView.as_view(),
+        name="workbench_instrument_search",
+    ),
+    path(
+        "api/workbench/instruments/<int:instrument_id>/analyze/",
+        WorkbenchInstrumentAnalyzeView.as_view(),
+        name="workbench_instrument_analyze",
+    ),
+    path(
+        "api/workbench/payoff/",
+        WorkbenchPayoffView.as_view(),
+        name="workbench_payoff",
+    ),
+    path(
+        "api/workbench/ai-assist/",
+        WorkbenchAIAssistView.as_view(),
+        name="workbench_ai_assist",
+    ),
 ]

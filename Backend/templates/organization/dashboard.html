@@ -36,40 +36,60 @@
     {% include "components/stat_card.html" with label="Subscription Plans" value=org_stats.plan_count badge="Tenant Plans" tone="info" %}
   </section>
 
-  <section class="wi-charts-grid">
+  <section class="{% if show_recent_activity %}wi-charts-grid{% endif %}">
     <div class="wi-glass-card">
       <div class="wi-section-head">
-        <h3 class="wi-section-title">Organization Member Role Breakdown</h3>
+        <div>
+          <h3 class="wi-section-title">Status Overview</h3>
+          <p class="wi-text-muted" style="margin:3px 0 0;font-size:12px;">
+            Live recommendation &amp; tenant module statuses for {{ organization.name }}
+          </p>
+        </div>
+        <span class="wi-badge wi-badge--info">{{ org_stats.recommendation_count }} Total Calls</span>
       </div>
-      <div class="wi-chart-wrap">
-        <canvas data-chart-id="wi-org-role-chart-data"></canvas>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px;">
+        {% for st in rec_status_breakdown %}
+          <div class="wi-activity-item" style="padding:10px 12px;">
+            <span class="wi-badge wi-badge--{{ st.tone }}">{{ st.label }}</span>
+            <strong style="font-size:16px;">{{ st.count }}</strong>
+          </div>
+        {% endfor %}
       </div>
-      {{ role_chart|json_script:"wi-org-role-chart-data" }}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--wi-border-subtle);">
+        <span class="wi-badge wi-badge--success">Active Members: {{ org_stats.active_members }}</span>
+        <span class="wi-badge wi-badge--success">Active Brokers: {{ org_stats.broker_count }}</span>
+        <span class="wi-badge wi-badge--info">Published Articles: {{ org_stats.published_articles_count }}</span>
+        <span class="wi-badge wi-badge--neutral">Active Plans: {{ org_stats.plan_count }}</span>
+      </div>
     </div>
 
-    <div class="wi-glass-card">
-      <div class="wi-section-head">
-        <h3 class="wi-section-title">Recent Organization Activity</h3>
-      </div>
-      {% if recent_logs %}
-        <ul class="wi-activity-list">
-          {% for log in recent_logs %}
-            <li class="wi-activity-item">
-              <div>
-                <div style="font-weight:600;font-size:13px;">{{ log.action }}</div>
-                <div class="wi-text-muted" style="font-size:12px;">
-                  {{ log.entity_type }} #{{ log.entity_id }}
-                  {% if log.actor %} • {{ log.actor.email }}{% endif %}
+    {% if show_recent_activity %}
+      <div class="wi-glass-card">
+        <div class="wi-section-head">
+          <h3 class="wi-section-title">Recent Organization Activity</h3>
+        </div>
+        {% if recent_logs %}
+          <ul class="wi-activity-list">
+            {% for log in recent_logs %}
+              <li class="wi-activity-item">
+                <div>
+                  <div style="font-weight:600;font-size:13px;">{{ log.action }}</div>
+                  <div class="wi-text-muted" style="font-size:12px;">
+                    {{ log.entity_type }} #{{ log.entity_id }}
+                    {% if log.actor %} • {{ log.actor.email }}{% endif %}
+                  </div>
                 </div>
-              </div>
-              <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <div class="wi-empty">No recent activity for {{ organization.name }}.</div>
-      {% endif %}
-    </div>
+                <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <div class="wi-empty">No recent activity for {{ organization.name }}.</div>
+        {% endif %}
+      </div>
+    {% endif %}
   </section>
   {% if is_org_admin or can_view_member %}
     <section class="wi-glass-card">
@@ -141,9 +161,129 @@
       {% endif %}
     </section>
   {% endif %}
-{% endblock %}
+  {% if show_researcher_workspace %}
+    <section class="wi-glass-card">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title" style="font-size:18px;">
+            {% if is_org_admin %}Recommendation Monitoring{% else %}Researcher Workspace{% endif %}
+          </h3>
+          <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+            {% if is_org_admin %}
+              Review and manage recommendations across {{ organization.name }}.
+            {% else %}
+              Author, refine, and submit your single-leg and multi-leg strategies for {{ organization.name }}.
+            {% endif %}
+          </p>
+        </div>
+        <div class="wi-table-actions">
+          {% if analyst_public_profile_url %}
+            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analyst_public_profile_url }}">Public Profile</a>
+          {% endif %}
+          {% if is_org_admin and pending_review_org_count %}
+            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_list' organization_slug=organization.slug %}?status=REVIEW">
+              Review Queue ({{ pending_review_org_count }})
+            </a>
+          {% endif %}
+          {% if can_add_recommendation %}
+            <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:recommendation_create' organization_slug=organization.slug %}">+ New Recommendation</a>
+          {% endif %}
+        </div>
+      </div>
 
-{% block extra_js %}
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-  <script src="{% static 'js/charts.js' %}" defer></script>
+      {% if analyst_public_profile_url %}
+        <div class="wi-copy-box" style="margin-top:8px;">
+          <label class="wi-label" for="my-analyst-url" style="margin:0;">Your Public Profile URL:</label>
+          <input id="my-analyst-url" class="wi-input wi-font-mono" style="max-width:440px;padding:6px 10px;font-size:12px;" type="text" readonly value="{{ analyst_public_profile_url }}">
+          <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="my-analyst-url">Copy</button>
+        </div>
+      {% endif %}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;">
+        <a class="wi-btn wi-btn--sm {% if not status_filter %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">All ({{ status_counts.ALL }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'DRAFT' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=DRAFT">Drafts ({{ status_counts.DRAFT }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'REVIEW' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=REVIEW">In Review ({{ status_counts.REVIEW }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'PUBLISHED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PUBLISHED">Published ({{ status_counts.PUBLISHED }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'ACTIVE' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=ACTIVE">Active ({{ status_counts.ACTIVE }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'PAUSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PAUSED">Paused ({{ status_counts.PAUSED }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'CLOSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CLOSED">Closed ({{ status_counts.CLOSED }})</a>
+        <a class="wi-btn wi-btn--sm {% if status_filter == 'CANCELLED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CANCELLED">Cancelled ({{ status_counts.CANCELLED }})</a>
+      </div>
+
+      <form method="get" class="wi-filter-bar">
+        <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search code, title, symbol..." aria-label="Search recommendations">
+        <select class="wi-select" name="status" aria-label="Filter by status">
+          <option value="">All Statuses</option>
+          {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+      </form>
+
+      {% if page_obj.object_list %}
+        <div class="wi-table-scroll">
+          <table class="wi-table">
+            <thead>
+              <tr>
+                <th>Suggestion ID</th>
+                <th>Title</th>
+                <th>Symbol</th>
+                <th>Type / Category</th>
+                <th>Legs</th>
+                <th>Visibility</th>
+                <th>Status</th>
+                <th>Ver</th>
+                <th>Updated</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rec in page_obj.object_list %}
+                <tr>
+                  <td class="wi-font-mono"><a href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">{{ rec.recommendation_code }}</a></td>
+                  <td style="font-weight:600;">{{ rec.title }}</td>
+                  <td class="wi-font-mono">{{ rec.underlying_symbol }} ({{ rec.exchange.exchange_code }})</td>
+                  <td>{{ rec.get_strategy_type_display }} • {{ rec.get_category_display }}</td>
+                  <td><span class="wi-badge wi-badge--neutral">{{ rec.leg_count }} leg{{ rec.leg_count|pluralize }}</span></td>
+                  <td>{{ rec.visibility }}</td>
+                  <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>
+                  <td class="wi-font-mono">v{{ rec.version }}</td>
+                  <td>{{ rec.updated_at|date:"M d, Y" }}</td>
+                  <td>
+                    <div class="wi-table-actions">
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">View</a>
+                      {% if can_change_recommendation %}
+                        {% if rec.status in author_editable_statuses or is_org_admin and rec.status in editable_statuses %}
+                          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_edit' organization_slug=organization.slug rec_id=rec.id %}">Edit</a>
+                        {% endif %}
+                      {% endif %}
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">History</a>
+                      {% if rec.status == 'CANCELLED' or rec.status == 'DRAFT' %}
+                        {% if is_org_admin or rec.created_by_id == request.user.id %}
+                          <form method="post" action="{% url 'org_portal:recommendation_delete' organization_slug=organization.slug rec_id=rec.id %}" style="display:inline;" onsubmit="return confirm('Delete recommendation {{ rec.recommendation_code }}?');">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="dashboard">
+                            <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Delete</button>
+                          </form>
+                        {% endif %}
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% include "components/pagination.html" %}
+      {% else %}
+        <div class="wi-empty">
+          No recommendations in your workspace yet.
+          {% if can_add_recommendation %}
+            <a href="{% url 'org_portal:recommendation_create' organization_slug=organization.slug %}" style="font-weight:600;">Create your first recommendation</a>.
+          {% endif %}
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

@@ -1,0 +1,38 @@
+#wi-recommendation-authoring-page .wi-underlying-group {
+  grid-column: span 2;
+  min-width: 0;
+}
+
+#wi-recommendation-authoring-page .wi-underlying-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+#wi-recommendation-authoring-page .wi-underlying-controls > * {
+  min-width: 0;
+}
+
+#wi-recommendation-authoring-page .wi-underlying-controls .wi-input,
+#wi-recommendation-authoring-page .wi-underlying-controls .wi-select,
+#wi-recommendation-authoring-page input[type="date"],
+#wi-recommendation-authoring-page input[type="datetime-local"],
+#wi-recommendation-authoring-page select {
+  color-scheme: inherit;
+}
+
+.wi-theme-toggle:focus-visible {
+  outline: 2px solid var(--wi-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  #wi-recommendation-authoring-page .wi-underlying-group {
+    grid-column: 1 / -1;
+  }
+
+  #wi-recommendation-authoring-page .wi-underlying-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
