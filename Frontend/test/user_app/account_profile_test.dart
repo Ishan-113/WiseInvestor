@@ -210,7 +210,7 @@ void main() {
           await tester.tap(find.text('Edit Profile'));
           await tester.pumpAndSettle();
 
-          expect(find.text('Local-Only Demo Edit'), findsOneWidget);
+          expect(find.text('Local profile draft'), findsOneWidget);
 
           // Invalid empty display name + invalid mobile
           final displayNameField = find.byWidgetPredicate(
@@ -257,32 +257,33 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Local Draft Updated'), findsOneWidget);
-          expect(find.text('Local Demo Draft'), findsOneWidget);
+          expect(find.text('Unsaved draft'), findsOneWidget);
           expect(find.text('Local-Only Draft Active'), findsOneWidget);
           expect(
-            find.textContaining('not been saved to the backend'),
+            find.textContaining('not been saved to your account'),
             findsOneWidget,
           );
           expect(find.text('Rohan Verma'), findsWidgets);
           expect(find.text('+919876501234'), findsOneWidget);
-          expect(find.text('Good morning, Rohan Verma'), findsOneWidget);
 
           // Survives switching to Dashboard and back to Account
           await tester.tap(find.text('Dashboard'));
           await tester.pumpAndSettle();
-          expect(find.text('Good morning, Rohan Verma'), findsOneWidget);
+          expect(find.text('Portfolio Overview'), findsOneWidget);
 
           await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
-          expect(find.text('Local Demo Draft'), findsOneWidget);
+          expect(find.text('Unsaved draft'), findsOneWidget);
           expect(find.text('Rohan Verma'), findsWidgets);
 
           // Reset reverts back to session profile
           await tester.ensureVisible(find.text('Reset Local Draft'));
           await tester.tap(find.text('Reset Local Draft'));
           await tester.pumpAndSettle();
-          expect(find.text('Local Demo Draft'), findsNothing);
-          expect(find.text('Good morning, Test User'), findsOneWidget);
+          expect(find.text('Unsaved draft'), findsNothing);
+          await tester.tap(find.text('Dashboard'));
+          await tester.pumpAndSettle();
+          expect(find.text('Portfolio Overview'), findsOneWidget);
           expect(auth.calls, isEmpty);
         }, createHttpClient: _ForbiddenHttpOverrides().createHttpClient);
       },
@@ -304,7 +305,6 @@ void main() {
                     email: 'test@example.com',
                     initials: 'TU',
                   ),
-                  environmentLabel: 'development',
                   onSaveLocalDraft: (_) => completer.future,
                 ),
               ),
@@ -347,18 +347,35 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(createdController?.themeMode, ThemeMode.system);
+          expect(createdController?.themeMode, ThemeMode.dark);
           await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           expect(find.text('Preferences & Appearance'), findsOneWidget);
 
-          // Switch to Dark
-          await tester.ensureVisible(find.text('Dark'));
-          await tester.tap(find.text('Dark'));
+          // Switch to Light
+          await tester.ensureVisible(find.text('Light'));
+          await tester.tap(find.text('Light').last);
           await tester.pumpAndSettle();
 
           var materialApp = tester.widget<MaterialApp>(
+            find.byType(MaterialApp),
+          );
+          expect(materialApp.themeMode, ThemeMode.light);
+          expect(
+            Theme.of(tester.element(find.text('Preferences & Appearance')))
+                .brightness,
+            Brightness.light,
+          );
+          var prefs = await SharedPreferences.getInstance();
+          expect(prefs.getString(ThemeController.preferenceKey), 'light');
+
+          // Switch to Dark
+          await tester.ensureVisible(find.text('Dark'));
+          await tester.tap(find.text('Dark').last);
+          await tester.pumpAndSettle();
+
+          materialApp = tester.widget<MaterialApp>(
             find.byType(MaterialApp),
           );
           expect(materialApp.themeMode, ThemeMode.dark);
@@ -367,27 +384,12 @@ void main() {
                 .brightness,
             Brightness.dark,
           );
-          var prefs = await SharedPreferences.getInstance();
-          expect(prefs.getString(ThemeController.preferenceKey), 'dark');
-
-          // Switch to Light
-          await tester.ensureVisible(find.text('Light'));
-          await tester.tap(find.text('Light'));
-          await tester.pumpAndSettle();
-
-          materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
-          expect(materialApp.themeMode, ThemeMode.light);
-          expect(
-            Theme.of(tester.element(find.text('Preferences & Appearance')))
-                .brightness,
-            Brightness.light,
-          );
           prefs = await SharedPreferences.getInstance();
-          expect(prefs.getString(ThemeController.preferenceKey), 'light');
+          expect(prefs.getString(ThemeController.preferenceKey), 'dark');
 
           // Switch back to System
           await tester.ensureVisible(find.text('System'));
-          await tester.tap(find.text('System'));
+          await tester.tap(find.text('System').last);
           await tester.pumpAndSettle();
 
           materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -672,10 +674,12 @@ void main() {
         expect(find.byType(BrokerConnectionsSection), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Connect Zerodha (Demo)').first);
-        await tester.tap(find.text('Connect Zerodha (Demo)').first);
+        await tester.ensureVisible(
+          find.text('Connect Zerodha (Simulated)').first,
+        );
+        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Demo Account'));
+        await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
 
         expect(find.text('Connected Broker Accounts (1)'), findsOneWidget);

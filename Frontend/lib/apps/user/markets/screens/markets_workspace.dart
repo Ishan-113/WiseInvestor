@@ -240,7 +240,6 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
         AppCard(
           header: AppSectionHeader(
             title: 'Market Indices & Status',
-            subtitle: overview.statusNote,
             trailing: Wrap(
               spacing: AppSpacing.s8,
               runSpacing: AppSpacing.s4,
@@ -337,18 +336,17 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s24),
+        const SizedBox(height: AppSpacing.s16),
         AppCard(
           header: const AppSectionHeader(
-            title: 'Stocks, Instruments & Top Movers',
-            subtitle: 'Search instruments and open Market Details & Charts (read-only market discovery)',
+            title: 'Stocks, Instruments & Movers',
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AppSearchTextField(
                 controller: _searchController,
-                hintText: 'Search by symbol, company, or underlying (e.g. RELIANCE, NIFTY)',
+                hintText: 'Search symbol, company, or underlying (e.g. RELIANCE, NIFTY)',
                 semanticsLabel: 'Search market instruments',
                 onChanged: _onSearchChanged,
                 onCleared: () {

@@ -55,7 +55,6 @@ class AccountWorkspace extends StatelessWidget {
   Widget build(BuildContext context) {
     final profileSection = ProfileSection(
       profile: profile,
-      environmentLabel: environmentLabel,
       profileRepository: profileRepository,
       hasLocalDraft: hasLocalProfileDraft,
       onDraftSaved: onProfileDraftSaved,
@@ -91,9 +90,8 @@ class AccountWorkspace extends StatelessWidget {
           children: [
             const AppSectionHeader(
               title: 'Account & Settings',
-              subtitle: 'Manage your profile, connected brokers, theme & notification preferences, security, and support',
             ),
-            const SizedBox(height: AppSpacing.s16),
+            const SizedBox(height: AppSpacing.s12),
             if (isWide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,7 +163,7 @@ class AccountWorkspace extends StatelessWidget {
 
                 return AppSectionHeader(
                   title: 'Connected Brokers',
-                  subtitle: 'Optional broker accounts kept separate from your WiseInvestor credentials',
+                  subtitle: 'Broker accounts are kept separate from WiseInvestor credentials',
                   trailing: AppStatusBadge(
                     label: statusLabel,
                     variant: statusVariant,

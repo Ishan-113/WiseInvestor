@@ -37,7 +37,7 @@ class MockBrokerRepository extends BrokerConnectionRepository {
       supportsQuotes: true,
       supportsEquity: true,
       supportsDerivatives: true,
-      availabilityNote: 'Demo Simulation Available',
+      availabilityNote: 'Simulated connection available',
       isSimulated: true,
     ),
     BrokerProviderInfo(

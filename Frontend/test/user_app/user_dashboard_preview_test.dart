@@ -46,21 +46,22 @@ void main() {
         expect(find.text('Sign out'), findsNothing);
         expect(find.text('Sign in to your account'), findsNothing);
 
-        // Visible demo identity & unauthenticated preview indicators
-        expect(find.text('DEMO PREVIEW — NOT AUTHENTICATED'), findsOneWidget);
+        // Keep one preview indicator and a subtle simulated-data disclosure.
+        expect(find.text('DEMO PREVIEW — NOT AUTHENTICATED'), findsNothing);
         expect(find.text('Preview Mode'), findsOneWidget);
-        expect(find.text('Good morning, Aarav Mehta (Demo)'), findsOneWidget);
+        expect(find.text('Preview Mode (Unauthenticated)'), findsNothing);
+        expect(find.text('Good morning, Aarav Mehta (Demo)'), findsNothing);
         expect(
           find.textContaining('demo.preview@wiseinvestor.local'),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text('Demo Data'), findsOneWidget);
-        expect(find.text('Demo Quotes'), findsOneWidget);
+        expect(find.text('Demo Data'), findsNothing);
+        expect(find.textContaining('not live market data'), findsOneWidget);
 
         // Deterministic mock portfolio figures
         expect(find.text('Portfolio Overview'), findsOneWidget);
-        expect(find.text('Portfolio Value'), findsOneWidget);
-        expect(find.text('₹12,65,000.00'), findsOneWidget);
+        expect(find.text('PORTFOLIO VALUE'), findsOneWidget);
+        expect(find.text('₹12,65,000.00'), findsWidgets);
         expect(find.text('Available Funds'), findsOneWidget);
         expect(find.text('₹2,45,000.00'), findsOneWidget);
         expect(find.text('+₹1,65,000.00'), findsOneWidget);
@@ -94,13 +95,13 @@ void main() {
           UserTheme.dark.colorScheme.primary,
         );
 
-        var context = tester.element(find.text('Investment Dashboard'));
+        var context = tester.element(find.text('Portfolio Overview'));
         expect(Theme.of(context).brightness, Brightness.dark);
 
         await tester.tap(find.byTooltip('Switch to light theme'));
         await tester.pumpAndSettle();
 
-        context = tester.element(find.text('Investment Dashboard'));
+        context = tester.element(find.text('Portfolio Overview'));
         expect(Theme.of(context).brightness, Brightness.light);
         materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
         expect(materialApp.themeMode, ThemeMode.light);
@@ -127,7 +128,8 @@ void main() {
         await tester.pumpWidget(buildPreview());
         await tester.pumpAndSettle();
         expect(find.byType(AppBottomNav), findsOneWidget);
-        expect(tester.takeException(), isNull);
+        final layoutError = tester.takeException();
+        expect(layoutError?.toStringDeep(), isNull);
 
         // Tablet (600 - 1023px)
         tester.view.physicalSize = const Size(800, 900);
@@ -142,7 +144,7 @@ void main() {
         await tester.pumpWidget(buildPreview());
         await tester.pumpAndSettle();
         expect(find.byType(AppSidebarNav), findsOneWidget);
-        expect(find.text('Preview Mode (Unauthenticated)'), findsOneWidget);
+        expect(find.text('Preview Mode (Unauthenticated)'), findsNothing);
         expect(tester.takeException(), isNull);
 
         // Notification Bell opens NotificationsScreen
@@ -220,7 +222,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Sign in to your account'), findsOneWidget);
-        expect(find.text('Investment Dashboard'), findsNothing);
+        expect(find.text('Portfolio Overview'), findsNothing);
         expect(find.text('DEMO PREVIEW — NOT AUTHENTICATED'), findsNothing);
       },
     );

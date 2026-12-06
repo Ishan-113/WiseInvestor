@@ -17,7 +17,6 @@ class ProfileSection extends StatefulWidget {
   const ProfileSection({
     super.key,
     required this.profile,
-    required this.environmentLabel,
     this.profileRepository,
     this.hasLocalDraft = false,
     this.onDraftSaved,
@@ -26,7 +25,6 @@ class ProfileSection extends StatefulWidget {
   });
 
   final UserDisplayProfile profile;
-  final String environmentLabel;
   final UserProfileRepository? profileRepository;
   final bool hasLocalDraft;
   final ValueChanged<UserDisplayProfile>? onDraftSaved;
@@ -259,7 +257,8 @@ class _ProfileSectionState extends State<ProfileSection> {
         }
         _isSaving = false;
         _isEditing = false;
-        _successMessage = 'Display profile updated in local demo state only. Changes have not been saved to the backend.';
+        _successMessage =
+            'Display profile updated in local draft only. Changes have not been saved to your account.';
       });
     } catch (error) {
       if (!mounted) return;
@@ -342,7 +341,7 @@ class _ProfileSectionState extends State<ProfileSection> {
             verificationBadge,
             if (_hasLocalDraft)
               const AppStatusBadge(
-                label: 'Local Demo Draft',
+                label: 'Unsaved draft',
                 variant: AppStatusVariant.info,
               ),
             if (!_isEditing)
@@ -473,10 +472,6 @@ class _ProfileSectionState extends State<ProfileSection> {
         const AppDivider(),
         AppInfoRow(label: 'Account Verification', value: verificationText),
         const AppDivider(),
-        AppInfoRow(
-          label: 'Workspace Environment',
-          value: widget.environmentLabel,
-        ),
       ],
     );
   }
@@ -489,8 +484,8 @@ class _ProfileSectionState extends State<ProfileSection> {
         children: [
           if (!_hasBackendProfile) ...[
             const AppFeedbackBanner(
-              title: 'Local-Only Demo Edit',
-              message: 'Edits below update local UI state only and are never sent to or persisted on the backend.',
+              title: 'Local profile draft',
+              message: 'Changes stay in this browser session and are not saved to your account.',
               variant: AppFeedbackVariant.info,
             ),
             const SizedBox(height: AppSpacing.s16),

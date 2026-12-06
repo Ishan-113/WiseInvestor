@@ -33,7 +33,7 @@ void main() {
       await pumpAuthFrame(tester);
 
       expect(find.text('Sign in to your account'), findsOneWidget);
-      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Portfolio Overview'), findsNothing);
       expect(find.text('Sign in with OTP'), findsOneWidget);
       expect(find.text('Create an account'), findsOneWidget);
     },
@@ -67,14 +67,14 @@ void main() {
       await tapAuth(tester, find.text("I'll do this later").first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Investment Dashboard'), findsOneWidget);
+      expect(find.text('Portfolio Overview'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
 
       await tapAuth(tester, find.text('Sign out'));
 
       expect(auth.didCall('logout'), isTrue);
       expect(find.text('Sign in to your account'), findsOneWidget);
-      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Portfolio Overview'), findsNothing);
     },
   );
 
@@ -119,7 +119,7 @@ void main() {
       await tapAuth(tester, find.text("I'll do this later").first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Investment Dashboard'), findsOneWidget);
+      expect(find.text('Portfolio Overview'), findsOneWidget);
     },
   );
 
@@ -175,7 +175,7 @@ void main() {
       await tapAuth(tester, find.text("I'll do this later").first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Investment Dashboard'), findsOneWidget);
+      expect(find.text('Portfolio Overview'), findsOneWidget);
     },
   );
 
@@ -217,7 +217,7 @@ void main() {
         find.text('Password updated. Sign in with your new password.'),
         findsOneWidget,
       );
-      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Portfolio Overview'), findsNothing);
     },
   );
 
@@ -241,7 +241,7 @@ void main() {
       await tapAuth(tester, find.text('Sign in'));
 
       expect(find.text('The email or password is incorrect.'), findsOneWidget);
-      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Portfolio Overview'), findsNothing);
       expect(auth.didCall('login'), isTrue);
     },
   );
@@ -262,7 +262,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Investment Dashboard'), findsOneWidget);
+      expect(find.text('Portfolio Overview'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
     },
   );
@@ -287,12 +287,12 @@ void main() {
       await pumpAuthFrame(tester);
 
       expect(find.text('Restoring your session'), findsOneWidget);
-      expect(find.text('Investment Dashboard'), findsNothing);
+      expect(find.text('Portfolio Overview'), findsNothing);
 
       auth.updateSession(FakeAuthService.authenticatedSession());
       await tester.pumpAndSettle();
 
-      expect(find.text('Investment Dashboard'), findsOneWidget);
+      expect(find.text('Portfolio Overview'), findsOneWidget);
       expect(find.text('Restoring your session'), findsNothing);
     },
   );

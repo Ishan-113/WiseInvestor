@@ -231,8 +231,8 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
       children: [
         if (isSimulated) ...[
           const AppFeedbackBanner(
-            title: 'DEMO DATA — NOT LIVE BROKER INFORMATION',
-            message: 'Holdings, positions, and funds below are deterministic demonstration figures scoped to your selected simulated broker account.',
+            title: 'Simulated portfolio data',
+            message: 'Values are sample figures and are not connected to a live broker account.',
             variant: AppFeedbackVariant.info,
           ),
           const SizedBox(height: AppSpacing.s16),
@@ -245,7 +245,7 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
                 : 'Account-scoped portfolio view (optional broker linking)',
             trailing: selectedAccount != null
                 ? AppButton(
-                    text: isSimulated ? 'Sync Demo' : 'Sync Portfolio',
+                    text: isSimulated ? 'Refresh Portfolio' : 'Sync Portfolio',
                     variant: AppButtonVariant.outlined,
                     size: AppButtonSize.small,
                     icon: const Icon(Icons.refresh_rounded),

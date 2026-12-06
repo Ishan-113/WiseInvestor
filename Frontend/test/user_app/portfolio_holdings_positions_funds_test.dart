@@ -191,14 +191,14 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          // Explicit demo warning & empty state — zero fake holdings/funds shown
+          // Explicit simulation disclosure & empty state — no fake portfolio values shown
           expect(
-            find.text('DEMO DATA — NOT LIVE BROKER INFORMATION'),
+            find.text('Simulated portfolio data'),
             findsOneWidget,
           );
           expect(find.text('No Broker Account Connected'), findsOneWidget);
           expect(find.text('Connect Broker'), findsOneWidget);
-          expect(find.text('Funds & Margin (Demo)'), findsNothing);
+          expect(find.text('Funds & Margin'), findsNothing);
           expect(find.text('RELIANCE'), findsNothing);
           expect(find.text('TATAMOTORS'), findsNothing);
 
@@ -207,9 +207,9 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Broker Connections'), findsOneWidget);
 
-          await tester.tap(find.text('Connect Zerodha (Demo)').first);
+          await tester.tap(find.text('Connect Zerodha (Simulated)').first);
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Connect Demo Account'));
+          await tester.tap(find.text('Connect simulated account'));
           await tester.pumpAndSettle();
 
           // Navigate back to Portfolio workspace
@@ -217,14 +217,14 @@ void main() {
           await tester.pumpAndSettle();
 
           // 1 account is preselected and its simulated portfolio appears
-          expect(find.text('Preselected (Demo)'), findsOneWidget);
-          expect(find.text('Funds & Margin (Demo)'), findsOneWidget);
+          expect(find.text('Preselected'), findsOneWidget);
+          expect(find.text('Funds & Margin'), findsWidgets);
           expect(find.text('Holdings (5)'), findsOneWidget);
           expect(find.text('Positions (4)'), findsOneWidget);
           expect(find.text('RELIANCE'), findsOneWidget);
           expect(find.text('TATAMOTORS'), findsOneWidget);
           expect(
-            find.textContaining('do not imply withdrawable cash'),
+            find.textContaining('not connected to a live broker account'),
             findsOneWidget,
           );
         }, createHttpClient: _ForbiddenHttpOverrides().createHttpClient);
@@ -268,7 +268,7 @@ void main() {
         // With 2 accounts, explicit choice is required; no account data leaks beforehand
         expect(find.text('2 Accounts'), findsOneWidget);
         expect(find.text('Holdings (5)'), findsNothing);
-        expect(find.text('Funds & Margin (Demo)'), findsNothing);
+        expect(find.text('Funds & Margin'), findsNothing);
 
         // Select Account 1 explicitly
         await tester.ensureVisible(
@@ -378,7 +378,7 @@ void main() {
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Funds & Margin (Demo)'), findsOneWidget);
+      expect(find.text('Funds & Margin'), findsWidgets);
       expect(find.text('RELIANCE'), findsOneWidget);
     });
   });
@@ -418,6 +418,7 @@ void main() {
         tester.view.physicalSize = const Size(360, 780);
         await tester.pumpWidget(buildApp(UserTheme.light));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Holdings & Funds'));
         await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
@@ -436,6 +437,7 @@ void main() {
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildApp(UserTheme.dark));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Holdings & Funds'));
         await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
@@ -449,14 +451,16 @@ void main() {
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(buildApp(UserTheme.dark));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Holdings & Funds'));
         await tester.tap(find.text('Holdings & Funds'));
         await tester.pumpAndSettle();
 
         expect(find.byType(AppDataTable<BrokerHoldingItem>), findsOneWidget);
         expect(find.byType(AppDataTable<BrokerPositionItem>), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Funds & Margin'));
-        await tester.tap(find.text('Funds & Margin'));
+        final fundsTab = find.text('Funds & Margin').first;
+        await tester.ensureVisible(fundsTab);
+        await tester.tap(fundsTab);
         await tester.pumpAndSettle();
         expect(find.text('Available Balance'), findsOneWidget);
         expect(find.text('Used Margin'), findsOneWidget);

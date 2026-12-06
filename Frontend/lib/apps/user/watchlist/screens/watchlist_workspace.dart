@@ -319,17 +319,15 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
             AppCard(
               header: AppSectionHeader(
                 title: 'My Watchlist (${entries.length})',
-                subtitle: isSimulated
-                    ? 'Tracked instruments and related researcher suggestions (Demo Quotes)'
-                    : 'Personal watchlist synced with WiseInvestor and linked researcher suggestions',
                 trailing: Wrap(
                   alignment: WrapAlignment.end,
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     AppStatusBadge(
                       label: isSimulated
-                          ? 'Demo Quotes'
+                          ? 'Simulated quotes'
                           : (widget.watchlistRepository.isLoading
                                 ? 'Syncing...'
                                 : 'Backend Synced'),

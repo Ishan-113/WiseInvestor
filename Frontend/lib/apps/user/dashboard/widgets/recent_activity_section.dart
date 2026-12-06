@@ -57,6 +57,28 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
         ? filtered
         : filtered.take(widget.maxItems!).toList(growable: false);
 
+    final filterChips = <Widget>[
+      _FilterChip(
+        label: 'All',
+        isSelected: _selectedFilter == null,
+        onSelected: () => setState(() => _selectedFilter = null),
+      ),
+      for (final type in ActivityType.values)
+        _FilterChip(
+          label: type.label,
+          isSelected: _selectedFilter == type,
+          onSelected: () => setState(() => _selectedFilter = type),
+        ),
+    ];
+
+    List<Widget> compactRow(List<Widget> chips) => [
+      for (final chip in chips)
+        Padding(
+          padding: const EdgeInsets.only(right: AppSpacing.s4),
+          child: chip,
+        ),
+    ];
+
     return AppCard(
       header: AppSectionHeader(
         title: 'Recent Activity',
@@ -74,26 +96,27 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Wrap(
-            spacing: AppSpacing.s8,
-            runSpacing: AppSpacing.s8,
-            children: [
-              _FilterChip(
-                label: 'All',
-                isSelected: _selectedFilter == null,
-                onSelected: () {
-                  setState(() => _selectedFilter = null);
-                },
-              ),
-              for (final type in ActivityType.values)
-                _FilterChip(
-                  label: type.label,
-                  isSelected: _selectedFilter == type,
-                  onSelected: () {
-                    setState(() => _selectedFilter = type);
-                  },
-                ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 520) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: compactRow(filterChips),
+                  ),
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: compactRow(filterChips.take(3).toList())),
+                  const SizedBox(height: AppSpacing.s4),
+                  Row(children: compactRow(filterChips.skip(3).toList())),
+                ],
+              );
+            },
           ),
           const SizedBox(height: AppSpacing.s12),
           if (widget.isLoading)
@@ -178,9 +201,9 @@ class _FilterChip extends StatelessWidget {
           onTap: onSelected,
           borderRadius: AppRadius.smallAll,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 34),
+            constraints: const BoxConstraints(minHeight: 30),
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s12,
+              horizontal: AppSpacing.s8,
               vertical: AppSpacing.s4,
             ),
             alignment: Alignment.center,

@@ -467,7 +467,8 @@ void main() {
               }
             }
 
-            expect(tester.takeException(), isNull);
+            final layoutError = tester.takeException();
+            expect(layoutError?.toStringDeep(), isNull);
           },
         );
       }

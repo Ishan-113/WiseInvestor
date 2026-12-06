@@ -134,13 +134,14 @@ class SecuritySection extends StatelessWidget {
                 ? 'Stored in secure device storage (hidden)'
                 : 'No session tokens stored',
           ),
-          const SizedBox(height: AppSpacing.s16),
-          const AppFeedbackBanner(
-            title: 'Session Controls Pending Backend',
-            message: 'Session expiry timestamps, active device lists, and remote sign-out require backend session endpoints and are not shown here.',
-            variant: AppFeedbackVariant.info,
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            'Session expiry and active-device controls are not available.',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: palette.textMuted,
+            ),
           ),
-          const SizedBox(height: AppSpacing.s16),
+          const SizedBox(height: AppSpacing.s8),
           const AppDivider(),
           const SizedBox(height: AppSpacing.s8),
           _ActionRow(

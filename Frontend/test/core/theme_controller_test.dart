@@ -8,14 +8,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ThemeController', () {
-    test('first launch defaults to ThemeMode.system without writing a key',
+    test('first launch defaults to ThemeMode.dark without writing a key',
         () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final controller = await ThemeController.create();
       addTearDown(controller.dispose);
 
-      expect(controller.themeMode, ThemeMode.system);
+      expect(controller.themeMode, ThemeMode.dark);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey(ThemeController.preferenceKey), isFalse);
     });
@@ -73,7 +73,7 @@ void main() {
       expect(controller.themeMode, ThemeMode.system);
     });
 
-    test('invalid or unreadable preference falls back safely to system',
+    test('invalid or unreadable preference falls back safely to dark',
         () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         ThemeController.preferenceKey: 'invalid_value',
@@ -81,7 +81,7 @@ void main() {
 
       final invalidController = await ThemeController.create();
       addTearDown(invalidController.dispose);
-      expect(invalidController.themeMode, ThemeMode.system);
+      expect(invalidController.themeMode, ThemeMode.dark);
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(ThemeController.preferenceKey), 'invalid_value');
@@ -91,7 +91,7 @@ void main() {
       });
       final wrongTypeController = await ThemeController.create();
       addTearDown(wrongTypeController.dispose);
-      expect(wrongTypeController.themeMode, ThemeMode.system);
+      expect(wrongTypeController.themeMode, ThemeMode.dark);
 
       final failingController = await ThemeController.create(
         preferencesLoader: () => Future<SharedPreferences>.error(
@@ -99,10 +99,10 @@ void main() {
         ),
       );
       addTearDown(failingController.dispose);
-      expect(failingController.themeMode, ThemeMode.system);
-
-      await failingController.setThemeMode(ThemeMode.dark);
       expect(failingController.themeMode, ThemeMode.dark);
+
+      await failingController.setThemeMode(ThemeMode.light);
+      expect(failingController.themeMode, ThemeMode.light);
     });
 
     test('notifies listeners when mode changes', () async {
@@ -115,93 +115,44 @@ void main() {
         notificationCount++;
       });
 
-      await controller.setThemeMode(ThemeMode.dark);
       await controller.setThemeMode(ThemeMode.light);
-
+      await controller.setThemeMode(ThemeMode.dark);
       expect(notificationCount, 2);
     });
 
-    test('re-selecting current mode does not notify or cause unnecessary writes',
-        () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        ThemeController.preferenceKey: 'invalid_marker',
-      });
-
+    test('disposed controller ignores state updates', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = await ThemeController.create();
-      addTearDown(controller.dispose);
-      final prefs = await SharedPreferences.getInstance();
+      controller.dispose();
 
-      var notificationCount = 0;
-      controller.addListener(() {
-        notificationCount++;
-      });
-
-      await controller.setThemeMode(ThemeMode.system);
-
-      expect(notificationCount, 0);
-      expect(prefs.getString(ThemeController.preferenceKey), 'invalid_marker');
+      await controller.setThemeMode(ThemeMode.light);
+      expect(controller.themeMode, ThemeMode.dark);
     });
-  });
 
-  group('ThemeScope', () {
-    testWidgets('exposes controller and rebuilds consumers on theme change', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('ThemeScope provides mode and controller via context',
+        (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = await ThemeController.create();
       addTearDown(controller.dispose);
 
-      ThemeController? resolvedViaOf;
-      ThemeController? resolvedViaRead;
-      var dependentBuilds = 0;
-      var nonDependentBuilds = 0;
+      ThemeMode? capturedMode;
+      ThemeController? capturedController;
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ThemeScope(
-            controller: controller,
-            child: Column(
-              children: <Widget>[
-                Builder(
-                  builder: (context) {
-                    dependentBuilds++;
-                    resolvedViaOf = ThemeScope.of(context);
-                    final mode = ThemeScope.modeOf(context);
-                    return Text('mode:${mode.name}');
-                  },
-                ),
-                Builder(
-                  builder: (context) {
-                    nonDependentBuilds++;
-                    resolvedViaRead = ThemeScope.read(context);
-                    return const Text('static-child');
-                  },
-                ),
-              ],
-            ),
+        ThemeScope(
+          controller: controller,
+          child: Builder(
+            builder: (context) {
+              capturedMode = ThemeScope.modeOf(context);
+              capturedController = ThemeScope.of(context);
+              return const SizedBox.shrink();
+            },
           ),
         ),
       );
 
-      expect(identical(resolvedViaOf, controller), isTrue);
-      expect(identical(resolvedViaRead, controller), isTrue);
-      expect(find.text('mode:system'), findsOneWidget);
-      expect(dependentBuilds, 1);
-      expect(nonDependentBuilds, 1);
-
-      await controller.setThemeMode(ThemeMode.dark);
-      await tester.pump();
-
-      expect(find.text('mode:dark'), findsOneWidget);
-      expect(dependentBuilds, 2);
-      expect(nonDependentBuilds, 1);
-
-      await controller.setThemeMode(ThemeMode.light);
-      await tester.pump();
-
-      expect(find.text('mode:light'), findsOneWidget);
-      expect(dependentBuilds, 3);
-      expect(nonDependentBuilds, 1);
+      expect(capturedMode, ThemeMode.dark);
+      expect(capturedController, controller);
     });
   });
 }

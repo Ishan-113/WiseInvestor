@@ -236,7 +236,7 @@ class _OrdersAndActivityWorkspaceState
                         children: [
                           if (isDemoItem)
                             const AppStatusBadge(
-                              label: 'DEMO ORDER',
+                              label: 'Simulated',
                               variant: AppStatusVariant.warning,
                             ),
                           AppStatusBadge(
@@ -375,52 +375,55 @@ class _OrdersAndActivityWorkspaceState
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (isSimulated)
-              const AppFeedbackBanner(
-                title: 'My Trades — Executions & Fills (Demo)',
-                message: 'Shows confirmed suggestion executions, broker order statuses, and executed fills. Accepted suggestions remain in Suggestions until confirmed.',
-                variant: AppFeedbackVariant.info,
-              )
-            else
-              AppCard(
-                padding: const EdgeInsets.all(AppSpacing.s12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'My Trades & Executions',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Confirmed suggestion executions, per-leg broker order statuses, and trade fills.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.s12),
-                    AppButton(
-                      text: 'Refresh',
-                      variant: AppButtonVariant.outlined,
-                      size: AppButtonSize.small,
-                      icon: const Icon(Icons.refresh_rounded),
-                      isLoading: widget.orderRepository.isLoading,
-                      onPressed: widget.orderRepository.isLoading
-                          ? null
-                          : () => widget.orderRepository.refresh(),
-                    ),
-                  ],
-                ),
+            AppCard(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.s12,
+                vertical: AppSpacing.s8,
               ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: AppSpacing.s8,
+                      runSpacing: AppSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'My Trades',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        AppStatusBadge(
+                          label: isSimulated ? 'Simulated' : 'Live',
+                          variant: isSimulated
+                              ? AppStatusVariant.warning
+                              : AppStatusVariant.success,
+                        ),
+                        Text(
+                          '${widget.orderRepository.strategyExecutions.length} executions · ${widget.orderRepository.orders.length} orders',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.s12),
+                  AppButton(
+                    text: 'Refresh',
+                    variant: AppButtonVariant.outlined,
+                    size: AppButtonSize.small,
+                    icon: const Icon(Icons.refresh_rounded),
+                    isLoading: widget.orderRepository.isLoading,
+                    onPressed: widget.orderRepository.isLoading
+                        ? null
+                        : () => widget.orderRepository.refresh(),
+                  ),
+                ],
+              ),
+            ),
             if (widget.orderRepository.isLoading) ...[
               const SizedBox(height: AppSpacing.s12),
               const LinearProgressIndicator(),
@@ -540,228 +543,435 @@ class _OrdersAndActivityWorkspaceState
         })
         .toList(growable: false);
 
-    return AppCard(
-      header: AppSectionHeader(
-        title: 'Suggestion Executions (${filtered.length})',
-        subtitle: 'Confirmed suggestion executions with broker account, per-leg status, and actual P&L',
-      ),
-      child: filtered.isEmpty
-          ? const AppEmptyState(
-              icon: Icon(Icons.receipt_long_outlined),
-              title: 'No Matching Executions',
-              description: 'Only confirmed trade executions appear in My Trades. Accepted suggestions wait in Suggestions until you confirm execution.',
-            )
-          : ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: AppSpacing.s12),
-              itemBuilder: (context, index) {
-                final exec = filtered[index];
-                final brokerDisplay = _resolveBrokerLabel(
-                  accountId: exec.brokerAccountId,
-                  fallbackLabel: exec.brokerAccountLabel,
-                  fallbackBrokerName: exec.brokerName,
-                );
-                final pnl = exec.actualNetPnl;
+    TextStyle? columnHeaderStyle() => theme.textTheme.labelSmall?.copyWith(
+      color: palette.textMuted,
+      fontWeight: FontWeight.w600,
+    );
 
-                return Container(
-                  padding: const EdgeInsets.all(AppSpacing.s12),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceSubtle,
-                    borderRadius: AppRadius.mediumAll,
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: AppSpacing.s8,
-                              runSpacing: AppSpacing.s4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  exec.strategyName,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: palette.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                AppStatusBadge(
-                                  label: exec.status.label,
-                                  variant: _strategyStatusVariant(exec.status),
-                                ),
-                                if (exec.recommendationCode != null)
-                                  AppStatusBadge(
-                                    label: exec.recommendationVersion != null
-                                        ? '${exec.recommendationCode} (v${exec.recommendationVersion})'
-                                        : exec.recommendationCode!,
-                                    variant: AppStatusVariant.info,
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Wrap(
-                            spacing: AppSpacing.s8,
-                            children: [
-                              if (exec.recommendationId != null &&
-                                  widget.onOpenSuggestion != null)
-                                AppButton(
-                                  text: 'Suggestion',
-                                  variant: AppButtonVariant.text,
-                                  size: AppButtonSize.small,
-                                  onPressed: () => widget.onOpenSuggestion!(
-                                    exec.recommendationId!,
-                                  ),
-                                ),
-                              if (!isSimulated && !exec.isDemo)
-                                AppButton(
-                                  text: 'Reconcile Status',
-                                  variant: AppButtonVariant.outlined,
-                                  size: AppButtonSize.small,
-                                  enabled: !widget.orderRepository.isLoading,
-                                  onPressed: () => widget.orderRepository
-                                      .reconcileExecution(exec.id),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.s4),
-                      Text(
-                        '${exec.executionCode} • $brokerDisplay • ${_formatDateTime(exec.initiatedAt)}'
-                        '${exec.totalLots != null ? ' • Lots: ${exec.totalLots}' : ''}',
-                        style: theme.textTheme.bodySmall?.copyWith(
+    Widget headerRow() => Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.s12,
+        AppSpacing.s4,
+        AppSpacing.s40,
+        AppSpacing.s8,
+      ),
+      child: Row(
+        children: [
+          Expanded(flex: 3, child: Text('Instrument', style: columnHeaderStyle())),
+          Expanded(flex: 2, child: Text('Side / filled', style: columnHeaderStyle())),
+          Expanded(flex: 2, child: Text('Status', style: columnHeaderStyle())),
+          Expanded(flex: 2, child: Text('Average price', style: columnHeaderStyle())),
+          Expanded(
+            flex: 2,
+            child: Text('Actual P&L', textAlign: TextAlign.end, style: columnHeaderStyle()),
+          ),
+        ],
+      ),
+    );
+
+    final rows = <Widget>[];
+    for (var index = 0; index < filtered.length; index++) {
+      final exec = filtered[index];
+      final brokerDisplay = _resolveBrokerLabel(
+        accountId: exec.brokerAccountId,
+        fallbackLabel: exec.brokerAccountLabel,
+        fallbackBrokerName: exec.brokerName,
+      );
+      final requestedQuantity = exec.legs.fold<int>(
+        0,
+        (total, leg) => total + leg.requestedQuantity,
+      );
+      final filledQuantity = exec.legs.fold<int>(
+        0,
+        (total, leg) => total + leg.filledQuantity,
+      );
+      final pricedFills = exec.legs.where(
+        (leg) => leg.filledQuantity > 0 && leg.averageFillPrice > 0,
+      );
+      final pricedQuantity = pricedFills.fold<int>(
+        0,
+        (total, leg) => total + leg.filledQuantity,
+      );
+      final averagePrice = pricedQuantity == 0
+          ? null
+          : pricedFills.fold<double>(
+                0,
+                (total, leg) =>
+                    total + leg.averageFillPrice * leg.filledQuantity,
+              ) /
+              pricedQuantity;
+      final sides = exec.legs.map((leg) => leg.side).toSet();
+      final sideLabel = sides.isEmpty
+          ? '—'
+          : sides.length == 1
+          ? sides.first.code
+          : 'BUY / SELL';
+      final pnl = exec.actualNetPnl;
+      final pnlColor = pnl == null
+          ? palette.textSecondary
+          : pnl >= 0
+          ? semantic.positive
+          : semantic.negative;
+
+      Widget pnlValue({required bool compact}) => Text(
+        pnl == null ? '—' : InrFormatter.format(pnl, signed: true),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: compact ? TextAlign.end : TextAlign.start,
+        style: AppTypography.financialNumber(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: pnlColor,
+        ),
+      );
+
+      Widget executionDetails() {
+        final details = <Widget>[
+          AppInfoRow(label: 'Execution ID', value: exec.executionCode),
+          if (brokerDisplay != 'Not specified')
+            AppInfoRow(label: 'Broker / account', value: brokerDisplay),
+          if (exec.recommendationCode != null)
+            AppInfoRow(
+              label: 'Suggestion',
+              value: '${exec.recommendationCode}'
+                  '${exec.recommendationVersion == null ? '' : ' · v${exec.recommendationVersion}'}',
+            ),
+          if (exec.expiryDate.isNotEmpty)
+            AppInfoRow(label: 'Expiry', value: exec.expiryDate),
+          AppInfoRow(
+            label: 'Initiated',
+            value: _formatDateTime(exec.initiatedAt),
+          ),
+          if (exec.completedAt != null)
+            AppInfoRow(
+              label: 'Completed',
+              value: _formatDateTime(exec.completedAt!),
+            ),
+          if (exec.description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: Text(
+                exec.description,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+          if (exec.remarks != null && exec.remarks!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s8),
+              child: Text(
+                exec.remarks!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: exec.status == StrategyExecutionStatus.failed
+                      ? semantic.negative
+                      : palette.textSecondary,
+                ),
+              ),
+            ),
+          if (exec.legs.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s8),
+            for (final leg in exec.legs)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s4),
+                child: Row(
+                  children: [
+                    AppStatusBadge(
+                      label: leg.side.code,
+                      variant: leg.side == TradeSide.buy
+                          ? AppStatusVariant.success
+                          : AppStatusVariant.danger,
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    Expanded(
+                      child: Text(
+                        'Leg #${leg.legNumber}: ${leg.tradingSymbol} · '
+                        'Filled ${leg.filledQuantity}/${leg.requestedQuantity}'
+                        '${leg.averageFillPrice > 0 ? ' @ ${InrFormatter.format(leg.averageFillPrice)}' : (leg.limitPrice != null ? ' · Limit ${InrFormatter.format(leg.limitPrice!)}' : '')}'
+                        '${leg.remarks == null || leg.remarks!.isEmpty ? '' : ' · ${leg.remarks}'}',
+                        style: theme.textTheme.labelSmall?.copyWith(
                           color: palette.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.s4),
-                      Wrap(
-                        spacing: AppSpacing.s16,
-                        runSpacing: AppSpacing.s4,
+                    ),
+                    const SizedBox(width: AppSpacing.s8),
+                    AppStatusBadge(
+                      label: leg.status.label,
+                      variant: _legStatusVariant(leg.status),
+                    ),
+                    if (leg.status.isCancellable &&
+                        leg.linkedOrderId.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.s8),
+                      AppButton(
+                        text: 'Cancel Leg',
+                        variant: AppButtonVariant.outlined,
+                        size: AppButtonSize.small,
+                        enabled: !widget.orderRepository.isLoading,
+                        onPressed: () => widget.orderRepository
+                            .cancelOrderAsync(leg.linkedOrderId),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: AppSpacing.s8),
+          Wrap(
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s4,
+            children: [
+              if (exec.recommendationId != null &&
+                  widget.onOpenSuggestion != null)
+                AppButton(
+                  text: 'Open Suggestion',
+                  variant: AppButtonVariant.text,
+                  size: AppButtonSize.small,
+                  onPressed: () =>
+                      widget.onOpenSuggestion!(exec.recommendationId!),
+                ),
+              if (!isSimulated && !exec.isDemo)
+                AppButton(
+                  text: 'Reconcile Status',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  enabled: !widget.orderRepository.isLoading,
+                  onPressed: () =>
+                      widget.orderRepository.reconcileExecution(exec.id),
+                ),
+            ],
+          ),
+        ];
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.s12,
+            0,
+            AppSpacing.s12,
+            AppSpacing.s12,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppDivider(),
+              const SizedBox(height: AppSpacing.s8),
+              for (final detail in details) detail,
+            ],
+          ),
+        );
+      }
+
+      rows.add(
+        ExpansionTile(
+          key: ValueKey('execution-${exec.id}'),
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: AppSpacing.s4,
+          ),
+          childrenPadding: EdgeInsets.zero,
+          expandedAlignment: Alignment.centerLeft,
+          title: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 680) {
+                return Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (exec.underlyingSymbol.isNotEmpty)
-                            Text(
-                              'Symbol: ${exec.underlyingSymbol}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: palette.textSecondary,
-                              ),
-                            ),
-                          if (exec.expiryDate.isNotEmpty)
-                            Text(
-                              'Expiry: ${exec.expiryDate}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: palette.textSecondary,
-                              ),
-                            ),
                           Text(
-                            'Actual P&L: ${pnl != null ? InrFormatter.format(pnl, signed: true) : 'Not available'}',
-                            style: AppTypography.financialNumber(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: pnl == null
-                                  ? palette.textSecondary
-                                  : (pnl >= 0
-                                        ? semantic.positive
-                                        : semantic.negative),
+                            exec.underlyingSymbol,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            exec.strategyName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: palette.textSecondary,
                             ),
                           ),
                         ],
                       ),
-                      if (exec.remarks != null && exec.remarks!.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.s8),
-                        Text(
-                          exec.remarks!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: exec.status == StrategyExecutionStatus.failed
-                                ? semantic.negative
-                                : palette.textSecondary,
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppStatusBadge(
+                            label: sideLabel,
+                            variant: sideLabel == 'SELL'
+                                ? AppStatusVariant.danger
+                                : AppStatusVariant.success,
                           ),
+                          const SizedBox(height: AppSpacing.s4),
+                          Text(
+                            'Filled $filledQuantity / $requestedQuantity',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: AppStatusBadge(
+                          label: exec.status.label,
+                          variant: _strategyStatusVariant(exec.status),
                         ),
-                      ],
-                      if (exec.legs.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.s8),
-                        const AppDivider(),
-                        const SizedBox(height: AppSpacing.s8),
-                        for (final leg in exec.legs)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: AppSpacing.s4,
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: AppSpacing.s8,
-                                        runSpacing: AppSpacing.s4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          AppStatusBadge(
-                                            label: leg.side.code,
-                                            variant: leg.side == TradeSide.buy
-                                                ? AppStatusVariant.success
-                                                : AppStatusVariant.danger,
-                                          ),
-                                          Text(
-                                            'Leg #${leg.legNumber}: ${leg.tradingSymbol}',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: palette.textPrimary,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                          AppStatusBadge(
-                                            label: leg.status.label,
-                                            variant: _legStatusVariant(
-                                              leg.status,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'Filled ${leg.filledQuantity}/${leg.requestedQuantity}'
-                                        '${leg.averageFillPrice > 0 ? ' @ ${InrFormatter.format(leg.averageFillPrice)}' : (leg.limitPrice != null ? ' • Limit ${InrFormatter.format(leg.limitPrice!)}' : '')}'
-                                        '${leg.remarks != null && leg.remarks!.isNotEmpty ? ' • ${leg.remarks}' : ''}',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: palette.textSecondary,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (leg.status.isCancellable &&
-                                    leg.linkedOrderId.isNotEmpty) ...[
-                                  const SizedBox(width: AppSpacing.s8),
-                                  AppButton(
-                                    text: 'Cancel Leg',
-                                    variant: AppButtonVariant.outlined,
-                                    size: AppButtonSize.small,
-                                    enabled: !widget.orderRepository.isLoading,
-                                    onPressed: () => widget.orderRepository
-                                        .cancelOrderAsync(leg.linkedOrderId),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                      ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        averagePrice == null
+                            ? '—'
+                            : InrFormatter.format(averagePrice),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.financialNumber(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: pnlValue(compact: true),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    exec.underlyingSymbol,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  Wrap(
+                    spacing: AppSpacing.s4,
+                    runSpacing: AppSpacing.s4,
+                    children: [
+                      AppStatusBadge(
+                        label: sideLabel,
+                        variant: sideLabel == 'SELL'
+                            ? AppStatusVariant.danger
+                            : AppStatusVariant.success,
+                      ),
+                      AppStatusBadge(
+                        label: exec.status.label,
+                        variant: _strategyStatusVariant(exec.status),
+                      ),
                     ],
                   ),
-                );
-              },
+                  const SizedBox(height: AppSpacing.s4),
+                  Text(
+                    exec.strategyName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          subtitle: LayoutBuilder(
+            builder: (context, constraints) {
+              final quantity = 'Filled $filledQuantity / $requestedQuantity';
+              final price = averagePrice == null
+                  ? 'Avg —'
+                  : 'Avg ${InrFormatter.format(averagePrice)}';
+
+              if (constraints.maxWidth >= 680) {
+                return const SizedBox.shrink();
+              }
+
+              return Wrap(
+                spacing: AppSpacing.s12,
+                runSpacing: AppSpacing.s4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    quantity,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    price,
+                    style: AppTypography.financialNumber(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  pnlValue(compact: false),
+                ],
+              );
+            },
+          ),
+          children: [executionDetails()],
+        ),
+      );
+      if (index < filtered.length - 1) {
+        rows.add(const AppDivider(height: AppSpacing.s4));
+      }
+    }
+
+    return AppCard(
+      padding: EdgeInsets.zero,
+      header: AppSectionHeader(
+        title: 'Suggestion Executions (${filtered.length})',
+      ),
+      child: filtered.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.s12,
+                0,
+                AppSpacing.s12,
+                AppSpacing.s12,
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.receipt_long_outlined, color: palette.textMuted),
+                  const SizedBox(width: AppSpacing.s8),
+                  Text(
+                    'No executions match the selected filters.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : LayoutBuilder(
+              builder: (context, constraints) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (constraints.maxWidth >= 680) headerRow(),
+                  ...rows,
+                ],
+              ),
             ),
     );
   }
@@ -789,7 +999,6 @@ class _OrdersAndActivityWorkspaceState
     return AppCard(
       header: AppSectionHeader(
         title: 'Broker Orders (${filteredOrders.length})',
-        subtitle: 'Individual broker leg orders — tap to inspect or cancel eligible open orders',
       ),
       child: filteredOrders.isEmpty
           ? AppEmptyState(
@@ -952,8 +1161,6 @@ class _OrdersAndActivityWorkspaceState
     return AppCard(
       header: AppSectionHeader(
         title: 'Trade History & Executed Fills (${trades.length})',
-        subtitle:
-            'Actual partial and full fills recorded across your broker orders',
       ),
       child: trades.isEmpty
           ? const AppEmptyState(

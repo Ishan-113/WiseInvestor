@@ -27,12 +27,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Portfolio Overview'), findsOneWidget);
-      expect(find.text('Investment Dashboard'), findsOneWidget);
       expect(find.text('Admin App'), findsNothing);
 
       final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(materialApp.title, 'WiseInvestor');
-      expect(materialApp.themeMode, ThemeMode.system);
+      expect(materialApp.themeMode, ThemeMode.dark);
       expect(
         materialApp.theme?.colorScheme.primary,
         UserTheme.light.colorScheme.primary,
@@ -55,7 +54,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final context = tester.element(find.text('Investment Dashboard'));
+        final context = tester.element(find.text('Portfolio Overview'));
         expect(Theme.of(context).brightness, Brightness.dark);
       },
     );
@@ -106,7 +105,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final context = tester.element(find.text('Investment Dashboard'));
+        final context = tester.element(find.text('Portfolio Overview'));
         expect(identical(ThemeScope.of(context), controller), isTrue);
 
         var materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -145,7 +144,7 @@ void main() {
         var materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
         expect(materialApp.themeMode, ThemeMode.light);
 
-        var context = tester.element(find.text('Investment Dashboard'));
+        var context = tester.element(find.text('Portfolio Overview'));
         expect(identical(ThemeScope.of(context), controllerA), isTrue);
 
         await tester.pumpWidget(
@@ -159,7 +158,7 @@ void main() {
         materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
         expect(materialApp.themeMode, ThemeMode.dark);
 
-        context = tester.element(find.text('Investment Dashboard'));
+        context = tester.element(find.text('Portfolio Overview'));
         expect(identical(ThemeScope.of(context), controllerB), isTrue);
 
         await controllerA.setThemeMode(ThemeMode.system);
@@ -218,7 +217,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final context = tester.element(find.text('Investment Dashboard'));
+      final context = tester.element(find.text('Portfolio Overview'));
       final internalController = ThemeScope.of(context);
 
       await tester.pumpWidget(const SizedBox());
@@ -239,7 +238,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final context = tester.element(find.text('Investment Dashboard'));
+        final context = tester.element(find.text('Portfolio Overview'));
         final internalController = ThemeScope.of(context);
 
         final injectedController = ThemeController(initialMode: ThemeMode.dark);
@@ -299,7 +298,7 @@ void main() {
           throwsA(isA<AssertionError>()),
         );
 
-        final context = tester.element(find.text('Investment Dashboard'));
+        final context = tester.element(find.text('Portfolio Overview'));
         expect(identical(ThemeScope.of(context), injectedController), isTrue);
 
         final materialApp = tester.widget<MaterialApp>(
@@ -365,7 +364,7 @@ void main() {
 
         expect(() => controllerA.addListener(() {}), returnsNormally);
 
-        final context = tester.element(find.text('Investment Dashboard'));
+        final context = tester.element(find.text('Portfolio Overview'));
         expect(identical(ThemeScope.of(context), controllerB), isTrue);
 
         final materialApp = tester.widget<MaterialApp>(

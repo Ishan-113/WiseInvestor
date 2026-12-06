@@ -2,15 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
+import '../../../../shared/themes/app_semantic_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../../../shared/themes/app_typography.dart';
 import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 
-/// Portfolio summary metrics section showing Portfolio Value, Available Funds,
-/// Daily P&L, and Overall P&L in INR.
-///
-/// Displays `—` / honest empty states when genuine values are unavailable,
-/// and displays `₹0.00` only when confirmed by real backend data.
+/// Focused portfolio summary with a dominant valuation and compact support metrics.
 class PortfolioOverviewSection extends StatelessWidget {
   const PortfolioOverviewSection({
     super.key,
@@ -26,193 +24,209 @@ class PortfolioOverviewSection extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
-
+    final semantic = isDark ? AppSemanticColors.dark : AppSemanticColors.light;
     final hasData = summary.hasData;
-    final currentText = hasData
-        ? InrFormatter.format(summary.currentValue)
-        : '—';
-    final fundsText = summary.availableFunds != null
-        ? InrFormatter.format(summary.availableFunds!)
-        : '—';
-    final dailyPnlText = hasData && summary.hasDayChange
+    final value = hasData ? InrFormatter.format(summary.currentValue) : '—';
+    final invested = hasData
+        ? 'Invested ${InrFormatter.format(summary.totalInvested)}'
+            '${summary.totalHoldingsCount > 0 ? ' · ${summary.totalHoldingsCount} holdings' : ''}'
+        : 'Awaiting broker sync';
+    final dailyValue = hasData && summary.hasDayChange
         ? InrFormatter.format(summary.dayChangeAmount, signed: true)
         : '—';
-    final overallPnlText = hasData
+    final overallValue = hasData
         ? InrFormatter.format(summary.profitLoss, signed: true)
         : '—';
 
-    final String valueSupport;
-    if (!hasData) {
-      valueSupport = 'Connect a broker to view portfolio valuation';
-    } else if (summary.totalHoldingsCount == 0) {
-      valueSupport = 'Invested: ${InrFormatter.format(summary.totalInvested)}';
-    } else {
-      valueSupport =
-          'Invested ${InrFormatter.format(summary.totalInvested)} • ${summary.totalHoldingsCount} holdings';
-    }
-
-    final String fundsSupport;
-    if (summary.availableFunds != null) {
-      fundsSupport = 'Across connected broker account(s)';
-    } else if (summary.connectedBrokerCount > 0) {
-      fundsSupport = 'Sync broker funds to view margin';
-    } else {
-      fundsSupport = 'Connect a broker to view funds';
-    }
-
-    final String overallSubtitle;
-    if (!hasData) {
-      overallSubtitle = 'Not available until broker sync';
-    } else if (summary.realizedPnl != null || summary.unrealizedPnl != null) {
-      overallSubtitle =
-          'Return ${InrFormatter.formatPercent(summary.returnPercent)} • Realized ${InrFormatter.format(summary.realizedPnl ?? 0)}';
-    } else {
-      overallSubtitle =
-          'Cumulative return ${InrFormatter.formatPercent(summary.returnPercent)}';
-    }
-
-    final cards = <Widget>[
-      AppCard(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: AppFinancialValue(
-            label: 'Portfolio Value',
-            value: currentText,
-            supportingText: valueSupport,
-            size: 20,
-            semanticsLabel: 'Portfolio Value: $currentText',
-          ),
-        ),
-      ),
-      AppCard(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: AppFinancialValue(
-            label: 'Available Funds',
-            value: fundsText,
-            supportingText: fundsSupport,
-            size: 20,
-            semanticsLabel: 'Available Funds: $fundsText',
-          ),
-        ),
-      ),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: AppFinancialValue(
-                label: 'Daily P&L',
-                value: dailyPnlText,
-                state: !(hasData && summary.hasDayChange)
-                    ? AppFinancialValueState.normal
-                    : (summary.isDayPositive
-                          ? AppFinancialValueState.positive
-                          : AppFinancialValueState.negative),
-                size: 20,
-                semanticsLabel: 'Daily P&L: $dailyPnlText',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s4),
-            if (hasData && summary.hasDayChange)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: AppGainLossIndicator(
-                  text: InrFormatter.formatPercent(summary.dayChangePercent),
-                  direction: summary.isDayPositive
-                      ? AppGainLossDirection.positive
-                      : AppGainLossDirection.negative,
-                  fontSize: 12,
-                ),
-              )
-            else
-              Text(
-                hasData
-                    ? 'Daily P&L not provided by backend'
-                    : 'Not available until broker sync',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: palette.textSecondary,
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Portfolio Overview',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-          ],
-        ),
-      ),
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: AppFinancialValue(
-                label: 'Overall P&L',
-                value: overallPnlText,
-                state: !hasData
-                    ? AppFinancialValueState.normal
-                    : (summary.isProfit
-                          ? AppFinancialValueState.positive
-                          : AppFinancialValueState.negative),
-                size: 20,
-                semanticsLabel: 'Overall P&L: $overallPnlText',
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s4),
-            Text(
-              overallSubtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: palette.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AppSectionHeader(
-          title: 'Portfolio Overview',
-          subtitle: 'Portfolio valuation, available funds, and P&L in INR',
-          trailing: onOpenBrokerPortfolio == null
-              ? null
-              : AppButton(
+              if (onOpenBrokerPortfolio != null)
+                AppButton(
                   text: 'Holdings & Funds',
                   variant: AppButtonVariant.text,
                   size: AppButtonSize.small,
                   onPressed: onOpenBrokerPortfolio,
                 ),
-        ),
-        const SizedBox(height: AppSpacing.s12),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final maxWidth = constraints.maxWidth;
-            final columns = maxWidth >= 1040 ? 4 : (maxWidth >= 460 ? 2 : 1);
-            const spacing = AppSpacing.s12;
-            final itemWidth = (maxWidth - spacing * (columns - 1)) / columns;
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final valueSize = constraints.maxWidth < 460 ? 24.0 : 30.0;
+              final metrics = <Widget>[
+                _PortfolioMetric(
+                  label: 'Available Funds',
+                  value: summary.availableFunds == null
+                      ? '—'
+                      : InrFormatter.format(summary.availableFunds!),
+                  palette: palette,
+                ),
+                _PortfolioMetric(
+                  label: "Today's P&L",
+                  value: dailyValue,
+                  supportingValue: hasData && summary.hasDayChange
+                      ? InrFormatter.formatPercent(summary.dayChangePercent)
+                      : null,
+                  valueColor: !hasData || !summary.hasDayChange
+                      ? palette.textSecondary
+                      : (summary.isDayPositive
+                            ? semantic.positive
+                            : semantic.negative),
+                  palette: palette,
+                ),
+                _PortfolioMetric(
+                  label: 'Overall P&L',
+                  value: overallValue,
+                  supportingValue: hasData
+                      ? 'Return ${InrFormatter.formatPercent(summary.returnPercent)}'
+                      : null,
+                  valueColor: !hasData
+                      ? palette.textSecondary
+                      : (summary.isProfit
+                            ? semantic.positive
+                            : semantic.negative),
+                  palette: palette,
+                ),
+              ];
 
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: [
-                for (final card in cards)
-                  SizedBox(width: itemWidth, child: card),
-              ],
-            );
-          },
+              final columns = constraints.maxWidth >= 640 ? 3 : 2;
+              const gap = AppSpacing.s12;
+              final metricWidth =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.s12,
+                      AppSpacing.s12,
+                      AppSpacing.s12,
+                      AppSpacing.s8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surfaceSubtle,
+                      border: Border.all(color: palette.border),
+                      borderRadius: AppRadius.mediumAll,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PORTFOLIO VALUE',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.textSecondary,
+                            letterSpacing: 0.6,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.s4),
+                        Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.financialNumber(
+                            fontSize: valueSize,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.s4),
+                        Text(
+                          invested,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s12),
+                  Wrap(
+                    spacing: gap,
+                    runSpacing: AppSpacing.s12,
+                    children: [
+                      for (final metric in metrics)
+                        SizedBox(width: metricWidth, child: metric),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PortfolioMetric extends StatelessWidget {
+  const _PortfolioMetric({
+    required this.label,
+    required this.value,
+    required this.palette,
+    this.supportingValue,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final String? supportingValue;
+  final Color? valueColor;
+  final AppColorPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: palette.textSecondary,
+          ),
         ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.financialNumber(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: valueColor ?? palette.textPrimary,
+          ),
+        ),
+        if (supportingValue != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            supportingValue!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: palette.textMuted,
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -47,10 +47,10 @@ class BrokerFundsSummaryCard extends StatelessWidget {
         label: 'Available Balance',
         value: balanceDisplay,
         supportingText: hasData
-            ? (isSimulated ? 'Demo ledger balance' : 'Ledger balance')
+            ? (isSimulated ? 'Simulated ledger' : 'Ledger balance')
             : 'Not available',
         semanticsLabel: isSimulated
-            ? 'Available Balance (Demo): $balanceDisplay'
+            ? 'Available Balance (simulated): $balanceDisplay'
             : 'Available Balance: $balanceDisplay',
       ),
       _FundsMetricTile(
@@ -61,7 +61,7 @@ class BrokerFundsSummaryCard extends StatelessWidget {
             ? '${(funds.utilizationRatio * 100).toStringAsFixed(1)}% utilized'
             : 'Not available',
         semanticsLabel: isSimulated
-            ? 'Used Margin (Demo): $usedMarginDisplay'
+            ? 'Used Margin (simulated): $usedMarginDisplay'
             : 'Used Margin: $usedMarginDisplay',
       ),
       _FundsMetricTile(
@@ -69,13 +69,13 @@ class BrokerFundsSummaryCard extends StatelessWidget {
         label: 'Available Margin',
         value: availableMarginDisplay,
         supportingText: hasData
-            ? (isSimulated ? 'Demo trading power' : 'Available trading power')
+            ? (isSimulated ? 'Simulated trading power' : 'Available trading power')
             : 'Not available',
         state: hasData && funds.availableMargin > 0
             ? AppFinancialValueState.positive
             : AppFinancialValueState.normal,
         semanticsLabel: isSimulated
-            ? 'Available Margin (Demo): $availableMarginDisplay'
+            ? 'Available Margin (simulated): $availableMarginDisplay'
             : 'Available Margin: $availableMarginDisplay',
       ),
       _FundsMetricTile(
@@ -86,14 +86,14 @@ class BrokerFundsSummaryCard extends StatelessWidget {
             ? (isSimulated ? 'Simulated pledged margin' : 'Pledged collateral')
             : 'Not available',
         semanticsLabel: isSimulated
-            ? 'Collateral (Demo): $collateralDisplay'
+            ? 'Collateral (simulated): $collateralDisplay'
             : 'Collateral: $collateralDisplay',
       ),
     ];
 
     return AppCard(
       header: AppSectionHeader(
-        title: isSimulated ? 'Funds & Margin (Demo)' : 'Funds & Margin',
+        title: 'Funds & Margin',
         subtitle: hasData
             ? '${funds.accountLabel} • Synced ${_formatSyncTime(funds.lastSyncedAt)}'
             : '${funds.accountLabel} • Funds unavailable',
@@ -160,29 +160,19 @@ class BrokerFundsSummaryCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.s12),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.s12),
-            decoration: BoxDecoration(
-              color: palette.surfaceSubtle,
-              borderRadius: AppRadius.mediumAll,
-              border: Border.all(color: palette.border),
-            ),
-            child: Text(
-              isSimulated
-                  ? (funds.supportsWithdrawableCashDistinction
-                        ? 'DEMO DATA — Simulated broker funds snapshot.'
-                        : 'DEMO DATA — NOT LIVE BROKER INFORMATION. Simulated ledger & margin snapshot only; balances shown do not imply withdrawable cash.')
-                  : (!hasData
-                        ? 'Funds and margin figures are currently unavailable from this broker account.'
-                        : (funds.supportsWithdrawableCashDistinction
-                              ? 'Ledger and withdrawable cash snapshot returned by the broker.'
-                              : 'Broker ledger & margin snapshot; withdrawable cash split is not separately exposed by the backend.')),
+          if (!isSimulated) ...[
+            const SizedBox(height: AppSpacing.s12),
+            Text(
+              !hasData
+                  ? 'Funds and margin figures are currently unavailable from this broker account.'
+                  : (funds.supportsWithdrawableCashDistinction
+                        ? 'Ledger and withdrawable cash snapshot returned by the broker.'
+                        : 'Broker ledger & margin snapshot; withdrawable cash split is not separately exposed by the backend.'),
               style: theme.textTheme.labelSmall?.copyWith(
                 color: palette.textSecondary,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

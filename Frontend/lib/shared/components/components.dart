@@ -15,6 +15,8 @@ export 'display/app_financial_value.dart';
 export 'display/app_info_row.dart';
 export 'display/app_status_badge.dart';
 export 'display/app_tooltip.dart';
+export 'display/compact_stat_widget.dart';
+export 'display/strategy_legs_matrix_widget.dart';
 export 'layout/app_card.dart';
 export 'layout/app_divider.dart';
 export 'layout/app_page_header.dart';
@@ -33,6 +35,7 @@ export 'table/app_data_table.dart';
 
 // Part 4D: Navigation and Responsive Components
 export 'navigation/app_bottom_nav.dart';
+export 'navigation/app_market_ticker_header.dart';
 export 'navigation/app_nav_item.dart';
 export 'navigation/app_navigation_rail.dart';
 export 'navigation/app_responsive_nav.dart';

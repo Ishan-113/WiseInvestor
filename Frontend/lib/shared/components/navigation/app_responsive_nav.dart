@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../themes/app_colors.dart';
 import '../../themes/app_spacing.dart';
+import '../../utilities/app_logger.dart';
 import '../responsive/app_breakpoints.dart';
 import 'app_bottom_nav.dart';
 import 'app_nav_item.dart';
@@ -11,10 +13,9 @@ import 'app_sidebar_nav.dart';
 /// Reusable adaptive navigation shell that automatically switches between
 /// bottom navigation (mobile), navigation rail (tablet), and sidebar (desktop).
 ///
-/// When more than 5 destinations are configured, mobile bottom navigation
-/// automatically groups overflow items into a compact "More" menu sheet so
-/// tabs never overflow or become cramped on narrow viewports.
-class AppResponsiveNav extends StatelessWidget {
+/// Supports an optional top market ticker header strip ([topTickerHeader])
+/// displayed directly below the top application bar or top of the body layout.
+class AppResponsiveNav extends StatefulWidget {
   const AppResponsiveNav({
     super.key,
     required this.items,
@@ -25,10 +26,9 @@ class AppResponsiveNav extends StatelessWidget {
     this.footer,
     this.floatingActionButton,
     this.appBar,
+    this.topTickerHeader,
     this.mobilePrimaryIds,
   });
-
-  static const String _moreNavId = '__more__';
 
   /// List of navigation items.
   final List<AppNavItem> items;
@@ -54,15 +54,93 @@ class AppResponsiveNav extends StatelessWidget {
   /// Optional app bar.
   final PreferredSizeWidget? appBar;
 
+  /// Optional top ticker header strip (e.g. [AppMarketTickerHeader]).
+  final Widget? topTickerHeader;
+
   /// Optional ordered list of item IDs to prioritize in the mobile bottom bar
   /// when [items] has more than 5 destinations (max 4 shown alongside "More").
   final List<String>? mobilePrimaryIds;
+
+  @override
+  State<AppResponsiveNav> createState() => _AppResponsiveNavState();
+}
+
+class _AppResponsiveNavState extends State<AppResponsiveNav> {
+  static const String _moreNavId = '__more__';
+  static const String _desktopSidebarPreferenceKey =
+      'wiseinvestor.navigation.desktop_sidebar_collapsed.v1';
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _isDesktopSidebarCollapsed = false;
+  bool _isDesktopSidebarCompact = false;
+
+  List<AppNavItem> get items => widget.items;
+  String get selectedId => widget.selectedId;
+  ValueChanged<String> get onItemSelected => widget.onItemSelected;
+  Widget get body => widget.body;
+  Widget? get header => widget.header;
+  Widget? get footer => widget.footer;
+  Widget? get floatingActionButton => widget.floatingActionButton;
+  PreferredSizeWidget? get appBar => widget.appBar;
+  Widget? get topTickerHeader => widget.topTickerHeader;
+  List<String>? get mobilePrimaryIds => widget.mobilePrimaryIds;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSidebarPreference();
+  }
+
+  Future<void> _restoreSidebarPreference() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final collapsed =
+          preferences.getBool(_desktopSidebarPreferenceKey) ?? false;
+      if (mounted && collapsed != _isDesktopSidebarCollapsed) {
+        setState(() {
+          _isDesktopSidebarCollapsed = collapsed;
+          _isDesktopSidebarCompact = collapsed;
+        });
+      }
+    } catch (error) {
+      AppLogger.info('Failed to restore sidebar preference: $error');
+    }
+  }
+
+  Future<void> _setDesktopSidebarCollapsed(bool collapsed) async {
+    setState(() {
+      _isDesktopSidebarCollapsed = collapsed;
+      if (collapsed) _isDesktopSidebarCompact = true;
+    });
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_desktopSidebarPreferenceKey, collapsed);
+    } catch (error) {
+      AppLogger.info('Failed to save sidebar preference: $error');
+    }
+  }
+
+  void _onDesktopSidebarAnimationEnd() {
+    if (!_isDesktopSidebarCollapsed && _isDesktopSidebarCompact) {
+      setState(() => _isDesktopSidebarCompact = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final screenType = AppBreakpoints.getScreenType(constraints.maxWidth);
+        final shellAppBar = _appBarFor(screenType);
+
+        final contentWithTicker = topTickerHeader != null
+            ? Column(
+                children: [
+                  topTickerHeader!,
+                  Expanded(child: body),
+                ],
+              )
+            : body;
 
         if (screenType == AppScreenType.mobile) {
           final needsMoreMenu = items.length > 5;
@@ -115,8 +193,25 @@ class AppResponsiveNav extends StatelessWidget {
               : primaryItems;
 
           return Scaffold(
-            appBar: appBar,
-            body: body,
+            key: _scaffoldKey,
+            appBar: shellAppBar,
+            drawer: Drawer(
+              width: 280,
+              child: SafeArea(
+                child: AppSidebarNav(
+                  items: items,
+                  selectedId: selectedId,
+                  onItemSelected: (id) {
+                    _scaffoldKey.currentState?.closeDrawer();
+                    onItemSelected(id);
+                  },
+                  header: header,
+                  footer: footer,
+                  width: 280,
+                ),
+              ),
+            ),
+            body: contentWithTicker,
             bottomNavigationBar: AppBottomNav(
               items: bottomItems,
               selectedId: isOverflowSelected ? _moreNavId : selectedId,
@@ -132,7 +227,7 @@ class AppResponsiveNav extends StatelessWidget {
           );
         } else if (screenType == AppScreenType.tablet) {
           return Scaffold(
-            appBar: appBar,
+            appBar: shellAppBar,
             body: Row(
               children: [
                 AppNavigationRailNav(
@@ -142,30 +237,71 @@ class AppResponsiveNav extends StatelessWidget {
                   header: header,
                   footer: footer,
                 ),
-                Expanded(child: body),
+                Expanded(child: contentWithTicker),
               ],
             ),
             floatingActionButton: floatingActionButton,
           );
         } else {
           return Scaffold(
-            appBar: appBar,
+            appBar: shellAppBar,
             body: Row(
               children: [
-                AppSidebarNav(
-                  items: items,
-                  selectedId: selectedId,
-                  onItemSelected: onItemSelected,
-                  header: header,
-                  footer: footer,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeInOut,
+                  width: _isDesktopSidebarCollapsed ? 72 : 260,
+                  onEnd: _onDesktopSidebarAnimationEnd,
+                  child: AppSidebarNav(
+                    items: items,
+                    selectedId: selectedId,
+                    onItemSelected: onItemSelected,
+                    header: header,
+                    footer: footer,
+                    width: _isDesktopSidebarCollapsed ? 72 : 260,
+                    compact: _isDesktopSidebarCompact,
+                  ),
                 ),
-                Expanded(child: body),
+                Expanded(child: contentWithTicker),
               ],
             ),
             floatingActionButton: floatingActionButton,
           );
         }
       },
+    );
+  }
+
+  PreferredSizeWidget? _appBarFor(AppScreenType screenType) {
+    final configuredAppBar = appBar;
+    if (configuredAppBar is! AppBar) {
+      return configuredAppBar;
+    }
+
+    final isMobile = screenType == AppScreenType.mobile;
+    final isDesktop = screenType == AppScreenType.desktop;
+    return AppBar(
+      key: configuredAppBar.key,
+      title: configuredAppBar.title,
+      actions: configuredAppBar.actions,
+      titleSpacing: isMobile ? 0 : null,
+      leadingWidth: isMobile || isDesktop ? 56 : null,
+      automaticallyImplyLeading: false,
+      leading: isMobile || isDesktop
+          ? IconButton(
+              tooltip: isMobile
+                  ? 'Open navigation menu'
+                  : _isDesktopSidebarCollapsed
+                  ? 'Expand navigation'
+                  : 'Collapse navigation',
+              icon: const Icon(Icons.menu_rounded),
+              onPressed: isMobile
+                  ? () => _scaffoldKey.currentState?.openDrawer()
+                  : () => _setDesktopSidebarCollapsed(
+                      !_isDesktopSidebarCollapsed,
+                    ),
+            )
+          : null,
     );
   }
 

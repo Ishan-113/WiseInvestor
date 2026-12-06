@@ -108,7 +108,7 @@ class _BrokerPositionsSectionState extends State<BrokerPositionsSection> {
         subtitle:
             '${widget.accountLabel} • Realized vs. unrealized P&L separated',
         trailing: AppStatusBadge(
-          label: isSimulated ? 'Demo Positions' : 'Broker Positions',
+          label: isSimulated ? 'Simulated' : 'Broker Positions',
           variant: isSimulated
               ? AppStatusVariant.info
               : AppStatusVariant.success,
@@ -179,7 +179,7 @@ class _BrokerPositionsSectionState extends State<BrokerPositionsSection> {
             AppEmptyState(
               title: 'No Positions Found',
               description: isSimulated
-                  ? 'This connected demo broker account has no open or closed positions.'
+                  ? 'This simulated broker account has no open or closed positions.'
                   : 'This connected broker account has no open or closed positions.',
             )
           else if (filtered.isEmpty)

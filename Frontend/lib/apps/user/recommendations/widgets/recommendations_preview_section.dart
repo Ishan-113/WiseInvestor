@@ -41,9 +41,9 @@ class RecommendationsPreviewSection extends StatelessWidget {
     final displayed = recommendations.take(maxItems).toList(growable: false);
 
     return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.s12),
       header: AppSectionHeader(
         title: 'Latest Suggestions',
-        subtitle: 'Researcher-published strategy & equity suggestions',
         trailing: widgetOrNull(context),
       ),
       child: Column(
@@ -51,8 +51,8 @@ class RecommendationsPreviewSection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (isLoading) ...[
-            const LinearProgressIndicator(),
-            const SizedBox(height: AppSpacing.s12),
+            const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: AppSpacing.s8),
           ],
           if (errorMessage != null) ...[
             AppFeedbackBanner(
@@ -60,22 +60,21 @@ class RecommendationsPreviewSection extends StatelessWidget {
               message: errorMessage!,
               variant: AppFeedbackVariant.warning,
             ),
-            const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: AppSpacing.s8),
           ],
           if (displayed.isEmpty)
             const AppEmptyState(
               icon: Icon(Icons.lightbulb_outline_rounded),
-              title: 'No Published Suggestions',
-              description: 'Researcher-published suggestions will appear here when available.',
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
+              title: 'No Suggestions',
+              description: 'Published suggestions will appear here when available.',
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
           else
             ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: displayed.length,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: AppSpacing.s12),
+              separatorBuilder: (_, _) => const AppDivider(),
               itemBuilder: (context, index) {
                 final rec = displayed[index];
                 final effectiveState = decisionRepository?.resolveState(
