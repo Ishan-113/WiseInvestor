@@ -134,9 +134,7 @@ class AuthService extends ChangeNotifier {
       otp: otp,
       purpose: purpose,
     );
-    if (_hasTokenPair(response)) {
-      await _acceptAuthResponse(response, generation);
-    }
+    await _acceptAuthResponse(response, generation);
   }
 
   Future<void> requestLoginOtp({required String email}) =>
@@ -347,12 +345,6 @@ class AuthService extends ChangeNotifier {
     return data['tokens'] is Map<String, dynamic>
         ? data['tokens'] as Map<String, dynamic>
         : data;
-  }
-
-  static bool _hasTokenPair(Map<String, dynamic> response) {
-    final data = _tokenData(response);
-    return !_empty(_stringToken(data?['access'])) &&
-        !_empty(_stringToken(data?['refresh']));
   }
 
   static String? _stringToken(dynamic value) =>

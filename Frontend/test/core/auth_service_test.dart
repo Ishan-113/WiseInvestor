@@ -340,6 +340,41 @@ void main() {
     );
 
     test(
+      'registration OTP verification rejects a response without tokens',
+      () async {
+        final storage = SecureStorageService(storage: MockSecureStorage());
+        final service = AuthService(secureStorage: storage);
+        final api = ApiClient(
+          config: const AppConfig(
+            environment: AppEnvironment.development,
+            flavor: AppFlavor.user,
+            apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+          ),
+          authService: service,
+          client: MockHttpClient(
+            (request) async => http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'user': {'email': 'otp@example.com'}},
+              }),
+              200,
+            ),
+          ),
+        );
+        service.setAuthApiService(AuthApiService(apiClient: api));
+
+        await expectLater(
+          service.verifyOtp(email: 'otp@example.com', otp: '123456'),
+          throwsA(isA<FormatException>()),
+        );
+
+        expect(service.isAuthenticated, isFalse);
+        expect(await storage.getAccessToken(), isNull);
+        expect(await storage.getRefreshToken(), isNull);
+      },
+    );
+
+    test(
       'missing stored refresh token leaves the service unauthenticated',
       () async {
         final storage = SecureStorageService(
