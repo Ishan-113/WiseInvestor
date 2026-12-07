@@ -18,7 +18,6 @@
           </div>
           <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">
             {{ organization.name }} (<span class="wi-font-mono">{{ organization.code }}</span>)
-            {% if analyst_email %} • <span class="wi-font-mono">{{ analyst_email }}</span>{% endif %}
             • Specialization: <strong>{{ analyst_specialization }}</strong>
             • Member since {{ analyst_joined_at|date:"M Y" }}
           </p>
@@ -26,19 +25,10 @@
       </div>
       <div class="wi-table-actions">
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:analyst_list' organization_slug=organization.slug %}">All Analysts</a>
-        {% if recommendations_url %}
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ recommendations_url }}">Recommendations</a>
-        {% endif %}
-        {% if member_detail_url %}
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member_detail_url }}">Member Details</a>
-        {% endif %}
-        {% if member_edit_url %}
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member_edit_url }}">Edit Member</a>
-        {% endif %}
         {% if viewer_is_org_analyst %}
-          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ workspace_url }}">Enter Workspace</a>
-        {% elif not is_org_member_viewer %}
-          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ login_workspace_url }}">Enter Workspace</a>
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ researcher_dashboard_url }}">Enter Workspace</a>
+        {% elif not viewer_is_org_member %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ login_dashboard_url }}">Enter Workspace</a>
         {% endif %}
       </div>
     </div>
@@ -52,39 +42,18 @@
 
   <!-- Research Statistics Strip -->
   <section class="wi-kpi-grid">
-    {% if is_org_member_viewer %}
-      {% include "components/stat_card.html" with label="Total Recommendations" value=total_rec_count badge="All Calls" tone="info" meta="Created in organization" %}
-      {% include "components/stat_card.html" with label="Published Recommendations" value=published_rec_count badge="Live Calls" tone="success" meta="Publicly visible strategies" %}
-      {% include "components/stat_card.html" with label="Draft Recommendations" value=draft_rec_count badge="Drafts" tone="warning" meta="In preparation" %}
-      {% include "components/stat_card.html" with label="Multi-Leg Strategies" value=multi_leg_count badge=published_article_count|stringformat:"s articles" tone="info" meta="Strategies with 2+ legs" %}
-    {% else %}
-      {% include "components/stat_card.html" with label="Published Recommendations" value=published_rec_count badge="Live Calls" tone="success" meta="Publicly visible strategies" %}
-      {% include "components/stat_card.html" with label="Published Research" value=published_article_count badge="Articles" tone="info" meta="Market & sector notes" %}
-      {% include "components/stat_card.html" with label="Multi-Leg Strategies" value=multi_leg_count badge=organization.code tone="info" meta="Strategies with 2+ legs" %}
-      <div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
-        <div class="wi-stat-card__top">
-          <span class="wi-stat-card__label">Analyst Tenure</span>
-          <span class="wi-badge wi-badge--success">Active</span>
-        </div>
-        <div class="wi-stat-card__value" style="font-size:21px;">{{ analyst_joined_at|date:"M Y" }}</div>
-        <div class="wi-stat-card__meta">Member since</div>
+    {% include "components/stat_card.html" with label="Published Recommendations" value=published_rec_count badge="Live Calls" tone="success" meta="Publicly visible strategies" %}
+    {% include "components/stat_card.html" with label="Published Research" value=published_article_count badge="Articles" tone="info" meta="Market & sector notes" %}
+    {% include "components/stat_card.html" with label="Multi-Leg Strategies" value=multi_leg_count badge=organization.code tone="info" meta="Strategies with 2+ legs" %}
+    <div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
+      <div class="wi-stat-card__top">
+        <span class="wi-stat-card__label">Analyst Tenure</span>
+        <span class="wi-badge wi-badge--success">Active</span>
       </div>
-    {% endif %}
+      <div class="wi-stat-card__value" style="font-size:21px;">{{ analyst_joined_at|date:"M Y" }}</div>
+      <div class="wi-stat-card__meta">Member since</div>
+    </div>
   </section>
-
-  {% if is_org_member_viewer %}
-    <section id="recent-activity" class="wi-glass-card">
-      <div class="wi-section-head">
-        <div>
-          <h3 class="wi-section-title">Recent Activity</h3>
-          <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-            Recent recommendation and research actions by {{ analyst_name }}
-          </p>
-        </div>
-      </div>
-      {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity recorded for this analyst." %}
-    </section>
-  {% endif %}
 
   <!-- Published Recommendations -->
   <section class="wi-glass-card">
@@ -111,7 +80,6 @@
               <th>Access</th>
               <th>Status</th>
               <th>Published</th>
-              {% if is_org_member_viewer %}<th>History</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -127,11 +95,6 @@
                 <td><span class="wi-badge wi-badge--neutral">{{ rec.visibility }}</span></td>
                 <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>
                 <td class="wi-num wi-text-muted">{% if rec.published_at %}{{ rec.published_at|date:"M d, Y" }}{% else %}{{ rec.created_at|date:"M d, Y" }}{% endif %}</td>
-                {% if is_org_member_viewer %}
-                  <td>
-                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">History</a>
-                  </td>
-                {% endif %}
               </tr>
             {% endfor %}
           </tbody>

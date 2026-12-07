@@ -7,7 +7,7 @@
     <div class="wi-section-head">
       <div>
         <h2 class="wi-section-title">Organizations Directory</h2>
-        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Manage tenant workspaces, admins, status, and dynamic portal URLs.</p>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">Manage tenant workspaces, admins, memberships, and status.</p>
       </div>
       <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:org_create' %}">+ Create Organization</a>
     </div>
@@ -37,7 +37,6 @@
               <th>Members</th>
               <th>Status</th>
               <th>Created</th>
-              <th>Portal URL</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -60,13 +59,6 @@
                 <td>{{ org.member_count }}</td>
                 <td>{% include "components/status_badge.html" with active=org.is_active %}</td>
                 <td>{{ org.created_at|date:"M d, Y" }}</td>
-                <td>
-                  <div class="wi-copy-box">
-                    <span class="wi-font-mono" style="font-size:11.5px;">/o/{{ org.slug }}/</span>
-                    <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-text="{{ org.portal_url }}">Copy URL</button>
-                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ org.portal_url }}" target="_blank" rel="noopener">Visit</a>
-                  </div>
-                </td>
                 <td>
                   <div class="wi-table-actions">
                     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_detail' org_id=org.id %}">View</a>

@@ -669,17 +669,53 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
             },
         )
         admin_profile_html = admin_client.get(profile_url).content.decode("utf-8")
-        self.assertIn(self.analyst.email, admin_profile_html)
-        self.assertIn("Total Recommendations", admin_profile_html)
-        self.assertIn("Multi-Leg Strategies", admin_profile_html)
-        self.assertIn('id="recent-activity"', admin_profile_html)
-        self.assertIn("Recommendation Created", admin_profile_html)
-
-        # Unauthenticated public visitor does NOT see private email or internal Recent Activity
         anon_profile_html = Client().get(profile_url).content.decode("utf-8")
-        self.assertNotIn(self.analyst.email, anon_profile_html)
-        self.assertNotIn('id="recent-activity"', anon_profile_html)
-        self.assertIn("Published Recommendations", anon_profile_html)
+        analyst_client = Client()
+        self._login_org_user(analyst_client, self.analyst)
+        analyst_profile_html = analyst_client.get(profile_url).content.decode("utf-8")
+        support_client = Client()
+        self._login_org_user(support_client, self.support)
+        support_profile_html = support_client.get(profile_url).content.decode("utf-8")
+        superadmin_client = Client()
+        self._login_superadmin(superadmin_client)
+        superadmin_profile_html = superadmin_client.get(profile_url).content.decode("utf-8")
+
+        public_content_markers = (
+            "Published Recommendations",
+            "Published Research Articles",
+            "Public Researcher Profile",
+            "Analyst Tenure",
+        )
+        profile_bodies = [
+            re.search(r"<main\b[^>]*>(.*?)</main>", html, re.S).group(1)
+            for html in (
+                anon_profile_html,
+                admin_profile_html,
+                analyst_profile_html,
+                support_profile_html,
+                superadmin_profile_html,
+            )
+        ]
+        for body in profile_bodies:
+            for marker in public_content_markers:
+                self.assertIn(marker, body)
+            self.assertNotIn(self.analyst.email, body)
+            self.assertNotIn("Total Recommendations", body)
+            self.assertNotIn("Draft Recommendations", body)
+            self.assertNotIn("Member Details", body)
+            self.assertNotIn("Edit Member", body)
+            self.assertNotIn('id="recent-activity"', body)
+            self.assertNotIn("Recommendation Created", body)
+            self.assertNotIn(f"/o/{self.org_alpha.slug}/members/{an_mem.id}/", body)
+
+        dashboard_url = reverse(
+            "org_portal:dashboard", kwargs={"organization_slug": self.org_alpha.slug}
+        )
+        self.assertIn(f'href="{dashboard_url}"', profile_bodies[2])
+        self.assertNotIn("Enter Workspace", profile_bodies[1])
+        self.assertNotIn("Enter Workspace", profile_bodies[3])
+        self.assertNotIn("Enter Workspace", profile_bodies[4])
+        self.assertIn("Enter Workspace", profile_bodies[0])
 
         # Multi-tenant isolation: Org Beta does not see Org Alpha's analyst or member detail
         org_beta, _ = Organization.objects.get_or_create(
@@ -737,6 +773,23 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
             created_by=self.superadmin,
         )
         org_list_html = sa_client.get(reverse("superadmin:org_list")).content.decode("utf-8")
+        for heading in (
+            "ID",
+            "Organization",
+            "Slug",
+            "Org Admin",
+            "Members",
+            "Status",
+            "Created",
+            "Actions",
+        ):
+            self.assertIn(f"<th>{heading}</th>", org_list_html)
+        self.assertNotIn("Portal URL", org_list_html)
+        self.assertNotIn("Copy URL", org_list_html)
+        self.assertNotIn(">Visit<", org_list_html)
+        for action in ("View", "Edit", "Members"):
+            self.assertIn(f">{action}</a>", org_list_html)
+        self.assertRegex(org_list_html, r">\s*Deactivate\s*</button>")
         del_inactive_org_url = reverse(
             "superadmin:org_delete", kwargs={"org_id": inactive_org.id}
         )

@@ -32,12 +32,6 @@
       </div>
     </div>
 
-    <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
-      <label class="wi-label" for="member-management-url" style="margin:0;">Member Management URL</label>
-      <input id="member-management-url" type="text" class="wi-input wi-font-mono" readonly value="{{ request.build_absolute_uri }}" style="max-width:460px;padding:5px 9px;font-size:12px;">
-      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="member-management-url">Copy URL</button>
-    </div>
-
     {% if member.analyst_profile_url %}
       <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
         <label class="wi-label" for="public-researcher-profile-url" style="margin:0;">Public Researcher Profile</label>

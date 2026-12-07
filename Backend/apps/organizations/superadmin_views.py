@@ -377,7 +377,6 @@ class SuperAdminOrgListView(SuperAdminRequiredMixin, View):
 
         for org in page_obj.object_list:
             org.admin_emails = admins_by_org.get(org.id, [])
-            org.portal_url = build_organization_portal_url(request, org)
 
         return render(
             request,

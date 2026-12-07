@@ -589,93 +589,26 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                 "analyst_slug": canonical_slug,
             },
         )
-        workspace_path = reverse(
-            "org_portal:researcher_workspace",
+        dashboard_path = reverse(
+            "org_portal:dashboard",
             kwargs={"organization_slug": self.organization.slug},
         )
         login_path = reverse(
             "org_portal:login",
             kwargs={"organization_slug": self.organization.slug},
         )
-        is_own_profile = bool(
-            request.user.is_authenticated
-            and request.user.id == analyst_membership.user_id
-        )
         nav_ctx = _optional_portal_nav_context(request, self.organization)
-        is_org_member_viewer = bool(nav_ctx)
         viewer_is_org_analyst = bool(nav_ctx.get("is_research_analyst"))
-        viewer_is_org_admin = bool(is_org_member_viewer and nav_ctx.get("is_org_admin"))
+        viewer_is_org_member = bool(nav_ctx)
 
-        all_analyst_recs = (
-            Recommendation.objects.filter(
-                organization=self.organization,
-                created_by=analyst_membership.user,
-            )
-            .annotate(leg_count=Count("legs"))
-            .order_by("-updated_at", "-created_at")
-        )
         category_labels = dict(Recommendation.Category.choices)
         spec_list: list[str] = []
-        for cat in all_analyst_recs.order_by().values_list("category", flat=True).distinct():
+        for cat in published_recs.order_by().values_list("category", flat=True).distinct():
             lbl = category_labels.get(cat, cat)
             if lbl and lbl not in spec_list:
                 spec_list.append(lbl)
 
-        total_rec_count = all_analyst_recs.count()
-        draft_rec_count = all_analyst_recs.filter(status=Recommendation.Status.DRAFT).count()
-        multi_leg_count = all_analyst_recs.filter(leg_count__gt=1).count()
         public_multi_leg_count = published_recs.filter(leg_count__gt=1).count()
-
-        formatted_recent_logs = []
-        if is_org_member_viewer:
-            recent_logs = (
-                AdminAuditLog.objects.filter(
-                    organization=self.organization,
-                    actor=analyst_membership.user,
-                )
-                .select_related("actor", "organization")
-                .order_by("-created_at")[:8]
-            )
-            formatted_recent_logs = [format_org_activity_log(log) for log in recent_logs]
-
-        can_view_recs = bool(
-            is_org_member_viewer
-            and (
-                is_own_profile
-                or nav_ctx.get("is_org_admin")
-                or nav_ctx.get("can_view_recommendation")
-            )
-        )
-        recommendations_url = (
-            reverse(
-                "org_portal:recommendation_list",
-                kwargs={"organization_slug": self.organization.slug},
-            )
-            if can_view_recs
-            else ""
-        )
-        member_detail_url = (
-            reverse(
-                "org_portal:member_detail",
-                kwargs={
-                    "organization_slug": self.organization.slug,
-                    "member_id": analyst_membership.id,
-                },
-            )
-            if viewer_is_org_admin and nav_ctx.get("can_view_member")
-            else ""
-        )
-        member_edit_url = (
-            reverse(
-                "org_portal:member_edit",
-                kwargs={
-                    "organization_slug": self.organization.slug,
-                    "member_id": analyst_membership.id,
-                },
-            )
-            if viewer_is_org_admin and nav_ctx.get("can_change_member")
-            else ""
-        )
 
         return render(
             request,
@@ -684,7 +617,6 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                 "organization": self.organization,
                 "page_title": f"{_public_analyst_display_name(analyst_membership)} — {self.organization.name}",
                 "analyst_name": _public_analyst_display_name(analyst_membership),
-                "analyst_email": analyst_membership.user.email if is_org_member_viewer else "",
                 "analyst_designation": analyst_membership.role.get_role_name_display() or "Research Analyst",
                 "analyst_specialization": ", ".join(spec_list) if spec_list else "General Research",
                 "analyst_joined_at": analyst_membership.created_at,
@@ -692,21 +624,13 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                 "shareable_profile_url": f"{build_portal_base_url(request)}{profile_path}",
                 "published_recs": published_recs[:20],
                 "published_rec_count": published_recs.count(),
-                "total_rec_count": total_rec_count,
-                "draft_rec_count": draft_rec_count,
-                "multi_leg_count": multi_leg_count if is_org_member_viewer else public_multi_leg_count,
+                "multi_leg_count": public_multi_leg_count,
                 "published_articles": published_articles[:10],
                 "published_article_count": published_articles.count(),
-                "formatted_recent_logs": formatted_recent_logs,
-                "is_org_member_viewer": is_org_member_viewer,
-                "is_own_profile": is_own_profile,
                 "viewer_is_org_analyst": viewer_is_org_analyst,
-                "viewer_is_org_admin": viewer_is_org_admin,
-                "workspace_url": workspace_path,
-                "login_workspace_url": f"{login_path}?{urlencode({'next': workspace_path})}",
-                "recommendations_url": recommendations_url,
-                "member_detail_url": member_detail_url,
-                "member_edit_url": member_edit_url,
+                "viewer_is_org_member": viewer_is_org_member,
+                "researcher_dashboard_url": dashboard_path,
+                "login_dashboard_url": f"{login_path}?{urlencode({'next': dashboard_path})}",
                 **nav_ctx,
             },
         )
