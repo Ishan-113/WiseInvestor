@@ -16,7 +16,9 @@
         </p>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">My Workspace</a>
+        {% if is_research_analyst %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">My Workspace</a>
+        {% endif %}
         {% if can_add_recommendation %}
           <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:recommendation_create' organization_slug=organization.slug %}">+ New Recommendation</a>
         {% endif %}

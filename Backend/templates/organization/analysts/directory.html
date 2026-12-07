@@ -13,7 +13,11 @@
       </div>
       <div class="wi-table-actions">
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'analyst-directory' %}">All Organizations</a>
-        <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ analyst_login_url }}">Analyst Login</a>
+        {% if viewer_is_org_analyst %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ workspace_url }}">My Workspace</a>
+        {% elif not membership %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ analyst_login_url }}">Analyst Login</a>
+        {% endif %}
       </div>
     </div>
 
@@ -56,7 +60,9 @@
               <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ card.profile_url }}">View Profile</a>
               {% if card.is_current_user %}
                 <a class="wi-btn wi-btn--success wi-btn--sm" href="{{ card.workspace_url }}">Open Workspace</a>
-              {% else %}
+              {% elif card.viewer_is_org_analyst %}
+                <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ card.workspace_url }}">My Workspace</a>
+              {% elif not card.viewer_is_org_member %}
                 <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ card.login_workspace_url }}">Analyst Sign In</a>
               {% endif %}
             </div>

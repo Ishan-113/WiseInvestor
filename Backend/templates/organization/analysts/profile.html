@@ -29,19 +29,22 @@
         {% if recommendations_url %}
           <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ recommendations_url }}">Recommendations</a>
         {% endif %}
+        {% if member_detail_url %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member_detail_url }}">Member Details</a>
+        {% endif %}
         {% if member_edit_url %}
           <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member_edit_url }}">Edit Member</a>
         {% endif %}
-        {% if is_own_profile %}
+        {% if viewer_is_org_analyst %}
           <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ workspace_url }}">Enter Workspace</a>
-        {% else %}
+        {% elif not is_org_member_viewer %}
           <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ login_workspace_url }}">Enter Workspace</a>
         {% endif %}
       </div>
     </div>
 
     <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
-      <label class="wi-label" for="analyst-share-url" style="margin:0;">Public Profile URL</label>
+      <label class="wi-label" for="analyst-share-url" style="margin:0;">Public Researcher Profile</label>
       <input id="analyst-share-url" class="wi-input wi-font-mono" style="max-width:460px;padding:5px 9px;font-size:12px;" type="text" readonly value="{{ shareable_profile_url }}">
       <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="analyst-share-url">Copy Link</button>
     </div>

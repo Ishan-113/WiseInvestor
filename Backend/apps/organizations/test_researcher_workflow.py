@@ -1483,6 +1483,9 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             invited_by=self.alpha_admin,
             is_active=True,
         )
+        # Ensure user remains unverified to test unverified exclusion
+        unverified_analyst.is_verified = False
+        unverified_analyst.save(update_fields=["is_verified"])
 
         a_slug = get_analyst_public_identifier(self.analyst_a_mem)
         b_slug = get_analyst_public_identifier(self.analyst_b_mem)
@@ -1566,10 +1569,10 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         org_dash = org_client.get("/o/alpha-advisory/dashboard/")
         self.assertEqual(org_dash.status_code, 200)
         self.assertContains(org_dash, "/o/alpha-advisory/")
-        self.assertContains(org_dash, "Research Analysts (2)")
+        self.assertContains(org_dash, "Organisation Workspace")
         self.assertContains(org_dash, a_path)
         self.assertContains(org_dash, b_path)
-        self.assertContains(org_dash, "Copy URL")
+        self.assertContains(org_dash, "Copy Profile URL")
         self.assertContains(org_dash, "Open Profile")
         self.assertNotContains(org_dash, inactive_path)
         self.assertNotContains(org_dash, unverified_path)
@@ -1586,9 +1589,13 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             f"/o/alpha-advisory/members/{self.analyst_a_mem.id}/"
         )
         self.assertEqual(org_member_detail.status_code, 200)
+        self.assertContains(org_member_detail, "Public Researcher Profile")
         self.assertContains(org_member_detail, a_path)
         self.assertContains(org_member_detail, "Copy URL")
         self.assertContains(org_member_detail, "Open Profile")
+        self.assertContains(org_member_detail, "Member Management URL")
+        self.assertContains(org_member_detail, f"/o/alpha-advisory/members/{self.analyst_a_mem.id}/")
+        self.assertNotContains(org_member_detail, "Public Analyst Profile")
 
         # Tenant isolation: Beta admin cannot open Alpha's management portal
         beta_client, _ = self._login_web(
@@ -1891,5 +1898,257 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         call_command("seed_default_instruments")
         self.assertEqual(Instrument.objects.count(), seeded_count)
 
+    def test_researcher_navigation_profile_urls_and_workspace_auth_complete(self):
+        """End-to-end verification of Open Profile, Enter Workspace, duplicate URL consolidation, and RBAC."""
+        import re
 
+        # Seed private drafts for Analyst A, Analyst B, and Beta Analyst
+        seed_a, _ = self._login_web(
+            "alpha-advisory", "arjun.mehta@alpha.in", "AnalystAPassword!123"
+        )
+        rec_a = self._create_draft_via_web(seed_a, "alpha-advisory", "Arjun Nav Draft")
 
+        seed_b, _ = self._login_web(
+            "alpha-advisory", "priya.nair@alpha.in", "AnalystBPassword!123"
+        )
+        rec_b = self._create_draft_via_web(seed_b, "alpha-advisory", "Priya Nav Draft")
+
+        seed_beta, _ = self._login_web(
+            "beta-capital", "beta.analyst@beta.in", "BetaAnalystPassword!123"
+        )
+        rec_beta = self._create_draft_via_web(seed_beta, "beta-capital", "Beta Nav Draft")
+
+        a_slug = get_analyst_public_identifier(self.analyst_a_mem)
+        b_slug = get_analyst_public_identifier(self.analyst_b_mem)
+        beta_slug = get_analyst_public_identifier(self.beta_analyst_mem)
+
+        a_public_path = f"/o/alpha-advisory/analysts/{a_slug}/"
+        b_public_path = f"/o/alpha-advisory/analysts/{b_slug}/"
+        beta_public_path = f"/o/beta-capital/analysts/{beta_slug}/"
+        a_member_path = f"/o/alpha-advisory/members/{self.analyst_a_mem.id}/"
+        ws_path = "/o/alpha-advisory/workspace/"
+        expected_login_ws = "/o/alpha-advisory/login/?next=%2Fo%2Falpha-advisory%2Fworkspace%2F"
+
+        # ------------------------------------------------------------------
+        # 1, 2, 3, 10: Admin UI Open Profile & Copy URLs point to canonical public profile
+        # and work with zero session/cookies (Incognito behavior).
+        # ------------------------------------------------------------------
+        admin_client, _ = self._login_web(
+            "alpha-advisory", "admin@alpha.in", "AlphaAdminPassword!123"
+        )
+        dash_html = admin_client.get("/o/alpha-advisory/dashboard/").content.decode("utf-8")
+        # Open Profile button for Analyst A & B points to public profile, NOT /members/
+        self.assertRegex(
+            dash_html,
+            rf'<a[^>]*href="{re.escape(a_public_path)}"[^>]*>\s*Open Profile\s*</a>',
+        )
+        self.assertRegex(
+            dash_html,
+            rf'<a[^>]*href="{re.escape(b_public_path)}"[^>]*>\s*Open Profile\s*</a>',
+        )
+        self.assertRegex(
+            dash_html,
+            rf'data-copy-text="https?://[^"]*{re.escape(a_public_path)}"[^>]*>\s*Copy Profile URL\s*</button>',
+        )
+        # Non-researcher (e.g., Support) uses Member Details, NOT Open Profile pointing to /members/
+        self.assertNotRegex(
+            dash_html,
+            rf'href="/o/alpha-advisory/members/\d+/"[^>]*>\s*Open Profile\s*</a>',
+        )
+        self.assertNotRegex(
+            dash_html,
+            rf'data-copy-text="https?://[^"]*/o/alpha-advisory/members/\d+/"',
+        )
+
+        # Member Detail consolidates duplicate links into one "Public Researcher Profile"
+        member_detail_html = admin_client.get(a_member_path).content.decode("utf-8")
+        self.assertIn("Public Researcher Profile", member_detail_html)
+        self.assertIn("Member Management URL", member_detail_html)
+        self.assertNotIn("Public Analyst Profile", member_detail_html)
+        self.assertNotIn("Back to Workspace", member_detail_html)
+        self.assertRegex(
+            member_detail_html,
+            rf'<input[^>]*id="member-management-url"[^>]*value="https?://[^"]*{re.escape(a_member_path)}"',
+        )
+        self.assertRegex(
+            member_detail_html,
+            rf'<input[^>]*id="public-researcher-profile-url"[^>]*value="https?://[^"]*{re.escape(a_public_path)}"',
+        )
+        self.assertRegex(
+            member_detail_html,
+            rf'<a[^>]*href="{re.escape(a_public_path)}"[^>]*>\s*Open Profile\s*</a>',
+        )
+
+        # Member List & SuperAdmin Member List & SuperAdmin Detail also expose same canonical URL
+        members_list_html = admin_client.get("/o/alpha-advisory/members/").content.decode("utf-8")
+        self.assertRegex(
+            members_list_html,
+            rf'<a[^>]*href="{re.escape(a_public_path)}"[^>]*>\s*Open Profile\s*</a>',
+        )
+
+        # Anonymous / Incognito visitor opens public profile directly from those hrefs without redirect
+        anon = Client()
+        for path, expected_name in ((a_public_path, "Arjun Mehta"), (b_public_path, "Priya Nair")):
+            res = anon.get(path, follow=False)
+            self.assertEqual(res.status_code, 200)
+            html = res.content.decode("utf-8")
+            self.assertIn(expected_name, html)
+            self.assertIn("Public Researcher Profile", html)
+            self.assertIn(path, html)
+
+        # ------------------------------------------------------------------
+        # 11: Public profile does NOT expose private member-management info
+        # ------------------------------------------------------------------
+        anon_a_html = anon.get(a_public_path).content.decode("utf-8")
+        self.assertNotIn("arjun.mehta@alpha.in", anon_a_html)
+        self.assertNotIn("Arjun Nav Draft", anon_a_html)
+        self.assertNotIn("/o/alpha-advisory/members/", anon_a_html)
+        self.assertNotIn("Edit Member", anon_a_html)
+        self.assertNotIn("Member Details", anon_a_html)
+        self.assertNotIn('id="recent-activity"', anon_a_html)
+
+        # ------------------------------------------------------------------
+        # 4 & 5: Anonymous visitor clicking Enter Workspace goes to org login with ?next=,
+        # and logging in lands in the researcher's own workspace.
+        # ------------------------------------------------------------------
+        self.assertRegex(
+            anon_a_html,
+            rf'<a[^>]*href="{re.escape(expected_login_ws)}"[^>]*>\s*Enter Workspace\s*</a>',
+        )
+        login_form_res = anon.get(expected_login_ws, follow=False)
+        self.assertEqual(login_form_res.status_code, 200)
+        self.assertContains(login_form_res, f'name="next" value="{ws_path}"')
+
+        # Direct workspace request while anonymous also redirects to org login preserving ?next=
+        ws_anon_res = anon.get(ws_path, follow=False)
+        self.assertEqual(ws_anon_res.status_code, 302)
+        self.assertEqual(ws_anon_res.url, expected_login_ws)
+
+        # Successful researcher login returns to intended workspace
+        a_client, a_login_res = self._login_web(
+            "alpha-advisory",
+            "arjun.mehta@alpha.in",
+            "AnalystAPassword!123",
+            next_url=ws_path,
+        )
+        self.assertEqual(a_login_res.status_code, 302)
+        self.assertEqual(a_login_res.url, ws_path)
+        a_ws_res = a_client.get(ws_path)
+        self.assertEqual(a_ws_res.status_code, 200)
+        self.assertContains(a_ws_res, "Arjun Nav Draft")
+        self.assertNotContains(a_ws_res, "Priya Nav Draft")
+        self.assertContains(a_ws_res, a_public_path)
+
+        # ------------------------------------------------------------------
+        # 6 & 7: Already authenticated researcher enters own workspace directly
+        # without login redirects, and cannot access another researcher's workspace.
+        # ------------------------------------------------------------------
+        # Viewing own profile -> Enter Workspace links directly to /workspace/
+        a_own_prof = a_client.get(a_public_path).content.decode("utf-8")
+        self.assertRegex(
+            a_own_prof,
+            rf'<a[^>]*href="{re.escape(ws_path)}"[^>]*>\s*Enter Workspace\s*</a>',
+        )
+        self.assertNotIn(expected_login_ws, a_own_prof)
+
+        # Viewing Researcher B's profile as Researcher A -> Enter Workspace opens A's own workspace
+        # directly (no /login/ detour, never exposes B's drafts)
+        a_on_b_prof = a_client.get(b_public_path).content.decode("utf-8")
+        self.assertRegex(
+            a_on_b_prof,
+            rf'<a[^>]*href="{re.escape(ws_path)}"[^>]*>\s*Enter Workspace\s*</a>',
+        )
+        self.assertNotIn(expected_login_ws, a_on_b_prof)
+        self.assertNotContains(a_client.get(ws_path), "Priya Nav Draft")
+
+        # Even if authenticated researcher visits /login/?next=/workspace/, it redirects to /workspace/ (NOT /dashboard/)
+        a_login_next_res = a_client.get(expected_login_ws, follow=False)
+        self.assertEqual(a_login_next_res.status_code, 302)
+        self.assertEqual(a_login_next_res.url, ws_path)
+
+        # Directory also points authenticated analyst directly to /workspace/
+        a_dir_html = a_client.get("/o/alpha-advisory/analysts/").content.decode("utf-8")
+        self.assertIn(ws_path, a_dir_html)
+        self.assertNotIn(expected_login_ws, a_dir_html)
+
+        # Researcher A cannot access Researcher B's private recommendation
+        self.assertEqual(
+            a_client.get(f"/o/alpha-advisory/recommendations/{rec_b.id}/").status_code,
+            403,
+        )
+        self.assertEqual(
+            a_client.get(f"/o/alpha-advisory/recommendations/{rec_b.id}/edit/").status_code,
+            403,
+        )
+
+        # ------------------------------------------------------------------
+        # 8: Organisation Admin is NOT treated as the researcher
+        # ------------------------------------------------------------------
+        admin_on_a_prof = admin_client.get(a_public_path).content.decode("utf-8")
+        self.assertNotIn("Enter Workspace", admin_on_a_prof)
+        self.assertNotIn(ws_path, admin_on_a_prof)
+        self.assertIn(a_member_path, admin_on_a_prof)
+        self.assertIn(f"/o/alpha-advisory/members/{self.analyst_a_mem.id}/edit/", admin_on_a_prof)
+        self.assertIn("/o/alpha-advisory/recommendations/", admin_on_a_prof)
+
+        # Direct workspace access by Org Admin is forbidden (403)
+        self.assertEqual(admin_client.get(ws_path).status_code, 403)
+        # /login/?next=/workspace/ while logged in as Org Admin redirects to /workspace/ -> 403, never treats as researcher
+        admin_login_ws = admin_client.get(expected_login_ws, follow=True)
+        self.assertEqual(admin_login_ws.status_code, 403)
+        # Recommendations list & detail do not show My Workspace link to Org Admin
+        self.assertNotIn(
+            ws_path,
+            admin_client.get("/o/alpha-advisory/recommendations/").content.decode("utf-8"),
+        )
+        self.assertNotIn(
+            ws_path,
+            admin_client.get(f"/o/alpha-advisory/recommendations/{rec_a.id}/").content.decode("utf-8"),
+        )
+
+        # ------------------------------------------------------------------
+        # 9: Member management remains protected
+        # ------------------------------------------------------------------
+        anon_mem_res = anon.get(a_member_path, follow=False)
+        self.assertEqual(anon_mem_res.status_code, 302)
+        self.assertEqual(
+            anon_mem_res.url,
+            f"/o/alpha-advisory/login/?next=%2Fo%2Falpha-advisory%2Fmembers%2F{self.analyst_a_mem.id}%2F",
+        )
+        self.assertEqual(a_client.get("/o/alpha-advisory/members/").status_code, 403)
+        self.assertEqual(a_client.get(a_member_path).status_code, 403)
+        self.assertEqual(
+            a_client.get(f"/o/alpha-advisory/members/{self.analyst_a_mem.id}/edit/").status_code,
+            403,
+        )
+
+        # ------------------------------------------------------------------
+        # 12: Cross-organisation access remains blocked
+        # ------------------------------------------------------------------
+        # Cross-org analyst slug returns 404
+        self.assertEqual(anon.get(f"/o/alpha-advisory/analysts/{beta_slug}/").status_code, 404)
+        self.assertEqual(anon.get(f"/o/beta-capital/analysts/{a_slug}/").status_code, 404)
+
+        # Authenticated Beta analyst viewing Alpha public profile is NOT treated as Alpha member
+        beta_client, _ = self._login_web(
+            "beta-capital", "beta.analyst@beta.in", "BetaAnalystPassword!123"
+        )
+        beta_on_alpha_prof = beta_client.get(a_public_path)
+        self.assertEqual(beta_on_alpha_prof.status_code, 200)
+        beta_on_alpha_html = beta_on_alpha_prof.content.decode("utf-8")
+        self.assertNotIn("/o/alpha-advisory/dashboard/\">Dashboard", beta_on_alpha_html)
+        self.assertNotIn("arjun.mehta@alpha.in", beta_on_alpha_html)
+        self.assertIn(expected_login_ws, beta_on_alpha_html)
+
+        # Beta analyst blocked from Alpha workspace, recommendations, and member detail
+        self.assertEqual(beta_client.get("/o/alpha-advisory/workspace/").status_code, 403)
+        self.assertEqual(
+            beta_client.get(f"/o/alpha-advisory/recommendations/{rec_a.id}/").status_code,
+            403,
+        )
+        self.assertEqual(beta_client.get(a_member_path).status_code, 403)
+        self.assertEqual(
+            a_client.get(f"/o/beta-capital/recommendations/{rec_beta.id}/").status_code,
+            403,
+        )
+        self.assertEqual(anon.get(beta_public_path).status_code, 200)

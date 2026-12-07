@@ -879,8 +879,17 @@ class OrganizationPortalMixin:
                     ),
                     membership=mem,
                 ),
-                "is_research_analyst": bool(
-                    mem and mem.role.role_name == Role.RoleName.RESEARCH_ANALYST
+                "is_research_analyst": is_active_verified_research_analyst(mem),
+                "analyst_public_profile_path": (
+                    reverse(
+                        "org_portal:analyst_profile",
+                        kwargs={
+                            "organization_slug": self.organization.slug,
+                            "analyst_slug": get_analyst_public_identifier(mem),
+                        },
+                    )
+                    if is_active_verified_research_analyst(mem)
+                    else ""
                 ),
                 "analyst_public_profile_url": (
                     f"{build_portal_base_url(self.request)}"
@@ -891,11 +900,7 @@ class OrganizationPortalMixin:
                             "analyst_slug": get_analyst_public_identifier(mem),
                         },
                     )
-                    if (
-                        mem
-                        and mem.is_active
-                        and mem.role.role_name == Role.RoleName.RESEARCH_ANALYST
-                    )
+                    if is_active_verified_research_analyst(mem)
                     else ""
                 ),
                 "organization_portal_url": build_organization_portal_url(
@@ -1332,8 +1337,8 @@ def get_org_member_workspace_cards(
                 "rec_multi_leg": rec_stats["multi_leg"],
                 "activity_count": activity_count_by_user.get(m.user_id, 0),
                 "recent_activity": recent_act,
-                "profile_path": member_detail_path,
-                "profile_url": member_detail_url,
+                "member_detail_path": member_detail_path,
+                "member_detail_url": member_detail_url,
                 "public_profile_path": public_profile_path,
                 "public_profile_url": public_profile_url,
             }

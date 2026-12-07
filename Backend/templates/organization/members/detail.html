@@ -24,10 +24,8 @@
         </div>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">Back to Workspace</a>
-        {% if member.analyst_profile_path %}
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member.analyst_profile_path }}">Public Analyst Profile</a>
-        {% endif %}
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">Back to Dashboard</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">All Members</a>
         {% if can_change_member %}
           <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:member_edit' organization_slug=organization.slug member_id=member.id %}">Edit Member</a>
         {% endif %}
@@ -35,10 +33,19 @@
     </div>
 
     <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
-      <label class="wi-label" for="member-profile-url" style="margin:0;">Member Profile URL</label>
-      <input id="member-profile-url" type="text" class="wi-input wi-font-mono" readonly value="{{ request.build_absolute_uri }}" style="max-width:460px;padding:5px 9px;font-size:12px;">
-      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="member-profile-url">Copy Profile URL</button>
+      <label class="wi-label" for="member-management-url" style="margin:0;">Member Management URL</label>
+      <input id="member-management-url" type="text" class="wi-input wi-font-mono" readonly value="{{ request.build_absolute_uri }}" style="max-width:460px;padding:5px 9px;font-size:12px;">
+      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="member-management-url">Copy URL</button>
     </div>
+
+    {% if member.analyst_profile_url %}
+      <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
+        <label class="wi-label" for="public-researcher-profile-url" style="margin:0;">Public Researcher Profile</label>
+        <input id="public-researcher-profile-url" type="text" class="wi-input wi-font-mono" readonly value="{{ member.analyst_profile_url }}" style="max-width:460px;padding:5px 9px;font-size:12px;">
+        <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="public-researcher-profile-url" data-copy-text="{{ member.analyst_profile_url }}">Copy URL</button>
+        <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ member.analyst_profile_path }}" target="_blank" rel="noopener">Open Profile</a>
+      </div>
+    {% endif %}
   </section>
 
   <!-- Role-Specific Statistics -->

@@ -1,4 +1,6 @@
 """Django Template Views for Organization-scoped tenant portals (`/o/<slug>/`)."""
+from urllib.parse import urlparse
+
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Permission
@@ -74,6 +76,23 @@ class OrganizationPortalLandingView(OrganizationPortalMixin, View):
     require_auth = False
 
     def get(self, request, organization_slug: str):
+        raw_next = request.GET.get("next", "")
+        safe_next = (
+            raw_next.strip()
+            if is_safe_org_redirect(request, self.organization, raw_next)
+            else ""
+        )
+        landing_path = reverse(
+            "org_portal:landing",
+            kwargs={"organization_slug": self.organization.slug},
+        )
+        login_path = reverse(
+            "org_portal:login",
+            kwargs={"organization_slug": self.organization.slug},
+        )
+        if safe_next and urlparse(safe_next).path in {landing_path, login_path}:
+            safe_next = ""
+
         if (
             request.user.is_authenticated
             and getattr(request.user, "is_active", False)
@@ -85,11 +104,11 @@ class OrganizationPortalLandingView(OrganizationPortalMixin, View):
                 is_active=True,
             ).exists()
             if has_membership or is_platform_super_admin(request.user):
-                return redirect(get_first_permitted_org_url(request.user, self.organization))
+                return redirect(
+                    safe_next or get_first_permitted_org_url(request.user, self.organization)
+                )
 
         logo_url, welcome_msg = _org_branding(self.organization)
-        raw_next = request.GET.get("next", "")
-        safe_next = raw_next if is_safe_org_redirect(request, self.organization, raw_next) else ""
         return render(
             request,
             "authentication/organization_login.html",
@@ -160,11 +179,19 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
                     if not form.cleaned_data.get("remember_me"):
                         request.session.set_expiry(0)
                     fallback = get_first_permitted_org_url(user, self.organization)
-                    target = (
-                        next_url.strip()
-                        if is_safe_org_redirect(request, self.organization, next_url)
-                        else fallback
-                    )
+                    target = fallback
+                    if is_safe_org_redirect(request, self.organization, next_url):
+                        candidate = next_url.strip()
+                        landing_path = reverse(
+                            "org_portal:landing",
+                            kwargs={"organization_slug": self.organization.slug},
+                        )
+                        login_path = reverse(
+                            "org_portal:login",
+                            kwargs={"organization_slug": self.organization.slug},
+                        )
+                        if urlparse(candidate).path not in {landing_path, login_path}:
+                            target = candidate
                     return redirect(target)
 
         safe_next = next_url if is_safe_org_redirect(request, self.organization, next_url) else ""
@@ -388,7 +415,7 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
         member_role = (request.GET.get("member_role") or "").strip().upper()
         member_sort = (request.GET.get("member_sort") or "newest").strip().lower()
         member_workspace_cards = []
-        if ctx["is_org_admin"] or ctx["can_view_member"]:
+        if ctx["can_view_member"]:
             member_workspace_cards = get_org_member_workspace_cards(
                 self.organization,
                 request=request,

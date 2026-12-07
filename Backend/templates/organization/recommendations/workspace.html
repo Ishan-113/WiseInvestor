@@ -12,9 +12,6 @@
         </p>
       </div>
       <div class="wi-table-actions">
-        {% if analyst_public_profile_url %}
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analyst_public_profile_url }}">Public Profile</a>
-        {% endif %}
         {% if is_org_admin and pending_review_org_count %}
           <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_list' organization_slug=organization.slug %}?status=REVIEW">
             Review Queue ({{ pending_review_org_count }})
@@ -28,9 +25,10 @@
 
     {% if analyst_public_profile_url %}
       <div class="wi-copy-box" style="margin-top:8px;">
-        <label class="wi-label" for="my-analyst-url" style="margin:0;">Your Public Profile URL:</label>
+        <label class="wi-label" for="my-analyst-url" style="margin:0;">Public Researcher Profile:</label>
         <input id="my-analyst-url" class="wi-input wi-font-mono" style="max-width:440px;padding:6px 10px;font-size:12px;" type="text" readonly value="{{ analyst_public_profile_url }}">
         <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="my-analyst-url">Copy</button>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analyst_public_profile_path }}">Open Profile</a>
       </div>
     {% endif %}
 

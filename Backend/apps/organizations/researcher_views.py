@@ -25,11 +25,13 @@ from apps.organizations.portal_utils import (
     build_portal_base_url,
     format_org_activity_log,
     get_analyst_public_identifier,
+    is_active_verified_research_analyst,
     is_platform_super_admin,
     paginate_queryset,
     resolve_analyst_by_identifier,
     user_has_any_perm,
 )
+from common.permissions import ORG_ADMIN_ROLES
 from apps.recommendations import services as rec_services
 from apps.recommendations.models import Recommendation
 from apps.recommendations.serializers import AdminRecommendationWriteSerializer
@@ -57,27 +59,73 @@ def _public_analyst_display_name(membership: OrganizationMembership) -> str:
 
 
 def _optional_portal_nav_context(request, organization: Organization) -> dict:
-    """Provide sidebar navigation context when an authenticated org member or super admin views a public analyst page."""
-    if not getattr(request, "user", None) or not request.user.is_authenticated:
+    """Provide sidebar navigation and role/perm context when an authenticated org member or super admin views a public analyst page."""
+    user = getattr(request, "user", None)
+    if (
+        not user
+        or not user.is_authenticated
+        or not getattr(user, "is_active", False)
+        or not getattr(user, "is_verified", False)
+    ):
         return {}
     membership = (
-        OrganizationMembership.objects.select_related("role")
-        .filter(organization=organization, user=request.user, is_active=True)
+        OrganizationMembership.objects.select_related("role", "organization")
+        .filter(organization=organization, user=user, is_active=True)
         .first()
     )
-    if membership is None and not is_platform_super_admin(request.user):
+    is_super = is_platform_super_admin(user)
+    if membership is None and not is_super:
         return {}
+    is_org_admin = is_super or (
+        membership is not None and membership.role.role_name in ORG_ADMIN_ROLES
+    )
     return {
         "org_nav_items": build_org_nav_items(
-            request.user, organization, membership=membership
+            user, organization, membership=membership
         ),
         "membership": membership,
+        "is_org_admin": is_org_admin,
+        "is_research_analyst": is_active_verified_research_analyst(membership),
+        "can_view_member": user_has_any_perm(
+            user, ("organizations.view_organizationmembership",), membership=membership
+        ),
+        "can_change_member": user_has_any_perm(
+            user, ("organizations.change_organizationmembership",), membership=membership
+        ),
+        "can_view_recommendation": user_has_any_perm(
+            user,
+            (
+                "recommendations.view_recommendation",
+                "recommendations.add_recommendation",
+                "recommendations.change_recommendation",
+            ),
+            membership=membership,
+        ),
         "active_nav": "org_analysts",
     }
 
 
 def _build_public_analyst_cards(memberships, request, organization: Organization | None = None):
     """Build strictly public-safe analyst directory cards (zero emails/IDs/drafts)."""
+    viewer = getattr(request, "user", None)
+    viewer_authenticated = bool(
+        viewer
+        and viewer.is_authenticated
+        and getattr(viewer, "is_active", False)
+        and getattr(viewer, "is_verified", False)
+    )
+    viewer_membership_by_org: dict[int, OrganizationMembership | None] = {}
+    if viewer_authenticated:
+        org_ids = {
+            (organization.id if organization is not None else m.organization_id)
+            for m in memberships
+        }
+        for vm in (
+            OrganizationMembership.objects.select_related("role", "organization")
+            .filter(organization_id__in=org_ids, user=viewer, is_active=True)
+        ):
+            viewer_membership_by_org[vm.organization_id] = vm
+
     cards = []
     for m in memberships:
         org = organization or m.organization
@@ -104,6 +152,11 @@ def _build_public_analyst_cards(memberships, request, organization: Organization
             "org_portal:login",
             kwargs={"organization_slug": org.slug},
         )
+        viewer_mem = viewer_membership_by_org.get(org.id) if viewer_authenticated else None
+        viewer_is_org_analyst = is_active_verified_research_analyst(viewer_mem)
+        viewer_is_org_member = bool(
+            viewer_authenticated and (viewer_mem is not None or is_platform_super_admin(viewer))
+        )
         cards.append(
             {
                 "display_name": _public_analyst_display_name(m),
@@ -116,8 +169,10 @@ def _build_public_analyst_cards(memberships, request, organization: Organization
                 "profile_url": profile_path,
                 "login_workspace_url": f"{login_path}?{urlencode({'next': workspace_path})}",
                 "is_current_user": bool(
-                    request.user.is_authenticated and request.user.id == m.user_id
+                    viewer_authenticated and viewer.id == m.user_id
                 ),
+                "viewer_is_org_analyst": viewer_is_org_analyst,
+                "viewer_is_org_member": viewer_is_org_member,
                 "workspace_url": workspace_path,
             }
         )
@@ -480,6 +535,7 @@ class OrganizationAnalystDirectoryView(OrganizationPortalMixin, View):
             "org_portal:login",
             kwargs={"organization_slug": self.organization.slug},
         )
+        nav_ctx = _optional_portal_nav_context(request, self.organization)
         return render(
             request,
             self.template_name,
@@ -492,7 +548,8 @@ class OrganizationAnalystDirectoryView(OrganizationPortalMixin, View):
                 "query_string": query_string,
                 "analyst_login_url": f"{login_url}?{urlencode({'next': workspace_url})}",
                 "workspace_url": workspace_url,
-                **_optional_portal_nav_context(request, self.organization),
+                "viewer_is_org_analyst": bool(nav_ctx.get("is_research_analyst")),
+                **nav_ctx,
             },
         )
 
@@ -545,10 +602,9 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
             and request.user.id == analyst_membership.user_id
         )
         nav_ctx = _optional_portal_nav_context(request, self.organization)
-        is_org_member_viewer = bool(
-            request.user.is_authenticated
-            and (nav_ctx.get("membership") is not None or is_platform_super_admin(request.user))
-        )
+        is_org_member_viewer = bool(nav_ctx)
+        viewer_is_org_analyst = bool(nav_ctx.get("is_research_analyst"))
+        viewer_is_org_admin = bool(is_org_member_viewer and nav_ctx.get("is_org_admin"))
 
         all_analyst_recs = (
             Recommendation.objects.filter(
@@ -598,6 +654,17 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
             if can_view_recs
             else ""
         )
+        member_detail_url = (
+            reverse(
+                "org_portal:member_detail",
+                kwargs={
+                    "organization_slug": self.organization.slug,
+                    "member_id": analyst_membership.id,
+                },
+            )
+            if viewer_is_org_admin and nav_ctx.get("can_view_member")
+            else ""
+        )
         member_edit_url = (
             reverse(
                 "org_portal:member_edit",
@@ -606,7 +673,7 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                     "member_id": analyst_membership.id,
                 },
             )
-            if is_org_member_viewer and nav_ctx.get("can_change_member")
+            if viewer_is_org_admin and nav_ctx.get("can_change_member")
             else ""
         )
 
@@ -633,9 +700,12 @@ class OrganizationAnalystProfileView(OrganizationPortalMixin, View):
                 "formatted_recent_logs": formatted_recent_logs,
                 "is_org_member_viewer": is_org_member_viewer,
                 "is_own_profile": is_own_profile,
+                "viewer_is_org_analyst": viewer_is_org_analyst,
+                "viewer_is_org_admin": viewer_is_org_admin,
                 "workspace_url": workspace_path,
                 "login_workspace_url": f"{login_path}?{urlencode({'next': workspace_path})}",
                 "recommendations_url": recommendations_url,
+                "member_detail_url": member_detail_url,
                 "member_edit_url": member_edit_url,
                 **nav_ctx,
             },
