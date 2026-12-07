@@ -17,6 +17,7 @@ from apps.organizations.forms import (
     RecommendationAuthoringForm,
     RecommendationLegFormSet,
     RecommendationTransitionForm,
+    validate_leg_instruments_for_category,
 )
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.portal_utils import (
@@ -346,14 +347,41 @@ def _is_transition_permitted_for_actor(
     return True
 
 
+def _build_leg_instrument_meta(leg_formset) -> dict:
+    """Serialize metadata only for instruments currently selected/bound in `leg_formset`."""
+    selected_ids: set[int] = set()
+    for lf in leg_formset.forms:
+        val = None
+        if lf.is_bound:
+            val = lf.data.get(lf.add_prefix("instrument"))
+        elif isinstance(lf.initial, dict):
+            val = lf.initial.get("instrument")
+        if val:
+            try:
+                selected_ids.add(int(val))
+            except (TypeError, ValueError):
+                pass
+    if not selected_ids:
+        return {}
+    from apps.organizations.workbench_views import serialize_instrument_meta
+
+    qs = leg_formset.empty_form.fields["instrument"].queryset.filter(
+        id__in=selected_ids
+    ).select_related("exchange")
+    return {str(inst.id): serialize_instrument_meta(inst) for inst in qs}
+
+
 def _form_payload_to_serializer_dict(form: RecommendationAuthoringForm, leg_formset) -> dict:
     cd = form.cleaned_data
     legs_payload: list[dict] = []
     auto_idx = 1
+    first_leg_instrument = None
     for leg_form in leg_formset.forms:
         lcd = getattr(leg_form, "cleaned_data", None) or {}
         if not lcd or lcd.get("DELETE") or not lcd.get("instrument"):
             continue
+        if first_leg_instrument is None:
+            first_leg_instrument = lcd["instrument"]
         legs_payload.append(
             {
                 "leg_number": lcd.get("leg_number") or auto_idx,
@@ -371,12 +399,18 @@ def _form_payload_to_serializer_dict(form: RecommendationAuthoringForm, leg_form
         )
         auto_idx += 1
 
+    underlying_symbol = (cd.get("underlying_symbol") or "").strip().upper()
+    if not underlying_symbol and first_leg_instrument is not None:
+        underlying_symbol = (
+            first_leg_instrument.underlying_symbol or first_leg_instrument.trading_symbol
+        ).upper()
+
     return {
         "title": cd["title"],
         "description": (cd.get("description") or "").strip(),
         "strategy_type": cd["strategy_type"],
         "category": cd["category"],
-        "underlying_symbol": cd["underlying_symbol"],
+        "underlying_symbol": underlying_symbol,
         "exchange": cd["exchange"].id,
         "expiry_date": cd["expiry_date"].isoformat() if cd.get("expiry_date") else None,
         "entry_start": cd["entry_start"].isoformat() if cd.get("entry_start") else None,
@@ -866,6 +900,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                 "form": form,
                 "leg_formset": leg_formset,
                 "has_active_instruments": has_active_instruments,
+                "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
             },
         )
 
@@ -900,7 +935,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             request.POST, organization=self.organization, prefix="legs"
         )
 
-        if form.is_valid() and leg_formset.is_valid():
+        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):
             payload = _form_payload_to_serializer_dict(form, leg_formset)
             payload["status"] = Recommendation.Status.DRAFT
             serializer = AdminRecommendationWriteSerializer(data=payload)
@@ -1099,6 +1134,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "form": form,
                 "leg_formset": leg_formset,
                 "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
+                "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
             },
         )
 
@@ -1156,7 +1192,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
             request.POST, organization=self.organization, prefix="legs"
         )
 
-        if form.is_valid() and leg_formset.is_valid():
+        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):
             payload = _form_payload_to_serializer_dict(form, leg_formset)
             payload["status"] = rec.status
             serializer = AdminRecommendationWriteSerializer(rec, data=payload, partial=True)
@@ -1223,6 +1259,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "form": form,
                 "leg_formset": leg_formset,
                 "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
+                "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
             },
         )
 

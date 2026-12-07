@@ -1,7 +1,7 @@
 """Tenant-scoped JSON APIs for the Intelligent Research Analyst Recommendation Workbench."""
 import json
 
-from django.db.models import Count, Q
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views import View
@@ -22,6 +22,42 @@ CATEGORY_TO_TYPES = {
     "FUTURES": [Instrument.InstrumentType.FUT],
     "OPTIONS": [Instrument.InstrumentType.CE, Instrument.InstrumentType.PE],
 }
+
+
+def get_instrument_quantity_unit(inst: Instrument) -> str:
+    """Return canonical quantity unit label from instrument type."""
+    if inst.instrument_type == Instrument.InstrumentType.EQ:
+        return "shares"
+    return "units"
+
+
+def serialize_instrument_meta(inst: Instrument) -> dict:
+    """Serialize canonical instrument metadata for search and leg hydration."""
+    lot_size = int(inst.lot_size) if inst.lot_size and inst.lot_size >= 1 else None
+    requires_whole_lots = inst.instrument_type in (
+        Instrument.InstrumentType.FUT,
+        Instrument.InstrumentType.CE,
+        Instrument.InstrumentType.PE,
+    )
+    return {
+        "id": inst.id,
+        "trading_symbol": inst.trading_symbol,
+        "underlying_symbol": inst.underlying_symbol,
+        "company_name": inst.company_name or inst.underlying_symbol,
+        "exchange_code": inst.exchange.exchange_code,
+        "instrument_type": inst.instrument_type,
+        "segment": inst.segment,
+        "series": inst.series,
+        "security_code": inst.security_code,
+        "isin": inst.isin,
+        "expiry_date": inst.expiry_date.isoformat() if inst.expiry_date else None,
+        "strike_price": str(inst.strike_price) if inst.strike_price is not None else None,
+        "option_type": inst.option_type,
+        "lot_size": lot_size,
+        "quantity_unit": get_instrument_quantity_unit(inst),
+        "requires_whole_lots": requires_whole_lots,
+        "tick_size": str(inst.tick_size),
+    }
 
 
 class _WorkbenchAPIBaseView(OrganizationPortalMixin, View):
@@ -105,32 +141,24 @@ class WorkbenchInstrumentSearchView(_WorkbenchAPIBaseView):
                 Q(trading_symbol__icontains=query)
                 | Q(underlying_symbol__icontains=query)
                 | Q(company_name__icontains=query)
+            ).annotate(
+                match_rank=Case(
+                    When(
+                        Q(trading_symbol__istartswith=query)
+                        | Q(company_name__istartswith=query),
+                        then=Value(0),
+                    ),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
             )
-
-        instruments = list(qs.order_by("trading_symbol")[:limit])
+            instruments = list(qs.order_by("match_rank", "company_name", "trading_symbol")[:limit])
+        else:
+            instruments = list(qs.order_by("company_name", "trading_symbol")[:limit])
         return JsonResponse(
             {
                 "count": len(instruments),
-                "results": [
-                    {
-                        "id": inst.id,
-                        "trading_symbol": inst.trading_symbol,
-                        "underlying_symbol": inst.underlying_symbol,
-                        "company_name": inst.company_name or inst.underlying_symbol,
-                        "exchange_code": inst.exchange.exchange_code,
-                        "instrument_type": inst.instrument_type,
-                        "segment": inst.segment,
-                        "series": inst.series,
-                        "security_code": inst.security_code,
-                        "isin": inst.isin,
-                        "expiry_date": inst.expiry_date.isoformat() if inst.expiry_date else None,
-                        "strike_price": str(inst.strike_price) if inst.strike_price is not None else None,
-                        "option_type": inst.option_type,
-                        "lot_size": inst.lot_size,
-                        "tick_size": str(inst.tick_size),
-                    }
-                    for inst in instruments
-                ],
+                "results": [serialize_instrument_meta(inst) for inst in instruments],
             }
         )
 

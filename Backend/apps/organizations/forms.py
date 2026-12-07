@@ -447,10 +447,9 @@ class RecommendationAuthoringForm(forms.Form):
     )
     underlying_symbol = forms.CharField(
         max_length=50,
+        required=False,
         label="Underlying Symbol",
-        widget=forms.TextInput(
-            attrs={"class": "wi-input", "placeholder": "e.g. NIFTY, BANKNIFTY, RELIANCE"}
-        ),
+        widget=forms.HiddenInput(),
     )
     exchange = forms.ModelChoiceField(
         queryset=Exchange.objects.none(),
@@ -472,30 +471,46 @@ class RecommendationAuthoringForm(forms.Form):
     )
     entry_start = forms.DateTimeField(
         required=False,
-        label="Entry Window Start",
+        label="Start Window Date",
         input_formats=[
+            "%d %b %Y",
+            "%d %B %Y",
+            "%d-%b-%Y",
+            "%Y-%m-%d",
             "%Y-%m-%dT%H:%M",
             "%Y-%m-%d %H:%M:%S",
             "%Y-%m-%d %H:%M",
             "%Y-%m-%dT%H:%M:%S%z",
         ],
         widget=forms.DateTimeInput(
-            format="%Y-%m-%dT%H:%M",
-            attrs={"class": "wi-input", "type": "datetime-local"},
+            format="%d %b %Y",
+            attrs={
+                "class": "wi-input wi-date-input",
+                "placeholder": "DD MMM YYYY",
+                "autocomplete": "off",
+            },
         ),
     )
     entry_end = forms.DateTimeField(
         required=False,
-        label="Entry Window End",
+        label="End Window Date",
         input_formats=[
+            "%d %b %Y",
+            "%d %B %Y",
+            "%d-%b-%Y",
+            "%Y-%m-%d",
             "%Y-%m-%dT%H:%M",
             "%Y-%m-%d %H:%M:%S",
             "%Y-%m-%d %H:%M",
             "%Y-%m-%dT%H:%M:%S%z",
         ],
         widget=forms.DateTimeInput(
-            format="%Y-%m-%dT%H:%M",
-            attrs={"class": "wi-input", "type": "datetime-local"},
+            format="%d %b %Y",
+            attrs={
+                "class": "wi-input wi-date-input",
+                "placeholder": "DD MMM YYYY",
+                "autocomplete": "off",
+            },
         ),
     )
     target_value = forms.DecimalField(
@@ -577,6 +592,10 @@ class RecommendationAuthoringForm(forms.Form):
                 Q(organization=organization) | Q(organization__isnull=True)
             )
         self.fields["exchange"].queryset = exchanges_qs.order_by("exchange_code")
+        if not is_edit and not self.is_bound and not self.initial.get("exchange"):
+            nse_ex = exchanges_qs.filter(exchange_code="NSE").first()
+            if nse_ex is not None:
+                self.fields["exchange"].initial = nse_ex.id
         if not is_edit:
             self.fields["change_reason"].widget = forms.HiddenInput()
         if self.initial.get("category") == Recommendation.Category.EQUITY and not self.initial.get("equity_direction"):
@@ -591,10 +610,7 @@ class RecommendationAuthoringForm(forms.Form):
         return (self.cleaned_data.get("title") or "").strip()
 
     def clean_underlying_symbol(self):
-        val = (self.cleaned_data.get("underlying_symbol") or "").strip().upper()
-        if not val:
-            raise forms.ValidationError("Underlying symbol is required.")
-        return val
+        return (self.cleaned_data.get("underlying_symbol") or "").strip().upper()
 
     def clean_required_plan_code(self):
         return (self.cleaned_data.get("required_plan_code") or "").strip().upper()
@@ -729,6 +745,31 @@ class RecommendationLegForm(forms.Form):
         cleaned = super().clean()
         if not cleaned or cleaned.get("DELETE"):
             return cleaned
+        inst = cleaned.get("instrument")
+        qty_type = cleaned.get("quantity_type")
+        qty = cleaned.get("recommended_quantity")
+        if inst is not None:
+            if not inst.lot_size or inst.lot_size < 1:
+                self.add_error(
+                    "recommended_quantity",
+                    "Selected instrument is missing valid lot size metadata.",
+                )
+            elif (
+                qty_type == RecommendationLeg.QuantityType.UNITS
+                and inst.instrument_type
+                in (
+                    Instrument.InstrumentType.FUT,
+                    Instrument.InstrumentType.CE,
+                    Instrument.InstrumentType.PE,
+                )
+                and inst.lot_size > 1
+                and qty is not None
+                and qty % inst.lot_size != 0
+            ):
+                self.add_error(
+                    "recommended_quantity",
+                    f"Quantity in units must be a multiple of lot size ({inst.lot_size}) for {inst.trading_symbol}.",
+                )
         p_min = cleaned.get("entry_price_min")
         p_max = cleaned.get("entry_price_max")
         if p_min is not None and p_max is not None and p_min > p_max:
@@ -812,6 +853,37 @@ class BaseRecommendationLegFormSet(BaseFormSet):
             if num in seen_numbers:
                 raise forms.ValidationError(f"Duplicate leg number {num}.")
             seen_numbers.add(num)
+
+
+CATEGORY_ALLOWED_INSTRUMENT_TYPES = {
+    Recommendation.Category.EQUITY: {Instrument.InstrumentType.EQ},
+    Recommendation.Category.FUTURES: {Instrument.InstrumentType.FUT},
+    Recommendation.Category.OPTIONS: {
+        Instrument.InstrumentType.CE,
+        Instrument.InstrumentType.PE,
+    },
+    Recommendation.Category.INDEX: {Instrument.InstrumentType.INDEX},
+}
+
+
+def validate_leg_instruments_for_category(category: str, leg_formset) -> bool:
+    """Validate that every active leg's instrument matches the selected recommendation category."""
+    allowed = CATEGORY_ALLOWED_INSTRUMENT_TYPES.get(category)
+    if not allowed:
+        return True
+    all_valid = True
+    for leg_form in leg_formset.forms:
+        lcd = getattr(leg_form, "cleaned_data", None)
+        if not lcd or lcd.get("DELETE"):
+            continue
+        inst = lcd.get("instrument")
+        if inst is not None and inst.instrument_type not in allowed:
+            leg_form.add_error(
+                "instrument",
+                f"'{inst.trading_symbol}' ({inst.get_instrument_type_display()}) is not compatible with {category.title()} category.",
+            )
+            all_valid = False
+    return all_valid
 
 
 RecommendationLegFormSet = formset_factory(

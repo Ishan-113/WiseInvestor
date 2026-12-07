@@ -82,11 +82,14 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(stats1["underlyings_created"], 224)
         self.assertEqual(stats1["futures_created"], 683)
 
-        # Re-run must update cleanly with zero duplicates
+        # Re-run must detect already-complete records with zero duplicates or unnecessary writes
         stats2 = import_nse_asv_file()
         self.assertEqual(stats2["underlyings_created"], 0)
         self.assertEqual(stats2["futures_created"], 0)
-        self.assertEqual(stats2["underlyings_updated"], 224)
+        self.assertEqual(stats2["underlyings_updated"], 0)
+        self.assertEqual(stats2["futures_updated"], 0)
+        self.assertEqual(stats2["already_complete"], 907)
+        self.assertEqual(stats2["duplicates_detected"], 0)
 
         # No fake BSE records created by the .asv importer
         self.assertEqual(
@@ -128,8 +131,10 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertNotContains(create_res, "wi-workbench-terminal")
         self.assertNotContains(create_res, "Multi-Leg Strategy Templates")
         self.assertNotContains(create_res, "AI Research Assistant")
-        self.assertContains(create_res, "wi-underlying-autocomplete")
-        self.assertContains(create_res, "wi-underlying-suggestions")
+        self.assertNotContains(create_res, "wi-underlying-autocomplete")
+        self.assertNotContains(create_res, "wi-underlying-suggestions")
+        self.assertContains(create_res, "wi-inst-picker")
+        self.assertContains(create_res, "wi-leg-instrument-meta")
         self.assertContains(create_res, "wi-quote-summary-bar")
         self.assertContains(create_res, "Estimated Strategy Total Value")
         self.assertContains(create_res, "css/recommendation_form.css")
@@ -513,7 +518,12 @@ class IntelligentWorkbenchTests(TestCase):
             },
             follow=False,
         )
-        self.assertEqual(res_fut.status_code, 302)
+        self.assertEqual(
+            res_fut.status_code,
+            302,
+            f"form_errors={res_fut.context['form'].errors if res_fut.context else None}, "
+            f"leg_errors={res_fut.context['leg_formset'].errors if res_fut.context else None}",
+        )
 
         # 4. Options: submits with OPTIONS category, validity, expiry_date
         opt_ce = Instrument.objects.create(
@@ -584,3 +594,476 @@ class IntelligentWorkbenchTests(TestCase):
         ok_del = client.post(del_url, follow=False)
         self.assertEqual(ok_del.status_code, 302)
         self.assertFalse(Recommendation.objects.filter(id=rec_eq.id).exists())
+
+    def test_category_aware_instrument_search_derivation_and_compatibility_validation(self):
+        from apps.recommendations.models import Recommendation
+
+        client = self._login_alpha(self.analyst)
+        nse, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "National Stock Exchange"}
+        )
+        eq_rel, _ = Instrument.objects.get_or_create(
+            exchange=nse,
+            trading_symbol="RELIANCE",
+            defaults={
+                "underlying_symbol": "RELIANCE",
+                "company_name": "RELIANCE INDUSTRIES LTD",
+                "instrument_type": Instrument.InstrumentType.EQ,
+                "lot_size": 1,
+                "is_active": True,
+            },
+        )
+        fut_rel, _ = Instrument.objects.get_or_create(
+            exchange=nse,
+            trading_symbol="RELIANCE-DEC-26-FUT",
+            defaults={
+                "underlying_symbol": "RELIANCE",
+                "company_name": "RELIANCE INDUSTRIES LTD",
+                "instrument_type": Instrument.InstrumentType.FUT,
+                "expiry_date": "2026-12-31",
+                "lot_size": 500,
+                "is_active": True,
+            },
+        )
+        opt_ce = Instrument.objects.create(
+            exchange=nse,
+            trading_symbol="NIFTY26DEC24500CE",
+            underlying_symbol="NIFTY",
+            company_name="NIFTY 50",
+            instrument_type=Instrument.InstrumentType.CE,
+            option_type=Instrument.OptionType.CE,
+            strike_price="24500.0000",
+            expiry_date="2026-12-31",
+            lot_size=65,
+            is_active=True,
+        )
+
+        search_url = reverse(
+            "org_portal:workbench_instrument_search",
+            kwargs={"organization_slug": self.org_alpha.slug},
+        )
+
+        # 1. Category-specific search isolation
+        eq_search = client.get(f"{search_url}?category=EQUITY&exchange=NSE&q=RELIANCE").json()
+        self.assertTrue(any(r["id"] == eq_rel.id for r in eq_search["results"]))
+        self.assertTrue(all(r["instrument_type"] == "EQ" for r in eq_search["results"]))
+
+        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NSE&q=RELIANCE").json()
+        self.assertTrue(any(r["id"] == fut_rel.id for r in fut_search["results"]))
+        self.assertTrue(all(r["instrument_type"] == "FUT" for r in fut_search["results"]))
+
+        opt_search = client.get(f"{search_url}?category=OPTIONS&exchange=NSE&q=NIFTY").json()
+        self.assertTrue(any(r["id"] == opt_ce.id for r in opt_search["results"]))
+        self.assertTrue(all(r["instrument_type"] in ("CE", "PE") for r in opt_search["results"]))
+
+        # 2. Equity creation WITHOUT underlying_symbol derives it from Leg 1 instrument
+        create_url = reverse(
+            "org_portal:recommendation_create",
+            kwargs={"organization_slug": self.org_alpha.slug},
+        )
+        eq_res = client.post(
+            create_url,
+            {
+                "title": "Reliance Equity Without Underlying",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "10",
+                "legs-0-entry_price_min": "2500",
+            },
+            follow=False,
+        )
+        self.assertEqual(eq_res.status_code, 302)
+        created_eq = Recommendation.objects.get(title="Reliance Equity Without Underlying")
+        self.assertEqual(created_eq.underlying_symbol, "RELIANCE")
+
+        # Edit page hydrates leg instrument meta
+        edit_res = client.get(
+            reverse(
+                "org_portal:recommendation_edit",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": created_eq.id},
+            )
+        )
+        self.assertEqual(edit_res.status_code, 200)
+        self.assertContains(edit_res, str(eq_rel.id))
+
+        # 3. Backend rejects incompatible instrument/category combinations
+        bad_fut = client.post(
+            create_url,
+            {
+                "title": "Invalid Equity Under Futures",
+                "strategy_type": "BULLISH",
+                "category": "FUTURES",
+                "exchange": nse.id,
+                "validity": "INTRADAY",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "NRML",
+                "legs-0-quantity_type": "LOTS",
+                "legs-0-recommended_quantity": "1",
+                "legs-0-entry_price_min": "2500",
+            },
+        )
+        self.assertEqual(bad_fut.status_code, 200)
+        self.assertContains(bad_fut, "not compatible with Futures category.")
+        self.assertFalse(Recommendation.objects.filter(title="Invalid Equity Under Futures").exists())
+
+        bad_opt = client.post(
+            create_url,
+            {
+                "title": "Invalid Futures Under Options",
+                "strategy_type": "BULLISH",
+                "category": "OPTIONS",
+                "exchange": nse.id,
+                "validity": "INTRADAY",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": fut_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "NRML",
+                "legs-0-quantity_type": "LOTS",
+                "legs-0-recommended_quantity": "1",
+                "legs-0-entry_price_min": "2500",
+            },
+        )
+        self.assertEqual(bad_opt.status_code, 200)
+        self.assertContains(bad_opt, "not compatible with Options category.")
+        self.assertFalse(Recommendation.objects.filter(title="Invalid Futures Under Options").exists())
+
+        # 4. Prefix ranking ('R' returns RELIANCE first) & BSE exchange isolation
+        bse, _ = Exchange.objects.get_or_create(
+            exchange_code="BSE", defaults={"exchange_name": "Bombay Stock Exchange"}
+        )
+        bse_eq, _ = Instrument.objects.get_or_create(
+            exchange=bse,
+            trading_symbol="500325",
+            defaults={
+                "underlying_symbol": "RELIANCE",
+                "company_name": "RELIANCE INDUSTRIES LTD (BSE)",
+                "instrument_type": Instrument.InstrumentType.EQ,
+                "lot_size": 1,
+                "is_active": True,
+            },
+        )
+        r_nse = client.get(f"{search_url}?category=EQUITY&exchange=NSE&q=R&limit=5").json()
+        self.assertTrue(any(r["id"] == eq_rel.id for r in r_nse["results"]))
+        self.assertTrue(all(r["exchange_code"] == "NSE" for r in r_nse["results"]))
+
+        r_bse = client.get(f"{search_url}?category=EQUITY&exchange=BSE&q=RELIANCE").json()
+        self.assertTrue(any(r["id"] == bse_eq.id for r in r_bse["results"]))
+        self.assertTrue(all(r["exchange_code"] == "BSE" for r in r_bse["results"]))
+
+        # 5. Tab 3 DD MMM YYYY dates: saves properly, renders in DD MMM YYYY, rejects End < Start
+        bad_dates = client.post(
+            create_url,
+            {
+                "title": "Bad Date Range Equity",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "entry_start": "15 Jan 2027",
+                "entry_end": "07 Dec 2026",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "5",
+                "legs-0-entry_price_min": "2500",
+            },
+        )
+        self.assertEqual(bad_dates.status_code, 200)
+        self.assertContains(bad_dates, "Entry window end cannot be earlier than entry start.")
+
+        good_dates = client.post(
+            create_url,
+            {
+                "title": "DD MMM YYYY Equity",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "expiry_date": "31-Dec-2026",
+                "entry_start": "07 Dec 2026",
+                "entry_end": "15 Jan 2027",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "5",
+                "legs-0-entry_price_min": "2500",
+            },
+            follow=False,
+        )
+        self.assertEqual(good_dates.status_code, 302)
+        rec_dates = Recommendation.objects.get(title="DD MMM YYYY Equity")
+        self.assertIsNone(rec_dates.expiry_date)
+        self.assertEqual(rec_dates.entry_start.strftime("%d %b %Y"), "07 Dec 2026")
+        self.assertEqual(rec_dates.entry_end.strftime("%d %b %Y"), "15 Jan 2027")
+
+        edit_dates_res = client.get(
+            reverse(
+                "org_portal:recommendation_edit",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_dates.id},
+            )
+        )
+        self.assertContains(edit_dates_res, 'value="07 Dec 2026"')
+        self.assertContains(edit_dates_res, 'value="15 Jan 2027"')
+
+    def test_tab2_leg_details_lots_units_and_no_duplicate_target_sl(self):
+        """
+        Verify Tab 2 Leg Details:
+        - Does NOT render leg-level target_price or stop_loss_price inputs.
+        - Preserves Tab 3 target_value and stop_loss_value inputs.
+        - Retains Qty Type (LOTS / UNITS), recommended_quantity, entry_price_min/max,
+          leg_number, notes, and instrument picker.
+        - Saves and reloads both LOTS and UNITS legs cleanly for Equity and Futures.
+        """
+        from apps.recommendations.models import Recommendation
+
+        client = self._login_alpha(self.analyst)
+        nse, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "National Stock Exchange"}
+        )
+        eq_rel, _ = Instrument.objects.get_or_create(
+            exchange=nse,
+            trading_symbol="TCS",
+            defaults={
+                "underlying_symbol": "TCS",
+                "company_name": "TATA CONSULTANCY SERVICES LTD",
+                "instrument_type": Instrument.InstrumentType.EQ,
+                "lot_size": 1,
+                "is_active": True,
+            },
+        )
+        fut_nifty, _ = Instrument.objects.get_or_create(
+            exchange=nse,
+            trading_symbol="NIFTY26DECFUT",
+            defaults={
+                "underlying_symbol": "NIFTY",
+                "company_name": "NIFTY DEC FUT",
+                "instrument_type": Instrument.InstrumentType.FUT,
+                "expiry_date": "2026-12-31",
+                "lot_size": 75,
+                "is_active": True,
+            },
+        )
+
+        create_url = reverse(
+            "org_portal:recommendation_create",
+            kwargs={"organization_slug": self.org_alpha.slug},
+        )
+        get_res = client.get(create_url)
+        self.assertEqual(get_res.status_code, 200)
+        html = get_res.content.decode("utf-8")
+
+        # No Target Point / Stop-Loss Point in Tab 2
+        self.assertNotIn('name="legs-0-target_price"', html)
+        self.assertNotIn('name="legs-0-stop_loss_price"', html)
+        self.assertNotIn('name="legs-__prefix__-target_price"', html)
+        self.assertNotIn('name="legs-__prefix__-stop_loss_price"', html)
+
+        # Tab 3 Target / Stop-Loss / Estimated Capital remain intact; Capital Source removed from UI
+        self.assertIn('name="target_value"', html)
+        self.assertIn('name="stop_loss_value"', html)
+        self.assertIn('name="estimated_capital"', html)
+        self.assertNotIn('name="capital_source"', html)
+
+        # Tab 2 Qty Type (Lots & Units), Quantity, Entry Min/Max, Leg Number, Notes, Instrument Picker
+        self.assertIn('data-qty-type-group', html)
+        self.assertIn('data-qty-conversion', html)
+        self.assertIn('data-seg-val="LOTS"', html)
+        self.assertIn('data-seg-val="UNITS"', html)
+        self.assertIn('name="legs-0-recommended_quantity"', html)
+        self.assertIn('name="legs-0-entry_price_min"', html)
+        self.assertIn('name="legs-0-entry_price_max"', html)
+        self.assertIn('name="legs-0-leg_number"', html)
+        self.assertIn('name="legs-0-notes"', html)
+        self.assertIn('data-inst-picker', html)
+
+        # Save Equity with LOTS and verify reload
+        res_eq = client.post(
+            create_url,
+            {
+                "title": "TCS Lots Equity",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "target_value": "4200",
+                "stop_loss_value": "3800",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "LOTS",
+                "legs-0-recommended_quantity": "3",
+                "legs-0-entry_price_min": "3950",
+                "legs-0-entry_price_max": "3980",
+                "legs-0-notes": "Accumulate in range",
+            },
+            follow=False,
+        )
+        self.assertEqual(res_eq.status_code, 302)
+        rec_eq = Recommendation.objects.get(title="TCS Lots Equity")
+        leg_eq = rec_eq.legs.first()
+        self.assertEqual(leg_eq.quantity_type, "LOTS")
+        self.assertEqual(leg_eq.recommended_quantity, 3)
+        self.assertEqual(leg_eq.notes, "Accumulate in range")
+        self.assertEqual(float(rec_eq.target_value), 4200.0)
+        self.assertEqual(float(rec_eq.stop_loss_value), 3800.0)
+
+        # Save Futures with UNITS and verify reload
+        res_fut = client.post(
+            create_url,
+            {
+                "title": "Nifty Fut Units",
+                "strategy_type": "BULLISH",
+                "category": "FUTURES",
+                "exchange": nse.id,
+                "validity": "INTRADAY",
+                "expiry_date": "31-Dec-2026",
+                "risk_level": "HIGH",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "target_value": "25500",
+                "stop_loss_value": "24800",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": fut_nifty.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "NRML",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "75",
+                "legs-0-entry_price_min": "25000",
+                "legs-0-entry_price_max": "25050",
+                "legs-0-notes": "Breakout leg",
+            },
+            follow=False,
+        )
+        self.assertEqual(
+            res_fut.status_code,
+            302,
+            f"form_errors={res_fut.context['form'].errors if res_fut.context else None}, "
+            f"leg_errors={res_fut.context['leg_formset'].errors if res_fut.context else None}",
+        )
+        rec_fut = Recommendation.objects.get(title="Nifty Fut Units")
+        leg_fut = rec_fut.legs.first()
+        self.assertEqual(leg_fut.quantity_type, "UNITS")
+        self.assertEqual(leg_fut.recommended_quantity, 75)
+
+        edit_res = client.get(
+            reverse(
+                "org_portal:recommendation_edit",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_eq.id},
+            )
+        )
+        self.assertEqual(edit_res.status_code, 200)
+        edit_html = edit_res.content.decode("utf-8")
+        self.assertNotIn('name="legs-0-target_price"', edit_html)
+        self.assertNotIn('name="legs-0-stop_loss_price"', edit_html)
+        self.assertIn("Accumulate in range", edit_html)
+        self.assertIn('"quantity_unit": "shares"', edit_html)
+
+        # Search API returns actual lot_size, quantity_unit, and requires_whole_lots
+        search_url = reverse(
+            "org_portal:workbench_instrument_search",
+            kwargs={"organization_slug": self.org_alpha.slug},
+        )
+        eq_search = client.get(f"{search_url}?category=EQUITY&exchange=NSE&q=TCS").json()
+        eq_item = next(r for r in eq_search["results"] if r["id"] == eq_rel.id)
+        self.assertEqual(eq_item["lot_size"], 1)
+        self.assertEqual(eq_item["quantity_unit"], "shares")
+        self.assertFalse(eq_item["requires_whole_lots"])
+
+        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NSE&q=NIFTY").json()
+        fut_item = next(r for r in fut_search["results"] if r["id"] == fut_nifty.id)
+        self.assertEqual(fut_item["lot_size"], 75)
+        self.assertEqual(fut_item["quantity_unit"], "units")
+        self.assertTrue(fut_item["requires_whole_lots"])
+
+        # Backend rejects non-multiple UNITS for Futures where whole lots are required
+        bad_units_fut = client.post(
+            create_url,
+            {
+                "title": "Invalid Fractional Lot Units",
+                "strategy_type": "BULLISH",
+                "category": "FUTURES",
+                "exchange": nse.id,
+                "validity": "INTRADAY",
+                "expiry_date": "31-Dec-2026",
+                "risk_level": "HIGH",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": fut_nifty.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "NRML",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "100",
+                "legs-0-entry_price_min": "25000",
+            },
+        )
+        self.assertEqual(bad_units_fut.status_code, 200)
+        self.assertContains(bad_units_fut, "multiple of lot size (75)")
