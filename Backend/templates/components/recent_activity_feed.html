@@ -1,0 +1,42 @@
+{% if activities %}
+  <ul class="wi-activity-feed">
+    {% for entry in activities %}
+      <li class="wi-activity-entry">
+        <span class="wi-activity-icon wi-activity-icon--{{ entry.tone|default:'neutral' }}" aria-hidden="true">
+          {% if entry.tone == "success" %}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+          {% elif entry.tone == "warning" %}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          {% elif entry.tone == "danger" %}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          {% else %}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          {% endif %}
+        </span>
+        <div class="wi-activity-entry__body">
+          <div class="wi-activity-entry__head">
+            <h4 class="wi-activity-entry__title">{{ entry.title }}</h4>
+            <span class="wi-badge wi-badge--{{ entry.tone|default:'neutral' }}">{{ entry.resource }}</span>
+          </div>
+          <p class="wi-activity-entry__desc" title="{{ entry.description }}">{{ entry.description }}</p>
+          {% if entry.actor_display or show_org and entry.organization_name %}
+            <div class="wi-activity-entry__meta">
+              {% if entry.actor_display %}
+                <span class="wi-activity-entry__meta-item" title="{{ entry.actor_display }}">By {{ entry.actor_display }}</span>
+              {% endif %}
+              {% if show_org and entry.organization_name %}
+                <span class="wi-activity-entry__meta-item" title="{{ entry.organization_name }}">{{ entry.organization_name }}</span>
+              {% endif %}
+            </div>
+          {% endif %}
+        </div>
+        <time class="wi-activity-entry__time" datetime="{{ entry.created_at|date:'c' }}">
+          {{ entry.created_at|date:"M d, Y • H:i" }}
+        </time>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="wi-empty">{{ empty_message|default:"No recent activity recorded." }}</div>
+{% endif %}
+

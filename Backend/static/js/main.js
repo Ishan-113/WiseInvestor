@@ -252,5 +252,39 @@
         }
       });
     });
+
+    // Global live Status Overview refresh for any dashboard strip with data-refresh-url
+    var statusStrips = document.querySelectorAll("[data-status-overview][data-refresh-url]");
+    if (statusStrips.length) {
+      var refreshAllStatusStrips = function () {
+        if (document.hidden) return;
+        statusStrips.forEach(function (strip) {
+          var url = strip.getAttribute("data-refresh-url");
+          if (!url) return;
+          fetch(url, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+            .then(function (res) { return res.ok ? res.json() : null; })
+            .then(function (data) {
+              if (!data || !Array.isArray(data.rec_status_breakdown)) return;
+              var cardSection = strip.closest(".wi-glass-card");
+              var totalBadge = cardSection ? cardSection.querySelector("#wi-total-calls-badge") : null;
+              if (totalBadge && typeof data.recommendation_count === "number") {
+                totalBadge.textContent = data.recommendation_count + " Total Calls";
+              }
+              data.rec_status_breakdown.forEach(function (item) {
+                var card = strip.querySelector('[data-status-key="' + item.key + '"]');
+                if (!card) return;
+                var countEl = card.querySelector("[data-status-count]");
+                if (countEl) countEl.textContent = String(item.count);
+              });
+            })
+            .catch(function () {});
+        });
+      };
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) refreshAllStatusStrips();
+      });
+      window.addEventListener("focus", refreshAllStatusStrips);
+      window.setInterval(refreshAllStatusStrips, 30000);
+    }
   });
 })();

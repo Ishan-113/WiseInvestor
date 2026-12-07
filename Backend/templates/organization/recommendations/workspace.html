@@ -34,15 +34,39 @@
       </div>
     {% endif %}
 
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
-      <a class="wi-btn wi-btn--sm {% if not status_filter %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">All ({{ status_counts.ALL }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'DRAFT' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=DRAFT">Drafts ({{ status_counts.DRAFT }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'REVIEW' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=REVIEW">In Review ({{ status_counts.REVIEW }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'PUBLISHED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PUBLISHED">Published ({{ status_counts.PUBLISHED }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'ACTIVE' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=ACTIVE">Active ({{ status_counts.ACTIVE }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'PAUSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=PAUSED">Paused ({{ status_counts.PAUSED }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'CLOSED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CLOSED">Closed ({{ status_counts.CLOSED }})</a>
-      <a class="wi-btn wi-btn--sm {% if status_filter == 'CANCELLED' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" href="?status=CANCELLED">Cancelled ({{ status_counts.CANCELLED }})</a>
+    <div class="wi-status-strip" style="margin-top:14px;">
+      <a class="wi-status-card wi-status-card--info {% if not status_filter %}is-selected{% endif %}" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">
+        <span class="wi-status-card__label">All</span>
+        <div class="wi-status-card__count">{{ status_counts.ALL }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--neutral {% if status_filter == 'DRAFT' %}is-selected{% endif %}" href="?status=DRAFT">
+        <span class="wi-status-card__label">Drafts</span>
+        <div class="wi-status-card__count">{{ status_counts.DRAFT }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--warning {% if status_filter == 'REVIEW' %}is-selected{% endif %}" href="?status=REVIEW">
+        <span class="wi-status-card__label">In Review</span>
+        <div class="wi-status-card__count">{{ status_counts.REVIEW }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--info {% if status_filter == 'PUBLISHED' %}is-selected{% endif %}" href="?status=PUBLISHED">
+        <span class="wi-status-card__label">Published</span>
+        <div class="wi-status-card__count">{{ status_counts.PUBLISHED }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--success {% if status_filter == 'ACTIVE' %}is-selected{% endif %}" href="?status=ACTIVE">
+        <span class="wi-status-card__label">Active</span>
+        <div class="wi-status-card__count">{{ status_counts.ACTIVE }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--warning {% if status_filter == 'PAUSED' %}is-selected{% endif %}" href="?status=PAUSED">
+        <span class="wi-status-card__label">Paused</span>
+        <div class="wi-status-card__count">{{ status_counts.PAUSED }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--neutral {% if status_filter == 'CLOSED' %}is-selected{% endif %}" href="?status=CLOSED">
+        <span class="wi-status-card__label">Closed</span>
+        <div class="wi-status-card__count">{{ status_counts.CLOSED }}</div>
+      </a>
+      <a class="wi-status-card wi-status-card--danger {% if status_filter == 'CANCELLED' %}is-selected{% endif %}" href="?status=CANCELLED">
+        <span class="wi-status-card__label">Cancelled</span>
+        <div class="wi-status-card__count">{{ status_counts.CANCELLED }}</div>
+      </a>
     </div>
   </section>
 
@@ -112,5 +136,17 @@
         {% endif %}
       </div>
     {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h3 class="wi-section-title">Recent Activity</h3>
+        <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+          Your latest recommendation actions in {{ organization.name }}
+        </p>
+      </div>
+    </div>
+    {% include "components/recent_activity_feed.html" with activities=analyst_recent_logs empty_message="No recent activity yet. Create, update, or publish a recommendation to see it here." %}
   </section>
 {% endblock %}

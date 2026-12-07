@@ -4,6 +4,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Permission
 from django.contrib.auth.tokens import default_token_generator
 from django.db.models import Count, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.encoding import force_str
@@ -33,8 +34,10 @@ from apps.organizations.portal_utils import (
     OrganizationPortalMixin,
     attach_analyst_profile_urls,
     dispatch_invite_email,
+    format_org_activity_log,
     get_active_org_research_analysts,
     get_first_permitted_org_url,
+    get_org_member_workspace_cards,
     is_safe_org_redirect,
     paginate_queryset,
     pop_setup_link,
@@ -313,8 +316,15 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             "actor"
         )[:8]
 
+        ctx = self.get_context_data()
+        is_analyst_only = bool(
+            ctx.get("is_research_analyst") and not ctx.get("is_org_admin")
+        )
+        status_recs_qs = (
+            org_recs.filter(created_by=request.user) if is_analyst_only else org_recs
+        )
         rec_raw_counts = dict(
-            org_recs.values_list("status").annotate(total=Count("id"))
+            status_recs_qs.order_by().values_list("status").annotate(total=Count("id"))
         )
         rec_status_breakdown = [
             {
@@ -360,15 +370,31 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 "tone": "danger",
             },
         ]
+        if (request.GET.get("format") or "").strip().lower() == "json":
+            response = JsonResponse(
+                {
+                    "recommendation_count": sum(rec_raw_counts.values()),
+                    "rec_status_breakdown": rec_status_breakdown,
+                }
+            )
+            response["Cache-Control"] = "no-store"
+            return response
+
         published_articles_count = org_articles.filter(
             status=ResearchArticle.Status.PUBLISHED
         ).count()
 
-        ctx = self.get_context_data()
-        research_analysts = []
+        member_q = (request.GET.get("member_q") or "").strip()
+        member_role = (request.GET.get("member_role") or "").strip().upper()
+        member_sort = (request.GET.get("member_sort") or "newest").strip().lower()
+        member_workspace_cards = []
         if ctx["is_org_admin"] or ctx["can_view_member"]:
-            research_analysts = get_active_org_research_analysts(
-                self.organization, request=request
+            member_workspace_cards = get_org_member_workspace_cards(
+                self.organization,
+                request=request,
+                q=member_q,
+                role_filter=member_role,
+                sort_by=member_sort,
             )
         analysts_directory_path = reverse(
             "org_portal:analyst_list",
@@ -389,8 +415,11 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 .annotate(leg_count=Count("legs"))
                 .order_by("-updated_at", "-created_at")
             )
+            ws_count_qs = Recommendation.objects.filter(organization=self.organization)
+            if not ctx.get("is_org_admin"):
+                ws_count_qs = ws_count_qs.filter(created_by=request.user)
             ws_raw_counts = dict(
-                ws_base_qs.values_list("status").annotate(total=Count("id"))
+                ws_count_qs.order_by().values_list("status").annotate(total=Count("id"))
             )
             status_counts = {
                 "ALL": sum(ws_raw_counts.values()),
@@ -443,6 +472,23 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             ctx.get("membership")
             and ctx["membership"].role.role_name == Role.RoleName.RESEARCH_ANALYST
         )
+        analyst_recent_logs = []
+        if is_analyst_only:
+            analyst_logs_qs = (
+                AdminAuditLog.objects.filter(
+                    organization=self.organization,
+                    actor=request.user,
+                )
+                .select_related("actor", "organization")
+                .order_by("-created_at")[:8]
+            )
+            analyst_recent_logs = [
+                format_org_activity_log(log) for log in analyst_logs_qs
+            ]
+
+        formatted_recent_logs = [
+            format_org_activity_log(log) for log in recent_logs
+        ]
 
         return render(
             request,
@@ -462,10 +508,33 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                     "published_articles_count": published_articles_count,
                 },
                 "rec_status_breakdown": rec_status_breakdown,
+                "status_overview_subtitle": (
+                    f"Your live recommendation statuses in {self.organization.name}"
+                    if is_analyst_only
+                    else f"Live recommendation & tenant module statuses for {self.organization.name}"
+                ),
+                "status_total_calls": sum(rec_raw_counts.values()),
+                "status_summary_badges": [
+                    {"label": "Active Members", "value": active_members, "tone": "success"},
+                    {"label": "Active Brokers", "value": org_brokers.count(), "tone": "success"},
+                    {"label": "Published Articles", "value": published_articles_count, "tone": "info"},
+                    {"label": "Active Plans", "value": org_plans.count(), "tone": "neutral"},
+                ],
                 "show_recent_activity": show_recent_activity,
                 "recent_members": members_qs.select_related("user", "role").order_by("-created_at")[:6],
                 "recent_logs": recent_logs,
-                "research_analysts": research_analysts,
+                "formatted_recent_logs": formatted_recent_logs,
+                "analyst_recent_logs": analyst_recent_logs,
+                "member_workspace_cards": member_workspace_cards,
+                "member_q": member_q,
+                "member_role": member_role,
+                "member_sort": member_sort,
+                "member_role_choices": [
+                    (Role.RoleName.ORG_ADMIN, Role.RoleName.ORG_ADMIN.label),
+                    (Role.RoleName.ORG_MEMBER, Role.RoleName.ORG_MEMBER.label),
+                    (Role.RoleName.SUPPORT, Role.RoleName.SUPPORT.label),
+                    (Role.RoleName.RESEARCH_ANALYST, Role.RoleName.RESEARCH_ANALYST.label),
+                ],
                 "analysts_directory_path": analysts_directory_path,
             },
         )
@@ -628,14 +697,82 @@ class OrganizationMemberDetailView(OrganizationPortalMixin, View):
             organization=self.organization,
         )
         attach_analyst_profile_urls([member], self.organization, request=request)
+
+        recent_logs_qs = (
+            AdminAuditLog.objects.filter(
+                organization=self.organization,
+                actor=member.user,
+            )
+            .select_related("actor", "organization")
+            .order_by("-created_at")
+        )
+        activity_count = recent_logs_qs.count()
+        formatted_recent_logs = [
+            format_org_activity_log(log) for log in recent_logs_qs[:10]
+        ]
+        last_active_at = (
+            formatted_recent_logs[0]["created_at"]
+            if formatted_recent_logs
+            else member.user.last_login
+        )
+
+        is_analyst = member.role.role_name == Role.RoleName.RESEARCH_ANALYST
+        analyst_stats = None
+        member_recommendations = []
+        specialization = ""
+        if is_analyst:
+            recs_qs = (
+                Recommendation.objects.filter(
+                    organization=self.organization,
+                    created_by=member.user,
+                )
+                .select_related("exchange")
+                .annotate(leg_count=Count("legs"))
+                .order_by("-updated_at", "-created_at")
+            )
+            cat_labels = dict(Recommendation.Category.choices)
+            cats: list[str] = []
+            for cat in recs_qs.order_by().values_list("category", flat=True).distinct():
+                lbl = cat_labels.get(cat, cat)
+                if lbl and lbl not in cats:
+                    cats.append(lbl)
+            specialization = ", ".join(cats) if cats else "General Research"
+            analyst_stats = {
+                "total": recs_qs.count(),
+                "published": recs_qs.filter(
+                    status__in=[
+                        Recommendation.Status.PUBLISHED,
+                        Recommendation.Status.ACTIVE,
+                    ]
+                ).count(),
+                "draft": recs_qs.filter(status=Recommendation.Status.DRAFT).count(),
+                "multi_leg": recs_qs.filter(leg_count__gt=1).count(),
+            }
+            member_recommendations = list(recs_qs[:20])
+
+        perms_qs = _assignable_org_permissions(request.user)
+        granted_permissions = [
+            p
+            for p in perms_qs
+            if member.user.has_perm(f"{p.content_type.app_label}.{p.codename}")
+        ]
+
         return render(
             request,
             self.template_name,
             {
                 **self.get_context_data(),
                 "active_nav": "org_members",
-                "page_title": f"Member Details — {member.user.email}",
+                "page_title": f"{member.user.full_name or member.user.email} — Member Profile",
                 "member": member,
+                "is_analyst": is_analyst,
+                "specialization": specialization,
+                "analyst_stats": analyst_stats,
+                "member_recommendations": member_recommendations,
+                "activity_count": activity_count,
+                "last_active_at": last_active_at,
+                "formatted_recent_logs": formatted_recent_logs,
+                "granted_permissions": granted_permissions,
             },
         )
 
@@ -1004,7 +1141,11 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
                 "search_query": q,
                 "exchange_filter": exchange_filter,
                 "type_filter": type_filter,
-                "instrument_types": Instrument.InstrumentType.choices,
+                "instrument_types": [
+                    (Instrument.InstrumentType.EQ, Instrument.InstrumentType.EQ.label),
+                    (Instrument.InstrumentType.FUT, Instrument.InstrumentType.FUT.label),
+                    (Instrument.InstrumentType.INDEX, Instrument.InstrumentType.INDEX.label),
+                ],
                 "total_master_count": qs.count(),
                 "exchanges": Exchange.objects.filter(
                     Q(organization=self.organization) | Q(organization__isnull=True),

@@ -78,6 +78,12 @@
                         {% if org.is_active %}Deactivate{% else %}Activate{% endif %}
                       </button>
                     </form>
+                    {% if not org.is_active and not org.is_platform_org %}
+                      <form method="post" action="{% url 'superadmin:org_delete' org_id=org.id %}" style="display:inline;" onsubmit="return confirm('Permanently delete inactive organization {{ org.name }}?');">
+                        {% csrf_token %}
+                        <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Delete</button>
+                      </form>
+                    {% endif %}
                   </div>
                 </td>
               </tr>

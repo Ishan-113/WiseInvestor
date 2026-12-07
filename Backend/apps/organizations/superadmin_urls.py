@@ -9,6 +9,7 @@ from apps.organizations.superadmin_views import (
     SuperAdminLoginView,
     SuperAdminLogoutView,
     SuperAdminOrgCreateView,
+    SuperAdminOrgDeleteView,
     SuperAdminOrgDetailView,
     SuperAdminOrgEditView,
     SuperAdminOrgListView,
@@ -45,6 +46,11 @@ urlpatterns = [
         "organizations/<int:org_id>/toggle-active/",
         SuperAdminOrgToggleActiveView.as_view(),
         name="org_toggle_active",
+    ),
+    path(
+        "organizations/<int:org_id>/delete/",
+        SuperAdminOrgDeleteView.as_view(),
+        name="org_delete",
     ),
     path(
         "organizations/<int:org_id>/members/",

@@ -1,8 +1,8 @@
-"""Signal handlers for organization lifecycle cleanup."""
-from django.db.models.signals import pre_delete
+"""Signal handlers for organization lifecycle cleanup and Django Admin synchronization."""
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
-from apps.organizations.models import Organization
+from apps.organizations.models import Organization, OrganizationMembership
 
 
 @receiver(pre_delete, sender=Organization)
@@ -22,3 +22,22 @@ def cleanup_organization_brokers_before_delete(sender, instance, using, **kwargs
     from apps.brokers.models import Broker
 
     Broker.objects.using(using).filter(organization_id=instance.pk).delete()
+
+
+@receiver(post_save, sender=OrganizationMembership)
+def sync_membership_permissions_on_save(sender, instance, **kwargs):
+    """Keep user auth groups, staff flags, and UserRole in sync on any membership save."""
+    from apps.organizations.services import sync_user_role_groups
+
+    if instance.user_id:
+        sync_user_role_groups(instance.user)
+
+
+@receiver(post_delete, sender=OrganizationMembership)
+def sync_membership_permissions_on_delete(sender, instance, **kwargs):
+    """Re-sync user auth groups when a membership is deleted (e.g. via Django Admin)."""
+    from apps.accounts.models import User
+    from apps.organizations.services import sync_user_role_groups
+
+    if instance.user_id and User.objects.filter(pk=instance.user_id).exists():
+        sync_user_role_groups(instance.user)

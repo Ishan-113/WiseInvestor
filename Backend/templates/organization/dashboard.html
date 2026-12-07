@@ -12,18 +12,10 @@
           <span class="wi-badge wi-badge--info">{% if membership %}{{ membership.role.role_name }}{% else %}SUPER_ADMIN{% endif %}</span>
           {% include "components/status_badge.html" with active=organization.is_active %}
         </div>
-        <p class="wi-text-muted" style="margin:6px 0 0;">
-          Isolated tenant workspace • Portal: <span class="wi-font-mono">{{ organization_portal_url }}</span>
-        </p>
       </div>
-      {% if can_add_member or can_view_member %}
+      {% if can_view_member %}
         <div class="wi-table-actions">
-          {% if can_add_member %}
-            <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:member_create' organization_slug=organization.slug %}">+ Add Member</a>
-          {% endif %}
-          {% if can_view_member %}
-            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">Manage Members</a>
-          {% endif %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">Manage Members</a>
         </div>
       {% endif %}
     </div>
@@ -36,129 +28,168 @@
     {% include "components/stat_card.html" with label="Subscription Plans" value=org_stats.plan_count badge="Tenant Plans" tone="info" %}
   </section>
 
-  <section class="{% if show_recent_activity %}wi-charts-grid{% endif %}">
-    <div class="wi-glass-card">
-      <div class="wi-section-head">
-        <div>
-          <h3 class="wi-section-title">Status Overview</h3>
-          <p class="wi-text-muted" style="margin:3px 0 0;font-size:12px;">
-            Live recommendation &amp; tenant module statuses for {{ organization.name }}
-          </p>
-        </div>
-        <span class="wi-badge wi-badge--info">{{ org_stats.recommendation_count }} Total Calls</span>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:14px;">
-        {% for st in rec_status_breakdown %}
-          <div class="wi-activity-item" style="padding:10px 12px;">
-            <span class="wi-badge wi-badge--{{ st.tone }}">{{ st.label }}</span>
-            <strong style="font-size:16px;">{{ st.count }}</strong>
-          </div>
-        {% endfor %}
-      </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--wi-border-subtle);">
-        <span class="wi-badge wi-badge--success">Active Members: {{ org_stats.active_members }}</span>
-        <span class="wi-badge wi-badge--success">Active Brokers: {{ org_stats.broker_count }}</span>
-        <span class="wi-badge wi-badge--info">Published Articles: {{ org_stats.published_articles_count }}</span>
-        <span class="wi-badge wi-badge--neutral">Active Plans: {{ org_stats.plan_count }}</span>
-      </div>
-    </div>
-
-    {% if show_recent_activity %}
-      <div class="wi-glass-card">
-        <div class="wi-section-head">
-          <h3 class="wi-section-title">Recent Organization Activity</h3>
-        </div>
-        {% if recent_logs %}
-          <ul class="wi-activity-list">
-            {% for log in recent_logs %}
-              <li class="wi-activity-item">
-                <div>
-                  <div style="font-weight:600;font-size:13px;">{{ log.action }}</div>
-                  <div class="wi-text-muted" style="font-size:12px;">
-                    {{ log.entity_type }} #{{ log.entity_id }}
-                    {% if log.actor %} • {{ log.actor.email }}{% endif %}
-                  </div>
-                </div>
-                <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <div class="wi-empty">No recent activity for {{ organization.name }}.</div>
-        {% endif %}
-      </div>
-    {% endif %}
-  </section>
   {% if is_org_admin or can_view_member %}
     <section class="wi-glass-card">
       <div class="wi-section-head">
         <div>
-          <h3 class="wi-section-title">Research Analysts ({{ research_analysts|length }})</h3>
-          <p class="wi-text-muted" style="margin:4px 0 0;font-size:12.5px;">
-            Active, verified Research Analysts in {{ organization.name }} and their shareable public profile URLs.
+          <h2 class="wi-section-title" style="font-size:18px;">Organisation Workspace</h2>
+          <p class="wi-text-muted" style="margin:3px 0 0;font-size:13px;">
+            Manage your organisation's team, members and research activities.
           </p>
         </div>
-        <div class="wi-table-actions">
-          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ analysts_directory_path }}" target="_blank" rel="noopener">Open Directory</a>
-          {% if can_add_member %}
+        {% if can_add_member %}
+          <div class="wi-table-actions">
             <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:member_create' organization_slug=organization.slug %}">+ Add Member</a>
-          {% endif %}
-        </div>
+          </div>
+        {% endif %}
       </div>
-      {% if research_analysts %}
-        <div class="wi-table-scroll">
-          <table class="wi-table">
-            <thead>
-              <tr>
-                <th>Researcher</th>
-                <th>Public Profile URL</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for analyst in research_analysts %}
-                <tr>
-                  <td style="font-weight:600;">{{ analyst.display_name }}</td>
-                  <td>
-                    <input
-                      id="org-dashboard-analyst-url-{{ forloop.counter }}"
-                      type="text"
-                      class="wi-input wi-font-mono"
-                      readonly
-                      value="{{ analyst.profile_url }}"
-                      style="max-width:460px;padding:6px 10px;font-size:12px;"
-                    >
-                  </td>
-                  <td>
-                    <div class="wi-table-actions">
-                      <button
-                        type="button"
-                        class="wi-btn wi-btn--primary wi-btn--sm"
-                        data-copy-target="org-dashboard-analyst-url-{{ forloop.counter }}"
-                        data-copy-text="{{ analyst.profile_url }}"
-                      >
-                        Copy URL
-                      </button>
-                      <a
-                        class="wi-btn wi-btn--ghost wi-btn--sm"
-                        href="{{ analyst.profile_path }}"
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        Open Profile
-                      </a>
+
+      <form method="get" class="wi-filter-bar" style="margin-bottom:16px;">
+        <input class="wi-input" type="search" name="member_q" value="{{ member_q }}" placeholder="Search members by name, email, or role..." aria-label="Search members">
+        <select class="wi-select" name="member_role" aria-label="Filter by role">
+          <option value="">All Roles</option>
+          {% for val, label in member_role_choices %}
+            <option value="{{ val }}" {% if member_role == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select class="wi-select" name="member_sort" aria-label="Sort members">
+          <option value="newest" {% if member_sort == 'newest' %}selected{% endif %}>Newest First</option>
+          <option value="name" {% if member_sort == 'name' %}selected{% endif %}>Name (A–Z)</option>
+          <option value="role" {% if member_sort == 'role' %}selected{% endif %}>Role</option>
+          <option value="active" {% if member_sort == 'active' %}selected{% endif %}>Active Status</option>
+        </select>
+        <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
+        {% if member_q or member_role or member_sort != 'newest' %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">Clear</a>
+        {% endif %}
+      </form>
+
+      {% if member_workspace_cards %}
+        <div class="wi-member-workspace">
+          <div class="wi-member-workspace__header" aria-hidden="true">
+            <div>Member Identity</div>
+            <div>Member Information</div>
+            <div>Activity &amp; Metrics</div>
+            <div>Actions</div>
+          </div>
+
+          <div class="wi-member-list">
+            {% for m in member_workspace_cards %}
+              <article class="wi-member-row" data-member-id="{{ m.membership_id }}" data-member-role="{{ m.role_code }}">
+                <!-- Section A — Member Identity -->
+                <div class="wi-member-col wi-member-col--identity">
+                  <span class="wi-member-avatar" aria-hidden="true">{{ m.display_name|slice:":1"|upper }}</span>
+                  <div class="wi-member-identity-text">
+                    <h4 class="wi-member-row__name" title="{{ m.display_name }}">{{ m.display_name }}</h4>
+                    <div class="wi-member-row__email wi-font-mono" title="{{ m.email }}">{{ m.email }}</div>
+                    <div class="wi-member-row__role">
+                      <span class="wi-badge wi-badge--info">{{ m.role_label }}</span>
                     </div>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+                  </div>
+                </div>
+
+                <!-- Section B — Member Information -->
+                <div class="wi-member-col wi-member-col--info">
+                  <div class="wi-member-kv">
+                    <span class="wi-member-kv__label">Status</span>
+                    <div>{% include "components/status_badge.html" with active=m.is_active %}</div>
+                  </div>
+                  <div class="wi-member-kv">
+                    <span class="wi-member-kv__label">Joined Date</span>
+                    <span class="wi-member-kv__value wi-num">{{ m.joined_at|date:"M d, Y" }}</span>
+                  </div>
+                  {% if m.is_analyst and m.specialization %}
+                    <div class="wi-member-kv">
+                      <span class="wi-member-kv__label">Specialization</span>
+                      <span class="wi-member-kv__value" title="{{ m.specialization }}">{{ m.specialization }}</span>
+                    </div>
+                  {% endif %}
+                </div>
+
+                <!-- Section C — Activity & Role-Specific Metrics -->
+                <div class="wi-member-col wi-member-col--activity">
+                  {% if m.is_analyst %}
+                    <div class="wi-member-metrics">
+                      <div class="wi-member-metric">
+                        <span class="wi-member-metric__label">Recommendations</span>
+                        <strong class="wi-member-metric__value">{{ m.rec_total }}</strong>
+                      </div>
+                      <div class="wi-member-metric">
+                        <span class="wi-member-metric__label">Published</span>
+                        <strong class="wi-member-metric__value">{{ m.rec_published }}</strong>
+                      </div>
+                      <div class="wi-member-metric">
+                        <span class="wi-member-metric__label">Drafts</span>
+                        <strong class="wi-member-metric__value">{{ m.rec_draft }}</strong>
+                      </div>
+                      <div class="wi-member-metric">
+                        <span class="wi-member-metric__label">Multi-Leg</span>
+                        <strong class="wi-member-metric__value">{{ m.rec_multi_leg }}</strong>
+                      </div>
+                    </div>
+                  {% else %}
+                    <div class="wi-member-metrics wi-member-metrics--role">
+                      <div class="wi-member-metric wi-member-metric--wide">
+                        <span class="wi-member-metric__label">{% if m.is_support %}Support Responsibilities{% else %}Assigned Responsibilities{% endif %}</span>
+                        <span class="wi-member-metric__text" title="{{ m.role_description }}">{{ m.role_description }}</span>
+                      </div>
+                      <div class="wi-member-metric">
+                        <span class="wi-member-metric__label">Total Activities</span>
+                        <strong class="wi-member-metric__value">{{ m.activity_count }}</strong>
+                      </div>
+                    </div>
+                  {% endif %}
+
+                  <div class="wi-member-recent">
+                    <div class="wi-member-recent__main">
+                      <span class="wi-member-kv__label">Recent Activity:</span>
+                      {% if m.recent_activity %}
+                        <span class="wi-member-recent__title" title="{{ m.recent_activity.title }} — {{ m.recent_activity.description }}">{{ m.recent_activity.title }}</span>
+                      {% else %}
+                        <span class="wi-text-muted" style="font-size:12px;">No recent activity recorded</span>
+                      {% endif %}
+                    </div>
+                    <span class="wi-member-recent__time wi-num">
+                      Last active: {% if m.last_active_at %}{{ m.last_active_at|date:"M d, Y" }}{% else %}Never{% endif %}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Section D — Actions -->
+                <div class="wi-member-col wi-member-col--actions">
+                  <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ m.profile_path }}">Open Profile</a>
+                  <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-text="{{ m.profile_url }}">Copy Profile URL</button>
+                  <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ m.profile_path }}#member-activity">View Activity</a>
+                  {% if can_change_member %}
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_edit' organization_slug=organization.slug member_id=m.membership_id %}">Edit Member</a>
+                  {% endif %}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
         </div>
       {% else %}
-        <div class="wi-empty">No active, verified Research Analysts in {{ organization.name }} yet.</div>
+        <div class="wi-empty">
+          No members match your current filters in {{ organization.name }}.
+          {% if can_add_member %}
+            <a href="{% url 'org_portal:member_create' organization_slug=organization.slug %}" style="font-weight:600;">Add a member</a>.
+          {% endif %}
+        </div>
       {% endif %}
+    </section>
+  {% endif %}
+
+  {% if show_recent_activity %}
+    <section class="wi-glass-card">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Recent Organization Activity</h3>
+          <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+            Latest verified events for {{ organization.name }}
+          </p>
+        </div>
+      </div>
+      {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity for "|add:organization.name|add:"." %}
     </section>
   {% endif %}
   {% if show_researcher_workspace %}
@@ -284,6 +315,20 @@
           {% endif %}
         </div>
       {% endif %}
+    </section>
+  {% endif %}
+
+  {% if is_research_analyst and not is_org_admin %}
+    <section class="wi-glass-card">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Recent Activity</h3>
+          <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+            Your latest recommendation actions in {{ organization.name }}
+          </p>
+        </div>
+      </div>
+      {% include "components/recent_activity_feed.html" with activities=analyst_recent_logs empty_message="No recent activity yet. Create, update, or publish a recommendation to see it here." %}
     </section>
   {% endif %}
 {% endblock %}

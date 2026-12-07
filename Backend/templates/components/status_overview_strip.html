@@ -1,0 +1,31 @@
+<section class="wi-glass-card">
+  <div class="wi-section-head">
+    <div>
+      <h3 class="wi-section-title">{{ title|default:"Status Overview" }}</h3>
+      {% if subtitle %}
+        <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">{{ subtitle }}</p>
+      {% endif %}
+    </div>
+    {% if total_badge %}
+      <span id="{{ total_badge_id|default:'wi-total-calls-badge' }}" class="wi-badge wi-badge--info">{{ total_badge }}</span>
+    {% endif %}
+  </div>
+
+  <div class="wi-status-strip" {% if refresh_url %}data-status-overview data-refresh-url="{{ refresh_url }}"{% endif %}>
+    {% for st in items %}
+      <div class="wi-status-card wi-status-card--{{ st.tone|default:'neutral' }}" data-status-key="{{ st.key }}">
+        <span class="wi-status-card__label">{{ st.label }}</span>
+        <div class="wi-status-card__count" data-status-count>{{ st.count }}</div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if summary_badges %}
+    <div class="wi-status-summary-bar">
+      {% for b in summary_badges %}
+        <span class="wi-badge wi-badge--{{ b.tone|default:'neutral' }}">{{ b.label }}: {{ b.value }}</span>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+

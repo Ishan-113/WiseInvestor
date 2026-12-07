@@ -3,8 +3,9 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, ProtectedError, Q
 from django.db.models.functions import TruncMonth
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.encoding import force_str
@@ -33,6 +34,7 @@ from apps.organizations.portal_utils import (
     attach_analyst_profile_urls,
     build_organization_portal_url,
     build_portal_base_url,
+    format_org_activity_log,
     get_active_org_research_analysts,
     is_valid_superadmin_user,
     paginate_queryset,
@@ -282,6 +284,26 @@ class SuperAdminDashboardView(SuperAdminRequiredMixin, View):
         recent_logs = AdminAuditLog.objects.select_related("organization", "actor").order_by(
             "-created_at"
         )[:8]
+        formatted_recent_logs = [
+            format_org_activity_log(log) for log in recent_logs
+        ]
+        platform_status_breakdown = [
+            {"key": "ACTIVE_ORGS", "label": "Active Orgs", "count": active_orgs, "tone": "success"},
+            {"key": "INACTIVE_ORGS", "label": "Inactive Orgs", "count": inactive_orgs, "tone": "danger"},
+            {"key": "ACTIVE_USERS", "label": "Active Users", "count": active_users, "tone": "info"},
+            {"key": "ACTIVE_SUBSCRIPTIONS", "label": "Active Subs", "count": active_subscriptions, "tone": "success"},
+            {"key": "LIVE_CALLS", "label": "Live Calls", "count": published_recommendations, "tone": "info"},
+            {"key": "ACTIVE_BROKERS", "label": "Active Brokers", "count": total_brokers, "tone": "neutral"},
+        ]
+        if (request.GET.get("format") or "").strip().lower() == "json":
+            response = JsonResponse(
+                {
+                    "recommendation_count": total_orgs,
+                    "rec_status_breakdown": platform_status_breakdown,
+                }
+            )
+            response["Cache-Control"] = "no-store"
+            return response
 
         return render(
             request,
@@ -305,10 +327,12 @@ class SuperAdminDashboardView(SuperAdminRequiredMixin, View):
                     "published_recommendations": published_recommendations,
                     "total_brokers": total_brokers,
                 },
+                "platform_status_breakdown": platform_status_breakdown,
                 "org_growth_chart": org_growth_chart,
                 "status_chart": status_chart,
                 "recent_orgs": recent_orgs,
                 "recent_logs": recent_logs,
+                "formatted_recent_logs": formatted_recent_logs,
             },
         )
 
@@ -465,8 +489,11 @@ class SuperAdminOrgDetailView(SuperAdminRequiredMixin, View):
             .order_by("-is_active", "role__role_name", "user__email")
         )
         brokers = Broker.objects.filter(organization=org).order_by("broker_name")
-        recent_logs = AdminAuditLog.objects.filter(organization=org).select_related("actor")[
-            :10
+        recent_logs = AdminAuditLog.objects.filter(organization=org).select_related(
+            "organization", "actor"
+        )[:10]
+        formatted_recent_logs = [
+            format_org_activity_log(log) for log in recent_logs
         ]
         portal_url = build_organization_portal_url(request, org)
         research_analysts = get_active_org_research_analysts(org, request=request)
@@ -490,6 +517,7 @@ class SuperAdminOrgDetailView(SuperAdminRequiredMixin, View):
                 "memberships": memberships,
                 "brokers": brokers,
                 "recent_logs": recent_logs,
+                "formatted_recent_logs": formatted_recent_logs,
                 "org_stats": {
                     "member_count": memberships.filter(is_active=True).count(),
                     "broker_count": brokers.count(),
@@ -598,6 +626,51 @@ class SuperAdminOrgToggleActiveView(SuperAdminRequiredMixin, View):
         )
         state = "activated" if org.is_active else "deactivated"
         messages.success(request, f"Organization '{org.name}' {state}.")
+        return redirect(request.POST.get("next") or reverse("superadmin:org_list"))
+
+
+class SuperAdminOrgDeleteView(SuperAdminRequiredMixin, View):
+    """Permanently delete an eligible inactive, non-platform organization."""
+
+    def post(self, request, org_id: int):
+        org = get_object_or_404(Organization, id=org_id)
+        if org.is_platform_org:
+            messages.error(request, "Platform organization cannot be deleted.")
+            return redirect(request.POST.get("next") or reverse("superadmin:org_list"))
+        if org.is_active:
+            messages.error(
+                request,
+                "Active organizations cannot be deleted. Deactivate the organization first.",
+            )
+            return redirect(request.POST.get("next") or reverse("superadmin:org_list"))
+
+        snapshot = {
+            "id": org.id,
+            "name": org.name,
+            "code": org.code,
+            "slug": org.slug,
+        }
+        try:
+            with transaction.atomic():
+                org.delete()
+                log_admin_action(
+                    actor=request.user,
+                    organization=None,
+                    action="ORGANIZATION_DELETED",
+                    entity_type="Organization",
+                    entity_id=str(snapshot["id"]),
+                    before_data=snapshot,
+                    ip_address=get_client_ip(request),
+                )
+        except ProtectedError:
+            messages.error(
+                request,
+                f"Cannot delete '{snapshot['name']}' because it has protected historical records.",
+            )
+        else:
+            messages.success(
+                request, f"Organization '{snapshot['name']}' permanently deleted."
+            )
         return redirect(request.POST.get("next") or reverse("superadmin:org_list"))
 
 
@@ -938,6 +1011,20 @@ class SuperAdminUserEditView(SuperAdminRequiredMixin, View):
                         invited_by=request.user,
                         is_active=True,
                     )
+                log_admin_action(
+                    actor=request.user,
+                    action="SUPERADMIN_USER_UPDATED",
+                    entity_type="User",
+                    entity_id=target_user.id,
+                    organization=cd.get("organization"),
+                    after_data={
+                        "email": target_user.email,
+                        "is_active": target_user.is_active,
+                        "is_verified": target_user.is_verified,
+                        "role": cd.get("role_name") or "",
+                    },
+                    ip_address=get_client_ip(request),
+                )
             messages.success(request, f"Updated user {target_user.email}.")
             return redirect("superadmin:user_list")
 

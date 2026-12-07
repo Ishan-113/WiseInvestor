@@ -188,15 +188,8 @@
           </table>
         </div>
       {% endif %}
-      {% if recent_logs %}
-        <ul class="wi-activity-list">
-          {% for log in recent_logs %}
-            <li class="wi-activity-item">
-              <span><strong>{{ log.action }}</strong> ({{ log.entity_type }})</span>
-              <span class="wi-text-muted" style="font-size:11.5px;">{{ log.created_at|date:"M d, H:i" }}</span>
-            </li>
-          {% endfor %}
-        </ul>
+      {% if formatted_recent_logs %}
+        {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity for this organization." %}
       {% endif %}
     </div>
   </section>

@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -386,12 +386,15 @@ def build_analyst_profile_urls(
 def get_active_org_research_analysts(
     organization: Organization,
     request=None,
-) -> list[dict[str, str]]:
+) -> list[dict]:
     """
     Return all active, verified Research Analysts in `organization` with their
-    public profile URL (`/o/<organization_slug>/analysts/<analyst_slug>/`).
+    real recommendation counts, specialization, latest activity, and profile URLs.
     """
-    memberships = (
+    from apps.audit.models import AdminAuditLog
+    from apps.recommendations.models import Recommendation
+
+    memberships = list(
         OrganizationMembership.objects.select_related("user", "role", "organization")
         .filter(
             organization=organization,
@@ -402,14 +405,69 @@ def get_active_org_research_analysts(
         )
         .order_by("user__first_name", "user__last_name", "id")
     )
-    rows: list[dict[str, str]] = []
+    if not memberships:
+        return []
+
+    user_ids = [m.user_id for m in memberships]
+    category_labels = dict(Recommendation.Category.choices)
+    rec_rows = (
+        Recommendation.objects.filter(
+            organization=organization,
+            created_by_id__in=user_ids,
+        )
+        .order_by()
+        .values_list("created_by_id", "category", "status")
+    )
+    rec_counts: dict[int, int] = {}
+    published_counts: dict[int, int] = {}
+    categories_by_user: dict[int, list[str]] = {}
+    published_statuses = {
+        Recommendation.Status.PUBLISHED,
+        Recommendation.Status.ACTIVE,
+    }
+    for uid, cat, st in rec_rows:
+        rec_counts[uid] = rec_counts.get(uid, 0) + 1
+        if st in published_statuses:
+            published_counts[uid] = published_counts.get(uid, 0) + 1
+        label = category_labels.get(cat, cat)
+        if label:
+            bucket = categories_by_user.setdefault(uid, [])
+            if label not in bucket:
+                bucket.append(label)
+
+    latest_log_by_user: dict[int, dict] = {}
+    logs_qs = (
+        AdminAuditLog.objects.filter(
+            organization=organization,
+            actor_id__in=user_ids,
+        )
+        .select_related("actor", "organization")
+        .order_by("-created_at")
+    )
+    for log in logs_qs:
+        if log.actor_id not in latest_log_by_user:
+            latest_log_by_user[log.actor_id] = format_org_activity_log(log)
+            if len(latest_log_by_user) == len(user_ids):
+                break
+
+    rows: list[dict] = []
     for m in memberships:
         analyst_slug, profile_path, profile_url = build_analyst_profile_urls(
             m, organization=organization, request=request
         )
+        cats = categories_by_user.get(m.user_id, [])
         rows.append(
             {
+                "membership_id": m.id,
+                "user_id": m.user_id,
                 "display_name": m.user.full_name or "Research Analyst",
+                "email": m.user.email,
+                "designation": m.role.get_role_name_display() or "Research Analyst",
+                "specialization": ", ".join(cats) if cats else "General Research",
+                "total_rec_count": rec_counts.get(m.user_id, 0),
+                "published_rec_count": published_counts.get(m.user_id, 0),
+                "recent_activity": latest_log_by_user.get(m.user_id),
+                "joined_at": m.created_at,
                 "analyst_slug": analyst_slug,
                 "profile_path": profile_path,
                 "profile_url": profile_url,
@@ -846,3 +904,438 @@ class OrganizationPortalMixin:
             }
         )
         return ctx
+
+
+_ACTIVITY_METADATA_MAP = {
+    "ORG_PORTAL_MEMBER_SAVED": (
+        "New Member Added",
+        "A new member was added to the organization.",
+        "success",
+    ),
+    "ORG_PORTAL_MEMBER_UPDATED": (
+        "Member Updated",
+        "Organization member details were updated.",
+        "info",
+    ),
+    "ORGANIZATION_CREATED": (
+        "Organization Created",
+        "The organization was successfully registered.",
+        "success",
+    ),
+    "ORGANIZATION_CREATE": (
+        "Organization Created",
+        "The organization was successfully registered.",
+        "success",
+    ),
+    "ORGANIZATION_UPDATED": (
+        "Organization Updated",
+        "Organization details were updated.",
+        "info",
+    ),
+    "ORGANIZATION_UPDATE": (
+        "Organization Updated",
+        "Organization details were updated.",
+        "info",
+    ),
+    "ORGANIZATION_STATUS_TOGGLED": (
+        "Organization Status Changed",
+        "Organization active status was updated.",
+        "warning",
+    ),
+    "ORGANIZATION_MEMBER_ASSIGNED": (
+        "Member Assigned",
+        "A member was assigned to the organization.",
+        "success",
+    ),
+    "ORG_MEMBER_ADD": (
+        "New Member Added",
+        "A new member was added to the organization.",
+        "success",
+    ),
+    "ORG_MEMBER_UPDATE": (
+        "Member Updated",
+        "Organization membership details were updated.",
+        "info",
+    ),
+    "ORG_MEMBER_REMOVE": (
+        "Member Removed",
+        "A member was removed from the organization.",
+        "danger",
+    ),
+    "ORG_MEMBER_TOGGLE_ACTIVE": (
+        "Member Status Changed",
+        "Organization member active status was updated.",
+        "warning",
+    ),
+    "ORG_PROFILE_UPDATED": (
+        "Organization Profile Updated",
+        "Organization profile information was updated.",
+        "info",
+    ),
+    "ORG_BROKER_TOGGLED": (
+        "Broker Status Updated",
+        "Organization broker connection status was updated.",
+        "warning",
+    ),
+    "ORG_SYSTEM_SETTING_SAVED": (
+        "Settings Updated",
+        "Organization settings were updated.",
+        "info",
+    ),
+    "SYSTEM_SETTING_SAVED": (
+        "Settings Updated",
+        "System settings were updated.",
+        "info",
+    ),
+    "SYSTEM_SETTING_UPSERT": (
+        "Settings Updated",
+        "System settings were updated.",
+        "info",
+    ),
+    "ORG_PORTAL_RECOMMENDATION_CREATED": (
+        "Recommendation Created",
+        "A new recommendation was created.",
+        "success",
+    ),
+    "RECOMMENDATION_CREATE": (
+        "Recommendation Created",
+        "A new recommendation was created.",
+        "success",
+    ),
+    "ORG_PORTAL_RECOMMENDATION_UPDATED": (
+        "Recommendation Updated",
+        "Recommendation details were updated.",
+        "info",
+    ),
+    "RECOMMENDATION_UPDATE": (
+        "Recommendation Updated",
+        "Recommendation details were updated.",
+        "info",
+    ),
+    "ORG_PORTAL_RECOMMENDATION_DELETED": (
+        "Recommendation Deleted",
+        "A recommendation was deleted.",
+        "danger",
+    ),
+    "HISTORICAL_RECOMMENDATIONS_IMPORT": (
+        "Recommendations Imported",
+        "Historical recommendations were imported.",
+        "info",
+    ),
+    "RESEARCH_ARTICLE_CREATE": (
+        "Research Article Created",
+        "A new research article was created.",
+        "success",
+    ),
+    "SUPERADMIN_USER_CREATED": (
+        "User Account Created",
+        "A new platform user account was created.",
+        "success",
+    ),
+    "USER_STATUS_TOGGLED": (
+        "User Status Changed",
+        "User account active status was updated.",
+        "warning",
+    ),
+    "USER_TOGGLE_ACTIVE": (
+        "User Status Changed",
+        "User account active status was updated.",
+        "warning",
+    ),
+    "DJANGO_ADMIN_ORGANIZATION_DELETED": (
+        "Organization Deleted",
+        "An organization record was deleted.",
+        "danger",
+    ),
+}
+
+_ENTITY_DISPLAY_MAP = {
+    "OrganizationMembership": "Member",
+    "Organization": "Organization",
+    "Recommendation": "Recommendation",
+    "ResearchArticle": "Research Article",
+    "Broker": "Broker",
+    "SystemSetting": "Setting",
+    "User": "User",
+}
+
+_REC_STATUS_DISPLAY_MAP = {
+    "DRAFT": ("Draft", "neutral"),
+    "REVIEW": ("In Review", "warning"),
+    "PUBLISHED": ("Published", "info"),
+    "ACTIVE": ("Active", "success"),
+    "PAUSED": ("Paused", "warning"),
+    "CLOSED": ("Closed", "neutral"),
+    "CANCELLED": ("Cancelled", "danger"),
+}
+
+
+def _humanize_action_fallback(action: str) -> str:
+    """Convert a raw action identifier into a clean title without exposing snake_case."""
+    cleaned = (action or "").strip()
+    for prefix in ("ORG_PORTAL_", "SUPERADMIN_", "DJANGO_ADMIN_", "ORG_"):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix):]
+            break
+    words = [w for w in cleaned.replace("-", "_").split("_") if w]
+    return " ".join(w.capitalize() for w in words) or "Activity Recorded"
+
+
+def format_org_activity_log(log) -> dict:
+    """Format an AdminAuditLog record into human-readable activity data without fabricating fields."""
+    action = (getattr(log, "action", "") or "").strip()
+    after_data = getattr(log, "after_data", None)
+    if not isinstance(after_data, dict):
+        after_data = {}
+
+    entity_type = (getattr(log, "entity_type", "") or "").strip()
+    entity_label = _ENTITY_DISPLAY_MAP.get(entity_type) or entity_type or "Record"
+    entity_id = (getattr(log, "entity_id", "") or "").strip()
+    resource = f"{entity_label} #{entity_id}" if entity_id else entity_label
+
+    title = ""
+    description = ""
+    tone = "neutral"
+
+    for prefix in ("ORG_PORTAL_RECOMMENDATION_STATUS_", "RECOMMENDATION_STATUS_"):
+        if action.startswith(prefix):
+            raw_status = action[len(prefix):].upper()
+            status_label, status_tone = _REC_STATUS_DISPLAY_MAP.get(
+                raw_status, (_humanize_action_fallback(raw_status), "info")
+            )
+            title = f"Recommendation {status_label}"
+            tone = status_tone
+            rec_ref = after_data.get("recommendation_code") or after_data.get("title")
+            if rec_ref:
+                description = f"Recommendation {rec_ref} moved to {status_label} status."
+            else:
+                description = f"Recommendation status changed to {status_label}."
+            break
+
+    if not title:
+        meta = _ACTIVITY_METADATA_MAP.get(action)
+        if meta:
+            title, description, tone = meta
+        else:
+            title = _humanize_action_fallback(action)
+            description = f"Updated {resource.lower()}."
+
+    if action in {"ORG_PORTAL_MEMBER_SAVED", "ORG_PORTAL_MEMBER_UPDATED", "ORG_MEMBER_ADD", "ORG_MEMBER_UPDATE", "ORGANIZATION_MEMBER_ASSIGNED"}:
+        member_ref = after_data.get("full_name") or after_data.get("name") or after_data.get("email")
+        role_raw = after_data.get("role")
+        role_label = _humanize_action_fallback(str(role_raw)) if role_raw else ""
+        if member_ref and role_label:
+            verb = "added to" if action in {"ORG_PORTAL_MEMBER_SAVED", "ORG_MEMBER_ADD", "ORGANIZATION_MEMBER_ASSIGNED"} else "updated in"
+            description = f"{member_ref} was {verb} the organization as {role_label}."
+        elif member_ref:
+            verb = "added to" if action in {"ORG_PORTAL_MEMBER_SAVED", "ORG_MEMBER_ADD", "ORGANIZATION_MEMBER_ASSIGNED"} else "updated in"
+            description = f"{member_ref} was {verb} the organization."
+        elif role_label:
+            description = f"Member role was set to {role_label}."
+    elif action in {"ORG_PORTAL_RECOMMENDATION_CREATED", "ORG_PORTAL_RECOMMENDATION_UPDATED", "RECOMMENDATION_CREATE", "RECOMMENDATION_UPDATE"}:
+        rec_ref = after_data.get("title") or after_data.get("recommendation_code")
+        if rec_ref:
+            verb = "created" if "CREATE" in action else "updated"
+            description = f"Recommendation \"{rec_ref}\" was {verb}."
+    elif action == "ORG_BROKER_TOGGLED":
+        broker_ref = after_data.get("broker_name") or after_data.get("broker_code")
+        if broker_ref and "is_active" in after_data:
+            state = "enabled" if after_data["is_active"] else "disabled"
+            description = f"Broker {broker_ref} was {state}."
+
+    actor = getattr(log, "actor", None)
+    actor_display = ""
+    if actor is not None:
+        full_name = (getattr(actor, "full_name", "") or "").strip()
+        actor_display = full_name or getattr(actor, "email", "") or ""
+
+    org = getattr(log, "organization", None)
+    organization_name = (getattr(org, "name", "") or "").strip() if org is not None else ""
+
+    return {
+        "title": title,
+        "description": description,
+        "tone": tone,
+        "resource": resource,
+        "actor_display": actor_display,
+        "organization_name": organization_name,
+        "created_at": getattr(log, "created_at", None),
+    }
+
+
+def get_org_member_workspace_cards(
+    organization: Organization,
+    request=None,
+    q: str = "",
+    role_filter: str = "",
+    sort_by: str = "newest",
+) -> list[dict]:
+    """
+    Build tenant-scoped individual member workspace cards for all roles in `organization`.
+    Uses real DB counts for recommendations, activities, and role responsibilities.
+    """
+    from apps.audit.models import AdminAuditLog
+    from apps.recommendations.models import Recommendation
+
+    qs = OrganizationMembership.objects.select_related("user", "role", "organization").filter(
+        organization=organization
+    )
+    if q:
+        qs = qs.filter(
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(user__email__icontains=q)
+            | Q(role__role_name__icontains=q)
+        )
+    if role_filter:
+        qs = qs.filter(role__role_name__iexact=role_filter)
+
+    if sort_by == "name":
+        qs = qs.order_by("user__first_name", "user__last_name", "id")
+    elif sort_by == "role":
+        qs = qs.order_by("role__role_name", "user__first_name", "id")
+    elif sort_by == "active":
+        qs = qs.order_by("-is_active", "-created_at", "id")
+    else:
+        qs = qs.order_by("-created_at", "id")
+
+    memberships = list(qs)
+    if not memberships:
+        return []
+
+    user_ids = [m.user_id for m in memberships]
+    analyst_user_ids = [
+        m.user_id for m in memberships if m.role.role_name == Role.RoleName.RESEARCH_ANALYST
+    ]
+
+    # Recommendation & multi-leg stats strictly for Research Analysts
+    rec_stats_by_user: dict[int, dict] = {}
+    if analyst_user_ids:
+        category_labels = dict(Recommendation.Category.choices)
+        rec_rows = (
+            Recommendation.objects.filter(
+                organization=organization,
+                created_by_id__in=analyst_user_ids,
+            )
+            .annotate(leg_count=Count("legs"))
+            .order_by()
+            .values_list("created_by_id", "status", "category", "leg_count")
+        )
+        for uid, st, cat, leg_cnt in rec_rows:
+            bucket = rec_stats_by_user.setdefault(
+                uid,
+                {
+                    "total": 0,
+                    "published": 0,
+                    "draft": 0,
+                    "multi_leg": 0,
+                    "categories": [],
+                },
+            )
+            bucket["total"] += 1
+            if st in {Recommendation.Status.PUBLISHED, Recommendation.Status.ACTIVE}:
+                bucket["published"] += 1
+            elif st == Recommendation.Status.DRAFT:
+                bucket["draft"] += 1
+            if (leg_cnt or 0) > 1:
+                bucket["multi_leg"] += 1
+            cat_label = category_labels.get(cat, cat)
+            if cat_label and cat_label not in bucket["categories"]:
+                bucket["categories"].append(cat_label)
+
+    # Activity counts & latest activity per member in this organization
+    activity_count_by_user: dict[int, int] = dict(
+        AdminAuditLog.objects.filter(
+            organization=organization,
+            actor_id__in=user_ids,
+        )
+        .order_by()
+        .values_list("actor_id")
+        .annotate(total=Count("id"))
+    )
+    latest_log_by_user: dict[int, dict] = {}
+    for log in (
+        AdminAuditLog.objects.filter(
+            organization=organization,
+            actor_id__in=user_ids,
+        )
+        .select_related("actor", "organization")
+        .order_by("-created_at")
+    ):
+        if log.actor_id not in latest_log_by_user:
+            latest_log_by_user[log.actor_id] = format_org_activity_log(log)
+            if len(latest_log_by_user) == len(user_ids):
+                break
+
+    base_url = build_portal_base_url(request) if request is not None else ""
+    cards: list[dict] = []
+    for m in memberships:
+        role_code = m.role.role_name
+        role_label = m.role.get_role_name_display() or role_code
+        is_analyst = role_code == Role.RoleName.RESEARCH_ANALYST
+        is_support = role_code == Role.RoleName.SUPPORT
+
+        member_detail_path = reverse(
+            "org_portal:member_detail",
+            kwargs={"organization_slug": organization.slug, "member_id": m.id},
+        )
+        member_detail_url = f"{base_url}{member_detail_path}" if base_url else member_detail_path
+
+        public_profile_path = ""
+        public_profile_url = ""
+        if is_active_verified_research_analyst(m):
+            _, public_profile_path, public_profile_url = build_analyst_profile_urls(
+                m, organization=organization, request=request
+            )
+
+        rec_stats = rec_stats_by_user.get(
+            m.user_id,
+            {"total": 0, "published": 0, "draft": 0, "multi_leg": 0, "categories": []},
+        )
+        recent_act = latest_log_by_user.get(m.user_id)
+        last_active_at = (
+            recent_act["created_at"]
+            if recent_act and recent_act.get("created_at")
+            else m.user.last_login
+        )
+
+        role_desc = (m.role.description or "").strip()
+        if is_support and not role_desc:
+            role_desc = "Member & organization portal support"
+        elif not role_desc:
+            role_desc = f"{role_label} workspace access"
+
+        cards.append(
+            {
+                "membership_id": m.id,
+                "user_id": m.user_id,
+                "display_name": (m.user.full_name or "").strip() or m.user.email,
+                "email": m.user.email,
+                "role_code": role_code,
+                "role_label": role_label,
+                "role_description": role_desc,
+                "is_analyst": is_analyst,
+                "is_support": is_support,
+                "is_active": m.is_active,
+                "joined_at": m.created_at,
+                "last_active_at": last_active_at,
+                "specialization": (
+                    ", ".join(rec_stats["categories"])
+                    if rec_stats["categories"]
+                    else "General Research"
+                )
+                if is_analyst
+                else "",
+                "rec_total": rec_stats["total"],
+                "rec_published": rec_stats["published"],
+                "rec_draft": rec_stats["draft"],
+                "rec_multi_leg": rec_stats["multi_leg"],
+                "activity_count": activity_count_by_user.get(m.user_id, 0),
+                "recent_activity": recent_act,
+                "profile_path": member_detail_path,
+                "profile_url": member_detail_url,
+                "public_profile_path": public_profile_path,
+                "public_profile_url": public_profile_url,
+            }
+        )
+    return cards

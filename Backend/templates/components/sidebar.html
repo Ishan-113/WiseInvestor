@@ -51,7 +51,7 @@
       <div class="wi-nav-group">
         <div class="wi-nav-group__label">Organisation Management</div>
         {% for item in org_nav_items %}
-          {% if item.nav_key == "org_users" or item.nav_key == "org_members" or item.nav_key == "org_roles" or item.nav_key == "org_settings" %}
+          {% if item.nav_key == "org_users" or item.nav_key == "org_members" or item.nav_key == "org_roles" %}
             <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{{ item.icon|safe }}</svg>
               <span class="wi-nav-label">{{ item.label }}</span>
@@ -102,25 +102,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span class="wi-nav-label">Users</span>
         </a>
-        <a class="wi-nav-link {% if active_nav == 'instruments' %}is-active{% endif %}" href="{% url 'superadmin:instrument_list' %}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5v4"/><rect x="7" y="9" width="4" height="6" rx="1"/><path d="M9 15v4"/><path d="M17 3v2"/><rect x="15" y="5" width="4" height="9" rx="1"/><path d="M17 14v5"/></svg>
-          <span class="wi-nav-label">Instruments</span>
-        </a>
         <a class="wi-nav-link {% if active_nav == 'subscriptions' %}is-active{% endif %}" href="{% url 'superadmin:subscription_list' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12l4 6-10 13L2 9z"/></svg>
           <span class="wi-nav-label">Subscriptions</span>
-        </a>
-      </div>
-
-      <div class="wi-nav-group">
-        <div class="wi-nav-group__label">Research &amp; Analysis</div>
-        <a class="wi-nav-link {% if active_nav == 'recommendations' %}is-active{% endif %}" href="{% url 'superadmin:recommendation_list' %}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-          <span class="wi-nav-label">Recommendations</span>
-        </a>
-        <a class="wi-nav-link {% if active_nav == 'research' %}is-active{% endif %}" href="{% url 'superadmin:research_list' %}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span class="wi-nav-label">Research</span>
         </a>
       </div>
 
@@ -139,26 +123,8 @@
   </nav>
 
   <div class="wi-sidebar__footer">
-    {% if portal_mode == "organization" and organization and request.user.is_authenticated %}
-      <form method="post" action="{% url 'org_portal:logout' organization_slug=organization.slug %}" style="width:100%;">
-        {% csrf_token %}
-        <button type="submit" class="wi-sidebar-logout" title="Logout">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          <span class="wi-nav-label">Logout</span>
-        </button>
-      </form>
-    {% elif portal_mode == "superadmin" and request.user.is_authenticated %}
-      <form method="post" action="{% url 'superadmin:logout' %}" style="width:100%;">
-        {% csrf_token %}
-        <button type="submit" class="wi-sidebar-logout" title="Logout">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          <span class="wi-nav-label">Logout</span>
-        </button>
-      </form>
-    {% else %}
-      <span class="wi-sidebar__footer-text wi-text-muted" style="font-size:11px; color:#94A3B8;">
-        WiseInvestor v1.0
-      </span>
-    {% endif %}
+    <span class="wi-sidebar__footer-text wi-text-muted" style="font-size:11px; color:#94A3B8;">
+      WiseInvestor v1.0
+    </span>
   </div>
 </aside>

@@ -1,47 +1,158 @@
 {% extends "base/organization_base.html" %}
 
-{% block title %}{{ member.user.email }} — {{ organization.name }}{% endblock %}
+{% block title %}{{ member.user.full_name|default:member.user.email }} — {{ organization.name }}{% endblock %}
 
 {% block content %}
-  <section class="wi-glass-card" style="max-width:720px;">
+  <!-- Member Profile Header -->
+  <section class="wi-glass-card">
     <div class="wi-section-head">
-      <div>
-        <h2 class="wi-section-title">{{ member.user.full_name|default:member.user.email }}</h2>
-        <p class="wi-text-muted" style="margin:4px 0 0;">{{ member.user.email }}</p>
+      <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+        <div class="wi-sidebar__logo" style="width:46px;height:46px;font-size:18px;border-radius:10px;">
+          {{ member.user.full_name|default:member.user.email|slice:":1"|upper }}
+        </div>
+        <div style="min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 class="wi-section-title" style="font-size:19px;">{{ member.user.full_name|default:member.user.email }}</h2>
+            <span class="wi-badge wi-badge--info">{{ member.role.get_role_name_display|default:member.role.role_name }}</span>
+            {% include "components/status_badge.html" with active=member.is_active %}
+          </div>
+          <p class="wi-text-muted" style="margin:4px 0 0;font-size:12.5px;">
+            <span class="wi-font-mono">{{ member.user.email }}</span>
+            {% if specialization %} • Specialization: <strong>{{ specialization }}</strong>{% endif %}
+            • Joined {{ member.created_at|date:"M d, Y" }}
+          </p>
+        </div>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:member_edit' organization_slug=organization.slug member_id=member.id %}">Edit Member</a>
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">Back to Members</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:dashboard' organization_slug=organization.slug %}">Back to Workspace</a>
+        {% if member.analyst_profile_path %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member.analyst_profile_path }}">Public Analyst Profile</a>
+        {% endif %}
+        {% if can_change_member %}
+          <a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'org_portal:member_edit' organization_slug=organization.slug member_id=member.id %}">Edit Member</a>
+        {% endif %}
       </div>
     </div>
 
-    <div class="wi-form-grid">
-      <div>
-        <div class="wi-label">Organization</div>
-        <div>{{ organization.name }} ({{ organization.code }})</div>
-      </div>
-      <div>
-        <div class="wi-label">Role</div>
-        <div><span class="wi-badge wi-badge--info">{{ member.role.role_name }}</span></div>
-      </div>
-      <div>
-        <div class="wi-label">Membership Status</div>
-        <div>{% include "components/status_badge.html" with active=member.is_active %}</div>
-      </div>
-      <div>
-        <div class="wi-label">Joined</div>
-        <div>{{ member.created_at|date:"M d, Y H:i" }}</div>
-      </div>
-      {% if member.analyst_profile_url %}
-        <div class="wi-form-group wi-form-group--full" style="margin-top:8px;">
-          <div class="wi-label">Research Analyst Public Profile URL</div>
-          <div class="wi-copy-box">
-            <input id="member-analyst-url" type="text" class="wi-input wi-font-mono" readonly value="{{ member.analyst_profile_url }}" style="max-width:460px;">
-            <button type="button" class="wi-btn wi-btn--primary wi-btn--sm" data-copy-target="member-analyst-url" data-copy-text="{{ member.analyst_profile_url }}">Copy URL</button>
-            <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ member.analyst_profile_path }}" target="_blank" rel="noopener">Open Profile</a>
-          </div>
-        </div>
-      {% endif %}
+    <div class="wi-copy-box" style="padding:8px 10px;border-radius:var(--wi-radius-sm);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);">
+      <label class="wi-label" for="member-profile-url" style="margin:0;">Member Profile URL</label>
+      <input id="member-profile-url" type="text" class="wi-input wi-font-mono" readonly value="{{ request.build_absolute_uri }}" style="max-width:460px;padding:5px 9px;font-size:12px;">
+      <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="member-profile-url">Copy Profile URL</button>
     </div>
   </section>
+
+  <!-- Role-Specific Statistics -->
+  <section class="wi-kpi-grid">
+    {% if is_analyst and analyst_stats %}
+      {% include "components/stat_card.html" with label="Total Recommendations" value=analyst_stats.total badge="All Calls" tone="info" meta="Created in organization" %}
+      {% include "components/stat_card.html" with label="Published Calls" value=analyst_stats.published badge="Live" tone="success" meta="Published & active" %}
+      {% include "components/stat_card.html" with label="Draft Calls" value=analyst_stats.draft badge="Drafts" tone="warning" meta="In preparation" %}
+      {% include "components/stat_card.html" with label="Multi-Leg Strategies" value=analyst_stats.multi_leg badge=activity_count|stringformat:"s activities" tone="info" meta="Strategies with 2+ legs" %}
+    {% else %}
+      {% include "components/stat_card.html" with label="Total Activities" value=activity_count badge="Audit Log" tone="info" meta="Recorded in organization" %}
+      {% include "components/stat_card.html" with label="Assigned Permissions" value=granted_permissions|length badge=member.role.role_name tone="success" meta="Active role & custom perms" %}
+      <div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
+        <div class="wi-stat-card__top">
+          <span class="wi-stat-card__label">Last Active</span>
+          {% include "components/status_badge.html" with active=member.is_active %}
+        </div>
+        <div class="wi-stat-card__value" style="font-size:19px;">{% if last_active_at %}{{ last_active_at|date:"M d, Y" }}{% else %}Never{% endif %}</div>
+        <div class="wi-stat-card__meta">Latest recorded action</div>
+      </div>
+      <div class="wi-glass-card wi-glass-card--interactive wi-stat-card">
+        <div class="wi-stat-card__top">
+          <span class="wi-stat-card__label">Member Since</span>
+          <span class="wi-badge wi-badge--neutral">{{ organization.code }}</span>
+        </div>
+        <div class="wi-stat-card__value" style="font-size:19px;">{{ member.created_at|date:"M d, Y" }}</div>
+        <div class="wi-stat-card__meta">Joining date</div>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Recent Activity -->
+  <section id="member-activity" class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h3 class="wi-section-title">Recent Activity</h3>
+        <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+          Actions performed by {{ member.user.full_name|default:member.user.email }} in {{ organization.name }}
+        </p>
+      </div>
+    </div>
+    {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity recorded for this member." %}
+  </section>
+
+  <!-- Role-Specific Workspace -->
+  {% if is_analyst %}
+    <section class="wi-glass-card">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Recommendations &amp; Research History</h3>
+          <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+            Single-leg and multi-leg strategies authored in {{ organization.name }}
+          </p>
+        </div>
+      </div>
+      {% if member_recommendations %}
+        <div class="wi-table-scroll">
+          <table class="wi-table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Title</th>
+                <th>Symbol</th>
+                <th>Strategy / Category</th>
+                <th>Legs</th>
+                <th>Status</th>
+                <th>Updated</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rec in member_recommendations %}
+                <tr>
+                  <td class="wi-font-mono" style="font-weight:600;">{{ rec.recommendation_code }}</td>
+                  <td style="font-weight:600;">{{ rec.title }}</td>
+                  <td class="wi-font-mono">{{ rec.underlying_symbol }} ({{ rec.exchange.exchange_code }})</td>
+                  <td>{{ rec.get_strategy_type_display }} • {{ rec.get_category_display }}</td>
+                  <td><span class="wi-badge wi-badge--neutral wi-num">{{ rec.leg_count }} leg{{ rec.leg_count|pluralize }}</span></td>
+                  <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>
+                  <td class="wi-num wi-text-muted">{{ rec.updated_at|date:"M d, Y" }}</td>
+                  <td>
+                    <div class="wi-table-actions">
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">View</a>
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:recommendation_history' organization_slug=organization.slug rec_id=rec.id %}">History</a>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="wi-empty">No recommendations created by this analyst yet.</div>
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="wi-glass-card">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Role Responsibilities &amp; Workspace Permissions</h3>
+          <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
+            {{ member.role.description|default:"Authorized organization workspace capabilities for this member." }}
+          </p>
+        </div>
+      </div>
+      {% if granted_permissions %}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          {% for perm in granted_permissions %}
+            <span class="wi-badge wi-badge--neutral">{{ perm.name }}</span>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="wi-empty">No explicit module permissions assigned to this member yet.</div>
+      {% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

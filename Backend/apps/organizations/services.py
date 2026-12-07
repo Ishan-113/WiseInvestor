@@ -199,26 +199,60 @@ def add_or_update_member(
                 id=membership.id
             ).update(is_default=False)
 
-        from django.contrib.auth.models import Group
-        from apps.organizations.portal_utils import ROLE_GROUP_DEFAULT_PERMISSIONS, ensure_role_group
-
-        role_groups = Group.objects.filter(name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys())
-        if role_groups.exists():
-            user.groups.remove(*role_groups)
-        active_role_names = (
-            OrganizationMembership.objects.filter(
-                user=user,
-                is_active=True,
-                organization__is_active=True,
-            )
-            .values_list("role__role_name", flat=True)
-            .distinct()
-        )
-        for active_role in active_role_names:
-            if active_role in ROLE_GROUP_DEFAULT_PERMISSIONS:
-                user.groups.add(ensure_role_group(active_role))
+        sync_user_role_groups(user)
 
     return membership, created
+
+
+def sync_user_role_groups(user: User) -> None:
+    """
+    Synchronize a user's Django auth Groups, UserRole records, and staff/verified flags
+    from their active OrganizationMemberships in active organizations.
+    """
+    from django.contrib.auth.models import Group
+    from apps.accounts.models import UserRole
+    from apps.organizations.portal_utils import (
+        ROLE_GROUP_DEFAULT_PERMISSIONS,
+        ensure_role_group,
+    )
+
+    active_role_names = list(
+        OrganizationMembership.objects.filter(
+            user=user,
+            is_active=True,
+            organization__is_active=True,
+        )
+        .values_list("role__role_name", flat=True)
+        .distinct()
+    )
+
+    staff_roles = {
+        Role.RoleName.ORG_ADMIN,
+        Role.RoleName.ADMIN,
+        Role.RoleName.RESEARCH_ANALYST,
+        Role.RoleName.SUPPORT,
+    }
+    if any(r in staff_roles for r in active_role_names):
+        changed = []
+        if not user.is_staff:
+            user.is_staff = True
+            changed.append("is_staff")
+        if not user.is_verified:
+            user.is_verified = True
+            changed.append("is_verified")
+        if changed:
+            user.save(update_fields=[*changed, "updated_at"])
+
+    role_groups = Group.objects.filter(name__in=ROLE_GROUP_DEFAULT_PERMISSIONS.keys())
+    if role_groups.exists():
+        user.groups.remove(*role_groups)
+    for active_role in active_role_names:
+        if active_role in ROLE_GROUP_DEFAULT_PERMISSIONS:
+            user.groups.add(ensure_role_group(active_role))
+
+    if active_role_names:
+        for role in Role.objects.filter(role_name__in=active_role_names):
+            UserRole.objects.get_or_create(user=user, role=role)
 
 
 def remove_member(
@@ -256,6 +290,7 @@ def remove_member(
             )
 
     membership.delete()
+    sync_user_role_groups(user)
 
 
 def set_default_organization(user: User, organization: Organization) -> OrganizationMembership:
