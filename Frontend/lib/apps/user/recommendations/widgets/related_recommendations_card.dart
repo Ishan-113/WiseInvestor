@@ -18,7 +18,7 @@ class RelatedRecommendationsCard extends StatelessWidget {
     this.clock,
     this.isDemo = false,
     this.emptyMessage =
-        'No researcher recommendations are linked to this instrument yet.',
+        'No researcher suggestions are linked to this instrument yet.',
   });
 
   final String title;
@@ -70,14 +70,14 @@ class RelatedRecommendationsCard extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         trailing: AppStatusBadge(
-          label: showDemoBadge ? 'Sample ideas' : 'Recommendations',
+          label: showDemoBadge ? 'Sample ideas' : 'Suggestions',
           variant: AppStatusVariant.info,
         ),
       ),
       child: recommendations.isEmpty
           ? AppEmptyState(
               icon: const Icon(Icons.analytics_outlined),
-              title: 'No Linked Recommendations',
+              title: 'No Linked Suggestions',
               description: emptyMessage,
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
@@ -107,25 +107,16 @@ class RelatedRecommendationsCard extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                rec.displayTitle,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: palette.textPrimary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.s4),
                               Wrap(
                                 spacing: AppSpacing.s8,
                                 runSpacing: AppSpacing.s4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    '${rec.underlyingSymbol} • ${rec.recommendationCode}',
-                                    style: theme.textTheme.labelSmall
+                                    rec.recommendationCode,
+                                    style: theme.textTheme.labelMedium
                                         ?.copyWith(
-                                          color: palette.textSecondary,
-                                          fontWeight: FontWeight.w600,
+                                          color: palette.interactiveLink,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                   ),
                                   AppStatusBadge(
@@ -140,6 +131,14 @@ class RelatedRecommendationsCard extends StatelessWidget {
                                     variant: AppStatusVariant.neutral,
                                   ),
                                 ],
+                              ),
+                              const SizedBox(height: AppSpacing.s4),
+                              Text(
+                                rec.title,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: palette.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               const SizedBox(height: 2),
                               Text(

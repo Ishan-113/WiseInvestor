@@ -51,10 +51,10 @@ import 'recent_activity_section.dart';
 
 /// Shared presentation shell for the User App.
 ///
-/// Hosts the 7 main User App navigation items (Dashboard, Recommendations,
-/// My Trades, Market, Watchlist, Subscription, Help & Support) plus the
-/// top-right Notification Bell and Account Menu, and is reused by both the
-/// authenticated production [UserHomeScreen] and [UserDashboardPreviewApp].
+/// Hosts the 8 main User App navigation items (Dashboard, Suggestions, Markets,
+/// Watchlist, My Trades, Account, Subscription, Help & Support) plus the
+/// top-right Notification Bell, and is reused by both the authenticated
+/// production [UserHomeScreen] and the isolated [UserDashboardPreviewApp].
 class UserDashboardScaffold extends StatefulWidget {
   const UserDashboardScaffold({
     super.key,
@@ -122,19 +122,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     ),
     AppNavItem(
       id: _navSuggestions,
-      label: 'Recommendations',
+      label: 'Suggestions',
       icon: Icons.lightbulb_outline_rounded,
       activeIcon: Icons.lightbulb_rounded,
     ),
     AppNavItem(
-      id: _navMyTrades,
-      label: 'My Trades',
-      icon: Icons.receipt_long_outlined,
-      activeIcon: Icons.receipt_long_rounded,
-    ),
-    AppNavItem(
       id: _navMarkets,
-      label: 'Market',
+      label: 'Markets',
       icon: Icons.candlestick_chart_outlined,
       activeIcon: Icons.candlestick_chart_rounded,
     ),
@@ -143,6 +137,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       label: 'Watchlist',
       icon: Icons.bookmark_border_rounded,
       activeIcon: Icons.bookmark_rounded,
+    ),
+    AppNavItem(
+      id: _navMyTrades,
+      label: 'My Trades',
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long_rounded,
+    ),
+    AppNavItem(
+      id: _navAccount,
+      label: 'Account',
+      icon: Icons.manage_accounts_outlined,
+      activeIcon: Icons.manage_accounts_rounded,
     ),
     AppNavItem(
       id: _navSubscription,
@@ -161,8 +167,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   static const List<String> _mobilePrimaryNavIds = <String>[
     _navDashboard,
     _navSuggestions,
-    _navMyTrades,
     _navMarkets,
+    _navMyTrades,
   ];
 
   late UserDashboardRepository _repository;
@@ -457,7 +463,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         _recommendationRepository.fetchRecommendations(),
         _orderRepository.refresh(),
         _notificationRepository.refresh(),
-        _watchlistRepository.load(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -533,7 +538,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Recommendation #$recommendationId is currently unavailable.',
+          'Suggestion #$recommendationId is currently unavailable.',
         ),
       ),
     );
@@ -601,35 +606,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final inst = _marketRepository.findBySymbol(symbol);
     if (inst != null) {
       _openInstrumentDetail(inst);
-      return;
+    } else {
+      _selectNav(_navMarkets);
     }
-    if (_watchlistRepository.isWatched(symbol)) {
-      final normalized = symbol.trim().toUpperCase();
-      _openInstrumentDetail(
-        MarketInstrument(
-          id: 0,
-          tradingSymbol: normalized,
-          underlyingSymbol: normalized,
-          name: normalized,
-          exchangeCode: 'NSE',
-          supportedExchanges: const <String>['NSE'],
-          category: InstrumentCategory.equity,
-          instrumentType: 'EQ',
-          segment: 'EQUITY',
-          sector: 'Watchlist',
-          lastPrice: 0,
-          openPrice: 0,
-          highPrice: 0,
-          lowPrice: 0,
-          previousClose: 0,
-          volume: 0,
-          hasQuote: false,
-          isSimulated: _watchlistRepository.isSimulatedMode,
-        ),
-      );
-      return;
-    }
-    _selectNav(_navMarkets);
   }
 
   void _openActivityOrders(ActivityWorkspaceTab tab) {
@@ -637,85 +616,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _selectedNavId = _navMyTrades;
       _activityTab = tab;
     });
-  }
-
-  bool _shouldUseSharedWatchlist(UserDashboardSnapshot snapshot) {
-    return widget.watchlistRepository != null ||
-        _watchlistRepository is! EmptyWatchlistRepository ||
-        !snapshot.isDemo;
-  }
-
-  List<WatchlistItem> _buildUnifiedWatchlist(UserDashboardSnapshot snapshot) {
-    if (!_shouldUseSharedWatchlist(snapshot)) {
-      return snapshot.watchlist;
-    }
-
-    final snapshotBySymbol = <String, WatchlistItem>{
-      for (final item in snapshot.watchlist)
-        item.symbol.trim().toUpperCase(): item,
-    };
-
-    return _watchlistRepository.entries
-        .map((entry) {
-          final symbol = entry.tradingSymbol.trim().toUpperCase();
-          final inst = _marketRepository.findBySymbol(symbol);
-          final snapItem = snapshotBySymbol[symbol];
-
-          if (inst != null && inst.hasQuote) {
-            return WatchlistItem(
-              symbol: inst.tradingSymbol,
-              name: inst.name,
-              exchange: inst.exchangeCode,
-              sector: inst.sector,
-              price: inst.lastPrice,
-              dayChangeAmount: inst.changeAmount,
-              dayChangePercent: inst.changePercent,
-              hasQuote: true,
-            );
-          }
-
-          if (snapItem != null && snapItem.hasQuote) {
-            return WatchlistItem(
-              symbol: snapItem.symbol,
-              name: inst?.name ?? snapItem.name,
-              exchange: inst?.exchangeCode ?? snapItem.exchange,
-              sector: inst?.sector ?? snapItem.sector,
-              price: snapItem.price,
-              dayChangeAmount: snapItem.dayChangeAmount,
-              dayChangePercent: snapItem.dayChangePercent,
-              hasQuote: true,
-            );
-          }
-
-          if (inst != null) {
-            return WatchlistItem(
-              symbol: inst.tradingSymbol,
-              name: inst.name,
-              exchange: inst.exchangeCode,
-              sector: inst.sector,
-              price: 0,
-              dayChangeAmount: 0,
-              dayChangePercent: 0,
-              hasQuote: false,
-            );
-          }
-
-          if (snapItem != null) {
-            return snapItem;
-          }
-
-          return WatchlistItem(
-            symbol: symbol,
-            name: symbol,
-            exchange: 'NSE',
-            sector: 'Watchlist',
-            price: 0,
-            dayChangeAmount: 0,
-            dayChangePercent: 0,
-            hasQuote: false,
-          );
-        })
-        .toList(growable: false);
   }
 
   List<ActivityTransaction> _buildMergedRecentActivity(
@@ -732,7 +632,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           instrumentSymbol: dec.underlyingSymbol ?? dec.recommendationCode,
           dateLabel: InrFormatter.formatTimestamp(dec.decidedAt),
           amount: null,
-          quantityLabel: 'Recommendation ${dec.decision.label}',
+          quantityLabel: 'Suggestion ${dec.decision.label}',
           statusLabel: dec.decision.label,
           timestamp: dec.decidedAt,
         ),
@@ -857,61 +757,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           ),
         notificationBell,
         ...?widget.appBarActions,
-        Padding(
-          padding: const EdgeInsets.only(right: AppSpacing.s8),
-          child: Semantics(
-            button: true,
-            label: 'Account menu',
-            child: PopupMenuButton<String>(
-              tooltip: 'Account menu',
-              offset: const Offset(0, 44),
-              icon: const Icon(Icons.account_circle_outlined),
-              onSelected: (value) {
-                switch (value) {
-                  case 'account_settings':
-                    _selectNav(_navAccount);
-                    break;
-                  case 'sign_out':
-                    widget.authService?.logout();
-                    break;
-                }
-              },
-              itemBuilder: (context) => <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(
-                  value: 'account_settings',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.manage_accounts_outlined,
-                        size: 18,
-                        color: palette.textPrimary,
-                      ),
-                      const SizedBox(width: AppSpacing.s12),
-                      const Text('Account Settings'),
-                    ],
-                  ),
-                ),
-                if (widget.authService != null)
-                  PopupMenuItem<String>(
-                    value: 'sign_out',
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.logout_outlined,
-                          size: 18,
-                          color: palette.textPrimary,
-                        ),
-                        const SizedBox(width: AppSpacing.s12),
-                        const Text('Sign Out'),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
 
@@ -1199,35 +1044,17 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
           ),
           const SizedBox(height: AppSpacing.s12),
-          // Market overview & watchlist synced with the shared WatchlistRepository.
-          ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[
-              _watchlistRepository,
-              if (_marketRepository is Listenable)
-                _marketRepository as Listenable,
-            ]),
-            builder: (context, _) {
-              final useSharedWatchlist = _shouldUseSharedWatchlist(snapshot);
-              return MarketWatchlistSection(
-                marketIndices: snapshot.marketIndices,
-                watchlist: _buildUnifiedWatchlist(snapshot),
-                isWatchlistLoading:
-                    useSharedWatchlist && _watchlistRepository.isLoading,
-                watchlistErrorMessage: useSharedWatchlist
-                    ? _watchlistRepository.errorMessage
-                    : null,
-                onRetryWatchlist: useSharedWatchlist
-                    ? _watchlistRepository.load
-                    : null,
-                maxWatchlistItems: 4,
-                onViewAll: () => _selectNav(_navWatchlist),
-                onOpenMarkets: () => _selectNav(_navMarkets),
-                onSelectSymbol: _openInstrumentBySymbol,
-              );
-            },
+          // Market overview immediately follows the portfolio summary.
+          MarketWatchlistSection(
+            marketIndices: snapshot.marketIndices,
+            watchlist: snapshot.watchlist,
+            maxWatchlistItems: 4,
+            onViewAll: () => _selectNav(_navWatchlist),
+            onOpenMarkets: () => _selectNav(_navMarkets),
+            onSelectSymbol: _openInstrumentBySymbol,
           ),
           const SizedBox(height: AppSpacing.s12),
-          // Latest Recommendations & Active Executions
+          // Latest Suggestions & Active Executions
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,

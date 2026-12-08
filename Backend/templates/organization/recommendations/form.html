@@ -59,6 +59,7 @@
     <form
       method="post"
       id="wi-rec-authoring-form"
+      novalidate
       style="display:flex;flex-direction:column;gap:14px;"
       data-search-url="{% url 'org_portal:workbench_instrument_search' organization_slug=organization.slug %}"
       data-analyze-url-tpl="{% url 'org_portal:workbench_instrument_analyze' organization_slug=organization.slug instrument_id=0 %}"
@@ -166,18 +167,6 @@
             </div>
           </div>
 
-          <!-- Live Market Price Bar -->
-          <div id="wi-quote-summary-bar" style="margin-top:14px;padding:12px 14px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:center;">
-            <div>
-              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Selected Instrument</div>
-              <strong id="wi-quote-company" style="font-size:13.5px;">Select an underlying stock</strong>
-            </div>
-            <div>
-              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Market Price (Live / Latest)</div>
-              <strong id="wi-quote-price" class="wi-font-mono" style="font-size:14px;">—</strong>
-              <div id="wi-quote-meta" class="wi-text-muted" style="font-size:11px;"></div>
-            </div>
-          </div>
         </div>
 
         <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:flex-end;">
@@ -195,7 +184,7 @@
                 <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
               </div>
               <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-                Configure each execution leg independently: side, product (default NRML), quantity, entry range, target point, stop-loss point, and leg notes.
+                Configure each execution leg independently: side, product (default NRML), quantity, entry range, and leg notes.
               </p>
             </div>
             <div class="wi-table-actions">
@@ -323,8 +312,8 @@
                     </div>
                   </div>
 
-                  <!-- Order Grid 2: Target Point, Stop-Loss Point, Leg Number & Notes -->
-                  <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                  <!-- Order Grid 2: Target & Stop-Loss Points -->
+                  <div class="wi-form-grid" style="margin-top:10px;">
                     <div class="wi-form-group">
                       <label class="wi-label" for="{{ leg_form.target_price.id_for_label }}">{{ leg_form.target_price.label }}</label>
                       {{ leg_form.target_price }}
@@ -336,17 +325,26 @@
                       {{ leg_form.stop_loss_price }}
                       {% if leg_form.stop_loss_price.errors %}<span class="wi-field-error">{{ leg_form.stop_loss_price.errors|striptags }}</span>{% endif %}
                     </div>
+                  </div>
 
-                    <div class="wi-form-group">
-                      <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
-                      {{ leg_form.leg_number }}
-                      {% if leg_form.leg_number.errors %}<span class="wi-field-error">{{ leg_form.leg_number.errors|striptags }}</span>{% endif %}
+                  <!-- Direct Leg Details -->
+                  <div class="wi-native-select-hidden">{{ leg_form.leg_number }}</div>
+                  <div class="wi-form-group" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                    <label class="wi-label" for="{{ leg_form.notes.id_for_label }}">{{ leg_form.notes.label }}</label>
+                    {{ leg_form.notes }}
+                    {% if leg_form.notes.errors %}<span class="wi-field-error">{{ leg_form.notes.errors|striptags }}</span>{% endif %}
+                  </div>
+
+                  <!-- Per-Leg Instrument & Market Size Bar -->
+                  <div class="wi-leg-quote-bar" data-leg-quote-bar style="margin-top:12px;padding:10px 12px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:center;">
+                    <div>
+                      <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Instrument</div>
+                      <strong data-leg-quote-company style="font-size:13px;">Select an instrument</strong>
                     </div>
-
-                    <div class="wi-form-group">
-                      <label class="wi-label" for="{{ leg_form.notes.id_for_label }}">{{ leg_form.notes.label }}</label>
-                      {{ leg_form.notes }}
-                      {% if leg_form.notes.errors %}<span class="wi-field-error">{{ leg_form.notes.errors|striptags }}</span>{% endif %}
+                    <div>
+                      <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market Size</div>
+                      <strong data-leg-market-size class="wi-font-mono" style="font-size:13px;">—</strong>
+                      <div data-leg-quote-meta class="wi-text-muted" style="font-size:10.5px;"></div>
                     </div>
                   </div>
                 </div>
@@ -449,7 +447,7 @@
                   </div>
                 </div>
 
-                <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                <div class="wi-form-grid" style="margin-top:10px;">
                   <div class="wi-form-group">
                     <label class="wi-label" for="{{ leg_formset.empty_form.target_price.id_for_label }}">{{ leg_formset.empty_form.target_price.label }}</label>
                     {{ leg_formset.empty_form.target_price }}
@@ -458,13 +456,24 @@
                     <label class="wi-label" for="{{ leg_formset.empty_form.stop_loss_price.id_for_label }}">{{ leg_formset.empty_form.stop_loss_price.label }}</label>
                     {{ leg_formset.empty_form.stop_loss_price }}
                   </div>
-                  <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_formset.empty_form.leg_number.id_for_label }}">{{ leg_formset.empty_form.leg_number.label }}</label>
-                    {{ leg_formset.empty_form.leg_number }}
+                </div>
+
+                <div class="wi-native-select-hidden">{{ leg_formset.empty_form.leg_number }}</div>
+                <div class="wi-form-group" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                  <label class="wi-label" for="{{ leg_formset.empty_form.notes.id_for_label }}">{{ leg_formset.empty_form.notes.label }}</label>
+                  {{ leg_formset.empty_form.notes }}
+                </div>
+
+                <!-- Per-Leg Instrument & Market Size Bar -->
+                <div class="wi-leg-quote-bar" data-leg-quote-bar style="margin-top:12px;padding:10px 12px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:center;">
+                  <div>
+                    <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Instrument</div>
+                    <strong data-leg-quote-company style="font-size:13px;">Select an instrument</strong>
                   </div>
-                  <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_formset.empty_form.notes.id_for_label }}">{{ leg_formset.empty_form.notes.label }}</label>
-                    {{ leg_formset.empty_form.notes }}
+                  <div>
+                    <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market Size</div>
+                    <strong data-leg-market-size class="wi-font-mono" style="font-size:13px;">—</strong>
+                    <div data-leg-quote-meta class="wi-text-muted" style="font-size:10.5px;"></div>
                   </div>
                 </div>
               </div>
@@ -481,7 +490,7 @@
 
         <div class="wi-tab-nav-actions" style="margin-top:14px;display:flex;justify-content:space-between;gap:10px;">
           <button type="button" class="wi-btn wi-btn--ghost" data-tab-switch="wi-tab-identity">&larr; Back: Identity</button>
-          <button type="button" class="wi-btn wi-btn--primary" data-tab-switch="wi-tab-risk">Next: Risk &amp; Capital &rarr;</button>
+          <button type="button" class="wi-btn wi-btn--primary" id="wi-next-to-risk-btn" data-tab-switch="wi-tab-risk">Next: Risk &amp; Capital &rarr;</button>
         </div>
       </div>
 
@@ -501,21 +510,27 @@
 
             <div class="wi-form-group" style="position:relative;">
               <label class="wi-label" for="{{ form.entry_start.id_for_label }}">{{ form.entry_start.label }}</label>
-              <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;">
-                {{ form.entry_start }}
-                <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_start.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;flex:1;min-width:0;">
+                  {{ form.entry_start }}
+                  <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_start.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
+                </div>
+                <input type="time" id="id_entry_start_time" class="wi-input wi-window-time-input" aria-label="Start Window Time" style="width:128px;display:none;">
               </div>
-              <small class="wi-text-muted" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 07 Dec 2026)</small>
+              <small class="wi-text-muted" id="wi-entry-start-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 07 Dec 2026)</small>
               {% if form.entry_start.errors %}<span class="wi-field-error">{{ form.entry_start.errors|striptags }}</span>{% endif %}
             </div>
 
             <div class="wi-form-group" style="position:relative;">
               <label class="wi-label" for="{{ form.entry_end.id_for_label }}">{{ form.entry_end.label }}</label>
-              <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;">
-                {{ form.entry_end }}
-                <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_end.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;flex:1;min-width:0;">
+                  {{ form.entry_end }}
+                  <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_end.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
+                </div>
+                <input type="time" id="id_entry_end_time" class="wi-input wi-window-time-input" aria-label="End Window Time" style="width:128px;display:none;">
               </div>
-              <small class="wi-text-muted" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 15 Jan 2027)</small>
+              <small class="wi-text-muted" id="wi-entry-end-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 15 Jan 2027)</small>
               {% if form.entry_end.errors %}<span class="wi-field-error">{{ form.entry_end.errors|striptags }}</span>{% endif %}
             </div>
 
@@ -705,14 +720,16 @@
   function parseInputDate(str) {
     if (!str) return null;
     const trimmed = str.trim();
-    if (/^\d{2}[-\s][A-Za-z]{3}[-\s]\d{4}$/.test(trimmed)) {
-      const parts = trimmed.split(/[-\s]/);
-      const d = parseInt(parts[0], 10);
-      const mStr = parts[1].toLowerCase();
-      const y = parseInt(parts[2], 10);
+    const dmMatch = trimmed.match(/^(\d{2})[-\s]([A-Za-z]{3})[-\s](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+    if (dmMatch) {
+      const d = parseInt(dmMatch[1], 10);
+      const mStr = dmMatch[2].toLowerCase();
+      const y = parseInt(dmMatch[3], 10);
+      const hh = dmMatch[4] ? parseInt(dmMatch[4], 10) : 0;
+      const mm = dmMatch[5] ? parseInt(dmMatch[5], 10) : 0;
       const m = MONTHS_SHORT.findIndex(function(mo) { return mo.toLowerCase() === mStr; });
       if (m !== -1 && !isNaN(d) && !isNaN(y)) {
-        return new Date(y, m, d);
+        return new Date(y, m, d, hh, mm, 0, 0);
       }
     }
     const parsed = new Date(str);
@@ -795,7 +812,16 @@
 
   function selectDate(d) {
     if (!activeDateInput) return;
-    activeDateInput.value = formatDateToDDMMMYYYY(d, activeDateUseSpaces);
+    let formatted = formatDateToDDMMMYYYY(d, activeDateUseSpaces);
+    const timeEl = activeDateInput.id === "id_entry_start"
+      ? document.getElementById("id_entry_start_time")
+      : activeDateInput.id === "id_entry_end"
+        ? document.getElementById("id_entry_end_time")
+        : null;
+    if (timeEl && timeEl.style.display !== "none" && timeEl.value) {
+      formatted += " " + timeEl.value;
+    }
+    activeDateInput.value = formatted;
     activeDateInput.dispatchEvent(new Event("change", { bubbles: true }));
     calPopup.style.display = "none";
   }
@@ -821,15 +847,27 @@
     openCalendarFor(expiryInput, false);
   }
 
-  // Wire Tab 3 Start Window Date & End Window Date pickers (DD MMM YYYY)
+  // Wire Tab 3 Start Window Date & End Window Date pickers (DD MMM YYYY [HH:MM])
   const entryStartInput = document.getElementById("id_entry_start");
   const entryEndInput = document.getElementById("id_entry_end");
+  const entryStartTimeInput = document.getElementById("id_entry_start_time");
+  const entryEndTimeInput = document.getElementById("id_entry_end_time");
+
+  function combineDateAndTime(dateInput, timeInput) {
+    if (!dateInput) return;
+    const parsed = parseInputDate(dateInput.value);
+    if (!parsed) return;
+    let val = formatDateToDDMMMYYYY(parsed, true);
+    if (timeInput && timeInput.style.display !== "none" && timeInput.value) {
+      val += " " + timeInput.value;
+    }
+    dateInput.value = val;
+  }
 
   function syncTab3DateValidation() {
     if (!entryStartInput || !entryEndInput) return;
-    const oldErr = entryEndInput.parentElement && entryEndInput.parentElement.parentElement
-      ? entryEndInput.parentElement.parentElement.querySelector(".wi-date-range-err")
-      : null;
+    const containerGroup = entryEndInput.closest(".wi-form-group");
+    const oldErr = containerGroup ? containerGroup.querySelector(".wi-date-range-err") : null;
     if (oldErr) oldErr.remove();
     entryEndInput.classList.remove("is-invalid");
 
@@ -839,18 +877,27 @@
       entryEndInput.classList.add("is-invalid");
       const errSpan = document.createElement("span");
       errSpan.className = "wi-field-error wi-date-range-err";
-      errSpan.textContent = "End Window Date cannot be earlier than Start Window Date.";
-      if (entryEndInput.parentElement && entryEndInput.parentElement.parentElement) {
-        entryEndInput.parentElement.parentElement.appendChild(errSpan);
-      }
+      errSpan.textContent = "End Window Date/Time cannot be earlier than Start Window Date/Time.";
+      if (containerGroup) containerGroup.appendChild(errSpan);
     }
   }
 
-  [entryStartInput, entryEndInput].forEach(function (inp) {
+  [
+    [entryStartInput, entryStartTimeInput],
+    [entryEndInput, entryEndTimeInput],
+  ].forEach(function (pair) {
+    const inp = pair[0];
+    const timeInp = pair[1];
     if (!inp || !calPopup) return;
     const parsedInit = parseInputDate(inp.value);
     if (parsedInit) {
-      inp.value = formatDateToDDMMMYYYY(parsedInit, true);
+      const hh = String(parsedInit.getHours()).padStart(2, "0");
+      const mm = String(parsedInit.getMinutes()).padStart(2, "0");
+      const hasTime = /\d{1,2}:\d{2}/.test(inp.value);
+      if (timeInp && hasTime) {
+        timeInp.value = hh + ":" + mm;
+      }
+      inp.value = formatDateToDDMMMYYYY(parsedInit, true) + (hasTime ? " " + hh + ":" + mm : "");
     }
     inp.addEventListener("click", function (e) {
       e.stopPropagation();
@@ -860,6 +907,12 @@
       openCalendarFor(inp, true);
     });
     inp.addEventListener("change", syncTab3DateValidation);
+    if (timeInp) {
+      timeInp.addEventListener("change", function () {
+        combineDateAndTime(inp, timeInp);
+        syncTab3DateValidation();
+      });
+    }
   });
 
   document.querySelectorAll("[data-date-picker-for]").forEach(function (btn) {
@@ -977,7 +1030,8 @@
         event.preventDefault();
         return;
       }
-      if (typeof authoringForm.checkValidity === "function" && !authoringForm.checkValidity()) {
+      if (typeof window.wiValidateRecommendationForm === "function" && !window.wiValidateRecommendationForm()) {
+        event.preventDefault();
         resetSubmitButtons();
         highlightErrorTabs();
         return;
@@ -1176,5 +1230,5 @@
 })();
 </script>
 {{ leg_instrument_meta|json_script:"wi-leg-instrument-meta" }}
-<script src="{% static 'js/workbench.js' %}?v=5" defer></script>
+<script src="{% static 'js/workbench.js' %}?v=10" defer></script>
 {% endblock %}

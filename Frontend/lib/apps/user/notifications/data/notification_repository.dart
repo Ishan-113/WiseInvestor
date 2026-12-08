@@ -377,7 +377,7 @@ class MockNotificationRepository extends NotificationRepository {
           id: 3,
           notificationType: 'BROKER_SESSION',
           title: 'Broker Account Status',
-          body: 'Ensure your Zerodha Kite Connect session is active before confirming an accepted recommendation.',
+          body: 'Ensure your Zerodha Kite Connect session is active before confirming an accepted suggestion.',
           payload: const <String, dynamic>{},
           readAt: DateTime(2026, 11, 28, 12, 0),
           createdAt: DateTime(2026, 11, 28, 9, 0),

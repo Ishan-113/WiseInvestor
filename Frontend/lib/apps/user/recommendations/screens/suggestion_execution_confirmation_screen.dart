@@ -360,7 +360,7 @@ class _SuggestionExecutionConfirmationScreenState
     return switch (execution.status) {
       StrategyExecutionStatus.completed => const AppFeedbackBanner(
         title: 'Execution Completed',
-        message: 'All legs in this recommendation execution have been filled by your connected broker.',
+        message: 'All legs in this suggestion execution have been filled by your connected broker.',
         variant: AppFeedbackVariant.success,
       ),
       StrategyExecutionStatus.partiallyExecuted => const AppFeedbackBanner(

@@ -433,14 +433,18 @@ class RecommendationAuthoringForm(forms.Form):
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
     equity_direction = forms.ChoiceField(
-        choices=[("BUY", "Buy"), ("SELL", "Sell"), ("HOLD", "Hold")],
-        initial="BUY",
+        choices=[("", "N/A"), ("BUY", "Buy"), ("SELL", "Sell")],
+        initial="",
         required=False,
         label="Recommendation Direction",
         widget=forms.Select(attrs={"class": "wi-select"}),
     )
     category = forms.ChoiceField(
-        choices=Recommendation.Category.choices,
+        choices=[
+            choice
+            for choice in Recommendation.Category.choices
+            if choice[0] != Recommendation.Category.INDEX
+        ],
         initial=Recommendation.Category.OPTIONS,
         label="Category",
         widget=forms.Select(attrs={"class": "wi-select"}),
@@ -473,8 +477,12 @@ class RecommendationAuthoringForm(forms.Form):
         required=False,
         label="Start Window Date",
         input_formats=[
+            "%d %b %Y %H:%M",
+            "%d %b %Y %I:%M %p",
             "%d %b %Y",
+            "%d %B %Y %H:%M",
             "%d %B %Y",
+            "%d-%b-%Y %H:%M",
             "%d-%b-%Y",
             "%Y-%m-%d",
             "%Y-%m-%dT%H:%M",
@@ -495,8 +503,12 @@ class RecommendationAuthoringForm(forms.Form):
         required=False,
         label="End Window Date",
         input_formats=[
+            "%d %b %Y %H:%M",
+            "%d %b %Y %I:%M %p",
             "%d %b %Y",
+            "%d %B %Y %H:%M",
             "%d %B %Y",
+            "%d-%b-%Y %H:%M",
             "%d-%b-%Y",
             "%Y-%m-%d",
             "%Y-%m-%dT%H:%M",
@@ -512,6 +524,20 @@ class RecommendationAuthoringForm(forms.Form):
                 "autocomplete": "off",
             },
         ),
+    )
+    target_value = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Target Point",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
+    )
+    stop_loss_value = forms.DecimalField(
+        max_digits=14,
+        decimal_places=4,
+        required=False,
+        label="Stop-Loss Point",
+        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     risk_level = forms.ChoiceField(
         choices=Recommendation.RiskLevel.choices,
@@ -589,8 +615,11 @@ class RecommendationAuthoringForm(forms.Form):
             self.initial["equity_direction"] = {
                 Recommendation.StrategyType.BULLISH: "BUY",
                 Recommendation.StrategyType.BEARISH: "SELL",
-                Recommendation.StrategyType.NEUTRAL: "HOLD",
-            }.get(st, "BUY")
+            }.get(st, "")
+        for dt_field in ("entry_start", "entry_end"):
+            dt_val = self.initial.get(dt_field)
+            if dt_val is not None and hasattr(dt_val, "hour") and (dt_val.hour or dt_val.minute):
+                self.fields[dt_field].widget.format = "%d %b %Y %H:%M"
 
     def clean_title(self):
         return (self.cleaned_data.get("title") or "").strip()
@@ -608,9 +637,10 @@ class RecommendationAuthoringForm(forms.Form):
         if entry_start and entry_end and entry_start > entry_end:
             self.add_error("entry_end", "Entry window end cannot be earlier than entry start.")
 
-        est_cap = cleaned.get("estimated_capital")
-        if est_cap is not None and est_cap < 0:
-            self.add_error("estimated_capital", "Value cannot be negative.")
+        for field_name in ("target_value", "stop_loss_value", "estimated_capital"):
+            val = cleaned.get(field_name)
+            if val is not None and val < 0:
+                self.add_error(field_name, "Value cannot be negative.")
 
         if cleaned.get("category") == Recommendation.Category.EQUITY:
             cleaned["expiry_date"] = None
@@ -624,8 +654,8 @@ class RecommendationAuthoringForm(forms.Form):
             }
             if direction in direction_map:
                 cleaned["strategy_type"] = direction_map[direction]
-            elif not cleaned.get("strategy_type"):
-                cleaned["strategy_type"] = Recommendation.StrategyType.BULLISH
+            else:
+                cleaned["strategy_type"] = Recommendation.StrategyType.NEUTRAL
         else:
             if not cleaned.get("validity"):
                 self.add_error("validity", "Validity is required for this category.")

@@ -84,14 +84,14 @@ class _AuthLoginOtpFormState extends State<AuthLoginOtpForm> {
             ),
           AppTextField(
             controller: _email,
-            label: 'Email Address',
+            label: 'Email address',
             hintText: 'you@example.com',
             isRequired: true,
             enabled: !_hasRequestedCode,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             validator: AuthValidators.email,
-            semanticsLabel: 'Email Address',
+            semanticsLabel: 'Email address',
           ),
           if (_hasRequestedCode) ...<Widget>[
             const SizedBox(height: AppSpacing.s16),

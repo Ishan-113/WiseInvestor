@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../components/components.dart';
@@ -19,7 +18,6 @@ class AuthScreenScaffold extends StatelessWidget {
     required this.child,
     this.footer,
     this.environmentLabel,
-    this.showEnvironmentDiagnostic = false,
     this.icon = Icons.lock_outlined,
     this.showBackButton = false,
   });
@@ -31,7 +29,6 @@ class AuthScreenScaffold extends StatelessWidget {
   final Widget child;
   final Widget? footer;
   final String? environmentLabel;
-  final bool showEnvironmentDiagnostic;
   final IconData icon;
   final bool showBackButton;
 
@@ -115,10 +112,7 @@ class AuthScreenScaffold extends StatelessWidget {
                         const SizedBox(height: AppSpacing.s16),
                         footer!,
                       ],
-                      if (kDebugMode &&
-                          showEnvironmentDiagnostic &&
-                          environmentLabel != null &&
-                          environmentLabel!.toLowerCase() != 'production') ...<Widget>[
+                      if (environmentLabel != null) ...<Widget>[
                         const SizedBox(height: AppSpacing.s24),
                         Text(
                           'Environment: $environmentLabel',

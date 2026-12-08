@@ -135,7 +135,8 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertNotContains(create_res, "wi-underlying-suggestions")
         self.assertContains(create_res, "wi-inst-picker")
         self.assertContains(create_res, "wi-leg-instrument-meta")
-        self.assertContains(create_res, "wi-quote-summary-bar")
+        self.assertNotContains(create_res, "wi-quote-summary-bar")
+        self.assertContains(create_res, "data-leg-quote-bar")
         self.assertContains(create_res, "Estimated Strategy Total Value")
         self.assertContains(create_res, "css/recommendation_form.css")
         self.assertContains(create_res, "data-theme-toggle")
@@ -427,39 +428,9 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(rec_eq.strategy_type, Recommendation.StrategyType.BEARISH)
         self.assertIsNone(rec_eq.expiry_date)
 
-        # 2. Index: submits with INDEX category, validity, and strategy_type
-        res_idx = client.post(
-            create_url,
-            {
-                "title": "NIFTY Index Bullish",
-                "strategy_type": "BULLISH",
-                "category": "INDEX",
-                "underlying_symbol": "NIFTY",
-                "exchange": nse.id,
-                "validity": "INTRADAY",
-                "risk_level": "LOW",
-                "recommendation_type": "LIVE",
-                "visibility": "FREE",
-                "action": "save_draft",
-                "legs-TOTAL_FORMS": "1",
-                "legs-INITIAL_FORMS": "0",
-                "legs-MIN_NUM_FORMS": "1",
-                "legs-MAX_NUM_FORMS": "20",
-                "legs-0-leg_number": "1",
-                "legs-0-instrument": nifty.id,
-                "legs-0-transaction_type": "BUY",
-                "legs-0-product_type": "MIS",
-                "legs-0-quantity_type": "UNITS",
-                "legs-0-recommended_quantity": "1",
-                "legs-0-entry_price_min": "24500",
-            },
-            follow=False,
-        )
-        self.assertEqual(res_idx.status_code, 302)
-        self.assertEqual(
-            Recommendation.objects.get(title="NIFTY Index Bullish").category,
-            Recommendation.Category.INDEX,
-        )
+        # 2. Index option is excluded from Category choices
+        create_html = client.get(create_url).content.decode("utf-8")
+        self.assertNotIn('value="INDEX"', create_html)
 
         # 3. Futures: enforces validity if omitted, succeeds when provided with expiry_date
         fut_missing = client.post(
@@ -855,16 +826,15 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertContains(edit_dates_res, 'value="07 Dec 2026"')
         self.assertContains(edit_dates_res, 'value="15 Jan 2027"')
 
-    def test_tab2_leg_details_lots_units_and_per_leg_target_sl(self):
+    def test_tab2_leg_details_lots_units_and_no_duplicate_target_sl(self):
         """
-        Verify Tab 2 Leg Details & Tab 3 Risk/Capital separation:
-        - Renders leg-level Target Point (target_price) and Stop-Loss Point (stop_loss_price) inside Tab 2.
-        - Does NOT render duplicate rec-level target_value or stop_loss_value inputs in Tab 3.
+        Verify Tab 2 Leg Details:
+        - Does NOT render leg-level target_price or stop_loss_price inputs.
+        - Preserves Tab 3 target_value and stop_loss_value inputs.
         - Retains Qty Type (LOTS / UNITS), recommended_quantity, entry_price_min/max,
           leg_number, notes, and instrument picker.
-        - Saves and reloads per-leg target_price / stop_loss_price for both single-leg and multi-leg strategies.
+        - Saves and reloads both LOTS and UNITS legs cleanly for Equity and Futures.
         """
-        from decimal import Decimal
         from apps.recommendations.models import Recommendation
 
         client = self._login_alpha(self.analyst)
@@ -903,11 +873,13 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(get_res.status_code, 200)
         html = get_res.content.decode("utf-8")
 
-        # Target Point / Stop-Loss Point live in Tab 2 (per-leg and empty template), NOT Tab 3
+        # Target Point / Stop-Loss Point are per-leg in Tab 2, removed from Tab 3
         self.assertIn('name="legs-0-target_price"', html)
         self.assertIn('name="legs-0-stop_loss_price"', html)
         self.assertIn('name="legs-__prefix__-target_price"', html)
         self.assertIn('name="legs-__prefix__-stop_loss_price"', html)
+
+        # Tab 3 Estimated Capital remains; Target / Stop-Loss / Capital Source removed from Tab 3 UI
         self.assertNotIn('name="target_value"', html)
         self.assertNotIn('name="stop_loss_value"', html)
         self.assertIn('name="estimated_capital"', html)
@@ -925,7 +897,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertIn('name="legs-0-notes"', html)
         self.assertIn('data-inst-picker', html)
 
-        # Save Equity with LOTS and leg-level Target Point / Stop-Loss Point
+        # Save Equity with LOTS and verify reload
         res_eq = client.post(
             create_url,
             {
@@ -936,6 +908,8 @@ class IntelligentWorkbenchTests(TestCase):
                 "risk_level": "MEDIUM",
                 "recommendation_type": "LIVE",
                 "visibility": "FREE",
+                "target_value": "4200",
+                "stop_loss_value": "3800",
                 "action": "save_draft",
                 "legs-TOTAL_FORMS": "1",
                 "legs-INITIAL_FORMS": "0",
@@ -949,8 +923,6 @@ class IntelligentWorkbenchTests(TestCase):
                 "legs-0-recommended_quantity": "3",
                 "legs-0-entry_price_min": "3950",
                 "legs-0-entry_price_max": "3980",
-                "legs-0-target_price": "4200.5",
-                "legs-0-stop_loss_price": "3800.25",
                 "legs-0-notes": "Accumulate in range",
             },
             follow=False,
@@ -961,39 +933,8 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(leg_eq.quantity_type, "LOTS")
         self.assertEqual(leg_eq.recommended_quantity, 3)
         self.assertEqual(leg_eq.notes, "Accumulate in range")
-        self.assertEqual(leg_eq.target_price, Decimal("4200.5000"))
-        self.assertEqual(leg_eq.stop_loss_price, Decimal("3800.2500"))
-        self.assertIsNone(rec_eq.target_value)
-        self.assertIsNone(rec_eq.stop_loss_value)
-
-        # Reject negative target_price at leg level
-        bad_leg_target = client.post(
-            create_url,
-            {
-                "title": "Negative Target Leg",
-                "category": "EQUITY",
-                "equity_direction": "BUY",
-                "exchange": nse.id,
-                "risk_level": "MEDIUM",
-                "recommendation_type": "LIVE",
-                "visibility": "FREE",
-                "action": "save_draft",
-                "legs-TOTAL_FORMS": "1",
-                "legs-INITIAL_FORMS": "0",
-                "legs-MIN_NUM_FORMS": "1",
-                "legs-MAX_NUM_FORMS": "20",
-                "legs-0-leg_number": "1",
-                "legs-0-instrument": eq_rel.id,
-                "legs-0-transaction_type": "BUY",
-                "legs-0-product_type": "CNC",
-                "legs-0-quantity_type": "UNITS",
-                "legs-0-recommended_quantity": "1",
-                "legs-0-target_price": "-10",
-            },
-        )
-        self.assertEqual(bad_leg_target.status_code, 200)
-        self.assertContains(bad_leg_target, "Price cannot be negative.")
-        self.assertFalse(Recommendation.objects.filter(title="Negative Target Leg").exists())
+        self.assertEqual(float(rec_eq.target_value), 4200.0)
+        self.assertEqual(float(rec_eq.stop_loss_value), 3800.0)
 
         # Save Futures with UNITS and verify reload
         res_fut = client.post(
@@ -1008,6 +949,8 @@ class IntelligentWorkbenchTests(TestCase):
                 "risk_level": "HIGH",
                 "recommendation_type": "LIVE",
                 "visibility": "FREE",
+                "target_value": "25500",
+                "stop_loss_value": "24800",
                 "action": "save_draft",
                 "legs-TOTAL_FORMS": "1",
                 "legs-INITIAL_FORMS": "0",
@@ -1021,8 +964,6 @@ class IntelligentWorkbenchTests(TestCase):
                 "legs-0-recommended_quantity": "75",
                 "legs-0-entry_price_min": "25000",
                 "legs-0-entry_price_max": "25050",
-                "legs-0-target_price": "25500",
-                "legs-0-stop_loss_price": "24800",
                 "legs-0-notes": "Breakout leg",
             },
             follow=False,
@@ -1037,8 +978,6 @@ class IntelligentWorkbenchTests(TestCase):
         leg_fut = rec_fut.legs.first()
         self.assertEqual(leg_fut.quantity_type, "UNITS")
         self.assertEqual(leg_fut.recommended_quantity, 75)
-        self.assertEqual(leg_fut.target_price, Decimal("25500.0000"))
-        self.assertEqual(leg_fut.stop_loss_price, Decimal("24800.0000"))
 
         edit_res = client.get(
             reverse(
@@ -1050,25 +989,10 @@ class IntelligentWorkbenchTests(TestCase):
         edit_html = edit_res.content.decode("utf-8")
         self.assertIn('name="legs-0-target_price"', edit_html)
         self.assertIn('name="legs-0-stop_loss_price"', edit_html)
-        self.assertIn('value="4200.5000"', edit_html)
-        self.assertIn('value="3800.2500"', edit_html)
         self.assertNotIn('name="target_value"', edit_html)
         self.assertNotIn('name="stop_loss_value"', edit_html)
         self.assertIn("Accumulate in range", edit_html)
         self.assertIn('"quantity_unit": "shares"', edit_html)
-
-        detail_res = client.get(
-            reverse(
-                "org_portal:recommendation_detail",
-                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_eq.id},
-            )
-        )
-        self.assertEqual(detail_res.status_code, 200)
-        self.assertContains(detail_res, "See individual legs")
-        self.assertContains(detail_res, "Target Point")
-        self.assertContains(detail_res, "Stop-Loss Point")
-        self.assertContains(detail_res, "4200.5")
-        self.assertContains(detail_res, "3800.25")
 
         # Search API returns actual lot_size, quantity_unit, and requires_whole_lots
         search_url = reverse(

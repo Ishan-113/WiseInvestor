@@ -131,7 +131,7 @@ class _RecommendationDetailScreenState
         _isLoadingDetail = false;
         _detailError = ApiParsing.friendlyError(
           error,
-          fallback: 'Unable to refresh recommendation details.',
+          fallback: 'Unable to refresh suggestion details.',
         );
       });
     }
@@ -206,9 +206,9 @@ class _RecommendationDetailScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Confirm Recommendation Acceptance'),
+        title: const Text('Confirm Suggestion Acceptance'),
         content: Text(
-          'Accept ${_recommendation.displayTitle} (${_recommendation.recommendationCode} • v${_recommendation.version})?\n\n'
+          'Accept ${_recommendation.recommendationCode} (v${_recommendation.version}) — ${_recommendation.title}?\n\n'
           'Accepting records your intent to proceed and unlocks broker selection & final confirmation. '
           'No order is placed until you confirm on the Final Execution Confirmation screen.',
         ),
@@ -235,7 +235,7 @@ class _RecommendationDetailScreenState
     if (!mounted) return;
     setState(() {
       _statusNotice =
-          'Recommendation accepted (v${_recommendation.version}). No order has been placed yet. Select a connected broker account below to review final execution.';
+          'Suggestion accepted (v${_recommendation.version}). No order has been placed yet. Select a connected broker account below to review final execution.';
     });
   }
 
@@ -247,7 +247,7 @@ class _RecommendationDetailScreenState
     if (!mounted) return;
     setState(() {
       _statusNotice =
-          'Recommendation declined. It remains visible under the Declined filter.';
+          'Suggestion declined. It remains visible under the Declined filter.';
     });
   }
 
@@ -307,30 +307,6 @@ class _RecommendationDetailScreenState
     };
   }
 
-  AppStatusVariant _legStatusVariant(ResolvedLegStatus status) {
-    return switch (status) {
-      ResolvedLegStatus.active => AppStatusVariant.success,
-      ResolvedLegStatus.pending ||
-      ResolvedLegStatus.partiallyExecuted ||
-      ResolvedLegStatus.paused => AppStatusVariant.warning,
-      ResolvedLegStatus.closed => AppStatusVariant.info,
-      ResolvedLegStatus.expired => AppStatusVariant.neutral,
-      ResolvedLegStatus.cancelled => AppStatusVariant.danger,
-    };
-  }
-
-  IconData _legStatusIcon(ResolvedLegStatus status) {
-    return switch (status) {
-      ResolvedLegStatus.active => Icons.check_circle_outline_rounded,
-      ResolvedLegStatus.pending => Icons.hourglass_empty_rounded,
-      ResolvedLegStatus.partiallyExecuted => Icons.timelapse_rounded,
-      ResolvedLegStatus.paused => Icons.pause_circle_outline_rounded,
-      ResolvedLegStatus.closed => Icons.task_alt_rounded,
-      ResolvedLegStatus.expired => Icons.schedule_outlined,
-      ResolvedLegStatus.cancelled => Icons.cancel_outlined,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -347,7 +323,7 @@ class _RecommendationDetailScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(rec.displayTitle),
+        title: Text('${rec.recommendationCode} • v${rec.version}'),
       ),
       body: ListenableBuilder(
         listenable: Listenable.merge(listenables),
@@ -380,6 +356,14 @@ class _RecommendationDetailScreenState
               selectedAccount.isUsableForOrders &&
               selectedAccount.supportsOrders;
 
+          final entryMin = rec.effectiveEntryMin;
+          final entryMax = rec.effectiveEntryMax;
+          final entryZone = entryMin != null && entryMax != null
+              ? '${InrFormatter.format(entryMin)} – ${InrFormatter.format(entryMax)}'
+              : (entryMin != null
+                    ? InrFormatter.format(entryMin)
+                    : 'See individual legs');
+
           return SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.s16),
             child: Center(
@@ -408,7 +392,7 @@ class _RecommendationDetailScreenState
                     ],
                     if (_statusNotice != null) ...[
                       AppFeedbackBanner(
-                        title: 'Recommendation Decision Updated',
+                        title: 'Suggestion Decision Updated',
                         message: _statusNotice!,
                         variant: AppFeedbackVariant.info,
                         onDismiss: () => setState(() => _statusNotice = null),
@@ -417,16 +401,16 @@ class _RecommendationDetailScreenState
                     ],
                     if (isCancelled) ...[
                       AppFeedbackBanner(
-                        title: 'Recommendation Cancelled by Research Desk',
+                        title: 'Suggestion Cancelled by Research Desk',
                         message: executionCheck.hasBlockingExecution
-                            ? 'This recommendation was cancelled by researchers. Your previously submitted execution remains tracked in My Trades, and no new orders can be initiated.'
-                            : 'This recommendation was cancelled by researchers. Accepting, declining, or executing it is disabled.',
+                            ? 'This suggestion was cancelled by researchers. Your previously submitted execution remains tracked in My Trades, and no new orders can be initiated.'
+                            : 'This suggestion was cancelled by researchers. Accepting, declining, or executing it is disabled.',
                         variant: AppFeedbackVariant.error,
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ] else if (isExpired) ...[
                       AppFeedbackBanner(
-                        title: 'Recommendation Expired',
+                        title: 'Suggestion Expired',
                         message:
                             'The validity window (${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : (rec.expiryDate ?? 'closed')}) has passed. Acceptance and execution are disabled.',
                         variant: AppFeedbackVariant.warning,
@@ -434,7 +418,7 @@ class _RecommendationDetailScreenState
                       const SizedBox(height: AppSpacing.s16),
                     ] else if (needsRenewedAcceptance) ...[
                       AppFeedbackBanner(
-                        title: 'Recommendation Updated by Research Desk',
+                        title: 'Suggestion Updated by Research Desk',
                         message:
                             'You previously accepted version v${decision?.acceptedVersion ?? 1}, and researchers published updated version v${rec.version}. Review the updated strategy below and accept again before executing.',
                         variant: AppFeedbackVariant.warning,
@@ -443,7 +427,7 @@ class _RecommendationDetailScreenState
                     ] else if (rec.isLocked) ...[
                       AppFeedbackBanner(
                         title: 'Subscription Required',
-                        message: rec.rationale.isNotEmpty ? rec.rationale : 'An active subscription plan is required to unlock and execute this recommendation.',
+                        message: rec.rationale.isNotEmpty ? rec.rationale : 'An active subscription plan is required to unlock and execute this suggestion.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
@@ -523,10 +507,7 @@ class _RecommendationDetailScreenState
                       ),
                       child: Column(
                         children: [
-                          const AppInfoRow(
-                            label: 'Entry, Target & Stop-Loss',
-                            value: 'See individual legs',
-                          ),
+                          AppInfoRow(label: 'Entry Range', value: entryZone),
                           if (rec.entryStart != null ||
                               rec.entryEnd != null) ...[
                             const AppDivider(),
@@ -534,6 +515,22 @@ class _RecommendationDetailScreenState
                               label: 'Entry Window',
                               value:
                                   '${rec.entryStart != null ? InrFormatter.formatTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : 'Ongoing'}',
+                            ),
+                          ],
+                          if (rec.effectiveTarget != null) ...[
+                            const AppDivider(),
+                            AppInfoRow(
+                              label: 'Target',
+                              value: InrFormatter.format(rec.effectiveTarget!),
+                            ),
+                          ],
+                          if (rec.effectiveStopLoss != null) ...[
+                            const AppDivider(),
+                            AppInfoRow(
+                              label: 'Stop-Loss',
+                              value: InrFormatter.format(
+                                rec.effectiveStopLoss!,
+                              ),
                             ),
                           ],
                           const AppDivider(),
@@ -613,7 +610,7 @@ class _RecommendationDetailScreenState
                       child: rec.legs.isEmpty
                           ? const AppEmptyState(
                               title: 'Leg Details Loading or Unavailable',
-                              description: 'Refresh recommendation details to load individual leg specifications.',
+                              description: 'Refresh suggestion details to load individual leg specifications.',
                             )
                           : ListView.separated(
                               shrinkWrap: true,
@@ -622,17 +619,6 @@ class _RecommendationDetailScreenState
                               separatorBuilder: (_, _) => const AppDivider(),
                               itemBuilder: (context, index) {
                                 final leg = rec.legs[index];
-                                final resolvedLegStatus = rec.resolveLegStatus(
-                                  leg,
-                                  now,
-                                );
-                                final entryRangeText = _formatLegEntryRange(
-                                  leg,
-                                );
-                                final pointLevelsText = _formatLegPointLevels(
-                                  leg,
-                                );
-
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: AppSpacing.s12,
@@ -672,10 +658,13 @@ class _RecommendationDetailScreenState
                                                         palette.textSecondary,
                                                   ),
                                             ),
-                                            if (entryRangeText != null) ...[
+                                            if (leg.entryPriceMin != null &&
+                                                leg.entryPriceMax != null) ...[
                                               const SizedBox(height: 2),
                                               Text(
-                                                entryRangeText,
+                                                'Entry: ${InrFormatter.format(leg.entryPriceMin!)} - ${InrFormatter.format(leg.entryPriceMax!)}'
+                                                '${leg.targetPrice != null ? ' • Target ${InrFormatter.format(leg.targetPrice!)}' : ''}'
+                                                '${leg.stopLossPrice != null ? ' • SL ${InrFormatter.format(leg.stopLossPrice!)}' : ''}',
                                                 style:
                                                     AppTypography.financialNumber(
                                                       fontSize: 12,
@@ -683,20 +672,6 @@ class _RecommendationDetailScreenState
                                                           FontWeight.w500,
                                                       color:
                                                           palette.textSecondary,
-                                                    ),
-                                              ),
-                                            ],
-                                            if (pointLevelsText != null) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                pointLevelsText,
-                                                style:
-                                                    AppTypography.financialNumber(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color:
-                                                          palette.textPrimary,
                                                     ),
                                               ),
                                             ],
@@ -716,13 +691,8 @@ class _RecommendationDetailScreenState
                                         ),
                                       ),
                                       AppStatusBadge(
-                                        label: resolvedLegStatus.label,
-                                        variant: _legStatusVariant(
-                                          resolvedLegStatus,
-                                        ),
-                                        icon: Icon(
-                                          _legStatusIcon(resolvedLegStatus),
-                                        ),
+                                        label: leg.legStatus,
+                                        variant: AppStatusVariant.neutral,
                                       ),
                                     ],
                                   ),
@@ -770,7 +740,7 @@ class _RecommendationDetailScreenState
                         title:
                             'No Decision Available (${effectiveState.label})',
                         message:
-                            'This recommendation is ${effectiveState.label.toLowerCase()} and cannot be accepted or executed.',
+                            'This suggestion is ${effectiveState.label.toLowerCase()} and cannot be accepted or executed.',
                         variant: AppFeedbackVariant.info,
                       ),
                     ] else if (!isAcceptedCurrent) ...[
@@ -903,26 +873,5 @@ class _RecommendationDetailScreenState
         },
       ),
     );
-  }
-
-  String? _formatLegEntryRange(RecommendationLegModel leg) {
-    final min = leg.entryPriceMin;
-    final max = leg.entryPriceMax;
-    if (min == null && max == null) return null;
-    if (min != null && max != null) {
-      return 'Entry Range: ${InrFormatter.format(min)} – ${InrFormatter.format(max)}';
-    }
-    return 'Entry: ${InrFormatter.format((min ?? max)!)}';
-  }
-
-  String? _formatLegPointLevels(RecommendationLegModel leg) {
-    final parts = <String>[
-      if (leg.targetPrice != null)
-        'Target Point: ${InrFormatter.formatPoints(leg.targetPrice)}',
-      if (leg.stopLossPrice != null)
-        'Stop-Loss Point: ${InrFormatter.formatPoints(leg.stopLossPrice)}',
-    ];
-    if (parts.isEmpty) return null;
-    return parts.join(' • ');
   }
 }

@@ -35,7 +35,7 @@ class RecommendationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Recommendations')),
+      appBar: AppBar(title: const Text('Suggestions')),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final screenType = AppBreakpoints.getScreenType(

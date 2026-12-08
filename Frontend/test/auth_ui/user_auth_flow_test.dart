@@ -70,10 +70,7 @@ void main() {
       expect(find.text('Portfolio Overview'), findsOneWidget);
       expect(find.text('Sign in to your account'), findsNothing);
 
-      await tapAuth(tester, find.byTooltip('Account menu'));
-      await tester.pumpAndSettle();
-      await tapAuth(tester, find.text('Sign Out'));
-      await tester.pumpAndSettle();
+      await tapAuth(tester, find.text('Sign out'));
 
       expect(auth.didCall('logout'), isTrue);
       expect(find.text('Sign in to your account'), findsOneWidget);

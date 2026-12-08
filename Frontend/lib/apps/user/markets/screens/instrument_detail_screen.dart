@@ -409,9 +409,9 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                 ],
                 const SizedBox(height: AppSpacing.s16),
                 RelatedRecommendationsCard(
-                  title: 'Related Researcher Recommendations',
+                  title: 'Related Researcher Suggestions',
                   subtitle:
-                      'Researcher-published recommendations associated with ${inst.tradingSymbol}',
+                      'Researcher-published suggestions associated with ${inst.tradingSymbol}',
                   recommendations: relatedRecommendations,
                   decisionRepository: widget.decisionRepository,
                   clock: widget.clock,

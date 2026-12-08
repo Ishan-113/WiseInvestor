@@ -200,9 +200,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           expect(find.text('Investor Profile'), findsOneWidget);
@@ -274,9 +272,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Portfolio Overview'), findsOneWidget);
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
           expect(find.text('Unsaved draft'), findsOneWidget);
           expect(find.text('Rohan Verma'), findsWidgets);
@@ -353,9 +349,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(createdController?.themeMode, ThemeMode.dark);
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           expect(find.text('Preferences & Appearance'), findsOneWidget);
@@ -433,9 +427,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           expect(find.text('Security & Session'), findsOneWidget);
@@ -489,9 +481,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           await tester.ensureVisible(find.text('Change Password'));
@@ -575,9 +565,7 @@ void main() {
             findsNothing,
           );
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           await tester.ensureVisible(find.text('Change Password'));
@@ -643,16 +631,12 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byTooltip('Account menu'));
-          await tester.pumpAndSettle();
-          expect(find.text('Sign Out'), findsNothing);
-          await tester.tap(find.text('Account Settings'));
+          await tester.tap(find.text('Account'));
           await tester.pumpAndSettle();
 
           expect(find.text('Preview Mode'), findsOneWidget);
           expect(find.text('Not signed in'), findsOneWidget);
           expect(find.text('Sign Out of Account'), findsNothing);
-          expect(find.text('Sign Out'), findsNothing);
           expect(find.text('Sign out'), findsNothing);
         },
       );
@@ -683,9 +667,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byTooltip('Account menu'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Account Settings'));
+        await tester.tap(find.text('Account'));
         await tester.pumpAndSettle();
 
         expect(find.text('Account & Settings'), findsOneWidget);
@@ -745,10 +727,10 @@ void main() {
         tester.view.physicalSize = const Size(390, 844);
         await tester.pumpWidget(buildTree());
         await tester.pumpAndSettle();
-        // Account Settings is accessed via the top-right Account menu on mobile too
-        await tester.tap(find.byTooltip('Account menu'));
+        // Account is under More on mobile bottom nav
+        await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Account Settings'));
+        await tester.tap(find.text('Account'));
         await tester.pumpAndSettle();
 
         expect(find.text('Investor Profile'), findsOneWidget);

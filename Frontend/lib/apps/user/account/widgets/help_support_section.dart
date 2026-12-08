@@ -19,7 +19,7 @@ class HelpSupportSection extends StatelessWidget {
       header: const AppSectionHeader(
         title: 'Help & Support',
         subtitle:
-            'Guidance on WiseInvestor research recommendations & broker execution',
+            'Guidance on WiseInvestor research suggestions & broker execution',
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -27,7 +27,7 @@ class HelpSupportSection extends StatelessWidget {
           const AppInfoRow(
             label: 'Platform Model',
             value:
-                'Researcher-published recommendations • User-confirmed execution',
+                'Researcher-published suggestions • User-confirmed execution',
           ),
           const AppDivider(),
           const AppInfoRow(

@@ -25,6 +25,7 @@ class UserRegistrationOtpScreen extends StatelessWidget {
       headline: 'Confirm your email',
       description:
           'Enter the code sent to your email address to activate your account.',
+      environmentLabel: environmentLabel,
       icon: Icons.mark_email_read_outlined,
       showBackButton: true,
       child: AuthOtpForm(

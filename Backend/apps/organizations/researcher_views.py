@@ -415,8 +415,8 @@ def _form_payload_to_serializer_dict(form: RecommendationAuthoringForm, leg_form
         "expiry_date": cd["expiry_date"].isoformat() if cd.get("expiry_date") else None,
         "entry_start": cd["entry_start"].isoformat() if cd.get("entry_start") else None,
         "entry_end": cd["entry_end"].isoformat() if cd.get("entry_end") else None,
-        "target_value": None,
-        "stop_loss_value": None,
+        "target_value": cd.get("target_value"),
+        "stop_loss_value": cd.get("stop_loss_value"),
         "risk_level": cd["risk_level"],
         "estimated_capital": cd.get("estimated_capital"),
         "capital_source": (cd.get("capital_source") or "").strip(),
@@ -1079,8 +1079,6 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 rec_id=rec.id,
             )
 
-        legs_list = list(rec.legs.order_by("leg_number"))
-        use_legacy_targets = len(legs_list) == 1
         form = RecommendationAuthoringForm(
             organization=self.organization,
             is_edit=True,
@@ -1094,6 +1092,8 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "expiry_date": rec.expiry_date,
                 "entry_start": rec.entry_start,
                 "entry_end": rec.entry_end,
+                "target_value": rec.target_value,
+                "stop_loss_value": rec.stop_loss_value,
                 "risk_level": rec.risk_level,
                 "estimated_capital": rec.estimated_capital,
                 "capital_source": rec.capital_source,
@@ -1113,19 +1113,11 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "recommended_quantity": leg.recommended_quantity,
                 "entry_price_min": leg.entry_price_min,
                 "entry_price_max": leg.entry_price_max,
-                "target_price": (
-                    leg.target_price
-                    if leg.target_price is not None
-                    else (rec.target_value if use_legacy_targets else None)
-                ),
-                "stop_loss_price": (
-                    leg.stop_loss_price
-                    if leg.stop_loss_price is not None
-                    else (rec.stop_loss_value if use_legacy_targets else None)
-                ),
+                "target_price": leg.target_price,
+                "stop_loss_price": leg.stop_loss_price,
                 "notes": leg.notes,
             }
-            for leg in legs_list
+            for leg in rec.legs.order_by("leg_number")
         ] or [{"leg_number": 1}]
         leg_formset = RecommendationLegFormSet(
             organization=self.organization, prefix="legs", initial=leg_initial
@@ -1190,7 +1182,6 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                     "form": form,
                     "leg_formset": leg_formset,
                     "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
-                    "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
                 },
             )
 

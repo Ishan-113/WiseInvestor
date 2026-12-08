@@ -168,7 +168,12 @@ class AppStrategyLegsMatrix extends StatelessWidget {
                         ),
                         if (leg.legStatus != null && leg.legStatus!.isNotEmpty) ...[
                           const SizedBox(width: AppSpacing.s8),
-                          _buildLegStatusBadge(leg.legStatus!),
+                          AppStatusBadge(
+                            label: leg.legStatus!,
+                            variant: leg.legStatus!.toUpperCase() == 'ACTIVE'
+                                ? AppStatusVariant.success
+                                : AppStatusVariant.neutral,
+                          ),
                         ],
                       ],
                     ),
@@ -191,8 +196,8 @@ class AppStrategyLegsMatrix extends StatelessWidget {
                           if (leg.targetPrice != null)
                             Expanded(
                               child: _MetricPill(
-                                label: 'Target Point',
-                                value: '${leg.targetPrice}',
+                                label: 'Target',
+                                value: '₹${leg.targetPrice}',
                                 valueColor: isDark
                                     ? const Color(0xFF22C55E)
                                     : const Color(0xFF16A34A),
@@ -201,8 +206,8 @@ class AppStrategyLegsMatrix extends StatelessWidget {
                           if (leg.stopLossPrice != null)
                             Expanded(
                               child: _MetricPill(
-                                label: 'Stop-Loss Point',
-                                value: '${leg.stopLossPrice}',
+                                label: 'Stop Loss',
+                                value: '₹${leg.stopLossPrice}',
                                 valueColor: isDark
                                     ? const Color(0xFFEF4444)
                                     : const Color(0xFFDC2626),
@@ -219,37 +224,6 @@ class AppStrategyLegsMatrix extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  Widget _buildLegStatusBadge(String rawStatus) {
-    final upper = rawStatus.trim().toUpperCase();
-    return switch (upper) {
-      'ACTIVE' => AppStatusBadge(
-        label: rawStatus,
-        variant: AppStatusVariant.success,
-        icon: const Icon(Icons.check_circle_outline_rounded),
-      ),
-      'CANCELLED' || 'CANCELED' || 'REJECTED' => AppStatusBadge(
-        label: rawStatus,
-        variant: AppStatusVariant.danger,
-        icon: const Icon(Icons.cancel_outlined),
-      ),
-      'CLOSED' || 'COMPLETED' || 'FILLED' => AppStatusBadge(
-        label: rawStatus,
-        variant: AppStatusVariant.info,
-        icon: const Icon(Icons.task_alt_rounded),
-      ),
-      'PAUSED' || 'PENDING' => AppStatusBadge(
-        label: rawStatus,
-        variant: AppStatusVariant.warning,
-        icon: const Icon(Icons.hourglass_empty_rounded),
-      ),
-      _ => AppStatusBadge(
-        label: rawStatus,
-        variant: AppStatusVariant.neutral,
-        icon: const Icon(Icons.schedule_outlined),
-      ),
-    };
   }
 }
 

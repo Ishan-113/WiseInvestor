@@ -42,10 +42,7 @@ class AppBottomNav extends StatelessWidget {
       elevation: 0,
       labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
       labelTextStyle: WidgetStatePropertyAll(
-        theme.textTheme.labelSmall?.copyWith(
-          fontSize: 10.5,
-          overflow: TextOverflow.ellipsis,
-        ),
+        theme.textTheme.labelSmall?.copyWith(fontSize: 11),
       ),
       destinations: [
         for (final item in items)

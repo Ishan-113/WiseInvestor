@@ -194,7 +194,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               title: 'No Notifications',
                               description:
                                   _selectedCategory == NotificationCategory.all
-                                  ? 'Alerts for new researcher recommendations, execution updates, and broker status will appear here.'
+                                  ? 'Alerts for new researcher suggestions, execution updates, and broker status will appear here.'
                                   : 'No ${_selectedCategory.label.toLowerCase()} notifications right now.',
                             ),
                           )
@@ -212,7 +212,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   };
                                   final targetHint =
                                       item.recommendationId != null
-                                      ? 'Open Recommendation'
+                                      ? 'Open Suggestion'
                                       : item.category ==
                                             NotificationCategory.trades
                                       ? 'Open My Trades'

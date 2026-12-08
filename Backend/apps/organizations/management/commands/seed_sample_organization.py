@@ -141,9 +141,14 @@ class Command(BaseCommand):
                 users_tagged += 1
 
         # Tag all existing unscoped master records to the sample organization
-        brokers_updated = Broker.objects.filter(organization__isnull=True).update(
-            organization=org
-        )
+        brokers_updated = 0
+        for broker in Broker.objects.filter(organization__isnull=True):
+            if not Broker.objects.filter(
+                organization=org, broker_code=broker.broker_code
+            ).exists():
+                broker.organization = org
+                broker.save(update_fields=["organization"])
+                brokers_updated += 1
         exchanges_updated = Exchange.objects.filter(organization__isnull=True).update(
             organization=org
         )

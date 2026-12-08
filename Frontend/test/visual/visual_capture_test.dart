@@ -47,8 +47,8 @@ void main() {
 
   const pages = <String>[
     'Dashboard',
-    'Recommendations',
-    'Market',
+    'Suggestions',
+    'Markets',
     'Watchlist',
     'My Trades',
     'Account',
@@ -114,7 +114,7 @@ void main() {
                 pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
               );
             }
-            if (page == 'Recommendations') {
+            if (page == 'Suggestions') {
               expect(find.text('Researcher Suggestions'), findsNothing);
               expect(find.text('DEMO SUGGESTIONS — NOT LIVE ADVISORY'), findsNothing);
               final details = find.text('View Details');
@@ -330,15 +330,7 @@ Future<void> _goTo(
     return;
   }
 
-  if (page == 'Account') {
-    await tester.tap(find.byTooltip('Account menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Account Settings'));
-    await tester.pumpAndSettle();
-    return;
-  }
-
-  const primaryOnMobile = <String>{'Recommendations', 'Market', 'My Trades'};
+  const primaryOnMobile = <String>{'Suggestions', 'Markets', 'My Trades'};
 
   if (mobile) {
     if (!primaryOnMobile.contains(page)) {

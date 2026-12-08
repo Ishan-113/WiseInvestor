@@ -211,7 +211,7 @@ class ApiOrderRepository extends OrderRepository {
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
         error,
-        fallback: 'Unable to execute recommendation on backend.',
+        fallback: 'Unable to execute suggestion on backend.',
       );
       _isLoading = false;
       notifyListeners();
@@ -270,7 +270,7 @@ class ApiOrderRepository extends OrderRepository {
     OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
   }) {
     throw UnsupportedError(
-      'Standalone equity order placement is not available. Only researcher-published recommendations may be executed.',
+      'Standalone equity order placement is not available. Only researcher-published suggestions may be executed.',
     );
   }
 
@@ -280,7 +280,7 @@ class ApiOrderRepository extends OrderRepository {
     OrderSimulationOutcome simulation = OrderSimulationOutcome.executed,
   }) {
     throw UnsupportedError(
-      'Standalone custom strategy placement is not available. Only researcher-published recommendations may be executed.',
+      'Standalone custom strategy placement is not available. Only researcher-published suggestions may be executed.',
     );
   }
 
@@ -638,8 +638,8 @@ class ApiOrderRepository extends OrderRepository {
           fallback: ApiParsing.nonEmptyString(
             row['recommendation_title'],
             fallback: recCode.isNotEmpty
-                ? 'Recommendation $recCode'
-                : 'Recommendation Execution',
+                ? 'Suggestion $recCode'
+                : 'Suggestion Execution',
           ),
         ),
       ),
