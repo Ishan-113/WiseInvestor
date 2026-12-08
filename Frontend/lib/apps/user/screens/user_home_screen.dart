@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/authentication/auth_session.dart';
 import '../../../core/network/api_client.dart';
-import '../../../shared/themes/app_spacing.dart';
 import '../account/data/api_user_profile_repository.dart';
 import '../dashboard/data/mock_user_dashboard_repository.dart';
 import '../dashboard/widgets/dashboard_header.dart';
@@ -69,22 +68,6 @@ class UserHomeScreen extends StatelessWidget {
 
   Widget _buildDashboard({required AuthSession? session}) {
     final profile = UserDisplayProfile.fromSession(session);
-    final actions = authService == null
-        ? null
-        : <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.s8),
-              child: Semantics(
-                button: true,
-                label: 'Sign out of the User app',
-                child: TextButton.icon(
-                  onPressed: () => authService!.logout(),
-                  icon: const Icon(Icons.logout_outlined, size: 18),
-                  label: const Text('Sign out'),
-                ),
-              ),
-            ),
-          ];
 
     return UserDashboardScaffold(
       profile: profile,
@@ -103,7 +86,6 @@ class UserHomeScreen extends StatelessWidget {
       portfolioRepository: portfolioRepository,
       userProfileRepository: userProfileRepository,
       clock: clock,
-      appBarActions: actions,
     );
   }
 }

@@ -272,7 +272,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestions (6)'), findsOneWidget);
+        expect(find.text('Recommendations (6)'), findsOneWidget);
         expect(find.text('View Details'), findsWidgets);
         expect(find.text('YES, ACCEPT'), findsNothing);
         expect(find.text('NO, DECLINE'), findsNothing);
@@ -289,7 +289,7 @@ void main() {
         await tester.ensureVisible(find.text('YES, ACCEPT'));
         await tester.tap(find.text('YES, ACCEPT'));
         await tester.pumpAndSettle();
-        expect(find.text('Confirm Suggestion Acceptance'), findsOneWidget);
+        expect(find.text('Confirm Recommendation Acceptance'), findsOneWidget);
         await tester.tap(find.text('Confirm Acceptance'));
         await tester.pumpAndSettle();
 
@@ -360,12 +360,12 @@ void main() {
         final declinedFilter = find.byWidgetPredicate(
           (w) =>
               w is Semantics &&
-              w.properties.label == 'Filter suggestions by Declined',
+              w.properties.label == 'Filter recommendations by Declined',
         );
         await tester.ensureVisible(declinedFilter);
         await tester.tap(declinedFilter);
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (1)'), findsOneWidget);
+        expect(find.text('Recommendations (1)'), findsOneWidget);
         expect(
           find.text('Large-Cap Energy & Retail Momentum Idea'),
           findsOneWidget,
@@ -396,7 +396,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
         expect(find.text('Broker Orders (8)'), findsOneWidget);
         expect(find.text('Trade History & Executed Fills (3)'), findsOneWidget);
 
@@ -473,11 +473,12 @@ void main() {
 
         for (final label in const <String>[
           'Dashboard',
-          'Suggestions',
-          'Markets',
-          'Watchlist',
+          'Recommendations',
           'My Trades',
-          'Account',
+          'Market',
+          'Watchlist',
+          'Subscription',
+          'Help & Support',
         ]) {
           expect(find.text(label), findsWidgets);
         }
@@ -509,7 +510,7 @@ void main() {
     );
 
     testWidgets(
-      'renders all 6 destinations in tablet rail and dark theme without errors',
+      'renders all 7 destinations in tablet rail and dark theme without errors',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -541,16 +542,16 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Suggestions'),
+            matching: find.text('Recommendations'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (6)'), findsOneWidget);
+        expect(find.text('Recommendations (6)'), findsOneWidget);
 
         await tester.tap(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Markets'),
+            matching: find.text('Market'),
           ),
         );
         await tester.pumpAndSettle();

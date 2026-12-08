@@ -51,10 +51,8 @@
         <div>{{ rec.get_validity_display }} • {{ rec.get_recommendation_type_display }}</div>
       </div>
       <div>
-        <div class="wi-label">Target / Stop-Loss</div>
-        <div>
-          Target: {{ rec.target_value|default:"—" }} • SL: {{ rec.stop_loss_value|default:"—" }}
-        </div>
+        <div class="wi-label">Entry, Target &amp; Stop-Loss</div>
+        <div>See individual legs</div>
       </div>
       <div>
         <div class="wi-label">Estimated Capital</div>
@@ -107,8 +105,8 @@
               <th>Product</th>
               <th>Quantity</th>
               <th>Entry Range</th>
-              <th>Target</th>
-              <th>Stop-Loss</th>
+              <th>Target Point</th>
+              <th>Stop-Loss Point</th>
               <th>Leg Status</th>
               <th>Notes</th>
             </tr>
@@ -123,12 +121,12 @@
                 <td>{{ leg.recommended_quantity }} {{ leg.quantity_type }}</td>
                 <td>
                   {% if leg.entry_price_min or leg.entry_price_max %}
-                    {{ leg.entry_price_min|default:"—" }} – {{ leg.entry_price_max|default:"—" }}
+                    {{ leg.entry_price_min|floatformat:"-4"|default:"—" }} – {{ leg.entry_price_max|floatformat:"-4"|default:"—" }}
                   {% else %}—{% endif %}
                 </td>
-                <td>{{ leg.target_price|default:"—" }}</td>
-                <td>{{ leg.stop_loss_price|default:"—" }}</td>
-                <td><span class="wi-badge wi-badge--neutral">{{ leg.leg_status }}</span></td>
+                <td>{{ leg.target_price|floatformat:"-4"|default:"—" }}</td>
+                <td>{{ leg.stop_loss_price|floatformat:"-4"|default:"—" }}</td>
+                <td><span class="wi-badge {% if leg.leg_status == 'ACTIVE' %}wi-badge--success{% elif leg.leg_status == 'CANCELLED' %}wi-badge--danger{% else %}wi-badge--neutral{% endif %}">{{ leg.leg_status }}</span></td>
                 <td>{{ leg.notes|default:"—" }}</td>
               </tr>
             {% endfor %}

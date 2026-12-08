@@ -878,7 +878,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Broker Orders (1)'), findsOneWidget);
-        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
         await tester.tap(find.byType(ExpansionTile).first);
         await tester.pumpAndSettle();
         expect(find.text('Reconcile Status'), findsOneWidget);

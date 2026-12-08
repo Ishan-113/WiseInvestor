@@ -193,7 +193,7 @@ void main() {
         expect(find.text('SMA (14)'), findsOneWidget);
         expect(find.text('EMA (14)'), findsOneWidget);
         expect(find.text('RSI (14)'), findsOneWidget);
-        expect(find.text('Related Researcher Suggestions'), findsOneWidget);
+        expect(find.text('Related Researcher Recommendations'), findsOneWidget);
 
         // Read-only Market Details: no manual Buy/Sell buttons
         expect(find.text('Buy (Demo)'), findsNothing);

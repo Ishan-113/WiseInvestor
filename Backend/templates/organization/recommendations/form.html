@@ -195,7 +195,7 @@
                 <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
               </div>
               <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-                Configure each execution leg independently: side, product (default NRML), quantity, entry range, and leg notes.
+                Configure each execution leg independently: side, product (default NRML), quantity, entry range, target point, stop-loss point, and leg notes.
               </p>
             </div>
             <div class="wi-table-actions">
@@ -323,8 +323,20 @@
                     </div>
                   </div>
 
-                  <!-- Direct Leg Details -->
-                  <div class="wi-form-grid" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                  <!-- Order Grid 2: Target Point, Stop-Loss Point, Leg Number & Notes -->
+                  <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.target_price.id_for_label }}">{{ leg_form.target_price.label }}</label>
+                      {{ leg_form.target_price }}
+                      {% if leg_form.target_price.errors %}<span class="wi-field-error">{{ leg_form.target_price.errors|striptags }}</span>{% endif %}
+                    </div>
+
+                    <div class="wi-form-group">
+                      <label class="wi-label" for="{{ leg_form.stop_loss_price.id_for_label }}">{{ leg_form.stop_loss_price.label }}</label>
+                      {{ leg_form.stop_loss_price }}
+                      {% if leg_form.stop_loss_price.errors %}<span class="wi-field-error">{{ leg_form.stop_loss_price.errors|striptags }}</span>{% endif %}
+                    </div>
+
                     <div class="wi-form-group">
                       <label class="wi-label" for="{{ leg_form.leg_number.id_for_label }}">{{ leg_form.leg_number.label }}</label>
                       {{ leg_form.leg_number }}
@@ -437,7 +449,15 @@
                   </div>
                 </div>
 
-                <div class="wi-form-grid" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                <div class="wi-form-grid--4" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--wi-border-subtle);">
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.target_price.id_for_label }}">{{ leg_formset.empty_form.target_price.label }}</label>
+                    {{ leg_formset.empty_form.target_price }}
+                  </div>
+                  <div class="wi-form-group">
+                    <label class="wi-label" for="{{ leg_formset.empty_form.stop_loss_price.id_for_label }}">{{ leg_formset.empty_form.stop_loss_price.label }}</label>
+                    {{ leg_formset.empty_form.stop_loss_price }}
+                  </div>
                   <div class="wi-form-group">
                     <label class="wi-label" for="{{ leg_formset.empty_form.leg_number.id_for_label }}">{{ leg_formset.empty_form.leg_number.label }}</label>
                     {{ leg_formset.empty_form.leg_number }}
@@ -470,18 +490,6 @@
         <div class="wi-section-panel">
           <h3 class="wi-section-panel__title">3. Risk, Capital, Execution Window &amp; Access</h3>
           <div class="wi-form-grid--4">
-            <div class="wi-form-group">
-              <label class="wi-label" id="wi-target-label" for="{{ form.target_value.id_for_label }}">{{ form.target_value.label }}</label>
-              {{ form.target_value }}
-              {% if form.target_value.errors %}<span class="wi-field-error">{{ form.target_value.errors|striptags }}</span>{% endif %}
-            </div>
-
-            <div class="wi-form-group">
-              <label class="wi-label" id="wi-sl-label" for="{{ form.stop_loss_value.id_for_label }}">{{ form.stop_loss_value.label }}</label>
-              {{ form.stop_loss_value }}
-              {% if form.stop_loss_value.errors %}<span class="wi-field-error">{{ form.stop_loss_value.errors|striptags }}</span>{% endif %}
-            </div>
-
             <div class="wi-form-group">
               <div style="display:flex;align-items:center;justify-content:space-between;">
                 <label class="wi-label" for="{{ form.estimated_capital.id_for_label }}">{{ form.estimated_capital.label }}</label>

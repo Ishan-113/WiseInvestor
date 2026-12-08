@@ -37,7 +37,7 @@ class ActiveExecutionsSection extends StatelessWidget {
     return AppCard(
       header: AppSectionHeader(
         title: 'Active Executions',
-        subtitle: 'Live submitted and partially filled suggestion executions',
+        subtitle: 'Live submitted and partially filled recommendation executions',
         trailing: onViewMyTrades == null
             ? null
             : AppButton(
@@ -51,7 +51,7 @@ class ActiveExecutionsSection extends StatelessWidget {
           ? const AppEmptyState(
               icon: Icon(Icons.playlist_play_rounded),
               title: 'No Active Executions',
-              description: 'Pending, submitted, or partially filled suggestion executions will appear here.',
+              description: 'Pending, submitted, or partially filled recommendation executions will appear here.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
           : ListView.separated(

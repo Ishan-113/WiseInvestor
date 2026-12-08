@@ -465,7 +465,7 @@ class _OrdersAndActivityWorkspaceState
                   const SizedBox(height: AppSpacing.s12),
                   AppSearchTextField(
                     controller: _searchController,
-                    hintText: 'Search by symbol, suggestion code, or execution code...',
+                    hintText: 'Search by symbol, recommendation code, or execution code...',
                     semanticsLabel: 'Search My Trades',
                     onChanged: (v) => setState(() => _query = v),
                     onCleared: () => setState(() => _query = ''),
@@ -632,7 +632,7 @@ class _OrdersAndActivityWorkspaceState
             AppInfoRow(label: 'Broker / account', value: brokerDisplay),
           if (exec.recommendationCode != null)
             AppInfoRow(
-              label: 'Suggestion',
+              label: 'Recommendation',
               value: '${exec.recommendationCode}'
                   '${exec.recommendationVersion == null ? '' : ' · v${exec.recommendationVersion}'}',
             ),
@@ -723,7 +723,7 @@ class _OrdersAndActivityWorkspaceState
               if (exec.recommendationId != null &&
                   widget.onOpenSuggestion != null)
                 AppButton(
-                  text: 'Open Suggestion',
+                  text: 'Open Recommendation',
                   variant: AppButtonVariant.text,
                   size: AppButtonSize.small,
                   onPressed: () =>
@@ -941,7 +941,7 @@ class _OrdersAndActivityWorkspaceState
     return AppCard(
       padding: EdgeInsets.zero,
       header: AppSectionHeader(
-        title: 'Suggestion Executions (${filtered.length})',
+        title: 'Recommendation Executions (${filtered.length})',
       ),
       child: filtered.isEmpty
           ? Padding(

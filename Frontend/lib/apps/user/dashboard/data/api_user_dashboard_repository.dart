@@ -250,37 +250,52 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       }
 
       return items
-          .where(
-            (item) =>
-                quoteById.containsKey(ApiParsing.toInt(item['instrument'])),
-          )
           .map((item) {
             final instId = ApiParsing.toInt(item['instrument']);
-            final quote = quoteById[instId]!;
-            final lastPrice = ApiParsing.toDouble(quote['last_price']);
-            final prevClose = ApiParsing.toDouble(quote['close_price']);
-            final change = prevClose > 0 ? lastPrice - prevClose : 0.0;
-            final pct = prevClose > 0 ? (change / prevClose) * 100 : 0.0;
+            final quote = quoteById[instId];
+            final hasQuote = quote != null;
+            final lastPrice = hasQuote
+                ? ApiParsing.toDouble(quote['last_price'])
+                : 0.0;
+            final prevClose = hasQuote
+                ? ApiParsing.toDouble(quote['close_price'])
+                : 0.0;
+            final change = hasQuote && prevClose > 0
+                ? lastPrice - prevClose
+                : 0.0;
+            final pct = hasQuote && prevClose > 0
+                ? (change / prevClose) * 100
+                : 0.0;
             final symbol = ApiParsing.nonEmptyString(
               item['trading_symbol'],
-              fallback: ApiParsing.nonEmptyString(quote['trading_symbol']),
+              fallback: hasQuote
+                  ? ApiParsing.nonEmptyString(quote['trading_symbol'])
+                  : '',
+            );
+            final name = ApiParsing.nonEmptyString(
+              item['instrument_name'],
+              fallback: symbol,
             );
             return WatchlistItem(
               symbol: symbol,
-              name: symbol,
+              name: name,
               exchange: ApiParsing.nonEmptyString(
                 item['exchange_code'],
                 fallback: 'NSE',
               ),
-              sector: ApiParsing.nonEmptyString(
-                quote['provider'],
-                fallback: 'Watchlist',
-              ),
+              sector: hasQuote
+                  ? ApiParsing.nonEmptyString(
+                      quote['provider'],
+                      fallback: 'Watchlist',
+                    )
+                  : 'Watchlist',
               price: lastPrice,
               dayChangeAmount: change,
               dayChangePercent: pct,
+              hasQuote: hasQuote,
             );
           })
+          .where((item) => item.symbol.isNotEmpty)
           .toList(growable: false);
     } catch (_) {
       return const <WatchlistItem>[];

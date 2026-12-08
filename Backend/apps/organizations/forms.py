@@ -513,20 +513,6 @@ class RecommendationAuthoringForm(forms.Form):
             },
         ),
     )
-    target_value = forms.DecimalField(
-        max_digits=14,
-        decimal_places=4,
-        required=False,
-        label="Target Point",
-        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
-    )
-    stop_loss_value = forms.DecimalField(
-        max_digits=14,
-        decimal_places=4,
-        required=False,
-        label="Stop-Loss Point",
-        widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
-    )
     risk_level = forms.ChoiceField(
         choices=Recommendation.RiskLevel.choices,
         initial=Recommendation.RiskLevel.MEDIUM,
@@ -622,10 +608,9 @@ class RecommendationAuthoringForm(forms.Form):
         if entry_start and entry_end and entry_start > entry_end:
             self.add_error("entry_end", "Entry window end cannot be earlier than entry start.")
 
-        for field_name in ("target_value", "stop_loss_value", "estimated_capital"):
-            val = cleaned.get(field_name)
-            if val is not None and val < 0:
-                self.add_error(field_name, "Value cannot be negative.")
+        est_cap = cleaned.get("estimated_capital")
+        if est_cap is not None and est_cap < 0:
+            self.add_error("estimated_capital", "Value cannot be negative.")
 
         if cleaned.get("category") == Recommendation.Category.EQUITY:
             cleaned["expiry_date"] = None

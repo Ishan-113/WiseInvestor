@@ -92,14 +92,14 @@ class _AuthPasswordRecoveryFormState extends State<AuthPasswordRecoveryForm> {
             ),
           AppTextField(
             controller: _email,
-            label: 'Email address',
+            label: 'Email Address',
             hintText: 'you@example.com',
             isRequired: true,
             enabled: !_hasRequestedCode,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             validator: AuthValidators.email,
-            semanticsLabel: 'Email address',
+            semanticsLabel: 'Email Address',
           ),
           if (_hasRequestedCode) ...<Widget>[
             const SizedBox(height: AppSpacing.s16),

@@ -284,7 +284,7 @@ void main() {
         await tester.ensureVisible(find.text('YES, ACCEPT'));
         await tester.tap(find.text('YES, ACCEPT'));
         await tester.pumpAndSettle();
-        expect(find.text('Confirm Suggestion Acceptance'), findsOneWidget);
+        expect(find.text('Confirm Recommendation Acceptance'), findsOneWidget);
         await tester.tap(find.text('Confirm Acceptance'));
         await tester.pumpAndSettle();
         expect(orderRepo.strategyExecutions.length, initialExecutions);
@@ -377,7 +377,7 @@ void main() {
 
   group('Shell Integration, Themes & Responsive Verification', () {
     testWidgets(
-      'Dashboard allows full exploration with 0 brokers, navigates to Account, and renders all 6 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
+      'Dashboard allows full exploration with 0 brokers, navigates to Account Settings via header menu, and renders all 7 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -401,28 +401,43 @@ void main() {
           ),
         );
 
-        // Mobile 360px Light: Dashboard loads and the hamburger opens the navigation drawer
+        // Mobile 360px Light: Dashboard loads, Drawer omits Account, and header menu opens Account Settings
         tester.view.physicalSize = const Size(360, 780);
         await tester.pumpWidget(buildShell(UserTheme.light));
         await tester.pumpAndSettle();
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(find.byTooltip('Notifications'), findsOneWidget);
+        expect(find.byTooltip('Account menu'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.byTooltip('Open navigation menu'));
         await tester.pumpAndSettle();
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(Drawer),
             matching: find.text('Account'),
           ),
+          findsNothing,
         );
+        expect(
+          find.descendant(
+            of: find.byType(Drawer),
+            matching: find.text('Recommendations'),
+          ),
+          findsOneWidget,
+        );
+        Navigator.of(tester.element(find.byType(Drawer))).pop();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Account & Settings'), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Connect 1 Zerodha account -> header updates to '1 Broker'
+        // Connect 1 Zerodha account -> Dashboard returns cleanly
         await tester.ensureVisible(
           find.text('Connect Zerodha (Simulated)').first,
         );
@@ -435,16 +450,17 @@ void main() {
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Mobile More menu lists Watchlist and Account
+        // Mobile More menu lists Watchlist, Subscription, Help & Support (not Account)
         await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
         expect(find.text('Watchlist'), findsOneWidget);
-        expect(find.text('Account'), findsOneWidget);
-        await tester.tap(find.text('Account'));
+        expect(find.text('Subscription'), findsOneWidget);
+        expect(find.text('Help & Support'), findsOneWidget);
+        expect(find.text('Account'), findsNothing);
+        Navigator.of(tester.element(find.text('Watchlist').last)).pop();
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
 
-        // Short Tablet 800x600 Dark: all 6 destinations in rail with zero overflow
+        // Short Tablet 800x600 Dark: 7 nav items in rail (no Account), Account menu navigates to Account Settings
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();
@@ -454,29 +470,37 @@ void main() {
             of: find.byType(AppNavigationRailNav),
             matching: find.text('Account'),
           ),
-          findsOneWidget,
+          findsNothing,
         );
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Account'),
+            matching: find.text('Recommendations'),
           ),
+          findsOneWidget,
         );
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Account & Settings'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Desktop 1280x900 Dark: sidebar Account works cleanly
+        // Desktop 1280x900 Dark: sidebar omits Account, Account menu opens Account Settings cleanly
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();
         expect(find.byType(AppSidebarNav), findsOneWidget);
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(AppSidebarNav),
             matching: find.text('Account'),
           ),
+          findsNothing,
         );
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Available Brokers'), findsOneWidget);
         expect(tester.takeException(), isNull);

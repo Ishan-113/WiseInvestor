@@ -392,6 +392,10 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertEqual(rec_single.underlying_symbol, "RELIANCE")
         self.assertEqual(rec_single.status, Recommendation.Status.DRAFT)
         self.assertEqual(rec_single.legs.count(), 1)
+        self.assertIsNone(rec_single.target_value)
+        self.assertIsNone(rec_single.stop_loss_value)
+        self.assertEqual(rec_single.legs.first().target_price, Decimal("3120.0000"))
+        self.assertEqual(rec_single.legs.first().stop_loss_price, Decimal("2820.0000"))
 
         # 2. Non-JS "+ Add Leg" fallback preserves entered values and adds extra row
         add_leg_res = client_a.post(
@@ -502,7 +506,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertEqual(too_many_res.status_code, 200)
         self.assertContains(too_many_res, "cannot exceed 2 legs")
 
-        # 5. Valid 2-leg Bull Call Spread creation
+        # 5. Valid 2-leg Bull Call Spread creation with distinct per-leg Target/SL points
         multi_res = client_a.post(
             "/o/alpha-advisory/recommendations/create/",
             {
@@ -513,8 +517,6 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "underlying_symbol": "NIFTY",
                 "exchange": str(self.nfo.id),
                 "expiry_date": "2026-11-26",
-                "target_value": "180.00",
-                "stop_loss_value": "60.00",
                 "risk_level": "LOW",
                 "validity": "POSITIONAL",
                 "recommendation_type": "LIVE",
@@ -532,6 +534,8 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "legs-0-recommended_quantity": "2",
                 "legs-0-entry_price_min": "140.00",
                 "legs-0-entry_price_max": "145.00",
+                "legs-0-target_price": "220.00",
+                "legs-0-stop_loss_price": "95.00",
                 "legs-1-leg_number": "2",
                 "legs-1-instrument": str(self.nifty_ce_sell.id),
                 "legs-1-transaction_type": "SELL",
@@ -540,14 +544,21 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "legs-1-recommended_quantity": "2",
                 "legs-1-entry_price_min": "70.00",
                 "legs-1-entry_price_max": "75.00",
+                "legs-1-target_price": "30.00",
+                "legs-1-stop_loss_price": "110.00",
             },
         )
         self.assertEqual(multi_res.status_code, 302)
         spread = Recommendation.objects.get(title="NIFTY Bull Call Spread")
         self.assertEqual(spread.legs.count(), 2)
         self.assertEqual(spread.version, 1)
+        leg1, leg2 = list(spread.legs.order_by("leg_number"))
+        self.assertEqual(leg1.target_price, Decimal("220.0000"))
+        self.assertEqual(leg1.stop_loss_price, Decimal("95.0000"))
+        self.assertEqual(leg2.target_price, Decimal("30.0000"))
+        self.assertEqual(leg2.stop_loss_price, Decimal("110.0000"))
 
-        # 6. Edit draft -> increments version and records immutable RecommendationHistory
+        # 6. Edit draft -> increments version, preserves/updates per-leg points, and records RecommendationHistory
         edit_res = client_a.post(
             f"/o/alpha-advisory/recommendations/{spread.id}/edit/",
             {
@@ -558,8 +569,6 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "underlying_symbol": "NIFTY",
                 "exchange": str(self.nfo.id),
                 "expiry_date": "2026-11-26",
-                "target_value": "200.00",
-                "stop_loss_value": "60.00",
                 "risk_level": "LOW",
                 "validity": "POSITIONAL",
                 "recommendation_type": "LIVE",
@@ -576,18 +585,24 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "legs-0-product_type": "NRML",
                 "legs-0-quantity_type": "LOTS",
                 "legs-0-recommended_quantity": "2",
+                "legs-0-target_price": "240.00",
+                "legs-0-stop_loss_price": "95.00",
                 "legs-1-leg_number": "2",
                 "legs-1-instrument": str(self.nifty_ce_sell.id),
                 "legs-1-transaction_type": "SELL",
                 "legs-1-product_type": "NRML",
                 "legs-1-quantity_type": "LOTS",
                 "legs-1-recommended_quantity": "2",
+                "legs-1-target_price": "30.00",
+                "legs-1-stop_loss_price": "110.00",
             },
         )
         self.assertEqual(edit_res.status_code, 302)
         spread.refresh_from_db()
         self.assertEqual(spread.version, 2)
         self.assertEqual(spread.title, "NIFTY Bull Call Spread Revised")
+        edited_leg1 = spread.legs.get(leg_number=1)
+        self.assertEqual(edited_leg1.target_price, Decimal("240.0000"))
         history = RecommendationHistory.objects.get(recommendation=spread, version_number=2)
         self.assertEqual(history.change_reason, "Widened target based on IV expansion")
         self.assertEqual(history.changed_by, self.analyst_a)

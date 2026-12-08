@@ -1022,10 +1022,10 @@ class MockOrderRepository extends OrderRepository {
       id: stratId,
       executionCode: execCode,
       strategyName:
-          strategyName ?? rec?.title ?? 'Suggestion #$recommendationId',
+          strategyName ?? rec?.title ?? 'Recommendation #$recommendationId',
       description:
           rec?.description ??
-          'Demo execution for suggestion #$recommendationId.',
+          'Demo execution for recommendation #$recommendationId.',
       underlyingSymbol: underlyingSymbol ?? rec?.underlyingSymbol ?? '',
       expiryDate: expiryDate ?? rec?.expiryDate ?? '',
       status: StrategyExecutionStatus.completed,

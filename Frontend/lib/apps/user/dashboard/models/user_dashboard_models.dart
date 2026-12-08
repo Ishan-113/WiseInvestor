@@ -174,6 +174,7 @@ class WatchlistItem {
     required this.price,
     required this.dayChangeAmount,
     required this.dayChangePercent,
+    this.hasQuote = true,
   });
 
   final String symbol;
@@ -183,13 +184,14 @@ class WatchlistItem {
   final double price;
   final double dayChangeAmount;
   final double dayChangePercent;
+  final bool hasQuote;
 
-  bool get isPositive => dayChangeAmount >= 0;
+  bool get isPositive => hasQuote && dayChangeAmount >= 0;
 }
 
 /// Supported activity transaction categories.
 enum ActivityType {
-  suggestion('Suggestion'),
+  suggestion('Recommendation'),
   execution('Execution'),
   buy('Buy'),
   sip('SIP'),

@@ -82,7 +82,7 @@ class _RecentActivitySectionState extends State<RecentActivitySection> {
     return AppCard(
       header: AppSectionHeader(
         title: 'Recent Activity',
-        subtitle: 'Suggestion decisions, executions & order updates',
+        subtitle: 'Recommendation decisions, executions & order updates',
         trailing: widget.onViewAll == null
             ? null
             : AppButton(

@@ -17,8 +17,6 @@
   const strategyTypeSelect = document.getElementById("id_strategy_type");
   const equityDirectionGroup = document.getElementById("wi-equity-direction-group");
   const equityDirectionSelect = document.getElementById("id_equity_direction");
-  const targetLabel = document.getElementById("wi-target-label");
-  const slLabel = document.getElementById("wi-sl-label");
 
   const quoteCompanyEl = document.getElementById("wi-quote-company");
   const quotePriceEl = document.getElementById("wi-quote-price");
@@ -267,6 +265,8 @@
       const prodSel = row.querySelector('select[name$="-product_type"]');
       const minInput = row.querySelector('input[name$="-entry_price_min"]');
       const maxInput = row.querySelector('input[name$="-entry_price_max"]');
+      const targetInput = row.querySelector('input[name$="-target_price"]');
+      const slInput = row.querySelector('input[name$="-stop_loss_price"]');
       const side = sideSel ? sideSel.value : "BUY";
       const prod = prodSel ? prodSel.value : "NRML";
       let qtyLabel = m.qty + " " + m.qtyType;
@@ -281,6 +281,10 @@
       if (minV || maxV) {
         parts.push("Entry: " + (minV || "\u2014") + "\u2013" + (maxV || "\u2014"));
       }
+      const tgtV = targetInput ? targetInput.value : "";
+      const slV = slInput ? slInput.value : "";
+      if (tgtV) parts.push("Target: " + tgtV + " pts");
+      if (slV) parts.push("SL: " + slV + " pts");
       summaryEl.textContent = parts.join(" \u2022 ");
     }
   }
@@ -420,13 +424,6 @@
     if (equityDirectionGroup && equityDirectionSelect) {
       equityDirectionGroup.style.display = isEquity ? "" : "none";
       equityDirectionSelect.disabled = !isEquity;
-    }
-
-    if (targetLabel) {
-      targetLabel.textContent = isEquity ? "Target Point" : "Strategy Target Point";
-    }
-    if (slLabel) {
-      slLabel.textContent = isEquity ? "Stop-Loss Point" : "Strategy Stop-Loss Point";
     }
 
     document.querySelectorAll("[data-leg-row]").forEach(syncLegCategoryUI);
@@ -756,7 +753,9 @@
     if (
       event.target.name.endsWith("-recommended_quantity") ||
       event.target.name.endsWith("-entry_price_min") ||
-      event.target.name.endsWith("-entry_price_max")
+      event.target.name.endsWith("-entry_price_max") ||
+      event.target.name.endsWith("-target_price") ||
+      event.target.name.endsWith("-stop_loss_price")
     ) {
       updateEstimatedTotal();
     }

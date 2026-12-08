@@ -14,6 +14,9 @@ class MarketWatchlistSection extends StatelessWidget {
     required this.marketIndices,
     required this.watchlist,
     this.maxWatchlistItems = 4,
+    this.isWatchlistLoading = false,
+    this.watchlistErrorMessage,
+    this.onRetryWatchlist,
     this.onViewAll,
     this.onOpenMarkets,
     this.onSelectSymbol,
@@ -22,6 +25,9 @@ class MarketWatchlistSection extends StatelessWidget {
   final List<MarketIndexItem> marketIndices;
   final List<WatchlistItem> watchlist;
   final int? maxWatchlistItems;
+  final bool isWatchlistLoading;
+  final String? watchlistErrorMessage;
+  final VoidCallback? onRetryWatchlist;
   final VoidCallback? onViewAll;
   final VoidCallback? onOpenMarkets;
   final ValueChanged<String>? onSelectSymbol;
@@ -54,7 +60,7 @@ class MarketWatchlistSection extends StatelessWidget {
                       horizontal: AppSpacing.s4,
                     ),
                   ),
-                  child: const Text('Markets'),
+                  child: const Text('Market'),
                 ),
               if (onViewAll != null)
                 TextButton(
@@ -153,11 +159,40 @@ class MarketWatchlistSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.s8),
-          if (visibleWatchlist.isEmpty)
+          if (isWatchlistLoading) ...[
+            const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (watchlistErrorMessage != null) ...[
+            AppFeedbackBanner(
+              title: 'Watchlist Sync Error',
+              message: watchlistErrorMessage!,
+              variant: AppFeedbackVariant.warning,
+              action: onRetryWatchlist == null
+                  ? null
+                  : AppButton(
+                      text: 'Retry',
+                      variant: AppButtonVariant.outlined,
+                      size: AppButtonSize.small,
+                      onPressed: onRetryWatchlist,
+                    ),
+            ),
+            const SizedBox(height: AppSpacing.s8),
+          ],
+          if (visibleWatchlist.isEmpty && isWatchlistLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
+              child: Center(
+                child: AppLoadingIndicator(message: 'Loading watchlist...'),
+              ),
+            )
+          else if (visibleWatchlist.isEmpty && watchlistErrorMessage != null)
+            const SizedBox.shrink()
+          else if (visibleWatchlist.isEmpty)
             const AppEmptyState(
               icon: Icon(Icons.bookmark_border_rounded),
               title: 'Watchlist Empty',
-              description: 'No watchlist instruments selected. Browse Markets to add instruments.',
+              description: 'No watchlist instruments selected. Browse Market to add instruments.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
             )
           else
@@ -309,20 +344,38 @@ class _WatchlistRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              AppPriceDisplay(
-                price: priceStr,
-                currencySymbol: InrFormatter.symbol,
-                size: 14,
-                alignment: TextAlign.end,
-              ),
-              const SizedBox(height: 2),
-              AppGainLossIndicator(
-                text: movementText,
-                direction: item.isPositive
-                    ? AppGainLossDirection.positive
-                    : AppGainLossDirection.negative,
-                fontSize: 12,
-              ),
+              if (item.hasQuote) ...[
+                AppPriceDisplay(
+                  price: priceStr,
+                  currencySymbol: InrFormatter.symbol,
+                  size: 14,
+                  alignment: TextAlign.end,
+                ),
+                const SizedBox(height: 2),
+                AppGainLossIndicator(
+                  text: movementText,
+                  direction: item.isPositive
+                      ? AppGainLossDirection.positive
+                      : AppGainLossDirection.negative,
+                  fontSize: 12,
+                ),
+              ] else ...[
+                Text(
+                  InrFormatter.formatOrUnavailable(null),
+                  style: AppTypography.financialNumber(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Quote unavailable',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -331,9 +384,10 @@ class _WatchlistRow extends StatelessWidget {
 
     return Semantics(
       button: onTap != null,
-      label:
-          '${item.name}, symbol ${item.symbol}, simulated price ${InrFormatter.format(item.price)}, '
-          'daily change $movementText',
+      label: item.hasQuote
+          ? '${item.name}, symbol ${item.symbol}, price ${InrFormatter.format(item.price)}, '
+                'daily change $movementText'
+          : '${item.name}, symbol ${item.symbol}, quote unavailable',
       child: onTap == null
           ? row
           : InkWell(onTap: onTap, borderRadius: AppRadius.smallAll, child: row),

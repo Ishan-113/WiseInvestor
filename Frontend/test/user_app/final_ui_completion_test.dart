@@ -63,12 +63,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final viewAllRecs = find.text('View All Suggestions');
+        final viewAllRecs = find.text('View All Recommendations');
         await tester.ensureVisible(viewAllRecs);
         await tester.tap(viewAllRecs);
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestions (6)'), findsOneWidget);
+        expect(find.text('Recommendations (6)'), findsOneWidget);
 
         // Open Completed recommendation detail and verify closed/non-actionable state
         await tester.ensureVisible(
@@ -92,7 +92,7 @@ void main() {
         await tester.ensureVisible(optionsChip);
         await tester.tap(optionsChip);
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (2)'), findsOneWidget);
+        expect(find.text('Recommendations (2)'), findsOneWidget);
 
         await tester.tap(find.text('NIFTY Bull Call Spread Strategy'));
         await tester.pumpAndSettle();
@@ -163,21 +163,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestions (2)'), findsOneWidget);
+        expect(find.text('Recommendations (2)'), findsOneWidget);
 
         // Expired filter shows expiredRec; opening detail disables Accept/Decline
         await tester.tap(
           find.byWidgetPredicate(
             (w) =>
                 w is Semantics &&
-                w.properties.label == 'Filter suggestions by Expired',
+                w.properties.label == 'Filter recommendations by Expired',
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (1)'), findsOneWidget);
+        expect(find.text('Recommendations (1)'), findsOneWidget);
         await tester.tap(find.text('Expired Nifty Idea'));
         await tester.pumpAndSettle();
-        expect(find.text('Suggestion Expired'), findsOneWidget);
+        expect(find.text('Recommendation Expired'), findsOneWidget);
         expect(find.text('YES, ACCEPT'), findsNothing);
         await tester.pageBack();
         await tester.pumpAndSettle();
@@ -186,7 +186,7 @@ void main() {
         final allChip = find.byWidgetPredicate(
           (w) =>
               w is Semantics &&
-              w.properties.label == 'Filter suggestions by All',
+              w.properties.label == 'Filter recommendations by All',
         );
         await tester.ensureVisible(allChip);
         await tester.tap(allChip);
@@ -195,7 +195,7 @@ void main() {
         await tester.tap(find.text('Cancelled Bank Nifty Idea'));
         await tester.pumpAndSettle();
         expect(
-          find.text('Suggestion Cancelled by Research Desk'),
+          find.text('Recommendation Cancelled by Research Desk'),
           findsOneWidget,
         );
         expect(find.text('YES, ACCEPT'), findsNothing);
@@ -238,7 +238,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(InstrumentDetailScreen), findsOneWidget);
-        expect(find.text('Related Researcher Suggestions'), findsOneWidget);
+        expect(find.text('Related Researcher Recommendations'), findsOneWidget);
         expect(find.text('NIFTY Bull Call Spread Strategy'), findsOneWidget);
 
         await tester.pageBack();
@@ -246,7 +246,7 @@ void main() {
 
         final marketsShortcut = find.descendant(
           of: find.byType(MarketWatchlistSection),
-          matching: find.text('Markets'),
+          matching: find.text('Market'),
         );
         await tester.ensureVisible(marketsShortcut);
         await tester.tap(marketsShortcut);
@@ -401,13 +401,14 @@ void main() {
             await tester.pumpAndSettle();
 
             if (width >= 1024) {
-              // Desktop sidebar
+              // Desktop sidebar (7 primary destinations, no Account)
               for (final dest in const <String>[
-                'Suggestions',
-                'Markets',
-                'Watchlist',
+                'Recommendations',
                 'My Trades',
-                'Account',
+                'Market',
+                'Watchlist',
+                'Subscription',
+                'Help & Support',
                 'Dashboard',
               ]) {
                 await tester.tap(
@@ -419,13 +420,14 @@ void main() {
                 await tester.pumpAndSettle();
               }
             } else if (width >= 600) {
-              // Tablet navigation rail
+              // Tablet navigation rail (7 primary destinations, no Account)
               for (final dest in const <String>[
-                'Suggestions',
-                'Markets',
-                'Watchlist',
+                'Recommendations',
                 'My Trades',
-                'Account',
+                'Market',
+                'Watchlist',
+                'Subscription',
+                'Help & Support',
                 'Dashboard',
               ]) {
                 await tester.tap(
@@ -438,22 +440,23 @@ void main() {
               }
             } else {
               // Mobile bottom nav + More sheet
-              for (final dest in const <String>[
-                'Suggestions',
-                'Markets',
-                'My Trades',
+              for (final icon in const <IconData>[
+                Icons.lightbulb_outline_rounded,
+                Icons.receipt_long_outlined,
+                Icons.candlestick_chart_outlined,
               ]) {
                 await tester.tap(
                   find.descendant(
                     of: find.byType(AppBottomNav),
-                    matching: find.text(dest),
+                    matching: find.byIcon(icon),
                   ),
                 );
                 await tester.pumpAndSettle();
               }
               for (final overflowDest in const <String>[
                 'Watchlist',
-                'Account',
+                'Subscription',
+                'Help & Support',
               ]) {
                 await tester.tap(
                   find.descendant(
@@ -466,6 +469,12 @@ void main() {
                 await tester.pumpAndSettle();
               }
             }
+
+            // Account Settings is accessed via header Account menu
+            await tester.tap(find.byTooltip('Account menu'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Account Settings'));
+            await tester.pumpAndSettle();
 
             final layoutError = tester.takeException();
             expect(layoutError?.toStringDeep(), isNull);

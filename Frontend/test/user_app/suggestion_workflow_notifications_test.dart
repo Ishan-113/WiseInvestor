@@ -296,7 +296,7 @@ void main() {
 
         expect(find.byType(NotificationsScreen), findsOneWidget);
         expect(find.text('All (3)'), findsOneWidget);
-        expect(find.text('Suggestions (1)'), findsOneWidget);
+        expect(find.text('Recommendations (1)'), findsOneWidget);
         expect(find.text('Trades (1)'), findsOneWidget);
         expect(find.text('Account (1)'), findsOneWidget);
 
@@ -320,13 +320,13 @@ void main() {
         // Open Notifications again -> tap Suggestion notification -> pushes RecommendationDetailScreen.
         await tester.tap(find.bySemanticsLabel('Notifications, 2 unread'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Suggestions (1)'));
+        await tester.tap(find.text('Recommendations (1)'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Open Suggestion'));
+        await tester.tap(find.text('Open Recommendation'));
         await tester.pumpAndSettle();
 
         expect(find.byType(RecommendationDetailScreen), findsOneWidget);
-        expect(find.text('REC-DEMO-102 • v1'), findsOneWidget);
+        expect(find.text('NIFTY Bull Call Spread Strategy'), findsWidgets);
         await tester.pageBack();
         await tester.pumpAndSettle();
 
@@ -346,7 +346,7 @@ void main() {
         await tester.ensureVisible(prefsCard);
         await tester.pumpAndSettle();
         expect(find.text('Notification Settings'), findsOneWidget);
-        expect(find.text('New Suggestions'), findsOneWidget);
+        expect(find.text('New Recommendations'), findsOneWidget);
 
         final firstSwitch = find
             .descendant(of: prefsCard, matching: find.byType(AppSwitch))
@@ -363,10 +363,13 @@ void main() {
           isFalse,
         );
 
-        final helpTitle = find.text('Help & Support');
-        await tester.ensureVisible(helpTitle);
+        final helpNav = find.descendant(
+          of: find.byType(AppSidebarNav),
+          matching: find.text('Help & Support'),
+        );
+        await tester.tap(helpNav);
         await tester.pumpAndSettle();
-        expect(helpTitle, findsOneWidget);
+        expect(find.text('Help & Support'), findsWidgets);
         expect(
           find.text('Accepting never places an order until Final Confirmation'),
           findsOneWidget,
@@ -437,7 +440,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Suggestion Updated by Research Desk'),
+          find.text('Recommendation Updated by Research Desk'),
           findsOneWidget,
         );
         expect(find.text('Updated'), findsWidgets);
