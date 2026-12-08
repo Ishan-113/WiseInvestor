@@ -5,7 +5,7 @@ import '../../shared/api_parsing.dart';
 /// Filter categories for the User App Notifications screen.
 enum NotificationCategory {
   all('All'),
-  suggestions('Suggestions'),
+  suggestions('Recommendations'),
   trades('Trades'),
   account('Account');
 
@@ -56,14 +56,14 @@ abstract final class NotificationEventCatalog {
       <NotificationEventDefinition>[
         NotificationEventDefinition(
           eventType: 'NEW_SUGGESTION',
-          title: 'New Suggestions',
-          description: 'Notify when researchers publish a new investment or strategy suggestion.',
+          title: 'New Recommendations',
+          description: 'Notify when researchers publish a new investment or strategy recommendation.',
           category: NotificationCategory.suggestions,
         ),
         NotificationEventDefinition(
           eventType: 'SUGGESTION_UPDATED',
-          title: 'Suggestion Updates & Cancellations',
-          description: 'Notify when a suggestion you follow is updated, closed, or cancelled.',
+          title: 'Recommendation Updates & Cancellations',
+          description: 'Notify when a recommendation you follow is updated, closed, or cancelled.',
           category: NotificationCategory.suggestions,
         ),
         NotificationEventDefinition(

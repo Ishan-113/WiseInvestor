@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
-import '../../../../shared/themes/app_typography.dart';
 import '../../account/screens/broker_connections_screen.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../shared/api_parsing.dart';
@@ -14,14 +13,12 @@ import '../../trading/widgets/broker_account_selector.dart';
 import '../data/recommendation_repository.dart';
 import '../data/suggestion_decision_repository.dart';
 import '../models/recommendation_models.dart';
-import 'suggestion_execution_confirmation_screen.dart';
 
-/// Read-only Suggestion Details screen enforcing the WiseInvestor workflow:
-/// 1. User reviews complete researcher-defined strategy & every leg (never editable).
-/// 2. User chooses `YES, ACCEPT` (with acceptance confirmation dialog) or `NO, DECLINE`.
-/// 3. Accepting never places an order automatically.
-/// 4. When accepted & valid (not expired, cancelled, or outdated), user selects an
-///    eligible connected broker account and proceeds to [SuggestionExecutionConfirmationScreen].
+/// Read-only Recommendation Details screen enforcing the WiseInvestor workflow:
+/// 1. User reviews complete researcher-defined strategy & expandable leg details.
+/// 2. User selects an eligible connected broker account (when required) and
+///    explicitly confirms `Place All` to submit eligible strategy legs, or taps
+///    `Close` to exit without placing orders or altering recommendation status.
 class RecommendationDetailScreen extends StatefulWidget {
   RecommendationDetailScreen({
     super.key,
@@ -64,7 +61,11 @@ class _RecommendationDetailScreenState
 
   bool _isReconcilingFailedAttempt = false;
   bool _verifiedPriorFailure = false;
-  String? _statusNotice;
+
+  bool _isPlacingAll = false;
+  String? _executionError;
+  SimulatedStrategyExecution? _executionResult;
+  late String _idempotencyKey;
 
   @override
   void initState() {
@@ -76,8 +77,9 @@ class _RecommendationDetailScreenState
     if (_selectedAccountId != null) {
       _hasExplicitSelection = true;
     }
-    widget.brokerRepository?.addListener(_onBrokerRepoChanged);
     _syncBrokerSelection(notifyState: false);
+    _resetIdempotencyKey();
+    widget.brokerRepository?.addListener(_onBrokerRepoChanged);
     _fetchDetailIfAvailable();
   }
 
@@ -92,12 +94,15 @@ class _RecommendationDetailScreenState
     if (widget.recommendation.id != oldWidget.recommendation.id) {
       _recommendation = widget.recommendation;
       _verifiedPriorFailure = false;
-      _statusNotice = null;
+      _isPlacingAll = false;
+      _executionError = null;
+      _executionResult = null;
       _selectedAccountId = widget.decisionRepository
           .decisionFor(_recommendation.id)
           ?.selectedBrokerAccountId;
       _hasExplicitSelection = _selectedAccountId != null;
       _syncBrokerSelection(notifyState: false);
+      _resetIdempotencyKey();
       _fetchDetailIfAvailable();
     }
   }
@@ -106,6 +111,12 @@ class _RecommendationDetailScreenState
   void dispose() {
     widget.brokerRepository?.removeListener(_onBrokerRepoChanged);
     super.dispose();
+  }
+
+  void _resetIdempotencyKey() {
+    final now = (widget.clock ?? DateTime.now)();
+    _idempotencyKey =
+        'rec-${_recommendation.id}-v${_recommendation.version}-${_selectedAccountId ?? 'none'}-${now.microsecondsSinceEpoch}';
   }
 
   Future<void> _fetchDetailIfAvailable() async {
@@ -131,7 +142,7 @@ class _RecommendationDetailScreenState
         _isLoadingDetail = false;
         _detailError = ApiParsing.friendlyError(
           error,
-          fallback: 'Unable to refresh suggestion details.',
+          fallback: 'Unable to refresh recommendation details.',
         );
       });
     }
@@ -191,64 +202,13 @@ class _RecommendationDetailScreenState
       );
       if (!mounted) return;
       _syncBrokerSelection(notifyState: true);
+      _resetIdempotencyKey();
       return;
     }
     if (widget.onOpenAccount != null) {
       Navigator.of(context).pop();
       widget.onOpenAccount!();
     }
-  }
-
-  Future<void> _handleAcceptTap(DateTime now) async {
-    if (!_recommendation.isActionableAt(now) || _recommendation.isLocked) {
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Confirm Suggestion Acceptance'),
-        content: Text(
-          'Accept ${_recommendation.recommendationCode} (v${_recommendation.version}) — ${_recommendation.title}?\n\n'
-          'Accepting records your intent to proceed and unlocks broker selection & final confirmation. '
-          'No order is placed until you confirm on the Final Execution Confirmation screen.',
-        ),
-        actions: [
-          AppButton(
-            text: 'Cancel',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-          ),
-          AppButton(
-            text: 'Confirm Acceptance',
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    final selection = _computeSelectionState();
-    await widget.decisionRepository.acceptSuggestion(
-      _recommendation,
-      brokerAccountId: selection.selectedAccountId,
-    );
-    if (!mounted) return;
-    setState(() {
-      _statusNotice =
-          'Suggestion accepted (v${_recommendation.version}). No order has been placed yet. Select a connected broker account below to review final execution.';
-    });
-  }
-
-  Future<void> _handleDeclineTap(DateTime now) async {
-    if (!_recommendation.isActionableAt(now) || _recommendation.isLocked) {
-      return;
-    }
-    await widget.decisionRepository.declineSuggestion(_recommendation);
-    if (!mounted) return;
-    setState(() {
-      _statusNotice =
-          'Suggestion declined. It remains visible under the Declined filter.';
-    });
   }
 
   Future<void> _verifyFailedAttempt(
@@ -273,25 +233,100 @@ class _RecommendationDetailScreenState
     }
   }
 
-  void _openFinalConfirmation(ConnectedBrokerAccount selectedAccount) {
-    final orderRepo = widget.orderRepository;
-    if (orderRepo == null) return;
+  void _handleCloseTap() {
+    if (_isPlacingAll) return;
+    Navigator.of(context).maybePop();
+  }
 
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SuggestionExecutionConfirmationScreen(
-          recommendation: _recommendation,
-          selectedAccount: selectedAccount,
-          orderRepository: orderRepo,
-          onOpenTrades: widget.onOpenOrders != null
-              ? () {
-                  if (mounted) Navigator.of(context).pop();
-                  widget.onOpenOrders!();
-                }
-              : null,
+  Future<void> _handlePlaceAllTap(
+    DateTime now,
+    ConnectedBrokerAccount selectedAccount,
+    List<RecommendationLegModel> eligibleLegs,
+  ) async {
+    final orderRepo = widget.orderRepository;
+    if (orderRepo == null ||
+        _isPlacingAll ||
+        _executionResult != null ||
+        !_recommendation.isActionableAt(now) ||
+        _recommendation.isLocked ||
+        !selectedAccount.isUsableForOrders ||
+        !selectedAccount.supportsOrders) {
+      return;
+    }
+
+    final legCount = eligibleLegs.isNotEmpty
+        ? eligibleLegs.length
+        : _recommendation.resolvedLegCount;
+    final legPreview = eligibleLegs
+        .map(
+          (leg) =>
+              '• Leg #${leg.legNumber}: ${leg.transactionType} ${leg.tradingSymbol} (Qty ${leg.recommendedQuantity})',
+        )
+        .join('\n');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Place All Eligible Orders'),
+        content: SingleChildScrollView(
+          child: Text(
+            'Submit $legCount eligible leg(s) for ${_recommendation.displayTitle} (${_recommendation.recommendationCode})?\n\n'
+            'Broker Account: ${selectedAccount.displayLabel} (Client: ${selectedAccount.brokerClientId})\n'
+            '${legPreview.isNotEmpty ? '\n$legPreview\n' : ''}\n'
+            'Orders will be placed with your connected broker only after confirmation.',
+          ),
         ),
+        actions: [
+          AppButton(
+            text: 'Cancel',
+            variant: AppButtonVariant.outlined,
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+          ),
+          AppButton(
+            text: 'Confirm & Place All',
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _isPlacingAll = true;
+      _executionError = null;
+    });
+
+    try {
+      final execution = await orderRepo.executeRecommendation(
+        recommendationId: _recommendation.id,
+        executionMode: 'ASSISTED',
+        brokerAccountId: selectedAccount.id,
+        brokerAccountLabel: selectedAccount.displayLabel,
+        brokerName: selectedAccount.brokerName,
+        recommendationCode: _recommendation.recommendationCode,
+        recommendationVersion: _recommendation.version,
+        strategyName: _recommendation.title,
+        underlyingSymbol: _recommendation.underlyingSymbol,
+        expiryDate: _recommendation.expiryDate,
+        lots: 1,
+        idempotencyKey: _idempotencyKey,
+      );
+      if (!mounted) return;
+      setState(() {
+        _executionResult = execution;
+        _isPlacingAll = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isPlacingAll = false;
+        _executionError = ApiParsing.friendlyError(
+          error,
+          fallback:
+              'Order submission did not complete. Verify status in My Trades before attempting again.',
+        );
+      });
+    }
   }
 
   AppStatusVariant _stateVariant(SuggestionEffectiveState state) {
@@ -304,6 +339,52 @@ class _RecommendationDetailScreenState
       SuggestionEffectiveState.cancelled => AppStatusVariant.danger,
       SuggestionEffectiveState.paused => AppStatusVariant.warning,
       SuggestionEffectiveState.closed => AppStatusVariant.info,
+    };
+  }
+
+  AppStatusVariant _legStatusVariant(ResolvedLegStatus status) {
+    return switch (status) {
+      ResolvedLegStatus.active => AppStatusVariant.success,
+      ResolvedLegStatus.pending ||
+      ResolvedLegStatus.partiallyExecuted ||
+      ResolvedLegStatus.paused => AppStatusVariant.warning,
+      ResolvedLegStatus.closed => AppStatusVariant.info,
+      ResolvedLegStatus.expired => AppStatusVariant.neutral,
+      ResolvedLegStatus.cancelled => AppStatusVariant.danger,
+    };
+  }
+
+  IconData _legStatusIcon(ResolvedLegStatus status) {
+    return switch (status) {
+      ResolvedLegStatus.active => Icons.check_circle_outline_rounded,
+      ResolvedLegStatus.pending => Icons.hourglass_empty_rounded,
+      ResolvedLegStatus.partiallyExecuted => Icons.timelapse_rounded,
+      ResolvedLegStatus.paused => Icons.pause_circle_outline_rounded,
+      ResolvedLegStatus.closed => Icons.task_alt_rounded,
+      ResolvedLegStatus.expired => Icons.schedule_outlined,
+      ResolvedLegStatus.cancelled => Icons.cancel_outlined,
+    };
+  }
+
+  AppStatusVariant _execStatusVariant(StrategyExecutionStatus status) {
+    return switch (status) {
+      StrategyExecutionStatus.completed => AppStatusVariant.success,
+      StrategyExecutionStatus.submitted ||
+      StrategyExecutionStatus.pending ||
+      StrategyExecutionStatus.partiallyExecuted => AppStatusVariant.info,
+      StrategyExecutionStatus.failed => AppStatusVariant.danger,
+      StrategyExecutionStatus.cancelled => AppStatusVariant.neutral,
+    };
+  }
+
+  AppStatusVariant _orderLegStatusVariant(StrategyLegStatus status) {
+    return switch (status) {
+      StrategyLegStatus.filled => AppStatusVariant.success,
+      StrategyLegStatus.open ||
+      StrategyLegStatus.pending ||
+      StrategyLegStatus.partiallyFilled => AppStatusVariant.info,
+      StrategyLegStatus.rejected => AppStatusVariant.danger,
+      StrategyLegStatus.cancelled => AppStatusVariant.neutral,
     };
   }
 
@@ -322,9 +403,7 @@ class _RecommendationDetailScreenState
     ];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('${rec.recommendationCode} • v${rec.version}'),
-      ),
+      appBar: AppBar(title: Text(rec.displayTitle)),
       body: ListenableBuilder(
         listenable: Listenable.merge(listenables),
         builder: (context, _) {
@@ -337,10 +416,6 @@ class _RecommendationDetailScreenState
           final isCancelled = rec.isCancelled;
           final needsRenewedAcceptance = widget.decisionRepository
               .needsRenewedAcceptance(rec, now);
-          final isAcceptedCurrent =
-              widget.decisionRepository.isAcceptedCurrent(rec) &&
-              rec.isActionableAt(now) &&
-              !rec.isLocked;
 
           final executionCheck = SuggestionExecutionStatusCheck.evaluate(
             recommendationId: rec.id,
@@ -356,13 +431,39 @@ class _RecommendationDetailScreenState
               selectedAccount.isUsableForOrders &&
               selectedAccount.supportsOrders;
 
-          final entryMin = rec.effectiveEntryMin;
-          final entryMax = rec.effectiveEntryMax;
-          final entryZone = entryMin != null && entryMax != null
-              ? '${InrFormatter.format(entryMin)} – ${InrFormatter.format(entryMax)}'
-              : (entryMin != null
-                    ? InrFormatter.format(entryMin)
-                    : 'See individual legs');
+          final eligibleLegs = rec.legs
+              .where((leg) {
+                final status = rec.resolveLegStatus(leg, now);
+                return status == ResolvedLegStatus.active ||
+                    status == ResolvedLegStatus.pending ||
+                    status == ResolvedLegStatus.partiallyExecuted;
+              })
+              .toList(growable: false);
+          final hasEligibleLegs = rec.legs.isEmpty
+              ? rec.resolvedLegCount > 0
+              : eligibleLegs.isNotEmpty;
+
+          final strategyParamRows = <Widget>[
+            if (rec.entryStart != null || rec.entryEnd != null)
+              AppInfoRow(
+                label: 'Entry Window',
+                value:
+                    '${rec.entryStart != null ? InrFormatter.formatTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : 'Ongoing'}',
+              ),
+            AppInfoRow(
+              label: 'Estimated Capital / Margin',
+              value: rec.estimatedCapital != null
+                  ? InrFormatter.format(rec.estimatedCapital!)
+                  : 'Not available',
+            ),
+            AppInfoRow(label: 'Validity Horizon', value: rec.validity.label),
+            AppInfoRow(label: 'Risk Profile', value: rec.riskLevel.label),
+            if (rec.closedAt != null)
+              AppInfoRow(
+                label: 'Closed On',
+                value: InrFormatter.formatDate(rec.closedAt!),
+              ),
+          ];
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.s16),
@@ -390,44 +491,37 @@ class _RecommendationDetailScreenState
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ],
-                    if (_statusNotice != null) ...[
-                      AppFeedbackBanner(
-                        title: 'Suggestion Decision Updated',
-                        message: _statusNotice!,
-                        variant: AppFeedbackVariant.info,
-                        onDismiss: () => setState(() => _statusNotice = null),
-                      ),
-                      const SizedBox(height: AppSpacing.s16),
-                    ],
                     if (isCancelled) ...[
                       AppFeedbackBanner(
-                        title: 'Suggestion Cancelled by Research Desk',
+                        title: 'Recommendation Cancelled by Research Desk',
                         message: executionCheck.hasBlockingExecution
-                            ? 'This suggestion was cancelled by researchers. Your previously submitted execution remains tracked in My Trades, and no new orders can be initiated.'
-                            : 'This suggestion was cancelled by researchers. Accepting, declining, or executing it is disabled.',
+                            ? 'This recommendation was cancelled by researchers. Your previously submitted execution remains tracked in My Trades, and no new orders can be initiated.'
+                            : 'This recommendation was cancelled by researchers. Placing new orders is disabled.',
                         variant: AppFeedbackVariant.error,
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ] else if (isExpired) ...[
                       AppFeedbackBanner(
-                        title: 'Suggestion Expired',
+                        title: 'Recommendation Expired',
                         message:
-                            'The validity window (${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : (rec.expiryDate ?? 'closed')}) has passed. Acceptance and execution are disabled.',
+                            'The validity window (${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : (rec.expiryDate ?? 'closed')}) has passed. Order placement is disabled.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ] else if (needsRenewedAcceptance) ...[
                       AppFeedbackBanner(
-                        title: 'Suggestion Updated by Research Desk',
+                        title: 'Recommendation Updated by Research Desk',
                         message:
-                            'You previously accepted version v${decision?.acceptedVersion ?? 1}, and researchers published updated version v${rec.version}. Review the updated strategy below and accept again before executing.',
+                            'You previously accepted version v${decision?.acceptedVersion ?? 1}, and researchers published updated version v${rec.version}. Review the updated strategy and legs below before placing orders.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ] else if (rec.isLocked) ...[
                       AppFeedbackBanner(
                         title: 'Subscription Required',
-                        message: rec.rationale.isNotEmpty ? rec.rationale : 'An active subscription plan is required to unlock and execute this suggestion.',
+                        message: rec.rationale.isNotEmpty
+                            ? rec.rationale
+                            : 'An active subscription plan is required to unlock and execute this recommendation.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
@@ -472,7 +566,7 @@ class _RecommendationDetailScreenState
                           ),
                           const SizedBox(height: AppSpacing.s12),
                           Text(
-                            rec.title,
+                            rec.displayTitle,
                             style: theme.textTheme.headlineSmall?.copyWith(
                               color: palette.textPrimary,
                               fontWeight: FontWeight.w600,
@@ -503,59 +597,14 @@ class _RecommendationDetailScreenState
                     AppCard(
                       header: const AppSectionHeader(
                         title: 'Researcher-Defined Strategy Parameters',
-                        subtitle: 'Read-only parameters published by WiseInvestor researchers',
+                        subtitle:
+                            'Read-only parameters published by WiseInvestor researchers',
                       ),
                       child: Column(
                         children: [
-                          AppInfoRow(label: 'Entry Range', value: entryZone),
-                          if (rec.entryStart != null ||
-                              rec.entryEnd != null) ...[
-                            const AppDivider(),
-                            AppInfoRow(
-                              label: 'Entry Window',
-                              value:
-                                  '${rec.entryStart != null ? InrFormatter.formatTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : 'Ongoing'}',
-                            ),
-                          ],
-                          if (rec.effectiveTarget != null) ...[
-                            const AppDivider(),
-                            AppInfoRow(
-                              label: 'Target',
-                              value: InrFormatter.format(rec.effectiveTarget!),
-                            ),
-                          ],
-                          if (rec.effectiveStopLoss != null) ...[
-                            const AppDivider(),
-                            AppInfoRow(
-                              label: 'Stop-Loss',
-                              value: InrFormatter.format(
-                                rec.effectiveStopLoss!,
-                              ),
-                            ),
-                          ],
-                          const AppDivider(),
-                          AppInfoRow(
-                            label: 'Estimated Capital / Margin',
-                            value: rec.estimatedCapital != null
-                                ? InrFormatter.format(rec.estimatedCapital!)
-                                : 'Not available',
-                          ),
-                          const AppDivider(),
-                          AppInfoRow(
-                            label: 'Validity Horizon',
-                            value: rec.validity.label,
-                          ),
-                          const AppDivider(),
-                          AppInfoRow(
-                            label: 'Risk Profile',
-                            value: rec.riskLevel.label,
-                          ),
-                          if (rec.closedAt != null) ...[
-                            const AppDivider(),
-                            AppInfoRow(
-                              label: 'Closed On',
-                              value: InrFormatter.formatDate(rec.closedAt!),
-                            ),
+                          for (var i = 0; i < strategyParamRows.length; i++) ...[
+                            if (i > 0) const AppDivider(),
+                            strategyParamRows[i],
                           ],
                         ],
                       ),
@@ -605,12 +654,14 @@ class _RecommendationDetailScreenState
                     AppCard(
                       header: AppSectionHeader(
                         title: 'Strategy Legs (${rec.resolvedLegCount})',
-                        subtitle: 'Complete researcher-defined legs (parameters cannot be edited)',
+                        subtitle:
+                            'Tap any leg to view its Entry Range, Target Point, and Stop-Loss Point',
                       ),
                       child: rec.legs.isEmpty
                           ? const AppEmptyState(
                               title: 'Leg Details Loading or Unavailable',
-                              description: 'Refresh suggestion details to load individual leg specifications.',
+                              description:
+                                  'Refresh recommendation details to load individual leg specifications.',
                             )
                           : ListView.separated(
                               shrinkWrap: true,
@@ -619,93 +670,219 @@ class _RecommendationDetailScreenState
                               separatorBuilder: (_, _) => const AppDivider(),
                               itemBuilder: (context, index) {
                                 final leg = rec.legs[index];
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: AppSpacing.s12,
+                                final resolvedLegStatus = rec.resolveLegStatus(
+                                  leg,
+                                  now,
+                                );
+
+                                return ExpansionTile(
+                                  key: ValueKey('rec-leg-${leg.legNumber}'),
+                                  tilePadding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.s4,
+                                    vertical: AppSpacing.s4,
                                   ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      AppStatusBadge(
+                                  childrenPadding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.s8,
+                                    0,
+                                    AppSpacing.s8,
+                                    AppSpacing.s12,
+                                  ),
+                                  expandedAlignment: Alignment.centerLeft,
+                                  title: LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final legTitle = Text(
+                                        'Leg #${leg.legNumber}: ${leg.tradingSymbol}',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      );
+                                      final sideBadge = AppStatusBadge(
                                         label: leg.transactionType,
                                         variant: leg.transactionType == 'BUY'
                                             ? AppStatusVariant.success
                                             : AppStatusVariant.danger,
-                                      ),
-                                      const SizedBox(width: AppSpacing.s12),
-                                      Expanded(
-                                        child: Column(
+                                      );
+                                      final statusBadge = AppStatusBadge(
+                                        label: resolvedLegStatus.label,
+                                        variant: _legStatusVariant(
+                                          resolvedLegStatus,
+                                        ),
+                                        icon: Icon(
+                                          _legStatusIcon(resolvedLegStatus),
+                                        ),
+                                      );
+
+                                      if (constraints.maxWidth < 380) {
+                                        return Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              'Leg #${leg.legNumber}: ${leg.tradingSymbol}',
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                    color: palette.textPrimary,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
+                                            Wrap(
+                                              spacing: AppSpacing.s8,
+                                              runSpacing: AppSpacing.s4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                sideBadge,
+                                                statusBadge,
+                                              ],
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
-                                              '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
-                                              '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        palette.textSecondary,
-                                                  ),
+                                            const SizedBox(
+                                              height: AppSpacing.s4,
                                             ),
-                                            if (leg.entryPriceMin != null &&
-                                                leg.entryPriceMax != null) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'Entry: ${InrFormatter.format(leg.entryPriceMin!)} - ${InrFormatter.format(leg.entryPriceMax!)}'
-                                                '${leg.targetPrice != null ? ' • Target ${InrFormatter.format(leg.targetPrice!)}' : ''}'
-                                                '${leg.stopLossPrice != null ? ' • SL ${InrFormatter.format(leg.stopLossPrice!)}' : ''}',
-                                                style:
-                                                    AppTypography.financialNumber(
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                      color:
-                                                          palette.textSecondary,
-                                                    ),
-                                              ),
-                                            ],
-                                            if (leg.notes.isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                leg.notes,
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color: palette.textMuted,
-                                                    ),
-                                              ),
-                                            ],
+                                            legTitle,
                                           ],
-                                        ),
+                                        );
+                                      }
+
+                                      return Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          sideBadge,
+                                          const SizedBox(width: AppSpacing.s8),
+                                          Expanded(child: legTitle),
+                                          const SizedBox(width: AppSpacing.s8),
+                                          statusBadge,
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: AppSpacing.s4,
+                                    ),
+                                    child: Text(
+                                      '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
+                                      '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
+                                      '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: palette.textSecondary,
+                                          ),
+                                    ),
+                                  ),
+                                  children: [
+                                    const AppDivider(),
+                                    const SizedBox(height: AppSpacing.s4),
+                                    AppInfoRow(
+                                      label: 'Entry Range',
+                                      value: _formatLegEntryRangeValue(leg),
+                                    ),
+                                    const AppDivider(),
+                                    AppInfoRow(
+                                      label: 'Target Point',
+                                      value: _formatLegPointValue(
+                                        leg.targetPrice,
                                       ),
-                                      AppStatusBadge(
-                                        label: leg.legStatus,
-                                        variant: AppStatusVariant.neutral,
+                                    ),
+                                    const AppDivider(),
+                                    AppInfoRow(
+                                      label: 'Stop-Loss Point',
+                                      value: _formatLegPointValue(
+                                        leg.stopLossPrice,
+                                      ),
+                                    ),
+                                    if (leg.notes.isNotEmpty) ...[
+                                      const AppDivider(),
+                                      AppInfoRow(
+                                        label: 'Leg Notes',
+                                        value: leg.notes,
                                       ),
                                     ],
-                                  ),
+                                  ],
                                 );
                               },
                             ),
                     ),
                     const SizedBox(height: AppSpacing.s16),
-                    if (executionCheck.hasBlockingExecution) ...[
+                    if (_executionResult != null) ...[
+                      _buildExecutionOutcomeBanner(_executionResult!),
+                      const SizedBox(height: AppSpacing.s16),
+                      AppCard(
+                        header: AppSectionHeader(
+                          title:
+                              'Execution Record: ${_executionResult!.executionCode}',
+                          trailing: AppStatusBadge(
+                            label: _executionResult!.status.label,
+                            variant: _execStatusVariant(
+                              _executionResult!.status,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_executionResult!.remarks != null &&
+                                _executionResult!.remarks!.isNotEmpty) ...[
+                              Text(
+                                _executionResult!.remarks!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.s8),
+                            ],
+                            for (final leg in _executionResult!.legs)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: AppSpacing.s4,
+                                ),
+                                child: Wrap(
+                                  spacing: AppSpacing.s8,
+                                  runSpacing: AppSpacing.s4,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Leg #${leg.legNumber}: ${leg.tradingSymbol} (${leg.filledQuantity}/${leg.requestedQuantity})',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: palette.textPrimary,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                    ),
+                                    AppStatusBadge(
+                                      label: leg.status.label,
+                                      variant: _orderLegStatusVariant(
+                                        leg.status,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: AppSpacing.s12),
+                            Wrap(
+                              spacing: AppSpacing.s12,
+                              runSpacing: AppSpacing.s12,
+                              children: [
+                                if (widget.onOpenOrders != null)
+                                  AppButton(
+                                    text: 'View in My Trades',
+                                    variant: AppButtonVariant.outlined,
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      widget.onOpenOrders!();
+                                    },
+                                  ),
+                                AppButton(
+                                  text: 'Close',
+                                  variant: AppButtonVariant.outlined,
+                                  onPressed: _handleCloseTap,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (executionCheck.hasBlockingExecution) ...[
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Already Executed',
-                          subtitle: 'Duplicate execution is prevented across all connected broker accounts',
+                          subtitle:
+                              'Duplicate execution is prevented across all connected broker accounts',
                           trailing: AppStatusBadge(
                             label:
                                 executionCheck.blockingExecution!.status.label,
@@ -721,50 +898,50 @@ class _RecommendationDetailScreenState
                                 color: palette.textPrimary,
                               ),
                             ),
-                            if (widget.onOpenOrders != null) ...[
-                              const SizedBox(height: AppSpacing.s12),
-                              AppButton(
-                                text: 'View in My Trades',
-                                variant: AppButtonVariant.outlined,
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  widget.onOpenOrders!();
-                                },
-                              ),
-                            ],
+                            const SizedBox(height: AppSpacing.s12),
+                            Wrap(
+                              spacing: AppSpacing.s12,
+                              runSpacing: AppSpacing.s12,
+                              children: [
+                                if (widget.onOpenOrders != null)
+                                  AppButton(
+                                    text: 'View in My Trades',
+                                    variant: AppButtonVariant.outlined,
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      widget.onOpenOrders!();
+                                    },
+                                  ),
+                                AppButton(
+                                  text: 'Close',
+                                  variant: AppButtonVariant.outlined,
+                                  onPressed: _handleCloseTap,
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
                     ] else if (!rec.isActionableAt(now) || rec.isLocked) ...[
-                      AppFeedbackBanner(
-                        title:
-                            'No Decision Available (${effectiveState.label})',
-                        message:
-                            'This suggestion is ${effectiveState.label.toLowerCase()} and cannot be accepted or executed.',
-                        variant: AppFeedbackVariant.info,
-                      ),
-                    ] else if (!isAcceptedCurrent) ...[
                       AppCard(
-                        header: const AppSectionHeader(
-                          title: 'Your Decision',
-                          subtitle: 'Review the complete strategy above before accepting or declining',
-                        ),
-                        child: Wrap(
-                          spacing: AppSpacing.s12,
-                          runSpacing: AppSpacing.s12,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            AppButton(
-                              text: needsRenewedAcceptance
-                                  ? 'YES, ACCEPT UPDATED v${rec.version}'
-                                  : 'YES, ACCEPT',
-                              icon: const Icon(Icons.check_circle_outline),
-                              onPressed: () => _handleAcceptTap(now),
+                            AppFeedbackBanner(
+                              title:
+                                  'Orders Unavailable (${effectiveState.label})',
+                              message:
+                                  'This recommendation is ${effectiveState.label.toLowerCase()} and cannot be executed.',
+                              variant: AppFeedbackVariant.info,
                             ),
-                            AppButton(
-                              text: 'NO, DECLINE',
-                              variant: AppButtonVariant.outlined,
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () => _handleDeclineTap(now),
+                            const SizedBox(height: AppSpacing.s12),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: AppButton(
+                                text: 'Close',
+                                variant: AppButtonVariant.outlined,
+                                onPressed: _handleCloseTap,
+                              ),
                             ),
                           ],
                         ),
@@ -772,12 +949,12 @@ class _RecommendationDetailScreenState
                     ] else ...[
                       AppCard(
                         header: AppSectionHeader(
-                          title: 'Accepted — Select Broker & Confirm Execution',
+                          title: 'Execution & Actions',
                           subtitle:
-                              'Accepted version v${rec.version}. Choose an eligible connected broker account to review final confirmation.',
-                          trailing: const AppStatusBadge(
-                            label: 'Accepted',
-                            variant: AppStatusVariant.success,
+                              'Select an eligible broker account and choose Place All to submit all eligible strategy legs, or Close to return without placing orders.',
+                          trailing: AppStatusBadge(
+                            label: effectiveState.label,
+                            variant: _stateVariant(effectiveState),
                           ),
                         ),
                         child: Column(
@@ -815,7 +992,9 @@ class _RecommendationDetailScreenState
                                     _hasExplicitSelection = accountId != null;
                                     _showClearedNotice = false;
                                     _accountError = null;
+                                    _executionError = null;
                                   });
+                                  _resetIdempotencyKey();
                                   widget.decisionRepository
                                       .setSelectedBrokerAccount(
                                         rec.id,
@@ -830,7 +1009,25 @@ class _RecommendationDetailScreenState
                                 !selectedAccount.supportsOrders) ...[
                               const AppFeedbackBanner(
                                 title: 'Broker Account Not Eligible',
-                                message: 'The selected broker account does not currently support order execution.',
+                                message:
+                                    'The selected broker account does not currently support order execution.',
+                                variant: AppFeedbackVariant.error,
+                              ),
+                              const SizedBox(height: AppSpacing.s16),
+                            ],
+                            if (!hasEligibleLegs) ...[
+                              const AppFeedbackBanner(
+                                title: 'No Eligible Legs Available',
+                                message:
+                                    'This recommendation currently has no eligible legs to place.',
+                                variant: AppFeedbackVariant.info,
+                              ),
+                              const SizedBox(height: AppSpacing.s16),
+                            ],
+                            if (_executionError != null) ...[
+                              AppFeedbackBanner(
+                                title: 'Order Placement Error',
+                                message: _executionError!,
                                 variant: AppFeedbackVariant.error,
                               ),
                               const SizedBox(height: AppSpacing.s16),
@@ -840,24 +1037,35 @@ class _RecommendationDetailScreenState
                               runSpacing: AppSpacing.s12,
                               children: [
                                 AppButton(
-                                  text: 'Review Final Confirmation',
-                                  icon: const Icon(Icons.fact_check_outlined),
+                                  text: _isPlacingAll
+                                      ? 'Placing Orders...'
+                                      : 'Place All',
+                                  icon: const Icon(
+                                    Icons.playlist_add_check_rounded,
+                                  ),
+                                  isLoading: _isPlacingAll,
                                   enabled:
+                                      !_isPlacingAll &&
                                       widget.orderRepository != null &&
                                       eligibleBroker &&
+                                      hasEligibleLegs &&
                                       (!executionCheck
                                               .requiresFailureVerification ||
                                           _verifiedPriorFailure),
                                   onPressed: eligibleBroker
-                                      ? () => _openFinalConfirmation(
+                                      ? () => _handlePlaceAllTap(
+                                          now,
                                           selectedAccount,
+                                          eligibleLegs,
                                         )
                                       : null,
                                 ),
                                 AppButton(
-                                  text: 'NO, DECLINE',
+                                  text: 'Close',
                                   variant: AppButtonVariant.outlined,
-                                  onPressed: () => _handleDeclineTap(now),
+                                  icon: const Icon(Icons.close_rounded),
+                                  enabled: !_isPlacingAll,
+                                  onPressed: _handleCloseTap,
                                 ),
                               ],
                             ),
@@ -873,5 +1081,69 @@ class _RecommendationDetailScreenState
         },
       ),
     );
+  }
+
+  Widget _buildExecutionOutcomeBanner(SimulatedStrategyExecution execution) {
+    return switch (execution.status) {
+      StrategyExecutionStatus.completed => const AppFeedbackBanner(
+        title: 'Execution Completed',
+        message:
+            'All eligible legs in this recommendation execution have been filled by your connected broker.',
+        variant: AppFeedbackVariant.success,
+      ),
+      StrategyExecutionStatus.partiallyExecuted => const AppFeedbackBanner(
+        title: 'Partially Executed — Action May Be Needed',
+        message:
+            'Only part of this strategy executed or filled. Inspect per-leg statuses in My Trades carefully before taking further action.',
+        variant: AppFeedbackVariant.warning,
+      ),
+      StrategyExecutionStatus.failed => const AppFeedbackBanner(
+        title: 'Execution Failed / Rejected',
+        message:
+            'Broker execution failed or was rejected. Verify actual broker order status in My Trades before retrying.',
+        variant: AppFeedbackVariant.error,
+      ),
+      StrategyExecutionStatus.cancelled => const AppFeedbackBanner(
+        title: 'Execution Cancelled',
+        message: 'This execution batch was cancelled.',
+        variant: AppFeedbackVariant.info,
+      ),
+      _ => const AppFeedbackBanner(
+        title: 'Execution Submitted',
+        message:
+            'Order(s) were sent to your connected broker. Track live fills in My Trades.',
+        variant: AppFeedbackVariant.info,
+      ),
+    };
+  }
+
+  String _formatLegEntryRangeValue(RecommendationLegModel leg) {
+    final min =
+        (leg.entryPriceMin != null &&
+            !leg.entryPriceMin!.isNaN &&
+            !leg.entryPriceMin!.isInfinite &&
+            leg.entryPriceMin! > 0)
+        ? leg.entryPriceMin
+        : null;
+    final max =
+        (leg.entryPriceMax != null &&
+            !leg.entryPriceMax!.isNaN &&
+            !leg.entryPriceMax!.isInfinite &&
+            leg.entryPriceMax! > 0)
+        ? leg.entryPriceMax
+        : null;
+    if (min == null && max == null) return 'Not specified';
+    if (min != null && max != null) {
+      if (min == max) return InrFormatter.format(min);
+      return '${InrFormatter.format(min)} – ${InrFormatter.format(max)}';
+    }
+    return InrFormatter.format((min ?? max)!);
+  }
+
+  String _formatLegPointValue(double? value) {
+    if (value == null || value.isNaN || value.isInfinite || value <= 0) {
+      return 'Not specified';
+    }
+    return InrFormatter.formatPoints(value);
   }
 }

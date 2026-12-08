@@ -7,7 +7,6 @@ import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repos
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendation_detail_screen.dart';
-import 'package:wise_investor/apps/user/recommendations/screens/suggestion_execution_confirmation_screen.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
@@ -280,23 +279,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Step 1: User must explicitly accept suggestion with confirmation dialog; accepting NEVER places an order
-        await tester.ensureVisible(find.text('YES, ACCEPT'));
-        await tester.tap(find.text('YES, ACCEPT'));
-        await tester.pumpAndSettle();
-        expect(find.text('Confirm Suggestion Acceptance'), findsOneWidget);
-        await tester.tap(find.text('Confirm Acceptance'));
-        await tester.pumpAndSettle();
-        expect(orderRepo.strategyExecutions.length, initialExecutions);
-
-        // Step 2: 0 accounts -> blocked from proceeding to final confirmation
+        // Step 1: 0 accounts -> Place All blocked without broker connection
         expect(find.text('No Broker Account Connected'), findsOneWidget);
-        final reviewBtnZero = tester.widget<AppButton>(
-          find.widgetWithText(AppButton, 'Review Final Confirmation'),
+        final placeAllBtnZero = tester.widget<AppButton>(
+          find.widgetWithText(AppButton, 'Place All'),
         );
-        expect(reviewBtnZero.enabled, isFalse);
+        expect(placeAllBtnZero.enabled, isFalse);
 
-        // Step 3: Connect 1 account via UI -> return without auto-submitting
+        // Step 2: Connect 1 account via UI -> return without auto-submitting
         await tester.ensureVisible(find.text('Connect Broker'));
         await tester.tap(find.text('Connect Broker'));
         await tester.pumpAndSettle();
@@ -309,7 +299,7 @@ void main() {
         await tester.tap(find.text('Return to Order Review'));
         await tester.pumpAndSettle();
 
-        // Returned to Suggestion Detail with 1 preselected account, still NO order placed
+        // Returned to Recommendation Detail with 1 preselected account, still NO order placed
         expect(find.text('Preselected'), findsOneWidget);
         expect(
           find.text('Zerodha • Personal Trading (ZD-DEMO-101)'),
@@ -317,7 +307,7 @@ void main() {
         );
         expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-        // Step 4: Multiple accounts -> requires explicit selection
+        // Step 3: Multiple accounts -> requires explicit selection
         await brokerRepo.connectAccount(
           brokerCode: 'ZERODHA',
           accountAlias: 'HUF Trading',
@@ -346,24 +336,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('3 Accounts'), findsOneWidget);
 
-        // Proceed to Final Execution Confirmation screen
-        await tester.ensureVisible(find.text('Review Final Confirmation'));
-        await tester.tap(find.text('Review Final Confirmation'));
+        // Explicit Place All + dialog confirmation submits execution for selected account
+        await tester.ensureVisible(find.text('Place All'));
+        await tester.tap(find.text('Place All'));
         await tester.pumpAndSettle();
 
-        expect(
-          find.byType(SuggestionExecutionConfirmationScreen),
-          findsOneWidget,
-        );
+        expect(find.text('Place All Eligible Orders'), findsOneWidget);
         expect(
           find.textContaining('Zerodha • HUF Trading (ZD-DEMO-102)'),
           findsWidgets,
         );
         expect(orderRepo.strategyExecutions.length, initialExecutions);
 
-        // Explicit CONFIRM & EXECUTE submits execution for selected account
-        await tester.ensureVisible(find.text('CONFIRM & EXECUTE'));
-        await tester.tap(find.text('CONFIRM & EXECUTE'));
+        await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();
 
         expect(orderRepo.strategyExecutions.length, initialExecutions + 1);
@@ -377,7 +362,7 @@ void main() {
 
   group('Shell Integration, Themes & Responsive Verification', () {
     testWidgets(
-      'Dashboard allows full exploration with 0 brokers, navigates to Account, and renders all 6 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
+      'Dashboard allows full exploration with 0 brokers, navigates to Account Settings via header menu, and renders all 7 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -401,28 +386,43 @@ void main() {
           ),
         );
 
-        // Mobile 360px Light: Dashboard loads and the hamburger opens the navigation drawer
+        // Mobile 360px Light: Dashboard loads, Drawer omits Account, and header menu opens Account Settings
         tester.view.physicalSize = const Size(360, 780);
         await tester.pumpWidget(buildShell(UserTheme.light));
         await tester.pumpAndSettle();
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(find.byTooltip('Notifications'), findsOneWidget);
+        expect(find.byTooltip('Account menu'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.byTooltip('Open navigation menu'));
         await tester.pumpAndSettle();
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(Drawer),
             matching: find.text('Account'),
           ),
+          findsNothing,
         );
+        expect(
+          find.descendant(
+            of: find.byType(Drawer),
+            matching: find.text('Recommendations'),
+          ),
+          findsOneWidget,
+        );
+        Navigator.of(tester.element(find.byType(Drawer))).pop();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Account & Settings'), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Connect 1 Zerodha account -> header updates to '1 Broker'
+        // Connect 1 Zerodha account -> Dashboard returns cleanly
         await tester.ensureVisible(
           find.text('Connect Zerodha (Simulated)').first,
         );
@@ -435,16 +435,17 @@ void main() {
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Mobile More menu lists Watchlist and Account
+        // Mobile More menu lists Watchlist, Subscription, Help & Support (not Account)
         await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
         expect(find.text('Watchlist'), findsOneWidget);
-        expect(find.text('Account'), findsOneWidget);
-        await tester.tap(find.text('Account'));
+        expect(find.text('Subscription'), findsOneWidget);
+        expect(find.text('Help & Support'), findsOneWidget);
+        expect(find.text('Account'), findsNothing);
+        Navigator.of(tester.element(find.text('Watchlist').last)).pop();
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
 
-        // Short Tablet 800x600 Dark: all 6 destinations in rail with zero overflow
+        // Short Tablet 800x600 Dark: 7 nav items in rail (no Account), Account menu navigates to Account Settings
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();
@@ -454,29 +455,37 @@ void main() {
             of: find.byType(AppNavigationRailNav),
             matching: find.text('Account'),
           ),
-          findsOneWidget,
+          findsNothing,
         );
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Account'),
+            matching: find.text('Recommendations'),
           ),
+          findsOneWidget,
         );
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Account & Settings'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Desktop 1280x900 Dark: sidebar Account works cleanly
+        // Desktop 1280x900 Dark: sidebar omits Account, Account menu opens Account Settings cleanly
         tester.view.physicalSize = const Size(1280, 900);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();
         expect(find.byType(AppSidebarNav), findsOneWidget);
-        await tester.tap(
+        expect(
           find.descendant(
             of: find.byType(AppSidebarNav),
             matching: find.text('Account'),
           ),
+          findsNothing,
         );
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
         expect(find.text('Available Brokers'), findsOneWidget);
         expect(tester.takeException(), isNull);

@@ -98,7 +98,7 @@ class ApiRecommendationRepository extends ChangeNotifier
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
         error,
-        fallback: 'Unable to load researcher suggestions from backend.',
+        fallback: 'Unable to load researcher recommendations from backend.',
       );
     } finally {
       _isLoading = false;

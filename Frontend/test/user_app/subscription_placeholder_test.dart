@@ -131,7 +131,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Account'));
+        await tester.tap(find.text('Subscription'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SubscriptionScreen), findsOneWidget);
+        expect(find.text('Payment gateway integration'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Account Settings'));
         await tester.pumpAndSettle();
 
         expect(

@@ -133,7 +133,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
       if (!mounted) return;
       setState(() {
         _isRefreshing = false;
-        _loadError = 'Could not refresh researcher suggestions.';
+        _loadError = 'Could not refresh researcher recommendations.';
       });
     }
   }
@@ -236,7 +236,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
             AppCard(
               padding: const EdgeInsets.all(AppSpacing.s12),
               header: AppSectionHeader(
-                title: 'Suggestions (${filtered.length})',
+                title: 'Recommendations (${filtered.length})',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -250,8 +250,8 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                           : const Icon(Icons.refresh_rounded),
                       variant: AppIconButtonVariant.outlined,
                       size: AppButtonSize.small,
-                      tooltip: 'Refresh suggestions',
-                      semanticsLabel: 'Refresh suggestions',
+                      tooltip: 'Refresh recommendations',
+                      semanticsLabel: 'Refresh recommendations',
                       onPressed: _isRefreshing ? null : _refresh,
                     ),
                   ],
@@ -266,8 +266,8 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                   ],
                   AppSearchTextField(
                     controller: _searchController,
-                    hintText: 'Search symbol or code...',
-                    semanticsLabel: 'Search suggestions',
+                    hintText: 'Search name, symbol, or code...',
+                    semanticsLabel: 'Search recommendations',
                     onChanged: (value) => setState(() => _query = value),
                     onCleared: () => setState(() => _query = ''),
                   ),
@@ -281,7 +281,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                           label: filter.label,
                           selected: _statusFilter == filter,
                           semanticsLabel:
-                              'Filter suggestions by ${filter.label}',
+                              'Filter recommendations by ${filter.label}',
                           onTap: () => setState(() => _statusFilter = filter),
                         ),
                     ],
@@ -310,8 +310,8 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                   if (filtered.isEmpty)
                     AppEmptyState(
                       icon: const Icon(Icons.lightbulb_outline_rounded),
-                      title: 'No Matching Suggestions',
-                      description: 'No suggestions match the selected filters or search query.',
+                      title: 'No Matching Recommendations',
+                      description: 'No recommendations match the selected filters or search query.',
                       action: AppButton(
                         text: 'Reset Filters',
                         variant: AppButtonVariant.outlined,
@@ -443,7 +443,7 @@ class _SuggestionListingCard extends StatelessWidget {
     return Semantics(
       button: true,
       label:
-          '${recommendation.title}, ${recommendation.recommendationCode}, ${effectiveState.label}',
+          '${recommendation.displayTitle}, ${recommendation.recommendationCode}, ${effectiveState.label}',
       child: Material(
         color: palette.surfaceSubtle,
         shape: RoundedRectangleBorder(
@@ -468,21 +468,20 @@ class _SuggestionListingCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '${recommendation.underlyingSymbol} • ${recommendation.recommendationCode}',
+                            recommendation.displayTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: palette.interactiveLink,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: palette.textPrimary,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            recommendation.title,
+                            recommendation.recommendationCode,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            style: theme.textTheme.labelSmall?.copyWith(
                               color: palette.textSecondary,
                               fontWeight: FontWeight.w500,
                             ),

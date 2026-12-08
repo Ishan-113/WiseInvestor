@@ -296,7 +296,7 @@ void main() {
 
         expect(find.byType(NotificationsScreen), findsOneWidget);
         expect(find.text('All (3)'), findsOneWidget);
-        expect(find.text('Suggestions (1)'), findsOneWidget);
+        expect(find.text('Recommendations (1)'), findsOneWidget);
         expect(find.text('Trades (1)'), findsOneWidget);
         expect(find.text('Account (1)'), findsOneWidget);
 
@@ -320,13 +320,13 @@ void main() {
         // Open Notifications again -> tap Suggestion notification -> pushes RecommendationDetailScreen.
         await tester.tap(find.bySemanticsLabel('Notifications, 2 unread'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Suggestions (1)'));
+        await tester.tap(find.text('Recommendations (1)'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Open Suggestion'));
+        await tester.tap(find.text('Open Recommendation'));
         await tester.pumpAndSettle();
 
         expect(find.byType(RecommendationDetailScreen), findsOneWidget);
-        expect(find.text('REC-DEMO-102 • v1'), findsOneWidget);
+        expect(find.text('NIFTY Bull Call Spread Strategy'), findsWidgets);
         await tester.pageBack();
         await tester.pumpAndSettle();
 
@@ -346,7 +346,7 @@ void main() {
         await tester.ensureVisible(prefsCard);
         await tester.pumpAndSettle();
         expect(find.text('Notification Settings'), findsOneWidget);
-        expect(find.text('New Suggestions'), findsOneWidget);
+        expect(find.text('New Recommendations'), findsOneWidget);
 
         final firstSwitch = find
             .descendant(of: prefsCard, matching: find.byType(AppSwitch))
@@ -363,10 +363,13 @@ void main() {
           isFalse,
         );
 
-        final helpTitle = find.text('Help & Support');
-        await tester.ensureVisible(helpTitle);
+        final helpNav = find.descendant(
+          of: find.byType(AppSidebarNav),
+          matching: find.text('Help & Support'),
+        );
+        await tester.tap(helpNav);
         await tester.pumpAndSettle();
-        expect(helpTitle, findsOneWidget);
+        expect(find.text('Help & Support'), findsWidgets);
         expect(
           find.text('Accepting never places an order until Final Confirmation'),
           findsOneWidget,
@@ -437,23 +440,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.text('Suggestion Updated by Research Desk'),
+          find.text('Recommendation Updated by Research Desk'),
           findsOneWidget,
         );
         expect(find.text('Updated'), findsWidgets);
-        expect(find.text('Review Final Confirmation'), findsNothing);
-
-        final reAcceptBtn = find.text('YES, ACCEPT UPDATED v2');
-        await tester.ensureVisible(reAcceptBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(reAcceptBtn);
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Confirm Acceptance'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('Review Final Confirmation'), findsOneWidget);
-        expect(decisionRepo.isAcceptedCurrent(v2), isTrue);
+        expect(find.text('Place All'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -469,7 +461,6 @@ void main() {
           clock: () => now,
         );
         addTearDown(decisionRepo.dispose);
-        await decisionRepo.acceptSuggestion(suggestion);
 
         // Two broker accounts connected: 101 and 102.
         final brokerRepo = MockBrokerRepository(
@@ -528,7 +519,8 @@ void main() {
           find.textContaining('across all connected broker accounts'),
           findsOneWidget,
         );
-        expect(find.text('Review Final Confirmation'), findsNothing);
+        expect(find.text('Place All'), findsNothing);
+        expect(find.text('Close'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -544,7 +536,6 @@ void main() {
           clock: () => now,
         );
         addTearDown(decisionRepo.dispose);
-        await decisionRepo.acceptSuggestion(suggestion, brokerAccountId: '101');
 
         final brokerRepo = MockBrokerRepository(
           initialAccounts: <ConnectedBrokerAccount>[
@@ -597,13 +588,13 @@ void main() {
 
         expect(find.text('Prior Execution Failed / Rejected'), findsOneWidget);
 
-        final reviewBtnFinder = find.widgetWithText(
+        final placeAllBtnFinder = find.widgetWithText(
           AppButton,
-          'Review Final Confirmation',
+          'Place All',
         );
-        await tester.ensureVisible(reviewBtnFinder);
+        await tester.ensureVisible(placeAllBtnFinder);
         await tester.pumpAndSettle();
-        expect(tester.widget<AppButton>(reviewBtnFinder).enabled, isFalse);
+        expect(tester.widget<AppButton>(placeAllBtnFinder).enabled, isFalse);
 
         final verifyBtnFinder = find.text('Verify Broker Order Status');
         await tester.ensureVisible(verifyBtnFinder);
@@ -613,7 +604,7 @@ void main() {
 
         expect(orderRepo.reconciledExecutionIds, <String>['EXE-FAIL-603']);
         expect(find.text('Prior Execution Failed / Rejected'), findsNothing);
-        expect(tester.widget<AppButton>(reviewBtnFinder).enabled, isTrue);
+        expect(tester.widget<AppButton>(placeAllBtnFinder).enabled, isTrue);
         expect(tester.takeException(), isNull);
       },
     );

@@ -103,6 +103,18 @@ abstract final class InrFormatter {
     return '$sign$absValue%';
   }
 
+  /// Formats numeric point levels (such as leg target points and stop-loss
+  /// points) without a currency symbol, preserving precision up to 4 decimals.
+  static String formatPoints(
+    double? value, {
+    String unavailableText = '—',
+  }) {
+    if (value == null || value.isNaN || value.isInfinite) {
+      return unavailableText;
+    }
+    return _trimTrailingZeros(value.toStringAsFixed(4));
+  }
+
   /// Formats a date as `30 Nov 2026`.
   static String formatDate(DateTime date) {
     final month = _months[date.month - 1];

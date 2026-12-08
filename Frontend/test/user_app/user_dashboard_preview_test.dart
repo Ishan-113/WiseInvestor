@@ -65,7 +65,7 @@ void main() {
         expect(find.text('Available Funds'), findsOneWidget);
         expect(find.text('₹2,45,000.00'), findsOneWidget);
         expect(find.text('+₹1,65,000.00'), findsOneWidget);
-        expect(find.text('Latest Suggestions'), findsOneWidget);
+        expect(find.text('Latest Recommendations'), findsOneWidget);
         expect(find.text('Active Executions'), findsOneWidget);
         expect(find.text('My Positions'), findsOneWidget);
         expect(find.text('Recent Activity'), findsOneWidget);

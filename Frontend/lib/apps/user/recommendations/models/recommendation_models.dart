@@ -103,6 +103,22 @@ enum SuggestionEffectiveState {
   final String label;
 }
 
+/// Effective user-facing status of a strategy leg combining recommendation
+/// lifecycle (expiry, cancellation, completion, pause) with stored leg state.
+enum ResolvedLegStatus {
+  active('ACTIVE'),
+  pending('PENDING'),
+  partiallyExecuted('PARTIALLY EXECUTED'),
+  paused('PAUSED'),
+  closed('CLOSED'),
+  expired('EXPIRED'),
+  cancelled('CANCELLED');
+
+  const ResolvedLegStatus(this.label);
+
+  final String label;
+}
+
 /// Persisted user decision record for a single suggestion.
 @immutable
 class UserSuggestionDecision {
@@ -420,6 +436,47 @@ class WiseRecommendation {
 
   bool isActionableAt(DateTime now) =>
       status.isActionable && !isExpiredAt(now) && !isCancelled && !isHistorical;
+
+  String get displayTitle =>
+      title.trim().isNotEmpty ? title.trim() : 'Untitled Recommendation';
+
+  /// Derives the displayed leg status from terminal leg states, recommendation
+  /// lifecycle (cancelled / expired / closed / paused), and stored leg status so
+  /// an expired or cancelled recommendation never presents its legs as active.
+  ResolvedLegStatus resolveLegStatus(
+    RecommendationLegModel leg,
+    DateTime now,
+  ) {
+    final raw = leg.legStatus.trim().toUpperCase();
+    if (raw == 'CANCELLED' || raw == 'CANCELED' || raw == 'REJECTED') {
+      return ResolvedLegStatus.cancelled;
+    }
+    if (raw == 'CLOSED' || raw == 'COMPLETED' || raw == 'FILLED') {
+      return ResolvedLegStatus.closed;
+    }
+
+    if (isCancelled) {
+      return ResolvedLegStatus.cancelled;
+    }
+    if (isExpiredAt(now)) {
+      return ResolvedLegStatus.expired;
+    }
+    if (status == RecommendationStatus.completed) {
+      return ResolvedLegStatus.closed;
+    }
+    if (status == RecommendationStatus.paused) {
+      return ResolvedLegStatus.paused;
+    }
+
+    return switch (raw) {
+      'PENDING' => ResolvedLegStatus.pending,
+      'PARTIALLY_EXECUTED' ||
+      'PARTIALLY EXECUTED' => ResolvedLegStatus.partiallyExecuted,
+      'EXPIRED' => ResolvedLegStatus.expired,
+      'PAUSED' => ResolvedLegStatus.paused,
+      _ => ResolvedLegStatus.active,
+    };
+  }
 
   bool matchesInstrument(String symbol) {
     final normalized = symbol.trim().toUpperCase();

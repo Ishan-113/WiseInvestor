@@ -21,7 +21,6 @@ class UserRegistrationScreen extends StatelessWidget {
       eyebrow: 'Create your account',
       headline: 'Register for WiseInvestor',
       description: 'Create an account with your email, then verify the six-digit code we send you.',
-      environmentLabel: environmentLabel,
       icon: Icons.person_add_outlined,
       showBackButton: true,
       child: AuthRegistrationForm(

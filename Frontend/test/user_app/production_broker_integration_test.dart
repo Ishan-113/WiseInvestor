@@ -840,24 +840,15 @@ void main() {
           find.text('DEMO RESEARCH SAMPLE — NOT LIVE ADVISORY'),
           findsNothing,
         );
-        expect(find.text('YES, ACCEPT'), findsOneWidget);
-        expect(find.text('NO, DECLINE'), findsOneWidget);
-
-        await tester.ensureVisible(find.text('YES, ACCEPT'));
-        await tester.tap(find.text('YES, ACCEPT'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Confirm Acceptance'));
-        await tester.pumpAndSettle();
-
+        expect(find.text('Place All'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
         expect(find.text('Preselected'), findsOneWidget);
         expect(orderRepo.strategyExecutions, isEmpty);
 
-        await tester.ensureVisible(find.text('Review Final Confirmation'));
-        await tester.tap(find.text('Review Final Confirmation'));
+        await tester.ensureVisible(find.text('Place All'));
+        await tester.tap(find.text('Place All'));
         await tester.pumpAndSettle();
-
-        await tester.ensureVisible(find.text('CONFIRM & EXECUTE'));
-        await tester.tap(find.text('CONFIRM & EXECUTE'));
+        await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();
 
         expect(find.textContaining('EXEC-501'), findsOneWidget);
@@ -878,7 +869,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Broker Orders (1)'), findsOneWidget);
-        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
         await tester.tap(find.byType(ExpansionTile).first);
         await tester.pumpAndSettle();
         expect(find.text('Reconcile Status'), findsOneWidget);

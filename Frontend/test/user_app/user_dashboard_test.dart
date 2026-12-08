@@ -175,8 +175,8 @@ void main() {
       expect(find.text('Overall P&L'), findsOneWidget);
       expect(find.text('+₹1,65,000.00'), findsOneWidget);
 
-      // 2. Latest Suggestions
-      expect(find.text('Latest Suggestions'), findsOneWidget);
+      // 2. Latest Recommendations
+      expect(find.text('Latest Recommendations'), findsOneWidget);
 
       // 3. Active Executions
       expect(find.text('Active Executions'), findsOneWidget);
@@ -468,11 +468,11 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AppSidebarNav),
-            matching: find.text('Suggestions'),
+            matching: find.text('Recommendations'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (0)'), findsOneWidget);
+        expect(find.text('Recommendations (0)'), findsOneWidget);
 
         await tester.tap(
           find.descendant(
@@ -491,7 +491,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Parag Parikh Flexi Cap Fund'), findsNothing);
-        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
       },
     );
 
@@ -615,19 +615,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Suggestions'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.byIcon(Icons.lightbulb_outline_rounded),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Suggestions (0)'), findsOneWidget);
+      expect(find.text('Recommendations (0)'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('Markets'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.byIcon(Icons.candlestick_chart_outlined),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Market Indices & Status'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('My Trades'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.byIcon(Icons.receipt_long_outlined),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+      expect(find.text('Recommendation Executions (1)'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('More'));
@@ -637,9 +652,9 @@ void main() {
       expect(find.text('Infosys Ltd.'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('More'));
+      await tester.tap(find.byTooltip('Account menu'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Account'));
+      await tester.tap(find.text('Account Settings'));
       await tester.pumpAndSettle();
       expect(find.text('Account & Settings'), findsOneWidget);
       expect(tester.takeException(), isNull);

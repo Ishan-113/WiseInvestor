@@ -23,7 +23,6 @@ class UserPasswordRecoveryScreen extends StatelessWidget {
       headline: 'Reset your password',
       description:
           'Request a reset code, then choose a new password for your account.',
-      environmentLabel: environmentLabel,
       icon: Icons.lock_reset_outlined,
       showBackButton: true,
       child: AuthPasswordRecoveryForm(

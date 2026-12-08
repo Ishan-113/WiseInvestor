@@ -387,13 +387,28 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.s16),
-                  if (entries.isEmpty)
+                  if (entries.isEmpty && widget.watchlistRepository.isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
+                      child: Center(
+                        child: AppLoadingIndicator(
+                          message: 'Loading watchlist...',
+                        ),
+                      ),
+                    )
+                  else if (entries.isEmpty && errorMsg != null)
+                    AppErrorState(
+                      title: 'Unable to Load Watchlist',
+                      description: errorMsg,
+                      onRetry: widget.watchlistRepository.load,
+                    )
+                  else if (entries.isEmpty)
                     AppEmptyState(
                       icon: const Icon(Icons.bookmark_border_rounded),
                       title: 'Your Watchlist Is Empty',
-                      description: 'Track stocks, ETFs, or derivatives from Markets to monitor quotes and linked researcher suggestions.',
+                      description: 'Track stocks, ETFs, or derivatives from Market to monitor quotes and linked researcher recommendations.',
                       action: AppButton(
-                        text: 'Discover in Markets',
+                        text: 'Discover in Market',
                         onPressed: widget.onOpenMarkets,
                       ),
                     )
@@ -573,7 +588,7 @@ class _WatchlistDetailRow extends StatelessWidget {
                     spacing: AppSpacing.s8,
                     children: const [
                       AppStatusBadge(
-                        label: 'No active suggestion',
+                        label: 'No active recommendation',
                         variant: AppStatusVariant.neutral,
                       ),
                     ],

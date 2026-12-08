@@ -23,7 +23,6 @@ class UserLoginScreen extends StatelessWidget {
       eyebrow: 'User secure access',
       headline: 'Sign in to your account',
       description: 'Access your portfolio, research and recommendations with your WiseInvestor account.',
-      environmentLabel: environmentLabel,
       icon: Icons.trending_up_outlined,
       footer: Align(
         alignment: Alignment.center,

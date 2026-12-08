@@ -78,7 +78,7 @@ void main() {
 
       final context = tester.element(find.text('Accessible sign in'));
       expect(Theme.of(context).brightness, Brightness.dark);
-      expect(authSemantics('Email address'), findsOneWidget);
+      expect(authSemantics('Email Address'), findsOneWidget);
       expect(authSemantics('Password'), findsOneWidget);
       expect(authSemantics('Sign in'), findsOneWidget);
       expect(find.byTooltip('Show password'), findsOneWidget);
@@ -108,7 +108,7 @@ void main() {
     await pumpAuthFrame(tester);
 
     expect(authSemantics('Six digit verification code'), findsOneWidget);
-    expect(authSemantics('Email address'), findsNothing);
+    expect(authSemantics('Email Address'), findsNothing);
     expect(authSemantics('Six digit password reset code'), findsNothing);
 
     await tester.pumpWidget(
@@ -126,7 +126,7 @@ void main() {
       ),
     );
     await pumpAuthFrame(tester);
-    expect(authSemantics('Email address'), findsOneWidget);
+    expect(authSemantics('Email Address'), findsOneWidget);
     await tester.enterText(fieldAt(0), 'user@example.com');
     await tapAuth(tester, find.text('Send reset code'));
 

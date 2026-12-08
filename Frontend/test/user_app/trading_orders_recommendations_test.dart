@@ -7,7 +7,6 @@ import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendation_detail_screen.dart';
-import 'package:wise_investor/apps/user/recommendations/screens/suggestion_execution_confirmation_screen.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/suggestions_workspace.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
@@ -272,8 +271,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestions (6)'), findsOneWidget);
+        expect(find.text('Recommendations (6)'), findsOneWidget);
         expect(find.text('View Details'), findsWidgets);
+        expect(find.text('Place All'), findsNothing);
         expect(find.text('YES, ACCEPT'), findsNothing);
         expect(find.text('NO, DECLINE'), findsNothing);
 
@@ -285,27 +285,14 @@ void main() {
 
         expect(find.byType(RecommendationDetailScreen), findsOneWidget);
         expect(find.text('Strategy Legs (2)'), findsOneWidget);
+        expect(find.text('Place All'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('YES, ACCEPT'));
-        await tester.tap(find.text('YES, ACCEPT'));
+        await tester.ensureVisible(find.text('Place All'));
+        await tester.tap(find.text('Place All'));
         await tester.pumpAndSettle();
-        expect(find.text('Confirm Suggestion Acceptance'), findsOneWidget);
-        await tester.tap(find.text('Confirm Acceptance'));
-        await tester.pumpAndSettle();
-
-        // Accepted suggestion never automatically places an order
-        expect(orderRepo.strategyExecutions.length, 1);
-
-        await tester.ensureVisible(find.text('Review Final Confirmation'));
-        await tester.tap(find.text('Review Final Confirmation'));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byType(SuggestionExecutionConfirmationScreen),
-          findsOneWidget,
-        );
-        await tester.ensureVisible(find.text('CONFIRM & EXECUTE'));
-        await tester.tap(find.text('CONFIRM & EXECUTE'));
+        expect(find.text('Place All Eligible Orders'), findsOneWidget);
+        await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();
 
         expect(orderRepo.strategyExecutions.length, 2);
@@ -317,7 +304,7 @@ void main() {
     );
 
     testWidgets(
-      'Declined suggestion remains visible under Declined filter and cannot execute unless accepted',
+      'Close dismisses recommendation detail without placing orders or changing recommendation status',
       (WidgetTester tester) async {
         final now = DateTime(2026, 11, 30, 15, 0);
         const recRepo = MockRecommendationRepository();
@@ -325,7 +312,26 @@ void main() {
           persistToStorage: false,
           clock: () => now,
         );
+        final orderRepo = MockOrderRepository(clock: () => now);
+        final brokerRepo = MockBrokerRepository(
+          initialAccounts: <ConnectedBrokerAccount>[
+            ConnectedBrokerAccount(
+              id: 'zd-1',
+              brokerCode: 'ZERODHA',
+              brokerName: 'Zerodha',
+              brokerClientId: 'ZD-1',
+              accountAlias: 'Primary',
+              status: BrokerAccountStatus.connected,
+              lastAuthenticatedAt: now,
+              lastSyncAt: now,
+              isSimulated: true,
+            ),
+          ],
+          clock: () => now,
+        );
         addTearDown(decisionRepo.dispose);
+        addTearDown(orderRepo.dispose);
+        addTearDown(brokerRepo.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -336,6 +342,8 @@ void main() {
                 child: SuggestionsWorkspace(
                   recommendationRepository: recRepo,
                   decisionRepository: decisionRepo,
+                  brokerRepository: brokerRepo,
+                  orderRepository: orderRepo,
                   clock: () => now,
                 ),
               ),
@@ -350,22 +358,13 @@ void main() {
         await tester.tap(find.text('Large-Cap Energy & Retail Momentum Idea'));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('NO, DECLINE'));
-        await tester.tap(find.text('NO, DECLINE'));
+        await tester.ensureVisible(find.text('Close'));
+        await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
 
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-
-        final declinedFilter = find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == 'Filter suggestions by Declined',
-        );
-        await tester.ensureVisible(declinedFilter);
-        await tester.tap(declinedFilter);
-        await tester.pumpAndSettle();
-        expect(find.text('Suggestions (1)'), findsOneWidget);
+        expect(find.byType(RecommendationDetailScreen), findsNothing);
+        expect(orderRepo.strategyExecutions.length, 1);
+        expect(decisionRepo.decisionFor(101), isNull);
         expect(
           find.text('Large-Cap Energy & Retail Momentum Idea'),
           findsOneWidget,
@@ -396,7 +395,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Suggestion Executions (1)'), findsOneWidget);
+        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
         expect(find.text('Broker Orders (8)'), findsOneWidget);
         expect(find.text('Trade History & Executed Fills (3)'), findsOneWidget);
 
@@ -473,11 +472,12 @@ void main() {
 
         for (final label in const <String>[
           'Dashboard',
-          'Suggestions',
-          'Markets',
-          'Watchlist',
+          'Recommendations',
           'My Trades',
-          'Account',
+          'Market',
+          'Watchlist',
+          'Subscription',
+          'Help & Support',
         ]) {
           expect(find.text(label), findsWidgets);
         }
@@ -490,8 +490,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Strategy Legs (2)'), findsOneWidget);
-        expect(find.text('YES, ACCEPT'), findsOneWidget);
-        expect(find.text('NO, DECLINE'), findsOneWidget);
+        expect(find.text('Place All'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
+        expect(find.text('YES, ACCEPT'), findsNothing);
+        expect(find.text('NO, DECLINE'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -509,7 +511,7 @@ void main() {
     );
 
     testWidgets(
-      'renders all 6 destinations in tablet rail and dark theme without errors',
+      'renders all 7 destinations in tablet rail and dark theme without errors',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -541,16 +543,16 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Suggestions'),
+            matching: find.text('Recommendations'),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Suggestions (6)'), findsOneWidget);
+        expect(find.text('Recommendations (6)'), findsOneWidget);
 
         await tester.tap(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
-            matching: find.text('Markets'),
+            matching: find.text('Market'),
           ),
         );
         await tester.pumpAndSettle();

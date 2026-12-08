@@ -22,7 +22,6 @@ class UserLoginOtpScreen extends StatelessWidget {
       eyebrow: 'Passwordless sign in',
       headline: 'Sign in with a login code',
       description: 'Request a one-time code and enter it here. We never generate or validate codes inside the app.',
-      environmentLabel: environmentLabel,
       icon: Icons.sms_outlined,
       showBackButton: true,
       child: AuthLoginOtpForm(

@@ -4,12 +4,11 @@ import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
-import '../../dashboard/utils/inr_formatter.dart';
 import '../data/suggestion_decision_repository.dart';
 import '../models/recommendation_models.dart';
 
-/// Dashboard card displaying the latest 3–5 researcher-published suggestions
-/// with a `View All Suggestions` entry point.
+/// Dashboard card displaying the latest 3–5 researcher-published recommendations
+/// with a `View All Recommendations` entry point.
 class RecommendationsPreviewSection extends StatelessWidget {
   const RecommendationsPreviewSection({
     super.key,
@@ -43,7 +42,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.s12),
       header: AppSectionHeader(
-        title: 'Latest Suggestions',
+        title: 'Latest Recommendations',
         trailing: widgetOrNull(context),
       ),
       child: Column(
@@ -56,7 +55,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
           ],
           if (errorMessage != null) ...[
             AppFeedbackBanner(
-              title: 'Suggestions Unavailable',
+              title: 'Recommendations Unavailable',
               message: errorMessage!,
               variant: AppFeedbackVariant.warning,
             ),
@@ -65,8 +64,8 @@ class RecommendationsPreviewSection extends StatelessWidget {
           if (displayed.isEmpty)
             const AppEmptyState(
               icon: Icon(Icons.lightbulb_outline_rounded),
-              title: 'No Suggestions',
-              description: 'Published suggestions will appear here when available.',
+              title: 'No Recommendations',
+              description: 'Published recommendations will appear here when available.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
           else
@@ -97,7 +96,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
   Widget? widgetOrNull(BuildContext context) {
     if (onViewAll == null) return null;
     return AppButton(
-      text: 'View All Suggestions',
+      text: 'View All Recommendations',
       variant: AppButtonVariant.text,
       size: AppButtonSize.small,
       onPressed: onViewAll,
@@ -145,18 +144,11 @@ class _SuggestionPreviewTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final statusLabel = effectiveState?.label ?? recommendation.status.label;
-    final entryMin = recommendation.effectiveEntryMin;
-    final entryMax = recommendation.effectiveEntryMax;
-    final entryText = entryMin != null && entryMax != null
-        ? '${InrFormatter.format(entryMin)} - ${InrFormatter.format(entryMax)}'
-        : (entryMin != null ? InrFormatter.format(entryMin) : 'See details');
-    final target = recommendation.effectiveTarget;
-    final sl = recommendation.effectiveStopLoss;
 
     return Semantics(
       button: true,
       label:
-          '${recommendation.title}, ${recommendation.underlyingSymbol}, $statusLabel',
+          '${recommendation.displayTitle}, ${recommendation.recommendationCode}, $statusLabel',
       child: Material(
         color: palette.surfaceSubtle,
         shape: RoundedRectangleBorder(
@@ -171,16 +163,26 @@ class _SuggestionPreviewTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  recommendation.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s4),
                 Wrap(
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${recommendation.underlyingSymbol} • ${recommendation.recommendationCode}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: palette.interactiveLink,
-                        fontWeight: FontWeight.w700,
+                      recommendation.recommendationCode,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: palette.textSecondary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     AppStatusBadge(
@@ -205,26 +207,14 @@ class _SuggestionPreviewTile extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.s8),
-                Text(
-                  recommendation.title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s8),
                 Wrap(
                   spacing: AppSpacing.s16,
                   runSpacing: AppSpacing.s4,
                   children: [
-                    _MiniMetric(label: 'Entry', value: entryText),
-                    if (target != null)
-                      _MiniMetric(
-                        label: 'Target',
-                        value: InrFormatter.format(target),
-                      ),
-                    if (sl != null)
-                      _MiniMetric(label: 'SL', value: InrFormatter.format(sl)),
+                    _MiniMetric(
+                      label: 'Legs',
+                      value: '${recommendation.resolvedLegCount}',
+                    ),
                     _MiniMetric(
                       label: 'Risk',
                       value: recommendation.riskLevel.label,
