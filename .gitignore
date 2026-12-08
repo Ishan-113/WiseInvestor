@@ -1,0 +1,8 @@
+﻿# IDE files
+.idea/
+
+# Temporary Flutter/test artifacts
+.tmp/
+
+# Local development database
+db.sqlite3
