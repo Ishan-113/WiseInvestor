@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../navigation/user_routes.dart';
 
 /// Help & Support informational card for the Account workspace.
 class HelpSupportSection extends StatelessWidget {
@@ -44,6 +45,27 @@ class HelpSupportSection extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(
               color: palette.textSecondary,
             ),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Wrap(
+            spacing: AppSpacing.s8,
+            runSpacing: AppSpacing.s8,
+            children: [
+              AppButton(
+                text: 'Information Hub',
+                variant: AppButtonVariant.outlined,
+                icon: const Icon(Icons.info_outline_rounded),
+                onPressed: () =>
+                    Navigator.of(context).pushNamed(UserRoutes.informationHub),
+              ),
+              AppButton(
+                text: 'FAQs',
+                variant: AppButtonVariant.text,
+                icon: const Icon(Icons.quiz_outlined),
+                onPressed: () =>
+                    Navigator.of(context).pushNamed(UserRoutes.informationFaqs),
+              ),
+            ],
           ),
         ],
       ),

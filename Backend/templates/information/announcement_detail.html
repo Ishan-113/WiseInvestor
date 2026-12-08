@@ -1,0 +1,16 @@
+{% extends "information/base.html" %}
+
+{% block title %}{{ announcement.title }} | WiseInvestor{% endblock %}
+{% block meta_description %}{{ announcement.summary }}{% endblock %}
+
+{% block content %}
+  <article class="information-article">
+    <p class="information-eyebrow"><a href="{% url 'information_web:announcements' %}">Announcements</a></p>
+    <h1>{{ announcement.title }}</h1>
+    <p class="information-hero__summary">{{ announcement.summary }}</p>
+    <p class="information-meta">{{ announcement.published_at|date:"M d, Y" }}</p>
+    <div class="information-content-blocks">
+      {% include "information/_content_blocks.html" with blocks=announcement.content_blocks %}
+    </div>
+  </article>
+{% endblock %}

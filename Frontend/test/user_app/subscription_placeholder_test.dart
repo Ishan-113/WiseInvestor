@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wise_investor/apps/user/account/screens/account_workspace.dart';
 import 'package:wise_investor/apps/user/account/screens/subscription_screen.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
@@ -133,7 +134,13 @@ void main() {
         await tester.tap(find.text('Account'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Subscription'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AccountWorkspace),
+            matching: find.text('Subscription'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Coming Soon'), findsOneWidget);
         expect(find.text('Not Yet Available'), findsOneWidget);
         expect(find.text('Pending Implementation'), findsOneWidget);

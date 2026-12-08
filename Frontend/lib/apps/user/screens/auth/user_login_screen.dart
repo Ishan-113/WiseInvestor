@@ -25,6 +25,15 @@ class UserLoginScreen extends StatelessWidget {
       description: 'Access your portfolio, research and recommendations with your WiseInvestor account.',
       environmentLabel: environmentLabel,
       icon: Icons.trending_up_outlined,
+      footer: Align(
+        alignment: Alignment.center,
+        child: TextButton.icon(
+          onPressed: () =>
+              Navigator.of(context).pushNamed(UserRoutes.informationHub),
+          icon: const Icon(Icons.info_outline_rounded),
+          label: const Text('Browse public information'),
+        ),
+      ),
       child: AuthLoginForm(
         initialEmail: initialEmail,
         onSubmit: (email, password) =>

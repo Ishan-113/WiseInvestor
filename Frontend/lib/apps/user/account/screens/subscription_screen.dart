@@ -10,7 +10,9 @@ import '../../../../shared/themes/app_spacing.dart';
 /// Explicitly avoids inventing plans, pricing, billing periods, benefits,
 /// limits, payment providers, or functional checkout controls.
 class SubscriptionScreen extends StatelessWidget {
-  const SubscriptionScreen({super.key});
+  const SubscriptionScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   static const List<String> _paymentGatewayRoadmap = <String>[
     'Payment gateway integration',
@@ -28,7 +30,7 @@ class SubscriptionScreen extends StatelessWidget {
     final palette = isDark ? AppColors.dark : AppColors.light;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Subscription')),
+      appBar: embedded ? null : AppBar(title: const Text('Subscription')),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final screenType = AppBreakpoints.getScreenType(

@@ -42,6 +42,7 @@ urlpatterns = [
     path("analysts/", PublicPlatformAnalystDirectoryView.as_view(), name="analyst-directory"),
     path("superadmin/", include("apps.organizations.superadmin_urls")),
     path("o/<slug:organization_slug>/", include("apps.organizations.org_portal_urls")),
+    path("information/", include("apps.information.web_urls")),
     path("django-admin/", admin.site.urls),
     path("admin/", RedirectView.as_view(url="/django-admin/", permanent=False)),
     path("admin", RedirectView.as_view(url="/django-admin/", permanent=False)),
@@ -76,6 +77,7 @@ urlpatterns = [
     path("api/v1/research/", include("apps.research.urls")),
     path("api/v1/reports/", include("apps.reports.urls")),
     path("api/v1/config/", include("apps.configuration.urls")),
+    path("api/v1/information/", include("apps.information.api_urls")),
     path("api/v1/admin/", include("apps.recommendations.admin_urls")),
 ]
 

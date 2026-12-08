@@ -1,0 +1,59 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{% block meta_description %}Published WiseInvestor information, FAQs, risk disclosures and announcements.{% endblock %}">
+  {% block robots %}{% endblock %}
+  <title>{% block title %}{{ page_title|default:"Information" }} | WiseInvestor{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/layout.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
+  <link rel="stylesheet" href="{% static 'css/information.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <div class="information-site">
+    <header class="information-header">
+      <a class="information-brand" href="{% url 'information_web:index' %}" aria-label="WiseInvestor information home">
+        <span class="information-brand__mark" aria-hidden="true">W</span>
+        <span>
+          <strong>WiseInvestor</strong>
+          <small>Public Information</small>
+        </span>
+      </a>
+      <nav class="information-header__nav" aria-label="Main navigation">
+        <a href="{% url 'information_web:index' %}">Information Hub</a>
+        <a href="{% url 'information_web:page' slug='about-us' %}">About Us</a>
+        <a href="{% url 'information_web:page' slug='how-it-works' %}">How It Works</a>
+        <a href="{% url 'information_web:faqs' %}">FAQs</a>
+        <a href="{% url 'information_web:announcements' %}">Announcements</a>
+      </nav>
+    </header>
+
+    <main id="main-content" class="information-main">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="information-footer">
+      <div class="information-footer__brand">
+        <strong>WiseInvestor</strong>
+        <span>Public information and published notices</span>
+      </div>
+      <nav class="information-footer__links" aria-label="Information and support">
+        <a href="{% url 'information_web:page' slug='contact-us' %}">Contact Us</a>
+        <a href="{% url 'information_web:page' slug='help-support' %}">Help &amp; Support</a>
+        <a href="{% url 'information_web:risk-disclosure' %}">Risk Disclosure</a>
+        <a href="{% url 'information_web:page' slug='terms-and-conditions' %}">Terms &amp; Conditions</a>
+        <a href="{% url 'information_web:page' slug='privacy-policy' %}">Privacy Policy</a>
+        <a href="{% url 'information_web:page' slug='disclaimer' %}">Disclaimer</a>
+        <a href="{% url 'information_web:page' slug='refund-cancellation-policy' %}">Refund &amp; Cancellation</a>
+        <a href="{% url 'information_web:page' slug='grievance-redressal' %}">Grievance Redressal</a>
+        <a href="{% url 'information_web:page' slug='subscription-information' %}">Subscription Information</a>
+        <a href="{% url 'information_web:page' slug='broker-connection-guide' %}">Broker Connection Guide</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>

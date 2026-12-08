@@ -1,0 +1,17 @@
+{% extends "information/base.html" %}
+
+{% block title %}{{ unavailable_title }} | WiseInvestor{% endblock %}
+{% block meta_description %}This information page is not currently available.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block content %}
+  <section class="information-hero">
+    <p class="information-eyebrow">Information</p>
+    <h1>{{ unavailable_title }}</h1>
+    <div class="information-unavailable">
+      <h2>{% if is_known_page %}Content not published{% else %}Page not found{% endif %}</h2>
+      <p>{% if is_known_page %}Approved information for this page has not been published.{% else %}The requested information page could not be found.{% endif %}</p>
+      <a class="information-button" href="{% url 'information_web:index' %}">Return to Information Hub</a>
+    </div>
+  </section>
+{% endblock %}

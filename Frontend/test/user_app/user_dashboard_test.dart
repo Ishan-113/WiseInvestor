@@ -381,6 +381,26 @@ void main() {
         expect(find.byType(AppSidebarNav), findsNothing);
         expect(tester.takeException(), isNull);
 
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        final mobileSubscription = tester.getRect(find.text('Subscription'));
+        final mobileHelpSupport = tester.getRect(find.text('Help & Support'));
+        expect(mobileSubscription.top, lessThan(mobileHelpSupport.top));
+        await tester.tap(find.text('Subscription'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Subscription Management — Coming Soon'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Help & Support'));
+        await tester.pumpAndSettle();
+        expect(find.text('Platform Model'), findsOneWidget);
+        expect(find.text('Information Hub'), findsOneWidget);
+        expect(find.text('FAQs'), findsOneWidget);
+
         // Tablet (600 - 1023px)
         tester.view.physicalSize = const Size(800, 900);
         await tester.pumpWidget(buildApp());
@@ -389,6 +409,27 @@ void main() {
         expect(find.byType(AppBottomNav), findsNothing);
         expect(find.byType(AppSidebarNav), findsNothing);
         expect(tester.takeException(), isNull);
+        final tabletSubscription = find.descendant(
+          of: find.byType(AppNavigationRailNav),
+          matching: find.text('Subscription'),
+        );
+        final tabletHelpSupport = find.descendant(
+          of: find.byType(AppNavigationRailNav),
+          matching: find.text('Help & Support'),
+        );
+        expect(
+          tester.getRect(tabletSubscription).top,
+          lessThan(tester.getRect(tabletHelpSupport).top),
+        );
+        await tester.tap(tabletSubscription);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Subscription Management — Coming Soon'),
+          findsOneWidget,
+        );
+        await tester.tap(tabletHelpSupport);
+        await tester.pumpAndSettle();
+        expect(find.text('Platform Model'), findsOneWidget);
 
         // Desktop (>= 1024px)
         tester.view.physicalSize = const Size(1280, 900);
@@ -398,6 +439,27 @@ void main() {
         expect(find.byType(AppBottomNav), findsNothing);
         expect(find.byType(AppNavigationRailNav), findsNothing);
         expect(tester.takeException(), isNull);
+        final desktopSubscription = find.descendant(
+          of: find.byType(AppSidebarNav),
+          matching: find.text('Subscription'),
+        );
+        final desktopHelpSupport = find.descendant(
+          of: find.byType(AppSidebarNav),
+          matching: find.text('Help & Support'),
+        );
+        expect(
+          tester.getRect(desktopSubscription).top,
+          lessThan(tester.getRect(desktopHelpSupport).top),
+        );
+        await tester.tap(desktopSubscription);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Subscription Management — Coming Soon'),
+          findsOneWidget,
+        );
+        await tester.tap(desktopHelpSupport);
+        await tester.pumpAndSettle();
+        expect(find.text('Platform Model'), findsOneWidget);
 
         // Notification Bell in top-right header
         expect(find.byTooltip('Notifications'), findsOneWidget);

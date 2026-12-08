@@ -1,0 +1,16 @@
+{% extends "information/base.html" %}
+
+{% block title %}{{ page.title }} | WiseInvestor{% endblock %}
+{% block meta_description %}{{ page.summary|default:"Published WiseInvestor information page." }}{% endblock %}
+
+{% block content %}
+  <article class="information-article">
+    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}">Information Hub</a></p>
+    <h1>{{ page.title }}</h1>
+    {% if page.summary %}<p class="information-hero__summary">{{ page.summary }}</p>{% endif %}
+    <p class="information-meta">Version {{ page.version }}{% if page.effective_from %} | Effective {{ page.effective_from|date:"M d, Y" }}{% endif %}</p>
+    <div class="information-content-blocks">
+      {% include "information/_content_blocks.html" with blocks=page.content_blocks %}
+    </div>
+  </article>
+{% endblock %}

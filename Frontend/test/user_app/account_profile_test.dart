@@ -176,6 +176,7 @@ void main() {
         expect(find.text('Verification Unavailable'), findsOneWidget);
         expect(find.text('Unavailable in current session'), findsOneWidget);
         expect(find.text('Verified'), findsNothing);
+        expect(find.text('Help & Support'), findsNothing);
       },
     );
 

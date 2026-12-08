@@ -1,0 +1,58 @@
+{% extends "information/base.html" %}
+
+{% block title %}Information Hub | WiseInvestor{% endblock %}
+{% block meta_description %}Published WiseInvestor information pages, FAQs, risk disclosures and announcements.{% endblock %}
+
+{% block content %}
+  <section class="information-hero">
+    <p class="information-eyebrow">WiseInvestor</p>
+    <h1>Information Hub</h1>
+    <p class="information-hero__summary">Browse published information, policies, FAQs, risk disclosures and announcements.</p>
+  </section>
+
+  <section class="information-section" aria-labelledby="information-pages-heading">
+    <div class="information-section__heading">
+      <h2 id="information-pages-heading">Information pages</h2>
+    </div>
+    <div class="information-grid">
+      {% for item in catalog_pages %}
+        <a class="information-card" href="{% url 'information_web:page' slug=item.slug %}">
+          <h3 class="information-card__title">{{ item.title }}</h3>
+          {% if item.is_published and item.summary %}
+            <p class="information-card__summary">{{ item.summary }}</p>
+          {% endif %}
+          <span class="information-card__status">
+            {% if item.is_published %}Read page{% else %}Content not published{% endif %}
+          </span>
+        </a>
+      {% endfor %}
+      {% for page in other_pages %}
+        <a class="information-card" href="{% url 'information_web:page' slug=page.slug %}">
+          <h3 class="information-card__title">{{ page.title }}</h3>
+          {% if page.summary %}<p class="information-card__summary">{{ page.summary }}</p>{% endif %}
+          <span class="information-card__status">Read page</span>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="information-section" aria-labelledby="information-resources-heading">
+    <div class="information-section__heading">
+      <h2 id="information-resources-heading">Resources</h2>
+    </div>
+    <div class="information-grid">
+      <a class="information-card" href="{% url 'information_web:faqs' %}">
+        <h3 class="information-card__title">FAQs</h3>
+        <span class="information-card__status">Browse published questions</span>
+      </a>
+      <a class="information-card" href="{% url 'information_web:announcements' %}">
+        <h3 class="information-card__title">Announcements</h3>
+        <span class="information-card__status">View current announcements</span>
+      </a>
+      <a class="information-card" href="{% url 'information_web:risk-disclosure' %}">
+        <h3 class="information-card__title">Risk Disclosure</h3>
+        <span class="information-card__status">View active public disclosures</span>
+      </a>
+    </div>
+  </section>
+{% endblock %}

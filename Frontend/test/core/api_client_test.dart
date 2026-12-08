@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:wise_investor/core/authentication/auth_service.dart';
@@ -32,14 +33,42 @@ void main() {
     test(
       'AppConfig.fromEnvironment defaults to development flavor and base URL',
       () {
-        final config = AppConfig.fromEnvironment(flavor: AppFlavor.user);
-        expect(config.environment, AppEnvironment.development);
-        expect(config.flavor, AppFlavor.user);
-        expect(config.apiBaseUrl, 'http://127.0.0.1:8000/api/v1');
-        expect(config.enableLogging, isTrue);
+        final previousPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        try {
+          final config = AppConfig.fromEnvironment(flavor: AppFlavor.user);
+          const apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
+          expect(config.environment, AppEnvironment.development);
+          expect(config.flavor, AppFlavor.user);
+          expect(
+            config.apiBaseUrl,
+            apiBaseUrlOverride.isNotEmpty
+                ? apiBaseUrlOverride
+                : 'http://127.0.0.1:8000/api/v1',
+          );
+          expect(config.enableLogging, isTrue);
+        } finally {
+          debugDefaultTargetPlatformOverride = previousPlatform;
+        }
       },
     );
 
+    test('Android emulator default uses the host gateway URL', () {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        const apiBaseUrlOverride = String.fromEnvironment('API_BASE_URL');
+        final config = AppConfig.fromEnvironment(flavor: AppFlavor.user);
+        expect(
+          config.apiBaseUrl,
+          apiBaseUrlOverride.isNotEmpty
+              ? apiBaseUrlOverride
+              : 'http://10.0.2.2:8000/api/v1',
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = previousPlatform;
+      }
+    });
     test('AppConfig appTitle reflects flavor correctly', () {
       final userConfig = AppConfig.fromEnvironment(flavor: AppFlavor.user);
       final adminConfig = AppConfig.fromEnvironment(flavor: AppFlavor.admin);

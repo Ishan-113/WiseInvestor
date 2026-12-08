@@ -10,6 +10,8 @@ import '../../../../shared/themes/theme_scope.dart';
 import '../../account/data/api_broker_repository.dart';
 import '../../account/data/api_user_profile_repository.dart';
 import '../../account/screens/account_workspace.dart';
+import '../../account/screens/help_support_screen.dart';
+import '../../account/screens/subscription_screen.dart';
 import '../../markets/data/api_market_repository.dart';
 import '../../markets/data/market_repository.dart';
 import '../../markets/models/market_models.dart';
@@ -49,10 +51,10 @@ import 'recent_activity_section.dart';
 
 /// Shared presentation shell for the User App.
 ///
-/// Hosts the 6 main User App navigation items (Dashboard, Suggestions, Markets,
-/// Watchlist, My Trades, Account) plus the top-right Notification Bell, and is
-/// reused by both the authenticated production [UserHomeScreen] and the
-/// isolated [UserDashboardPreviewApp].
+/// Hosts the 8 main User App navigation items (Dashboard, Suggestions, Markets,
+/// Watchlist, My Trades, Account, Subscription, Help & Support) plus the
+/// top-right Notification Bell, and is reused by both the authenticated
+/// production [UserHomeScreen] and the isolated [UserDashboardPreviewApp].
 class UserDashboardScaffold extends StatefulWidget {
   const UserDashboardScaffold({
     super.key,
@@ -108,6 +110,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   static const String _navWatchlist = 'watchlist';
   static const String _navMyTrades = 'my_trades';
   static const String _navAccount = 'account';
+  static const String _navSubscription = 'subscription';
+  static const String _navHelpSupport = 'help_support';
 
   static const List<AppNavItem> _navItems = <AppNavItem>[
     AppNavItem(
@@ -145,6 +149,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       label: 'Account',
       icon: Icons.manage_accounts_outlined,
       activeIcon: Icons.manage_accounts_rounded,
+    ),
+    AppNavItem(
+      id: _navSubscription,
+      label: 'Subscription',
+      icon: Icons.workspace_premium_outlined,
+      activeIcon: Icons.workspace_premium_rounded,
+    ),
+    AppNavItem(
+      id: _navHelpSupport,
+      label: 'Help & Support',
+      icon: Icons.headset_mic_outlined,
+      activeIcon: Icons.headset_mic_rounded,
     ),
   ];
 
@@ -837,6 +853,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       return const SizedBox.shrink();
     }
 
+    if (_selectedNavId == _navSubscription) {
+      return const SubscriptionScreen(embedded: true);
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final screenType = AppBreakpoints.getScreenType(
@@ -966,6 +986,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           setState(() => _localProfileDraft = null);
         },
       ),
+      _navHelpSupport => const HelpSupportScreen(),
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -1,0 +1,26 @@
+{% extends "information/base.html" %}
+
+{% block title %}Risk Disclosure | WiseInvestor{% endblock %}
+{% block meta_description %}Active public risk disclosures published by WiseInvestor.{% endblock %}
+
+{% block content %}
+  <section class="information-hero">
+    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}">Information Hub</a></p>
+    <h1>Risk Disclosure</h1>
+    <p class="information-hero__summary">Active public risk disclosures.</p>
+  </section>
+  <section class="information-article">
+    {% for disclosure in disclosures %}
+      <article class="information-faq">
+        <h3>{{ disclosure.title }}</h3>
+        <p class="information-meta">Version {{ disclosure.version }} | Effective {{ disclosure.effective_from|date:"M d, Y" }}</p>
+        <p>{{ disclosure.content|linebreaksbr }}</p>
+      </article>
+    {% empty %}
+      <div class="information-unavailable">
+        <h2>No active public risk disclosures</h2>
+        <p>There are no active global disclosures available to display.</p>
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

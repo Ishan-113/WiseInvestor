@@ -11,7 +11,6 @@ import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../data/api_user_profile_repository.dart';
 import '../widgets/broker_connections_section.dart';
-import '../widgets/help_support_section.dart';
 import '../widgets/preferences_section.dart';
 import '../widgets/profile_section.dart';
 import '../widgets/security_section.dart';
@@ -19,7 +18,7 @@ import '../widgets/subscription_entry_section.dart';
 
 /// User Account workspace covering:
 /// My Profile, Connected Brokers, Preferences / Theme Settings, Notification
-/// Settings, Subscription, Security, Help & Support, and Logout.
+/// Settings, Subscription, Security, and Logout.
 class AccountWorkspace extends StatelessWidget {
   const AccountWorkspace({
     super.key,
@@ -79,7 +78,6 @@ class AccountWorkspace extends StatelessWidget {
     );
 
     const subscriptionSection = SubscriptionEntrySection();
-    const helpSupportSection = HelpSupportSection();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -120,8 +118,6 @@ class AccountWorkspace extends StatelessWidget {
                         preferencesSection,
                         const SizedBox(height: AppSpacing.s24),
                         securitySection,
-                        const SizedBox(height: AppSpacing.s24),
-                        helpSupportSection,
                       ],
                     ),
                   ),
@@ -139,8 +135,6 @@ class AccountWorkspace extends StatelessWidget {
               subscriptionSection,
               const SizedBox(height: AppSpacing.s24),
               securitySection,
-              const SizedBox(height: AppSpacing.s24),
-              helpSupportSection,
             ],
             const SizedBox(height: AppSpacing.s32),
             const AppDivider(),
