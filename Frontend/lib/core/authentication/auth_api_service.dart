@@ -8,6 +8,12 @@ class AuthApiService {
 
   final ApiClient apiClient;
 
+  Map<String, String>? _organizationHeaders(String? organizationSlug) {
+    final normalized = organizationSlug?.trim();
+    if (normalized == null || normalized.isEmpty) return null;
+    return <String, String>{'X-Organization-Slug': normalized};
+  }
+
   /// Register a new user account.
   Future<Map<String, dynamic>> register({
     required String firstName,
@@ -15,7 +21,9 @@ class AuthApiService {
     required String email,
     required String password,
     String? mobile,
+    String? organizationSlug,
   }) async {
+    final normalizedOrgSlug = organizationSlug?.trim();
     final body = <String, dynamic>{
       'first_name': firstName,
       'last_name': lastName,
@@ -23,11 +31,14 @@ class AuthApiService {
       'password': password,
       'confirm_password': password,
       if (mobile != null && mobile.isNotEmpty) 'mobile': mobile,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
     };
 
     final response = await apiClient.post(
       '/auth/register/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -53,6 +64,7 @@ class AuthApiService {
     final response = await apiClient.post(
       '/auth/verify-otp/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -92,6 +104,7 @@ class AuthApiService {
     final response = await apiClient.post(
       '/auth/login/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -112,6 +125,7 @@ class AuthApiService {
     final response = await apiClient.post(
       '/auth/login-otp/request/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -134,6 +148,7 @@ class AuthApiService {
     final response = await apiClient.post(
       '/auth/login-otp/verify/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -154,6 +169,7 @@ class AuthApiService {
     final response = await apiClient.post(
       '/auth/google/',
       body: body,
+      headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );

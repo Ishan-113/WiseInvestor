@@ -1,0 +1,111 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Risk Disclosure v{{ disclosure.version }} - {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 class="wi-section-title">Risk Disclosure v{{ disclosure.version }}</h2>
+          {% include "components/status_badge.html" with active=disclosure.is_active %}
+          {% if is_immutable %}
+            <span class="wi-badge wi-badge--info">Immutable</span>
+          {% else %}
+            <span class="wi-badge wi-badge--warning">Draft</span>
+          {% endif %}
+        </div>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          This risk disclosure belongs to {{ organization.name }} only.
+        </p>
+      </div>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_risk_disclosure_list' organization_slug=organization.slug %}">Back to Risk Disclosures</a>
+    </div>
+
+    {% if is_immutable %}
+      <div class="wi-alert wi-alert--info" style="margin-bottom:14px;">
+        Approved or accepted risk disclosure versions are immutable. Create a new version if you need to publish changes.
+      </div>
+      <div class="wi-form-grid">
+        <div class="wi-form-group">
+          <div class="wi-label">Version</div>
+          <div class="wi-font-mono">{{ disclosure.version }}</div>
+        </div>
+        <div class="wi-form-group">
+          <div class="wi-label">Title</div>
+          <div>{{ disclosure.title }}</div>
+        </div>
+        <div class="wi-form-group">
+          <div class="wi-label">Document Reference</div>
+          <div class="wi-font-mono">{{ disclosure.document_reference }}</div>
+        </div>
+        <div class="wi-form-group">
+          <div class="wi-label">Effective From</div>
+          <div>{{ disclosure.effective_from|date:"M d, Y" }}</div>
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <div class="wi-label">Content</div>
+          <div style="white-space:pre-wrap;">{{ disclosure.content|default:"-" }}</div>
+        </div>
+      </div>
+    {% else %}
+      {% if form.non_field_errors %}
+        <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+      {% endif %}
+
+      <form method="post">
+        {% csrf_token %}
+        <div class="wi-form-grid">
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.version.id_for_label }}">{{ form.version.label }}</label>
+            {{ form.version }}
+            {% if form.version.errors %}<span class="wi-field-error">{{ form.version.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+            {{ form.title }}
+            {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group wi-form-group--full">
+            <label class="wi-label" for="{{ form.content.id_for_label }}">{{ form.content.label }}</label>
+            {{ form.content }}
+            {% if form.content.errors %}<span class="wi-field-error">{{ form.content.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.document_reference.id_for_label }}">{{ form.document_reference.label }}</label>
+            {{ form.document_reference }}
+            {% if form.document_reference.errors %}<span class="wi-field-error">{{ form.document_reference.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.effective_from.id_for_label }}">{{ form.effective_from.label }}</label>
+            {{ form.effective_from }}
+            {% if form.effective_from.errors %}<span class="wi-field-error">{{ form.effective_from.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group wi-form-group--full" style="display:flex;align-items:center;gap:8px;">
+            {{ form.is_active }}
+            <label class="wi-label" for="{{ form.is_active.id_for_label }}" style="margin:0;">{{ form.is_active.label }} (requires non-empty content)</label>
+            {% if form.is_active.errors %}<span class="wi-field-error">{{ form.is_active.errors|striptags }}</span>{% endif %}
+          </div>
+        </div>
+        {% if can_change_risk %}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+            <button type="submit" class="wi-btn wi-btn--primary">Save Draft</button>
+          </div>
+        {% endif %}
+      </form>
+    {% endif %}
+
+    {% if can_change_risk %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <form method="post" action="{% url 'org_portal:information_risk_disclosure_toggle' organization_slug=organization.slug item_id=disclosure.id %}">
+          {% csrf_token %}
+          {% if disclosure.is_active %}
+            <button type="submit" class="wi-btn wi-btn--danger">Deactivate Disclosure</button>
+          {% else %}
+            <button type="submit" class="wi-btn wi-btn--primary">Activate Disclosure</button>
+          {% endif %}
+        </form>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

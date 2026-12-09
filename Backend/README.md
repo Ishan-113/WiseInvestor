@@ -1,34 +1,38 @@
-# WiseInvestor
+# WiseInvestor Backend
 
-WiseInvestor is a multi-tenant investment advisory and trade-recommendation platform with a **Django REST Framework backend** (`Backend/`) and a **Flutter client architecture** (`Frontend/`).
+Django 5.2 + Django REST Framework multi-tenant backend powering WiseInvestor's REST APIs, Channels WebSockets, and server-rendered Super Admin, Tenant Organization, Researcher Workbench, and Public Information portals.
+
+> For full cross-repository architecture, Flutter client integration, and multi-tenant workflows, see the root [`../README.md`](../README.md).
 
 ---
 
-## Repository Structure
+## Directory Structure
 
 ```text
-wiseinnvestor/
-├── Backend/                        # Django 5.2 backend API, Admin & Multi-Org Portals
-│   ├── apps/                       # Domain & platform Django apps
-│   ├── common/                     # Shared permissions, pagination, middleware, utilities
-│   ├── config/                     # Settings (base/dev/test/prod), root URLs, ASGI/WSGI
-│   ├── templates/                  # Glassmorphism Admin & Organization Portal HTML templates
-│   ├── requirements.txt            # Python dependencies
+WiseInvestor/
+├── Backend/                        # Django 5.2 backend API, ASGI & server-rendered portals
+│   ├── apps/                       # 19 domain & platform Django apps
+│   ├── common/                     # Shared permissions, pagination, middleware, exceptions, crypto
+│   ├── config/                     # Settings (base/dev/test/prod), root URLs, ASGI/WSGI, Celery
+│   ├── integrations/               # Pluggable broker, marketdata & payment adapters (Mock active)
+│   ├── static/                     # Shared CSS & JS assets served via STATICFILES_DIRS & WhiteNoise
+│   ├── templates/                  # Django HTML templates (superadmin, organization, information, auth, admin)
 │   ├── .env.example                # Environment variable template
-│   └── manage.py
-└── Frontend/                       # Flutter User & Admin applications
+│   ├── requirements.txt            # Python dependencies
+│   └── manage.py                   # Django CLI entrypoint
+└── Frontend/                       # Flutter User application
 ```
 
 ---
 
-## Backend Tech Stack (`Backend/requirements.txt`)
+## Tech Stack (`Backend/requirements.txt`)
 
 - **Core:** Django `>=5.2,<5.3`, Django REST Framework `>=3.15,<4.0`, `django-filter`, `django-cors-headers`, `django-environ`
-- **Database:** SQLite for zero-setup local dev (`DB_ENGINE=sqlite3`) or PostgreSQL via `psycopg[binary]` (`DB_ENGINE=postgresql` / `DATABASE_URL`)
-- **Auth & Security:** `djangorestframework-simplejwt` (`HS256` JWT + refresh rotation & blacklisting), Google OAuth2 (`google-auth`), `cryptography` (Fernet envelope encryption)
-- **Async & Realtime:** Celery + `django-celery-beat` (database scheduler), Redis, Django Channels + `channels-redis`, `uvicorn`
-- **API Docs & Serving:** `drf-spectacular` (OpenAPI 3, Swagger UI, ReDoc), `gunicorn`, `whitenoise`
-- **Admin UI:** Bootstrap `5.3.3`, Bootstrap Icons `1.11.3`, Chart.js `4.4.4`, and custom Glassmorphism CSS (`Backend/apps/organizations/static/organizations/css/admin_theme.css`)
+- **Database:** SQLite (`db.sqlite3` default for local development via `DB_ENGINE=sqlite3`) or PostgreSQL via `psycopg[binary]` (`DB_ENGINE=postgresql` or `DATABASE_URL`)
+- **Auth & Security:** `djangorestframework-simplejwt` (`HS256` JWT + refresh rotation & blacklisting), Google OAuth2 (`google-auth`), `cryptography` (MultiFernet envelope encryption)
+- **Async & Realtime:** Celery `>=5.4,<6.0` + `django-celery-beat` (database scheduler), Redis (`redis`), Django Channels `>=4.2,<5.0` + `channels-redis`, `uvicorn[standard]`
+- **API Docs & Serving:** `drf-spectacular` (OpenAPI 3, Swagger UI, ReDoc), `gunicorn`, `whitenoise`, `openpyxl`, `Pillow`
+- **Portal UI & Static Assets:** Bootstrap `5.3.3` + custom portal stylesheets under `Backend/static/css/` (`theme.css`, `layout.css`, `tables.css`, `dashboard.css`, `components.css`, `information.css`, `authentication.css`, `recommendation_form.css`) and scripts under `Backend/static/js/` (`main.js`, `charts.js`, `workbench.js`)
 
 ---
 
@@ -36,50 +40,49 @@ wiseinnvestor/
 
 | App | Responsibility |
 | --- | --- |
-| `apps.accounts` | Custom email-based `User` model (`AUTH_USER_MODEL = "accounts.User"`), `Role`, `UserRole`, OTP auth, password reset, Google OAuth2, JWT refresh & logout |
-| `apps.organizations` | Multi-tenant `Organization` (`code`, `slug`, `is_platform_org`), `OrganizationMembership` (user + org + scoped role), SuperAdmin/Org Admin web portals, admin mixins & template tags |
-| `apps.users` | `UserProfile` (1-to-1 personal details, `risk_profile`, `investment_experience`), self-service `/api/v1/users/profile/`, and org-scoped admin user list/activation endpoints |
-| `apps.brokers` | Tenant-scoped `Broker`, `UserBrokerAccount` (encrypted tokens), `BrokerAuthSession`, plus cascading Organization → Admin filter in Django Admin |
+| `apps.accounts` | Custom email-based `User` model (`AUTH_USER_MODEL = "accounts.User"`), `Role`, `UserRole`, OTP auth, password reset, Google OAuth2, JWT refresh & logout, theme preference |
+| `apps.organizations` | Multi-tenant `Organization` (`code`, `slug`, `is_platform_org`), `OrganizationMembership`, `superadmin_urls.py`, `org_portal_urls.py`, `information_views.py`, `researcher_views.py`, `workbench_views.py`, `TenantAdminMixin` |
+| `apps.users` | `UserProfile` (personal & risk profile), `/api/v1/users/profile/`, and org-scoped admin user listing/activation endpoints |
+| `apps.brokers` | Tenant-scoped `Broker`, encrypted `UserBrokerAccount`, `BrokerAuthSession`, and cascading Organization/Admin filters in Django Admin |
 | `apps.instruments` | Tenant-scoped `Exchange` and tradable `Instrument` masters |
-| `apps.marketdata` | Market quotes, candles, and watchlists |
-| `apps.recommendations` | Advisory trade recommendations, lifecycle transitions, outcome tracking, bulk historical import |
-| `apps.executions` | Order execution tasks and broker submission workflows (with `MOCK_BROKER_ENABLED` support) |
-| `apps.orders` | Order records linked to user executions |
-| `apps.portfolio` | Portfolio holdings, positions, and snapshots |
-| `apps.analytics` | Performance & portfolio analytics |
-| `apps.subscriptions` | Tenant-scoped `SubscriptionPlan` and user subscriptions |
-| `apps.payments` | Payment records and webhook handlers |
-| `apps.notifications` | User notifications and preferences |
-| `apps.research` | Tenant-scoped `ResearchArticle` publishing |
-| `apps.reports` | Reporting endpoints |
-| `apps.audit` | Tenant-scoped `AdminAuditLog` and activity logging |
-| `apps.configuration` | Tenant-scoped `RiskDisclosure` and `SystemSetting` |
+| `apps.marketdata` | Indices, market quotes, candles, watchlists, and price alerts |
+| `apps.recommendations` | Multi-leg recommendations, lifecycle transitions, immutable `RecommendationHistory`, deterministic `analysis_engine.py`, bulk CSV/XLSX import, and `/api/v1/admin/` aggregation |
+| `apps.executions` | Assisted multi-leg order execution, validation, and broker reconciliation (`AUTOMATED_EXECUTION_ENABLED=False` by default) |
+| `apps.orders` | `BrokerOrder`, fills, events, and Channels WebSocket `OrderUpdatesConsumer` (`/ws/orders/`) |
+| `apps.portfolio` | Holdings, positions, portfolio snapshots, and P&L synchronization |
+| `apps.analytics` | Portfolio & platform analytics overview |
+| `apps.subscriptions` | Tenant-scoped `SubscriptionPlan`, `UserSubscription`, and `user_has_entitlement()` checks |
+| `apps.payments` | `Payment` records, idempotent `PaymentWebhookEvent`, and `MockPaymentGatewayAdapter` (`MOCK_PAY`) |
+| `apps.notifications` | In-app notifications and user notification preferences |
+| `apps.research` | Tenant-scoped `ResearchArticle` publishing (with entitlement checks for `PREMIUM`) |
+| `apps.reports` | Performance reporting endpoints |
+| `apps.audit` | Tenant-scoped `AdminAuditLog` entries |
+| `apps.configuration` | Tenant-scoped `SystemSetting` and versioned `RiskDisclosure` + `UserRiskDisclosureAcceptance` |
+| `apps.information` | Organization-scoped 11-page catalog (`InformationPage`), `InformationFAQ`, `PublicAnnouncement`, rich-text to `content_blocks` editor (`editor.py`), public web (`/information/`) and API (`/api/v1/information/`) |
+
+> **Integration Adapters (`Backend/integrations/`):** Currently `BrokerAdapterFactory` registers only `"MOCK"` (`MockBrokerAdapter`), `get_market_data_provider()` returns `MockMarketDataProvider` (`MOCK_FEED`), and `PaymentGatewayFactory` registers only `"MOCK_PAY"` (`MockPaymentGatewayAdapter`).
 
 ---
 
-## Authentication, JWT, OTP & RBAC
+## Authentication, JWT, OTP, CORS & RBAC
 
-### Custom User & Roles (`apps.accounts`)
-- Canonical `Role.RoleName` choices: `ADMIN`, `RESEARCH_ANALYST`, `SUPPORT`, `USER` (plus Django `is_superuser` for Platform SuperAdmins).
-- Users can hold global roles (`UserRole`) and per-organization roles (`OrganizationMembership`).
+### Roles (`apps.accounts.models.Role.RoleName`)
+- **Choices:** `SUPER_ADMIN`, `ORG_ADMIN`, `ORG_MEMBER`, `ADMIN`, `RESEARCH_ANALYST`, `SUPPORT`, `USER`.
+- **Global Roles vs. Organization Membership:** Global roles (`UserRole` / `User.is_superuser`) and organization-scoped roles (`OrganizationMembership.role`) are strictly separated. Public self-registration grants global `USER` and creates an active `ORG_MEMBER` membership in the validated selected organization.
 
-### JWT Configuration (`SIMPLE_JWT`)
-- **Access Token Lifetime:** `15` minutes (`JWT_ACCESS_TOKEN_LIFETIME_MINUTES`)
-- **Refresh Token Lifetime:** `7` days (`JWT_REFRESH_TOKEN_LIFETIME_DAYS`)
-- **Rotation & Blacklisting:** `ROTATE_REFRESH_TOKENS = True`, `BLACKLIST_AFTER_ROTATION = True`, `UPDATE_LAST_LOGIN = True`
-- **Algorithm:** `HS256`
-
-### OTP Policy & Throttles
-- **OTP Settings:** `OTP_LENGTH=6`, `OTP_EXPIRY_SECONDS=300`, `OTP_MAX_ATTEMPTS=5`, `OTP_RESEND_COOLDOWN_SECONDS=60`
-- **DRF Throttles:** `otp_request` (`5/min`), `otp_verify` (`10/min`), `auth_google` (`20/min`), `order_execute` (`30/min`)
+### JWT, OTP & Throttling (`Backend/config/settings/base.py`)
+- **JWT (`SIMPLE_JWT`):** `HS256`, `15` minute access lifetime (`JWT_ACCESS_TOKEN_LIFETIME_MINUTES`), `7` day refresh lifetime (`JWT_REFRESH_TOKEN_LIFETIME_DAYS`), `ROTATE_REFRESH_TOKENS=True`, `BLACKLIST_AFTER_ROTATION=True`.
+- **OTP Policy:** `OTP_LENGTH=6`, `OTP_EXPIRY_SECONDS=300`, `OTP_MAX_ATTEMPTS=5`, `OTP_RESEND_COOLDOWN_SECONDS=60`.
+- **DRF Throttle Rates:** `anon` (`60/min`), `user` (`300/min`), `auth_login` (`10/min`), `auth_register` (`10/min`), `otp_request` (`5/min`), `otp_verify` (`10/min`), `auth_google` (`20/min`), `order_execute` (`30/min`).
+- **CORS Headers:** `django-cors-headers` is placed first in `MIDDLEWARE`; `CORS_ALLOW_HEADERS` explicitly allows `x-organization-id`, `x-organization-slug`, `x-request-id`, `idempotency-key`, `authorization`, and standard headers. In `config.settings.dev`, `CORS_ALLOW_ALL_ORIGINS=True` and localhost/127.0.0.1 origin regexes are enabled by default.
 
 ### Auth Endpoints (`/api/v1/auth/`)
 | Endpoint | View | Purpose |
 | --- | --- | --- |
-| `POST /api/v1/auth/register/` | `RegisterView` | Register user & send registration verification OTP |
-| `POST /api/v1/auth/verify-otp/` | `VerifyOTPView` | Verify registration OTP |
-| `POST /api/v1/auth/resend-otp/` | `ResendOTPView` | Resend OTP |
-| `POST /api/v1/auth/login/` | `LoginView` | Email/password login returning JWT tokens |
+| `POST /api/v1/auth/register/` | `RegisterView` | Register user in selected organization & dispatch OTP |
+| `POST /api/v1/auth/verify-otp/` | `VerifyOTPView` | Verify registration OTP & issue JWT tokens |
+| `POST /api/v1/auth/resend-otp/` | `ResendOTPView` | Resend OTP (cooldown-enforced) |
+| `POST /api/v1/auth/login/` | `LoginView` | Email/password login returning JWT tokens & active org |
 | `POST /api/v1/auth/login-otp/request/` | `LoginOTPRequestView` | Request passwordless login OTP |
 | `POST /api/v1/auth/login-otp/verify/` | `LoginOTPVerifyView` | Verify login OTP & issue JWT tokens |
 | `POST /api/v1/auth/google/` | `GoogleAuthView` | Google OAuth2 ID-token login |
@@ -95,74 +98,74 @@ wiseinnvestor/
 
 ---
 
-## Multi-Tenant Organizations & Admin UI
+## Web Portals & Route Map (`Backend/config/urls.py`)
 
-### Tenant Model & Scoping
-- `Organization` holds `name`, `slug`, `code`, `contact_email`, `description`, `is_active`, `is_platform_org`, `settings` (JSON), and `created_by`.
-- `OrganizationMembership` enforces unique `(organization, user)` memberships with scoped `role`, `is_active`, and `is_default`.
-- `TenantAdminMixin` (`Backend/apps/organizations/admin_mixins.py`) scopes Django Admin querysets and permissions for organization staff, while `is_platform_super_admin` grants full cross-tenant access.
+### Server-Rendered Web Routes
+- `/` (`RootEntryView`) → Redirects authenticated valid superadmins to `/superadmin/`, otherwise redirects to `/superadmin/login/`
+- `/superadmin/` (`apps.organizations.superadmin_urls`) → Platform Super Admin login/logout, dashboard, organization management, members, users, brokers, instruments, subscriptions, recommendations, research, audit logs, and settings
+- `/o/<slug:organization_slug>/` (`apps.organizations.org_portal_urls`) → Tenant Organization Portal:
+  - Landing, login/logout, forgot-password, password setup
+  - Dashboard (`/o/<slug>/dashboard/`), members, users, brokers, instruments, subscriptions, research, reports, roles/permissions, settings, audit logs
+  - Researcher Workspace (`/o/<slug>/workspace/`), workbench analysis/payoff/AI-assist endpoints, and recommendation CRUD/transitions/history
+  - Organization Information Management (`/o/<slug>/information/`) — 11-page catalog with rich-text editor, FAQs, announcements, and risk disclosures
+  - Tenant Analyst Directory (`/o/<slug>/analysts/`)
+- `/information/` (`apps.information.web_urls`) → Public organization-scoped Information Hub (pages, FAQs, announcements, risk disclosure)
+- `/analysts/` (`PublicPlatformAnalystDirectoryView`) → Public Platform Analyst Directory
+- `/preferences/theme/` (`UserThemePreferenceView`) → Theme preference endpoint
+- `/django-admin/` (`/admin/` redirects here) → Tenant-scoped Django Admin Console (`TenantAdminMixin`)
+- `/api/docs/`, `/api/redoc/`, `/api/schema/` → OpenAPI 3 documentation
 
-### Glassmorphism Admin & Portal UI
-- **Sidebar Preservation:** Django Admin's `available_apps` (`get_django_admin_apps`) is rendered inside a fixed frosted dark-navy sidebar (`admin/nav_sidebar.html`) across both `/django-admin/` and `/superadmin/`.
-- **Broker Admin Filters:** `/django-admin/brokers/broker/` replaces the default right sidebar filter with side-by-side **Organization** (`#brokerOrgDropdownBtn`) and scoped **Organization Admin** (`#brokerAdminDropdownBtn`) dropdown menus (`OrganizationAdminUserFilter`, `parameter_name="org_admin"`).
-- **Cross-Navigation:** Organization portal cards and tables link directly into org-filtered Django Admin views (`?organization__id__exact=<org_id>`), while Django Admin rows link back to `/superadmin/organizations/<org_id>/`.
-
-### Web UI Routes (`Backend/apps/organizations/ui_urls.py` & `Backend/config/urls.py`)
-- `/` → Redirects to `/superadmin/`
-- `/portal/login/`, `/portal/logout/` → Portal authentication
-- `/superadmin/` → SuperAdmin Organizations Dashboard (`"Dashboard"`)
-- `/superadmin/organizations/<org_id>/` → Organization Detail UI (members, brokers, exchanges, instruments, plans, disclosures, settings, audit logs)
-- `/org-admin/` → Organization Admin Portal home
-- `/django-admin/` (`/admin/` redirects here) → Django Admin Console (branded `"Django Admin"`)
-- `/api/docs/`, `/api/redoc/`, `/api/schema/` → Interactive OpenAPI docs
-
----
-
-## API URL Map (`Backend/config/urls.py`)
-
+### REST API & WebSocket Map
 - `GET /api/v1/health/` — Liveness/readiness & database connectivity check
-- `/api/v1/auth/` — Authentication, OTP, JWT, roles (`apps.accounts.urls`)
-- `/api/v1/organizations/` — `GET my/`, `POST <org_id>/set-default/` (`apps.organizations.urls`)
+- `/api/v1/auth/` — Authentication, OTP, JWT, OAuth2, roles (`apps.accounts.urls`)
+- `/api/v1/organizations/` — Public list (`GET ""`), `GET my/`, `POST <org_id>/set-default/` (`apps.organizations.urls`)
 - `/api/v1/users/` — `GET/PUT/PATCH profile/` (`apps.users.urls`)
-- `/api/v1/brokers/` — Broker integrations
-- `/api/v1/instruments/` — Exchanges & instruments
-- `/api/v1/market/` — Market data & watchlists
-- `/api/v1/recommendations/` — Trade recommendations
-- `/api/v1/executions/` — Trade executions
-- `/api/v1/orders/` — Order management
-- `/api/v1/portfolio/` — Portfolio views
-- `/api/v1/analytics/` — Analytics
-- `/api/v1/subscriptions/` — Subscription plans & status
-- `/api/v1/payments/` — Payments & webhooks
-- `/api/v1/notifications/` — Notifications
-- `/api/v1/research/` — Research articles
-- `/api/v1/reports/` — Reports
-- `/api/v1/config/` — Risk disclosures & system settings
-- `/api/v1/admin/` — Admin & Org-Admin API endpoints (`organizations/`, `organizations/<org_id>/`, `organizations/<org_id>/members/`, `users/`, `users/<user_id>/toggle-active/`, `brokers/`, `instruments/`, `recommendations/`, `research/`, `audit-logs/`, `settings/`)
+- `/api/v1/brokers/` — Broker catalog, connect/callback, accounts & funds (`apps.brokers.urls`)
+- `/api/v1/instruments/` — Exchanges & instruments (`apps.instruments.urls`)
+- `/api/v1/market/` — Market indices, quotes, candles, watchlists & alerts (`apps.marketdata.urls`)
+- `/api/v1/recommendations/` — Trade recommendations (`apps.recommendations.urls`)
+- `/api/v1/executions/` — Execution batches & reconciliation (`apps.executions.urls`)
+- `/api/v1/orders/` — Broker order listing, detail & cancellation (`apps.orders.urls`)
+- `/api/v1/portfolio/` — Portfolio summary, holdings, positions & sync (`apps.portfolio.urls`)
+- `/api/v1/analytics/` — Portfolio analytics overview (`apps.analytics.urls`)
+- `/api/v1/subscriptions/` — Subscription plans, status & mock subscribe (`apps.subscriptions.urls`)
+- `/api/v1/payments/` — Payment webhook endpoint (`apps.payments.urls`)
+- `/api/v1/notifications/` — Notifications & preferences (`apps.notifications.urls`)
+- `/api/v1/research/` — Research articles (`apps.research.urls`)
+- `/api/v1/reports/` — Performance reports (`apps.reports.urls`)
+- `/api/v1/config/` — Risk disclosures & user acceptances (`apps.configuration.urls`)
+- `/api/v1/information/` — Public organization-scoped pages, FAQs, announcements & risk disclosures (`apps.information.api_urls`)
+- `/api/v1/admin/` — Admin & Analyst APIs (`apps.recommendations.admin_urls`)
+- `/ws/orders/` — Django Channels WebSocket order updates (`config/asgi.py` -> `OrderUpdatesConsumer`)
 
 ---
 
 ## Local Setup & Commands (PowerShell, inside `Backend/`)
 
-1. **Configure Environment:** Copy `Backend/.env.example` to `Backend/.env` and set secrets (`DJANGO_SECRET_KEY`, `ENCRYPTION_MASTER_KEY`, Gmail SMTP credentials, `CORS_ALLOWED_ORIGINS`, etc.).
-2. **Install Dependencies:**
+1. **Configure Environment:** Copy `Backend/.env.example` to `Backend/.env` and replace all placeholder values (`DJANGO_SECRET_KEY`, `ENCRYPTION_MASTER_KEY`, database/SMTP values if enabled).
+2. **Create/Use Virtual Environment & Install Dependencies:**
    ```powershell
    cd Backend
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
-3. **Run Migrations & Seed Platform/Sample Organizations:**
+3. **Run Migrations & Seed Organizations:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py migrate
    .\.venv\Scripts\python.exe manage.py seed_sample_organization
    ```
-   `seed_sample_organization` ensures the `SUPERADMIN` platform organization and sample tenant organization (default `--name "WiseInvestor Demo Org" --code WISEINV`) exist with a dedicated organization admin and tags existing records.
+   Optional helper to attach an existing user to an active non-platform organization:
+   ```powershell
+   .\.venv\Scripts\python.exe manage.py associate_user_organization --email user@example.com --organization <org-slug> --dry-run
+   ```
 4. **Collect Static Assets & Start Server:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py collectstatic --noinput
-   .\.venv\Scripts\python.exe manage.py runserver
+   .\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:8000
    ```
+   *(For ASGI WebSocket support `/ws/orders/`, run `.\.venv\Scripts\uvicorn.exe config.asgi:application --host 0.0.0.0 --port 8000`.)*
 5. **Run Checks & Tests:**
    ```powershell
-   .\.venv\Scripts\python.exe manage.py check
+   .\.venv\Scripts\python.exe manage.py check --settings=config.settings.test
+   .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test
    .\.venv\Scripts\python.exe manage.py test --settings=config.settings.test
    ```

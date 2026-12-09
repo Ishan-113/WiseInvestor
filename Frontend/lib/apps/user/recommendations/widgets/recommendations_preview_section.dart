@@ -69,22 +69,89 @@ class RecommendationsPreviewSection extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
           else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: displayed.length,
-              separatorBuilder: (_, _) => const AppDivider(),
-              itemBuilder: (context, index) {
-                final rec = displayed[index];
-                final effectiveState = decisionRepository?.resolveState(
-                  rec,
-                  now,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final screenType = AppBreakpoints.getScreenType(
+                  MediaQuery.sizeOf(context).width,
                 );
-                return _SuggestionPreviewTile(
-                  recommendation: rec,
-                  effectiveState: effectiveState,
-                  palette: palette,
-                  onTap: () => onSelectRecommendation(rec),
+                final useTwoColumns =
+                    screenType != AppScreenType.mobile &&
+                    constraints.maxWidth >= 440;
+
+                if (!useTwoColumns) {
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: displayed.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.s12),
+                    itemBuilder: (context, index) {
+                      final rec = displayed[index];
+                      final effectiveState = decisionRepository?.resolveState(
+                        rec,
+                        now,
+                      );
+                      return _SuggestionPreviewTile(
+                        recommendation: rec,
+                        effectiveState: effectiveState,
+                        palette: palette,
+                        onTap: () => onSelectRecommendation(rec),
+                      );
+                    },
+                  );
+                }
+
+                final rows = <Widget>[];
+                for (var i = 0; i < displayed.length; i += 2) {
+                  final first = displayed[i];
+                  final firstState = decisionRepository?.resolveState(
+                    first,
+                    now,
+                  );
+                  final second = i + 1 < displayed.length
+                      ? displayed[i + 1]
+                      : null;
+                  final secondState = second != null
+                      ? decisionRepository?.resolveState(second, now)
+                      : null;
+
+                  rows.add(
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _SuggestionPreviewTile(
+                              recommendation: first,
+                              effectiveState: firstState,
+                              palette: palette,
+                              onTap: () => onSelectRecommendation(first),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.s12),
+                          Expanded(
+                            child: second != null
+                                ? _SuggestionPreviewTile(
+                                    recommendation: second,
+                                    effectiveState: secondState,
+                                    palette: palette,
+                                    onTap: () =>
+                                        onSelectRecommendation(second),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (i + 2 < displayed.length) {
+                    rows.add(const SizedBox(height: AppSpacing.s12));
+                  }
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: rows,
                 );
               },
             ),
@@ -162,51 +229,58 @@ class _SuggestionPreviewTile extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.s12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  recommendation.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.s4),
-                Wrap(
-                  spacing: AppSpacing.s8,
-                  runSpacing: AppSpacing.s4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      recommendation.recommendationCode,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: palette.textSecondary,
-                        fontWeight: FontWeight.w600,
+                      recommendation.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    AppStatusBadge(
-                      label: statusLabel,
-                      variant: _stateVariant(),
+                    const SizedBox(height: AppSpacing.s4),
+                    Wrap(
+                      spacing: AppSpacing.s8,
+                      runSpacing: AppSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          recommendation.recommendationCode,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        AppStatusBadge(
+                          label: statusLabel,
+                          variant: _stateVariant(),
+                        ),
+                        AppStatusBadge(
+                          label: recommendation.directionSummary,
+                          variant:
+                              recommendation.strategyType ==
+                                  RecommendationStrategyType.bearish
+                              ? AppStatusVariant.danger
+                              : (recommendation.strategyType ==
+                                        RecommendationStrategyType.bullish
+                                    ? AppStatusVariant.success
+                                    : AppStatusVariant.neutral),
+                        ),
+                        AppStatusBadge(
+                          label: recommendation.validity.label,
+                          variant: AppStatusVariant.neutral,
+                        ),
+                      ],
                     ),
-                    AppStatusBadge(
-                      label: recommendation.directionSummary,
-                      variant:
-                          recommendation.strategyType ==
-                              RecommendationStrategyType.bearish
-                          ? AppStatusVariant.danger
-                          : (recommendation.strategyType ==
-                                    RecommendationStrategyType.bullish
-                                ? AppStatusVariant.success
-                                : AppStatusVariant.neutral),
-                    ),
-                    AppStatusBadge(
-                      label: recommendation.validity.label,
-                      variant: AppStatusVariant.neutral,
-                    ),
+                    const SizedBox(height: AppSpacing.s8),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.s8),
                 Wrap(
                   spacing: AppSpacing.s16,
                   runSpacing: AppSpacing.s4,

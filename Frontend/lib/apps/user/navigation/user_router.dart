@@ -110,14 +110,18 @@ class UserRouter {
       ),
       UserRoutes.informationHub => _publicRoute(settings, (context) {
         final orgArg = _organizationFrom(settings.arguments);
+        final allowChange = !authService.session.isAuthenticated;
         return InformationHubScreen(
           repository: informationRepository,
           imageBaseUri: _imageBaseUri,
           organizationContext: organizationContext,
           organization: orgArg,
-          onSelectOrganization: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+          allowOrganizationChange: allowChange,
+          onSelectOrganization: allowChange
+              ? () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              : null,
         );
       }),
       UserRoutes.informationPage => _publicRoute(settings, (context) {
@@ -128,6 +132,7 @@ class UserRouter {
             description: 'A valid information page was not selected.',
           );
         }
+        final allowChange = !authService.session.isAuthenticated;
         return InformationPageScreen(
           slug: arguments.slug,
           title: arguments.title,
@@ -135,31 +140,42 @@ class UserRouter {
           imageBaseUri: _imageBaseUri,
           organizationContext: organizationContext,
           organization: arguments.organization,
-          onSelectOrganization: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+          allowOrganizationChange: allowChange,
+          onSelectOrganization: allowChange
+              ? () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              : null,
         );
       }),
       UserRoutes.informationFaqs => _publicRoute(settings, (context) {
         final orgArg = _organizationFrom(settings.arguments);
+        final allowChange = !authService.session.isAuthenticated;
         return InformationFaqScreen(
           repository: informationRepository,
           organizationContext: organizationContext,
           organization: orgArg,
-          onSelectOrganization: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+          allowOrganizationChange: allowChange,
+          onSelectOrganization: allowChange
+              ? () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              : null,
         );
       }),
       UserRoutes.informationAnnouncements => _publicRoute(settings, (context) {
         final orgArg = _organizationFrom(settings.arguments);
+        final allowChange = !authService.session.isAuthenticated;
         return InformationAnnouncementsScreen(
           repository: informationRepository,
           organizationContext: organizationContext,
           organization: orgArg,
-          onSelectOrganization: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+          allowOrganizationChange: allowChange,
+          onSelectOrganization: allowChange
+              ? () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              : null,
         );
       }),
       UserRoutes.informationAnnouncementDetail => _publicRoute(settings, (_) {
@@ -178,13 +194,17 @@ class UserRouter {
       }),
       UserRoutes.informationRiskDisclosure => _publicRoute(settings, (context) {
         final orgArg = _organizationFrom(settings.arguments);
+        final allowChange = !authService.session.isAuthenticated;
         return InformationRiskDisclosureScreen(
           repository: informationRepository,
           organizationContext: organizationContext,
           organization: orgArg,
-          onSelectOrganization: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+          allowOrganizationChange: allowChange,
+          onSelectOrganization: allowChange
+              ? () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              : null,
         );
       }),
       _ => onUnknownRoute(settings),

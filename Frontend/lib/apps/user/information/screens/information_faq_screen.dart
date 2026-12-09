@@ -16,12 +16,14 @@ class InformationFaqScreen extends StatefulWidget {
     this.organizationContext,
     this.organization,
     this.onSelectOrganization,
+    this.allowOrganizationChange = true,
   });
 
   final InformationRepository? repository;
   final OrganizationContextController? organizationContext;
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
+  final bool allowOrganizationChange;
 
   @override
   State<InformationFaqScreen> createState() => _InformationFaqScreenState();
@@ -99,11 +101,12 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
     return InformationScreenShell(
       title: 'FAQs',
       organization: selectedOrg,
-      onChangeOrganization:
-          widget.onSelectOrganization ??
-          (widget.organizationContext != null
-              ? () => widget.organizationContext!.clearSelection()
-              : null),
+      onChangeOrganization: widget.allowOrganizationChange
+          ? (widget.onSelectOrganization ??
+                (widget.organizationContext != null
+                    ? () => widget.organizationContext!.clearSelection()
+                    : null))
+          : null,
       child: selectedOrg == null
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,

@@ -1,5 +1,6 @@
 """Business logic services for authentication, OTP flows, Google OAuth2, and RBAC."""
 import logging
+import re
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
@@ -35,34 +36,115 @@ logger = logging.getLogger(__name__)
 
 # Pre-computed dummy hash used to prevent user-enumeration via password timing.
 _DUMMY_PASSWORD_HASH = make_password("wiseinvestor-timing-mitigation-secret")
+_ORG_SLUG_RE = re.compile(r"^[-a-zA-Z0-9_]+$")
 
 
 def _normalize_email(email: str) -> str:
     return User.objects.normalize_email(email)
 
 
-def _resolve_login_organization(
+def _extract_request_header(request, header_name: str, meta_name: str) -> tuple[bool, str]:
+    if request is None:
+        return False, ""
+    headers = getattr(request, "headers", None)
+    if headers is not None and header_name in headers:
+        return True, str(headers.get(header_name) or "").strip()
+    meta = getattr(request, "META", None) or {}
+    if meta_name in meta:
+        return True, str(meta.get(meta_name) or "").strip()
+    return False, ""
+
+
+def resolve_auth_organization(
     *,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
+    required: bool = False,
 ):
+    """
+    Resolve and validate a non-platform Organization from request headers
+    (`X-Organization-ID`, `X-Organization-Slug`) and/or validated payload args.
+    """
     from apps.organizations.models import Organization
 
-    slug = (organization_slug or "").strip()
-    if not slug and organization_id is None:
+    has_id_header, raw_header_id = _extract_request_header(
+        request, "X-Organization-ID", "HTTP_X_ORGANIZATION_ID"
+    )
+    has_slug_header, raw_header_slug = _extract_request_header(
+        request, "X-Organization-Slug", "HTTP_X_ORGANIZATION_SLUG"
+    )
+
+    header_id: int | None = None
+    if has_id_header:
+        if not raw_header_id:
+            raise ValidationError(
+                message="Organization ID cannot be empty.",
+                code="INVALID_ORGANIZATION_ID",
+            )
+        try:
+            header_id = int(raw_header_id)
+            if header_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(
+                message="Organization ID must be a positive integer.",
+                code="INVALID_ORGANIZATION_ID",
+            ) from exc
+
+    header_slug = ""
+    if has_slug_header:
+        if not raw_header_slug or not _ORG_SLUG_RE.match(raw_header_slug):
+            raise ValidationError(
+                message="Invalid organization slug.",
+                code="INVALID_ORGANIZATION_SLUG",
+            )
+        header_slug = raw_header_slug
+
+    body_slug = (organization_slug or "").strip()
+    if body_slug and not _ORG_SLUG_RE.match(body_slug):
+        raise ValidationError(
+            message="Invalid organization slug.",
+            code="INVALID_ORGANIZATION_SLUG",
+        )
+
+    if (
+        header_id is not None
+        and organization_id is not None
+        and header_id != organization_id
+    ):
+        raise ValidationError(
+            message="Organization context mismatch.",
+            code="ORGANIZATION_MISMATCH",
+        )
+    if header_slug and body_slug and header_slug != body_slug:
+        raise ValidationError(
+            message="Organization context mismatch.",
+            code="ORGANIZATION_MISMATCH",
+        )
+
+    eff_id = organization_id if organization_id is not None else header_id
+    eff_slug = body_slug or header_slug
+
+    if not eff_slug and eff_id is None:
+        if required:
+            raise ValidationError(
+                message="Organization selection is required.",
+                code="ORGANIZATION_CONTEXT_REQUIRED",
+            )
         return None
 
-    if organization_id is not None:
-        org = Organization.objects.filter(id=organization_id).first()
+    if eff_id is not None:
+        org = Organization.objects.filter(id=eff_id, is_platform_org=False).first()
         if org is None:
             raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
-        if slug and org.slug != slug:
+        if eff_slug and org.slug != eff_slug:
             raise ValidationError(
                 message="Organization ID and slug do not match.",
                 code="ORGANIZATION_MISMATCH",
             )
     else:
-        org = Organization.objects.filter(slug=slug).first()
+        org = Organization.objects.filter(slug=eff_slug, is_platform_org=False).first()
         if org is None:
             raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
 
@@ -74,17 +156,34 @@ def _resolve_login_organization(
     return org
 
 
+def _resolve_login_organization(
+    *,
+    request=None,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+):
+    return resolve_auth_organization(
+        request=request,
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+        required=False,
+    )
+
+
 def _validate_user_organization_membership(
     *,
     user: User,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> None:
     from apps.organizations.models import OrganizationMembership
 
-    org = _resolve_login_organization(
+    org = resolve_auth_organization(
+        request=request,
         organization_slug=organization_slug,
         organization_id=organization_id,
+        required=False,
     )
     if org is None:
         return
@@ -162,6 +261,40 @@ def blacklist_all_user_tokens(user: User) -> None:
         BlacklistedToken.objects.get_or_create(token=outstanding)
 
 
+def _ensure_public_registration_membership(
+    *, user: User, organization
+) -> None:
+    """
+    Idempotently associate `user` with `organization` using the normal
+    `ORG_MEMBER` membership role without overwriting existing staff/admin roles
+    or creating duplicate memberships.
+    """
+    from apps.organizations.models import OrganizationMembership
+    from apps.organizations.services import add_or_update_member
+
+    existing = (
+        OrganizationMembership.objects.select_related("role")
+        .filter(organization=organization, user=user)
+        .first()
+    )
+    if existing is not None:
+        if not existing.is_active:
+            existing.is_active = True
+            existing.save(update_fields=["is_active", "updated_at"])
+        return
+
+    has_default = OrganizationMembership.objects.filter(
+        user=user, is_default=True
+    ).exists()
+    add_or_update_member(
+        organization=organization,
+        user=user,
+        role_name=Role.RoleName.ORG_MEMBER,
+        is_active=True,
+        is_default=not has_default,
+    )
+
+
 def register_user(
     *,
     first_name: str,
@@ -169,11 +302,23 @@ def register_user(
     email: str,
     password: str,
     mobile: str | None = None,
+    request=None,
+    organization=None,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
 ) -> tuple[User, int]:
     """
-    Create an unverified user account, assign the default `USER` role, store a
-    hashed OTP in Redis, and asynchronously send it via Gmail SMTP.
+    Create an unverified user account, assign the default `USER` global role,
+    atomically create an active `OrganizationMembership` for the validated
+    organization context, store a hashed OTP in Redis, and send it via email.
     """
+    resolved_org = organization or resolve_auth_organization(
+        request=request,
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+        required=True,
+    )
+
     normalized_email = _normalize_email(email)
     cleaned_mobile = mobile.strip() if mobile else None
 
@@ -218,6 +363,10 @@ def register_user(
             auth_provider=AuthProvider.EMAIL,
         )
         assign_role(user, Role.RoleName.USER)
+        _ensure_public_registration_membership(
+            user=user,
+            organization=resolved_org,
+        )
         otp_code, expiry_seconds = create_otp(
             normalized_email, OTPPurpose.REGISTER_VERIFY
         )
@@ -230,7 +379,11 @@ def register_user(
             )
         )
 
-    logger.info("Registered new unverified user %s", mask_email(user.email))
+    logger.info(
+        "Registered new unverified user %s in organization %s",
+        mask_email(user.email),
+        resolved_org.slug,
+    )
     return user, expiry_seconds
 
 
@@ -239,6 +392,7 @@ def verify_registration_or_login_otp(
     email: str,
     otp: str,
     purpose: str = OTPPurpose.REGISTER_VERIFY,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> tuple[User, dict[str, str]]:
@@ -246,11 +400,20 @@ def verify_registration_or_login_otp(
     Verify OTP for `REGISTER_VERIFY` (activating/verifying user) or `LOGIN_OTP`,
     then return the user and JWT token pair.
     """
+    from apps.organizations.models import OrganizationMembership
+
     if purpose == OTPPurpose.PASSWORD_RESET:
         raise ValidationError(
             message="Use the password reset confirmation endpoint for PASSWORD_RESET OTPs.",
             code="INVALID_OTP_PURPOSE",
         )
+
+    requested_org = resolve_auth_organization(
+        request=request,
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+        required=False,
+    )
 
     normalized_email = _normalize_email(email)
     user = User.objects.filter(email__iexact=normalized_email).first()
@@ -290,15 +453,41 @@ def verify_registration_or_login_otp(
     if purpose == OTPPurpose.LOGIN_OTP:
         _validate_user_organization_membership(
             user=user,
+            request=request,
             organization_slug=organization_slug,
             organization_id=organization_id,
         )
 
     if purpose == OTPPurpose.REGISTER_VERIFY:
         with transaction.atomic():
+            if requested_org is not None:
+                belongs_to_requested = OrganizationMembership.objects.filter(
+                    organization=requested_org,
+                    user=user,
+                ).exists()
+                belongs_to_other = (
+                    OrganizationMembership.objects.filter(user=user)
+                    .exclude(organization=requested_org)
+                    .exists()
+                )
+                if not belongs_to_requested and belongs_to_other:
+                    raise PermissionDeniedError(
+                        message="You do not belong to the requested organization.",
+                        code="ORGANIZATION_ACCESS_DENIED",
+                    )
+
             user.is_verified = True
             user.is_active = True
             user.save(update_fields=["is_verified", "is_active", "updated_at"])
+            # Idempotently guarantee the default USER role survives the OTP
+            # activation step, including accounts created before this fix.
+            assign_role(user, Role.RoleName.USER)
+
+            if requested_org is not None:
+                _ensure_public_registration_membership(
+                    user=user,
+                    organization=requested_org,
+                )
 
     tokens = issue_tokens_for_user(user)
     logger.info(
@@ -348,13 +537,13 @@ def login_with_password(
     *,
     email: str,
     password: str,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> tuple[User, dict[str, str]]:
     """
     Authenticate user with email & password, rejecting unverified or disabled accounts.
-    When `organization_slug` or `organization_id` is provided, also enforces active
-    organization membership.
+    When an organization context is provided, also enforces active organization membership.
     """
     normalized_email = _normalize_email(email)
     user = User.objects.filter(email__iexact=normalized_email).first()
@@ -392,6 +581,7 @@ def login_with_password(
 
     _validate_user_organization_membership(
         user=user,
+        request=request,
         organization_slug=organization_slug,
         organization_id=organization_id,
     )
@@ -404,13 +594,16 @@ def login_with_password(
 def request_login_otp(
     *,
     email: str,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> int:
     """Issue a `LOGIN_OTP` for active, verified users via Gmail SMTP."""
-    _resolve_login_organization(
+    resolve_auth_organization(
+        request=request,
         organization_slug=organization_slug,
         organization_id=organization_id,
+        required=False,
     )
     normalized_email = _normalize_email(email)
     expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
@@ -432,6 +625,7 @@ def verify_login_otp(
     *,
     email: str,
     otp: str,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> tuple[User, dict[str, str]]:
@@ -440,6 +634,7 @@ def verify_login_otp(
         email=email,
         otp=otp,
         purpose=OTPPurpose.LOGIN_OTP,
+        request=request,
         organization_slug=organization_slug,
         organization_id=organization_id,
     )
@@ -448,6 +643,7 @@ def verify_login_otp(
 def authenticate_with_google(
     *,
     raw_id_token: str,
+    request=None,
     organization_slug: str | None = None,
     organization_id: int | None = None,
 ) -> tuple[User, dict[str, str], bool]:
@@ -455,9 +651,11 @@ def authenticate_with_google(
     Verify a Google ID token from the client, link or create the User account
     with `is_verified=True`, and issue WiseInvestor JWT tokens.
     """
-    _resolve_login_organization(
+    requested_org = resolve_auth_organization(
+        request=request,
         organization_slug=organization_slug,
         organization_id=organization_id,
+        required=False,
     )
     allowed_client_ids = getattr(settings, "GOOGLE_OAUTH_CLIENT_IDS", []) or []
     if not allowed_client_ids:
@@ -563,10 +761,16 @@ def authenticate_with_google(
                 google_sub=google_sub,
             )
             assign_role(user, Role.RoleName.USER)
+            if requested_org is not None:
+                _ensure_public_registration_membership(
+                    user=user,
+                    organization=requested_org,
+                )
             created = True
 
         _validate_user_organization_membership(
             user=user,
+            request=request,
             organization_slug=organization_slug,
             organization_id=organization_id,
         )

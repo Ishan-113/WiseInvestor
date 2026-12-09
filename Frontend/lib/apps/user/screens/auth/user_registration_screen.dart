@@ -55,7 +55,7 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
             ? null
             : OrganizationSelectorField(
                 controller: orgContext,
-                isRequired: false,
+                isRequired: true,
                 helperText:
                     'Selected organization context is preserved across sign up.',
               ),
@@ -73,6 +73,7 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
                 email: email,
                 password: password,
                 mobile: mobile,
+                organizationSlug: orgContext?.selectedSlug,
               );
               if (context.mounted) {
                 await Navigator.of(

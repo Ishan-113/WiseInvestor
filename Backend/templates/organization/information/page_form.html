@@ -1,0 +1,708 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}{{ entry_title }} - {{ organization.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .wi-rte {
+    border: 1px solid var(--wi-border-subtle);
+    border-radius: var(--wi-radius-md);
+    background: var(--wi-input-bg);
+    overflow: hidden;
+    transition: border-color var(--wi-transition), box-shadow var(--wi-transition);
+  }
+
+  .wi-rte:focus-within {
+    border-color: var(--wi-primary);
+    box-shadow: 0 0 0 2px var(--wi-primary-soft);
+  }
+
+  .wi-rte__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--wi-surface-alt);
+    border-bottom: 1px solid var(--wi-border-subtle);
+  }
+
+  .wi-rte__group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 8px;
+    border-right: 1px solid var(--wi-border-subtle);
+  }
+
+  .wi-rte__group:last-child {
+    border-right: none;
+    padding-right: 0;
+  }
+
+  .wi-rte__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: var(--wi-radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--wi-text-primary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--wi-transition), border-color var(--wi-transition), color var(--wi-transition);
+  }
+
+  .wi-rte__btn:hover {
+    background: var(--wi-surface);
+    border-color: var(--wi-border-subtle);
+  }
+
+  .wi-rte__btn.is-active {
+    background: var(--wi-primary-soft);
+    border-color: rgba(59, 130, 246, 0.35);
+    color: var(--wi-primary);
+  }
+
+  .wi-rte__canvas {
+    min-height: 280px;
+    max-height: 540px;
+    overflow-y: auto;
+    padding: 14px 16px;
+    color: var(--wi-text-primary);
+    font-size: 14px;
+    line-height: 1.65;
+    outline: none;
+  }
+
+  .wi-rte__canvas:empty::before {
+    content: attr(data-placeholder);
+    color: var(--wi-text-muted);
+    pointer-events: none;
+  }
+
+  .wi-rte__canvas h1,
+  .wi-rte__canvas h2 {
+    margin: 0.9em 0 0.45em;
+    font-size: 1.32em;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--wi-text-primary);
+  }
+
+  .wi-rte__canvas h3,
+  .wi-rte__canvas h4 {
+    margin: 0.8em 0 0.4em;
+    font-size: 1.1em;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--wi-text-primary);
+  }
+
+  .wi-rte__canvas p {
+    margin: 0 0 0.75em;
+  }
+
+  .wi-rte__canvas p:last-child,
+  .wi-rte__canvas h2:first-child,
+  .wi-rte__canvas h3:first-child {
+    margin-top: 0;
+  }
+
+  .wi-rte__canvas ul,
+  .wi-rte__canvas ol {
+    margin: 0 0 0.85em;
+    padding-left: 1.45em;
+  }
+
+  .wi-rte__canvas li {
+    margin-bottom: 0.3em;
+  }
+
+  .wi-rte-supp {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: var(--wi-radius-md);
+    background: var(--wi-surface-alt);
+    border: 1px solid var(--wi-border-subtle);
+  }
+
+  .wi-rte-supp__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .wi-rte-supp__list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .wi-rte-supp__card {
+    padding: 12px;
+    border-radius: var(--wi-radius-sm);
+    background: var(--wi-surface);
+    border: 1px solid var(--wi-border-subtle);
+  }
+
+  .wi-rte-supp__card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  @media (max-width: 640px) {
+    .wi-rte__group {
+      border-right: none;
+      padding-right: 0;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 class="wi-section-title" style="font-size:19px;">{{ entry_title }}</h2>
+          <span class="wi-badge wi-badge--neutral wi-font-mono">{{ entry_slug }}</span>
+          {% if draft %}
+            <span class="wi-badge wi-badge--warning">Draft v{{ draft.version }}</span>
+          {% elif latest %}
+            <span class="wi-badge wi-badge--info">{{ latest.get_status_display }} v{{ latest.version }}</span>
+          {% else %}
+            <span class="wi-badge wi-badge--neutral">Not created</span>
+          {% endif %}
+          {% if current %}
+            <span class="wi-badge wi-badge--success">Live v{{ current.version }}</span>
+          {% endif %}
+        </div>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Content here is isolated to {{ organization.name }}. Summary and page content are required before publishing.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        {% if current %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Live Page</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if latest and not draft %}
+      <div class="wi-alert wi-alert--info" style="margin-bottom:14px;">
+        The published version is immutable. Saving this form creates the next draft version; publish it when ready.
+      </div>
+    {% endif %}
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <form id="wi-info-page-form" method="post" novalidate>
+      {% csrf_token %}
+      {{ form.editor_mode }}
+      {{ form.content_blocks }}
+      {{ form.supplemental_blocks_json }}
+
+      <div class="wi-form-grid">
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.summary.id_for_label }}">{{ form.summary.label }}</label>
+          {{ form.summary }}
+          {% if form.summary.errors %}<span class="wi-field-error">{{ form.summary.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" id="wi-rte-label" for="{{ form.editor_html.id_for_label }}">{{ form.editor_html.label }}</label>
+
+          <div id="wi-rte-shell" class="wi-rte" hidden>
+            <div class="wi-rte__toolbar" role="toolbar" aria-label="Content formatting toolbar">
+              <div class="wi-rte__group">
+                <button type="button" class="wi-rte__btn" data-rte-block="P" title="Normal Paragraph">Paragraph</button>
+                <button type="button" class="wi-rte__btn" data-rte-block="H2" title="Heading">Heading</button>
+                <button type="button" class="wi-rte__btn" data-rte-block="H3" title="Subheading">Subheading</button>
+              </div>
+              <div class="wi-rte__group">
+                <button type="button" class="wi-rte__btn" data-rte-cmd="bold" title="Bold (Ctrl+B)" aria-pressed="false"><strong>B</strong><span>Bold</span></button>
+                <button type="button" class="wi-rte__btn" data-rte-cmd="italic" title="Italic (Ctrl+I)" aria-pressed="false"><em>I</em><span>Italic</span></button>
+              </div>
+              <div class="wi-rte__group">
+                <button type="button" class="wi-rte__btn" data-rte-cmd="insertUnorderedList" title="Bulleted List" aria-pressed="false">&#8226; Bulleted List</button>
+                <button type="button" class="wi-rte__btn" data-rte-cmd="insertOrderedList" title="Numbered List" aria-pressed="false">1. Numbered List</button>
+              </div>
+              <div class="wi-rte__group">
+                <button type="button" class="wi-rte__btn" data-rte-cmd="removeFormat" title="Clear Bold/Italic Formatting">Clear Format</button>
+              </div>
+            </div>
+            <div
+              id="wi-rte-canvas"
+              class="wi-rte__canvas"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              aria-labelledby="wi-rte-label"
+              data-placeholder="Write and format page content here. Use Enter for a new paragraph or Shift+Enter for a line break."
+            ></div>
+          </div>
+
+          <div id="wi-rte-fallback">
+            {{ form.editor_html }}
+          </div>
+
+          {% if form.editor_html.errors %}<span class="wi-field-error">{{ form.editor_html.errors|striptags }}</span>{% endif %}
+          {% if form.content_blocks.errors %}<span class="wi-field-error">{{ form.content_blocks.errors|striptags }}</span>{% endif %}
+
+          <p class="wi-text-muted" style="margin:6px 0 0;font-size:12px;">
+            Write naturally using headings, subheadings, bold or italic text, bulleted or numbered lists, and separate paragraphs. Press Shift+Enter for a line break inside a paragraph.
+          </p>
+
+          <div id="wi-rte-supp-panel" class="wi-rte-supp" hidden>
+            <div class="wi-rte-supp__head">
+              <div>
+                <div style="font-size:13px;font-weight:600;">Links, Action Buttons &amp; Images (Optional)</div>
+                <div class="wi-text-muted" style="font-size:12px;">Add or update links, call-to-action buttons, or image references without editing code.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-add-supp="link">+ Add Link</button>
+                <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-add-supp="call_to_action">+ Add Button</button>
+                <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-add-supp="image">+ Add Image</button>
+              </div>
+            </div>
+            <div id="wi-rte-supp-list" class="wi-rte-supp__list"></div>
+          </div>
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.effective_from.id_for_label }}">{{ form.effective_from.label }}</label>
+          {{ form.effective_from }}
+          {% if form.effective_from.errors %}<span class="wi-field-error">{{ form.effective_from.errors|striptags }}</span>{% endif %}
+        </div>
+
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.display_order.id_for_label }}">{{ form.display_order.label }}</label>
+          {{ form.display_order }}
+          {% if form.display_order.errors %}<span class="wi-field-error">{{ form.display_order.errors|striptags }}</span>{% endif %}
+        </div>
+      </div>
+
+      {% if can_save_page %}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+          <button type="submit" class="wi-btn wi-btn--primary">Save Draft</button>
+        </div>
+      {% endif %}
+    </form>
+
+    {% if can_change_page %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        {% if draft %}
+          <form method="post" action="{% url 'org_portal:information_page_action' organization_slug=organization.slug slug=entry_slug action='publish' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-btn wi-btn--primary">Publish v{{ draft.version }}</button>
+          </form>
+        {% endif %}
+        {% if current %}
+          <form method="post" action="{% url 'org_portal:information_page_action' organization_slug=organization.slug slug=entry_slug action='archive' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-btn wi-btn--danger">Unpublish / Archive v{{ current.version }}</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title" style="font-size:17px;">Version History</h2>
+    </div>
+    {% if versions %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Status</th>
+              <th>Current</th>
+              <th>Published At</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for version in versions %}
+              <tr>
+                <td class="wi-font-mono">v{{ version.version }}</td>
+                <td><span class="wi-badge wi-badge--{% if version.status == 'PUBLISHED' %}success{% elif version.status == 'DRAFT' %}warning{% else %}neutral{% endif %}">{{ version.get_status_display }}</span></td>
+                <td>{% if version.is_current %}Yes{% else %}No{% endif %}</td>
+                <td>{% if version.published_at %}{{ version.published_at|date:"M d, Y H:i" }}{% else %}-{% endif %}</td>
+                <td>{{ version.updated_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No versions have been created for this page yet.</div>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const form = document.getElementById("wi-info-page-form");
+    const textarea = document.getElementById("{{ form.editor_html.id_for_label }}");
+    const modeInput = document.getElementById("{{ form.editor_mode.id_for_label }}");
+    const suppInput = document.getElementById("{{ form.supplemental_blocks_json.id_for_label }}");
+    const shell = document.getElementById("wi-rte-shell");
+    const fallback = document.getElementById("wi-rte-fallback");
+    const canvas = document.getElementById("wi-rte-canvas");
+    const suppPanel = document.getElementById("wi-rte-supp-panel");
+    const suppList = document.getElementById("wi-rte-supp-list");
+
+    if (!form || !textarea || !shell || !fallback || !canvas) return;
+
+    if (modeInput) modeInput.value = "rich_text";
+
+    const ALLOWED_TAGS = new Set([
+      "P", "DIV", "BR", "H1", "H2", "H3", "H4", "H5", "H6",
+      "STRONG", "B", "EM", "I", "UL", "OL", "LI"
+    ]);
+    const DROP_TAGS = new Set([
+      "SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG",
+      "NOSCRIPT", "TEMPLATE", "TEXTAREA", "SELECT", "OPTION", "BUTTON", "FORM"
+    ]);
+
+    function sanitizeNode(node, doc) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return doc.createTextNode(node.nodeValue || "");
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) {
+        return doc.createDocumentFragment();
+      }
+      const tag = node.tagName.toUpperCase();
+      if (DROP_TAGS.has(tag)) {
+        return doc.createDocumentFragment();
+      }
+      const frag = doc.createDocumentFragment();
+      if (ALLOWED_TAGS.has(tag)) {
+        const cleanTag = tag === "DIV" ? "P" : tag;
+        const el = doc.createElement(cleanTag.toLowerCase());
+        node.childNodes.forEach(function (child) {
+          el.appendChild(sanitizeNode(child, doc));
+        });
+        frag.appendChild(el);
+        return frag;
+      }
+      node.childNodes.forEach(function (child) {
+        frag.appendChild(sanitizeNode(child, doc));
+      });
+      return frag;
+    }
+
+    function sanitizeHtmlString(rawHtml) {
+      const parser = new DOMParser();
+      const parsed = parser.parseFromString(rawHtml || "", "text/html");
+      const out = document.createElement("div");
+      parsed.body.childNodes.forEach(function (child) {
+        out.appendChild(sanitizeNode(child, document));
+      });
+      return out.innerHTML;
+    }
+
+    // Hydrate rich-text canvas from server-sanitized editor HTML.
+    canvas.innerHTML = sanitizeHtmlString(textarea.value || "");
+    shell.hidden = false;
+    fallback.hidden = true;
+    try {
+      document.execCommand("defaultParagraphSeparator", false, "p");
+    } catch (e) {}
+
+    function syncEditorToTextarea() {
+      const html = canvas.innerHTML.trim();
+      const textOnly = (canvas.textContent || "").replace(/\u00a0/g, " ").trim();
+      textarea.value = textOnly || html.indexOf("<li") !== -1 ? html : "";
+    }
+
+    function updateToolbarStates() {
+      const cmdBtns = shell.querySelectorAll("[data-rte-cmd]");
+      cmdBtns.forEach(function (btn) {
+        const cmd = btn.getAttribute("data-rte-cmd");
+        if (cmd === "removeFormat") return;
+        let active = false;
+        try {
+          active = document.queryCommandState(cmd);
+        } catch (e) {}
+        btn.classList.toggle("is-active", !!active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+
+      let currentBlock = "";
+      try {
+        currentBlock = (document.queryCommandValue("formatBlock") || "").toUpperCase();
+      } catch (e) {}
+      shell.querySelectorAll("[data-rte-block]").forEach(function (btn) {
+        const expected = btn.getAttribute("data-rte-block");
+        const active =
+          currentBlock === expected ||
+          (expected === "P" && (!currentBlock || currentBlock === "DIV"));
+        btn.classList.toggle("is-active", active);
+      });
+    }
+
+    shell.querySelectorAll("[data-rte-cmd]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const cmd = btn.getAttribute("data-rte-cmd");
+        canvas.focus();
+        try {
+          document.execCommand(cmd, false, null);
+        } catch (e) {}
+        syncEditorToTextarea();
+        updateToolbarStates();
+      });
+    });
+
+    shell.querySelectorAll("[data-rte-block]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const tag = btn.getAttribute("data-rte-block");
+        canvas.focus();
+        try {
+          document.execCommand("formatBlock", false, "<" + tag + ">");
+        } catch (e) {
+          try {
+            document.execCommand("formatBlock", false, tag);
+          } catch (e2) {}
+        }
+        syncEditorToTextarea();
+        updateToolbarStates();
+      });
+    });
+
+    canvas.addEventListener("input", function () {
+      syncEditorToTextarea();
+      updateToolbarStates();
+    });
+    canvas.addEventListener("keyup", updateToolbarStates);
+    canvas.addEventListener("mouseup", updateToolbarStates);
+    document.addEventListener("selectionchange", function () {
+      if (document.activeElement === canvas) {
+        updateToolbarStates();
+      }
+    });
+
+    canvas.addEventListener("paste", function (event) {
+      const clipboard = event.clipboardData || window.clipboardData;
+      if (!clipboard) return;
+      event.preventDefault();
+      const htmlData = clipboard.getData("text/html");
+      const textData = clipboard.getData("text/plain");
+      if (htmlData) {
+        const safeHtml = sanitizeHtmlString(htmlData);
+        try {
+          document.execCommand("insertHTML", false, safeHtml);
+        } catch (e) {
+          document.execCommand("insertText", false, textData || "");
+        }
+      } else if (textData) {
+        try {
+          document.execCommand("insertText", false, textData);
+        } catch (e) {}
+      }
+      syncEditorToTextarea();
+      updateToolbarStates();
+    });
+
+    // Visual editor for optional Links, Call-to-Action Buttons, and Images.
+    let supplementalBlocks = [];
+    if (suppInput && suppPanel && suppList) {
+      try {
+        const parsed = JSON.parse(suppInput.value || "[]");
+        if (Array.isArray(parsed)) supplementalBlocks = parsed;
+      } catch (e) {
+        supplementalBlocks = [];
+      }
+      suppPanel.hidden = false;
+
+      function syncSupplemental() {
+        suppInput.value = JSON.stringify(supplementalBlocks);
+      }
+
+      function createField(labelText, value, placeholder, onInput) {
+        const group = document.createElement("div");
+        group.className = "wi-form-group";
+        const label = document.createElement("label");
+        label.className = "wi-label";
+        label.textContent = labelText;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "wi-input";
+        input.value = value || "";
+        input.placeholder = placeholder;
+        input.addEventListener("input", function () {
+          onInput(input.value);
+          syncSupplemental();
+        });
+        group.appendChild(label);
+        group.appendChild(input);
+        return group;
+      }
+
+      function renderSupplemental() {
+        suppList.innerHTML = "";
+        supplementalBlocks.forEach(function (block, idx) {
+          const card = document.createElement("div");
+          card.className = "wi-rte-supp__card";
+
+          const head = document.createElement("div");
+          head.className = "wi-rte-supp__card-head";
+
+          const badge = document.createElement("span");
+          badge.className = "wi-badge wi-badge--info";
+          badge.textContent =
+            block.type === "image"
+              ? "Image"
+              : block.type === "call_to_action"
+                ? "Action Button"
+                : "Link";
+
+          const actions = document.createElement("div");
+          actions.style.display = "flex";
+          actions.style.gap = "6px";
+
+          if (idx > 0) {
+            const upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.className = "wi-btn wi-btn--ghost wi-btn--sm";
+            upBtn.textContent = "Up";
+            upBtn.addEventListener("click", function () {
+              const tmp = supplementalBlocks[idx - 1];
+              supplementalBlocks[idx - 1] = supplementalBlocks[idx];
+              supplementalBlocks[idx] = tmp;
+              syncSupplemental();
+              renderSupplemental();
+            });
+            actions.appendChild(upBtn);
+          }
+
+          if (idx < supplementalBlocks.length - 1) {
+            const downBtn = document.createElement("button");
+            downBtn.type = "button";
+            downBtn.className = "wi-btn wi-btn--ghost wi-btn--sm";
+            downBtn.textContent = "Down";
+            downBtn.addEventListener("click", function () {
+              const tmp = supplementalBlocks[idx + 1];
+              supplementalBlocks[idx + 1] = supplementalBlocks[idx];
+              supplementalBlocks[idx] = tmp;
+              syncSupplemental();
+              renderSupplemental();
+            });
+            actions.appendChild(downBtn);
+          }
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "wi-btn wi-btn--danger wi-btn--sm";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", function () {
+            supplementalBlocks.splice(idx, 1);
+            syncSupplemental();
+            renderSupplemental();
+          });
+          actions.appendChild(removeBtn);
+
+          head.appendChild(badge);
+          head.appendChild(actions);
+          card.appendChild(head);
+
+          const grid = document.createElement("div");
+          grid.className = "wi-form-grid";
+
+          if (block.type === "image") {
+            grid.appendChild(
+              createField("Image URL", block.url, "https://... or /media/...", function (val) {
+                block.url = val.trim();
+              })
+            );
+            grid.appendChild(
+              createField("Alt Text", block.alt, "Short description of image", function (val) {
+                block.alt = val;
+              })
+            );
+            const captionField = createField(
+              "Caption (Optional)",
+              block.caption || "",
+              "Optional caption below image",
+              function (val) {
+                if (val.trim()) {
+                  block.caption = val;
+                } else {
+                  delete block.caption;
+                }
+              }
+            );
+            captionField.classList.add("wi-form-group--full");
+            grid.appendChild(captionField);
+          } else {
+            grid.appendChild(
+              createField(
+                block.type === "call_to_action" ? "Button Label" : "Link Label",
+                block.label,
+                "e.g. Open Guide",
+                function (val) {
+                  block.label = val;
+                }
+              )
+            );
+            grid.appendChild(
+              createField("Destination URL", block.url, "https://... or /information/...", function (val) {
+                block.url = val.trim();
+              })
+            );
+          }
+
+          card.appendChild(grid);
+          suppList.appendChild(card);
+        });
+      }
+
+      suppPanel.querySelectorAll("[data-add-supp]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const type = btn.getAttribute("data-add-supp");
+          if (type === "image") {
+            supplementalBlocks.push({ type: "image", url: "", alt: "" });
+          } else {
+            supplementalBlocks.push({ type: type, label: "", url: "" });
+          }
+          syncSupplemental();
+          renderSupplemental();
+        });
+      });
+
+      renderSupplemental();
+    }
+
+    form.addEventListener("submit", function () {
+      syncEditorToTextarea();
+      if (suppInput) {
+        suppInput.value = JSON.stringify(supplementalBlocks);
+      }
+    });
+  })();
+</script>
+{% endblock %}

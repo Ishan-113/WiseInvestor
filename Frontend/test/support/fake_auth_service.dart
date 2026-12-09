@@ -144,6 +144,7 @@ class FakeAuthService extends AuthService {
     required String email,
     required String password,
     String? mobile,
+    String? organizationSlug,
   }) async {
     _record('register', <String, Object?>{
       'firstName': firstName,
@@ -151,6 +152,7 @@ class FakeAuthService extends AuthService {
       'email': email,
       'password': password,
       'mobile': mobile,
+      'organizationSlug': organizationSlug,
     });
     await _maybeFail('register');
     return <String, dynamic>{

@@ -343,6 +343,8 @@ class PublicInformationWebsiteTests(TestCase):
         self.assertContains(index, "Website page")
         self.assertNotContains(index, "Website draft")
         self.assertEqual(detail.status_code, 200)
+        self.assertNotContains(detail, "Version 1")
+        self.assertNotContains(detail, "Draft Version")
         self.assertContains(
             escaped_detail,
             "&lt;script&gt;alert(1)&lt;/script&gt;",

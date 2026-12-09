@@ -46,10 +46,10 @@ class InformationContentBlocks extends StatelessWidget {
         };
         return Semantics(
           header: true,
-          child: Text(block.text ?? '', style: style),
+          child: _buildFormattedText(block.text ?? '', style),
         );
       case InformationContentBlockType.paragraph:
-        return Text(block.text ?? '', style: theme.textTheme.bodyLarge);
+        return _buildFormattedText(block.text ?? '', theme.textTheme.bodyLarge);
       case InformationContentBlockType.image:
         return _buildImage(context, block);
       case InformationContentBlockType.bulletList:
@@ -73,9 +73,9 @@ class InformationContentBlocks extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      child: Text(
+                      child: _buildFormattedText(
                         block.items[index],
-                        style: theme.textTheme.bodyLarge,
+                        theme.textTheme.bodyLarge,
                       ),
                     ),
                   ],
@@ -203,6 +203,61 @@ class InformationContentBlocks extends StatelessWidget {
         }
         Navigator.of(context).pushNamed(path);
     }
+  }
+
+  static final RegExp _inlineFormattingPattern = RegExp(
+    r'\*\*\*([^\*\n](?:[^\n]*?[^\*\n])?)\*\*\*'
+    r'|\*\*([^\*\n](?:[^\n]*?[^\*\n])?)\*\*'
+    r'|(?<!\*)\*([^\*\s](?:[^\n]*?[^\*\s])?)\*(?!\*)',
+  );
+
+  Widget _buildFormattedText(String text, TextStyle? style) {
+    final matches = _inlineFormattingPattern.allMatches(text).toList();
+    if (matches.isEmpty) {
+      return Text(text, style: style);
+    }
+
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in matches) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: text.substring(cursor, match.start)));
+      }
+      final boldItalic = match.group(1);
+      final bold = match.group(2);
+      final italic = match.group(3);
+      if (boldItalic != null) {
+        spans.add(
+          TextSpan(
+            text: boldItalic,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        );
+      } else if (bold != null) {
+        spans.add(
+          TextSpan(
+            text: bold,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (italic != null) {
+        spans.add(
+          TextSpan(
+            text: italic,
+            style: const TextStyle(fontStyle: FontStyle.italic),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+
+    return Text.rich(TextSpan(style: style, children: spans));
   }
 
   void _showLinkError(BuildContext context) {

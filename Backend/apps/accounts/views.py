@@ -59,6 +59,9 @@ class RegisterView(APIView):
             email=data["email"],
             password=data["password"],
             mobile=data.get("mobile") or None,
+            request=request,
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={
@@ -91,6 +94,7 @@ class VerifyOTPView(APIView):
             email=data["email"],
             otp=data["otp"],
             purpose=data.get("purpose", OTPPurpose.REGISTER_VERIFY),
+            request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )
@@ -150,6 +154,7 @@ class LoginView(APIView):
         user, tokens = services.login_with_password(
             email=data["email"],
             password=data["password"],
+            request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )
@@ -180,6 +185,7 @@ class LoginOTPRequestView(APIView):
         data = serializer.validated_data
         expiry_seconds = services.request_login_otp(
             email=data["email"],
+            request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )
@@ -209,6 +215,7 @@ class LoginOTPVerifyView(APIView):
         user, tokens = services.verify_login_otp(
             email=data["email"],
             otp=data["otp"],
+            request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )
@@ -240,6 +247,7 @@ class GoogleAuthView(APIView):
 
         user, tokens, created = services.authenticate_with_google(
             raw_id_token=data["id_token"],
+            request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )

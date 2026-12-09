@@ -242,6 +242,8 @@ CORS_ALLOW_HEADERS = [
     "x-csrftoken",
     "x-requested-with",
     "x-request-id",
+    "x-organization-id",
+    "x-organization-slug",
     "idempotency-key",
 ]
 CORS_EXPOSE_HEADERS = ["X-Request-ID"]

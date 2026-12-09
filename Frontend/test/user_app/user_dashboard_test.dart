@@ -10,6 +10,8 @@ import 'package:wise_investor/apps/user/dashboard/widgets/asset_allocation_secti
 import 'package:wise_investor/apps/user/dashboard/widgets/dashboard_header.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/portfolio_performance_section.dart';
 import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/widgets/recommendations_preview_section.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
 import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
@@ -659,5 +661,75 @@ void main() {
       expect(find.text('Account & Settings'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'RecommendationsPreviewSection shows 2 cards per row on desktop/tablet and 1 per row on mobile',
+      (WidgetTester tester) async {
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.view.devicePixelRatio = 1.0;
+
+        const recRepo = MockRecommendationRepository();
+
+        Widget buildDashboard() => MaterialApp(
+          theme: UserTheme.light,
+          home: UserHomeScreen(
+            environmentLabel: 'development',
+            authService: FakeAuthService(
+              initialSession: FakeAuthService.authenticatedSession(),
+            ),
+            repository: const MockUserDashboardRepository(),
+            marketRepository: const MockMarketRepository(),
+            recommendationRepository: recRepo,
+            clock: () => DateTime(2026, 11, 30, 10, 0),
+          ),
+        );
+
+        final firstTitle = find.text('Large-Cap Energy & Retail Momentum Idea');
+        final secondTitle = find.text('NIFTY Bull Call Spread Strategy');
+        final thirdTitle = find.text('IT Services Swing Accumulation');
+
+        // 1. Desktop (1440px): 2 cards per row inside RecommendationsPreviewSection
+        tester.view.physicalSize = const Size(1440, 900);
+        await tester.pumpWidget(buildDashboard());
+        await tester.pumpAndSettle();
+        expect(find.byType(RecommendationsPreviewSection), findsOneWidget);
+        expect(
+          tester.getTopLeft(firstTitle).dy,
+          closeTo(tester.getTopLeft(secondTitle).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(thirdTitle).dy,
+          greaterThan(tester.getTopLeft(firstTitle).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 2. Tablet (768px): 2 cards per row
+        tester.view.physicalSize = const Size(768, 900);
+        await tester.pumpWidget(buildDashboard());
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(firstTitle);
+        expect(
+          tester.getTopLeft(firstTitle).dy,
+          closeTo(tester.getTopLeft(secondTitle).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(thirdTitle).dy,
+          greaterThan(tester.getTopLeft(firstTitle).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 3. Mobile (360px): 1 card per row
+        tester.view.physicalSize = const Size(360, 780);
+        await tester.pumpWidget(buildDashboard());
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(firstTitle);
+        expect(
+          tester.getTopLeft(secondTitle).dy,
+          greaterThan(tester.getTopLeft(firstTitle).dy),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

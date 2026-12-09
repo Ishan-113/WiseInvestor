@@ -51,7 +51,7 @@
       <div class="wi-nav-group">
         <div class="wi-nav-group__label">Organisation Management</div>
         {% for item in org_nav_items %}
-          {% if item.nav_key == "org_users" or item.nav_key == "org_members" or item.nav_key == "org_roles" %}
+          {% if item.nav_key == "org_users" or item.nav_key == "org_members" or item.nav_key == "org_roles" or item.nav_key == "org_information" %}
             <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{{ item.icon|safe }}</svg>
               <span class="wi-nav-label">{{ item.label }}</span>

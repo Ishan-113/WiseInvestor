@@ -1,22 +1,23 @@
+{% load information_formatting %}
 {% for block in blocks %}
   {% if block.type == "heading" %}
-    {% if block.level == 1 %}<h1>{{ block.text }}</h1>
-    {% elif block.level == 2 %}<h2>{{ block.text }}</h2>
-    {% elif block.level == 3 %}<h3>{{ block.text }}</h3>
-    {% elif block.level == 4 %}<h4>{{ block.text }}</h4>
-    {% elif block.level == 5 %}<h5>{{ block.text }}</h5>
-    {% elif block.level == 6 %}<h6>{{ block.text }}</h6>{% endif %}
+    {% if block.level == 1 %}<h1>{{ block.text|format_info_text:False }}</h1>
+    {% elif block.level == 2 %}<h2>{{ block.text|format_info_text:False }}</h2>
+    {% elif block.level == 3 %}<h3>{{ block.text|format_info_text:False }}</h3>
+    {% elif block.level == 4 %}<h4>{{ block.text|format_info_text:False }}</h4>
+    {% elif block.level == 5 %}<h5>{{ block.text|format_info_text:False }}</h5>
+    {% elif block.level == 6 %}<h6>{{ block.text|format_info_text:False }}</h6>{% endif %}
   {% elif block.type == "paragraph" %}
-    <p class="information-content-blocks__paragraph">{{ block.text|linebreaksbr }}</p>
+    <p class="information-content-blocks__paragraph">{{ block.text|format_info_text }}</p>
   {% elif block.type == "image" %}
     <figure>
       <img src="{{ block.url }}" alt="{{ block.alt }}" loading="lazy">
       {% if block.caption %}<figcaption>{{ block.caption }}</figcaption>{% endif %}
     </figure>
   {% elif block.type == "bullet_list" %}
-    <ul>{% for item in block.items %}<li>{{ item|linebreaksbr }}</li>{% endfor %}</ul>
+    <ul>{% for item in block.items %}<li>{{ item|format_info_text }}</li>{% endfor %}</ul>
   {% elif block.type == "numbered_list" %}
-    <ol>{% for item in block.items %}<li>{{ item|linebreaksbr }}</li>{% endfor %}</ol>
+    <ol>{% for item in block.items %}<li>{{ item|format_info_text }}</li>{% endfor %}</ol>
   {% elif block.type == "link" %}
     <p><a href="{{ block.url }}" rel="noopener noreferrer">{{ block.label }}</a></p>
   {% elif block.type == "call_to_action" %}

@@ -35,12 +35,14 @@ void main() {
     String? lastMethod;
     String? lastPath;
     Map<String, dynamic>? lastBody;
+    Map<String, String>? lastHeaders;
 
     setUp(() {
       authService = AuthService();
       mockClient = MockHttpClient((request) async {
         lastMethod = request.method;
         lastPath = request.url.path;
+        lastHeaders = Map<String, String>.from(request.headers);
         if (request is http.Request && request.body.isNotEmpty) {
           lastBody = jsonDecode(request.body) as Map<String, dynamic>;
         } else {
@@ -78,6 +80,7 @@ void main() {
         email: 'rahul@example.com',
         password: 'Password123!',
         mobile: '+919876543210',
+        organizationSlug: 'ainextech',
       );
 
       expect(lastMethod, 'POST');
@@ -85,14 +88,22 @@ void main() {
       expect(lastBody?['first_name'], 'Rahul');
       expect(lastBody?['email'], 'rahul@example.com');
       expect(lastBody?['mobile'], '+919876543210');
+      expect(lastBody?['organization_slug'], 'ainextech');
+      expect(lastHeaders?['X-Organization-Slug'], 'ainextech');
     });
 
     test('verifyOtp calls /auth/verify-otp/', () async {
-      await authApiService.verifyOtp(email: 'rahul@example.com', otp: '123456');
+      await authApiService.verifyOtp(
+        email: 'rahul@example.com',
+        otp: '123456',
+        organizationSlug: 'ainextech',
+      );
 
       expect(lastMethod, 'POST');
       expect(lastPath, '/api/v1/auth/verify-otp/');
       expect(lastBody?['otp'], '123456');
+      expect(lastBody?['organization_slug'], 'ainextech');
+      expect(lastHeaders?['X-Organization-Slug'], 'ainextech');
     });
 
     test('resendOtp calls /auth/resend-otp/', () async {

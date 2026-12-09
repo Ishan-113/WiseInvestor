@@ -19,6 +19,7 @@ class InformationHubScreen extends StatefulWidget {
     this.organizationContext,
     this.organization,
     this.onSelectOrganization,
+    this.allowOrganizationChange = true,
   });
 
   final InformationRepository? repository;
@@ -26,6 +27,7 @@ class InformationHubScreen extends StatefulWidget {
   final OrganizationContextController? organizationContext;
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
+  final bool allowOrganizationChange;
 
   @override
   State<InformationHubScreen> createState() => _InformationHubScreenState();
@@ -84,11 +86,12 @@ class _InformationHubScreenState extends State<InformationHubScreen> {
     return InformationScreenShell(
       title: 'Information Hub',
       organization: selectedOrg,
-      onChangeOrganization:
-          widget.onSelectOrganization ??
-          (widget.organizationContext != null
-              ? () => widget.organizationContext!.clearSelection()
-              : null),
+      onChangeOrganization: widget.allowOrganizationChange
+          ? (widget.onSelectOrganization ??
+                (widget.organizationContext != null
+                    ? () => widget.organizationContext!.clearSelection()
+                    : null))
+          : null,
       child: InformationHubContent(
         repository: widget.repository,
         imageBaseUri: widget.imageBaseUri,

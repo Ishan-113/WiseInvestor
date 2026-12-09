@@ -287,6 +287,34 @@ void main() {
   );
 
   testWidgets(
+    'registration requires organization selection before submitting',
+    (WidgetTester tester) async {
+      final auth = FakeAuthService();
+      final orgContext = _seededOrgController();
+      addTearDown(orgContext.dispose);
+
+      await tester.pumpWidget(
+        authTestApp(
+          authService: auth,
+          flavor: AppFlavor.user,
+          initialRoute: UserRoutes.register,
+          organizationContext: orgContext,
+        ),
+      );
+      await pumpAuthFrame(tester);
+
+      await enterField(tester, 0, 'Aarav');
+      await enterField(tester, 2, 'aarav@example.com');
+      await enterField(tester, 4, 'StrongPass1');
+      await enterField(tester, 5, 'StrongPass1');
+      await tapAuth(tester, find.text('Create account'));
+
+      expect(find.text('Please select an organization.'), findsOneWidget);
+      expect(auth.didCall('register'), isFalse);
+    },
+  );
+
+  testWidgets(
     'selected organization is preserved across registration, OTP, and back to login',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -318,6 +346,7 @@ void main() {
 
       expect(auth.didCall('register'), isTrue);
       expect(auth.call('register')?.values['firstName'], 'Aarav');
+      expect(auth.call('register')?.values['organizationSlug'], 'beta-wealth');
       expect(find.text('Confirm your email'), findsOneWidget);
       expect(find.text('Beta Wealth'), findsOneWidget);
 

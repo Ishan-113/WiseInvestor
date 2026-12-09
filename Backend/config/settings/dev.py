@@ -20,6 +20,13 @@ if "10.0.2.2" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("10.0.2.2")
 
 CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=True)
+CORS_ALLOWED_ORIGIN_REGEXES = env.list(
+    "CORS_ALLOWED_ORIGIN_REGEXES",
+    default=[
+        r"^https?://localhost(:\d+)?$",
+        r"^https?://127\.0\.0\.1(:\d+)?$",
+    ],
+)
 
 # Allow zero-setup local development without requiring a running Redis daemon
 USE_REDIS = env.bool("USE_REDIS", default=False)

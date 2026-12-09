@@ -1,0 +1,122 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Risk Disclosure - {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Risk Disclosure</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Disclosures are versioned per organization. Drafts can be refined before activation; approved or accepted versions are immutable. Blank content cannot be activated.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Public Disclosure</a>
+      </div>
+    </div>
+
+    {% if can_add_risk %}
+      {% if form.non_field_errors %}
+        <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+      {% endif %}
+
+      <form method="post">
+        {% csrf_token %}
+        <div class="wi-form-grid">
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.version.id_for_label }}">{{ form.version.label }}</label>
+            {{ form.version }}
+            {% if form.version.errors %}<span class="wi-field-error">{{ form.version.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+            {{ form.title }}
+            {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group wi-form-group--full">
+            <label class="wi-label" for="{{ form.content.id_for_label }}">{{ form.content.label }}</label>
+            {{ form.content }}
+            {% if form.content.errors %}<span class="wi-field-error">{{ form.content.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.document_reference.id_for_label }}">{{ form.document_reference.label }}</label>
+            {{ form.document_reference }}
+            {% if form.document_reference.errors %}<span class="wi-field-error">{{ form.document_reference.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.effective_from.id_for_label }}">{{ form.effective_from.label }}</label>
+            {{ form.effective_from }}
+            {% if form.effective_from.errors %}<span class="wi-field-error">{{ form.effective_from.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group wi-form-group--full" style="display:flex;align-items:center;gap:8px;">
+            {{ form.is_active }}
+            <label class="wi-label" for="{{ form.is_active.id_for_label }}" style="margin:0;">{{ form.is_active.label }} (requires non-empty content)</label>
+            {% if form.is_active.errors %}<span class="wi-field-error">{{ form.is_active.errors|striptags }}</span>{% endif %}
+          </div>
+        </div>
+        <div style="margin-top:14px;">
+          <button type="submit" class="wi-btn wi-btn--primary">Save Risk Disclosure</button>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title" style="font-size:18px;">All Risk Disclosures</h2>
+    </div>
+
+    {% if disclosure_rows %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Title</th>
+              <th>Document Reference</th>
+              <th>Effective From</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in disclosure_rows %}
+              {% with disclosure=row.disclosure %}
+                <tr>
+                  <td class="wi-font-mono" style="font-weight:700;">{{ disclosure.version }}</td>
+                  <td style="font-weight:600;">{{ disclosure.title }}</td>
+                  <td class="wi-font-mono" style="font-size:12px;">{{ disclosure.document_reference }}</td>
+                  <td>{{ disclosure.effective_from|date:"M d, Y" }}</td>
+                  <td>
+                    {% include "components/status_badge.html" with active=disclosure.is_active %}
+                  </td>
+                  <td>
+                    <div class="wi-table-actions">
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_risk_disclosure_edit' organization_slug=organization.slug item_id=disclosure.id %}">
+                        {% if not row.is_immutable and can_change_risk %}Edit Draft{% else %}View{% endif %}
+                      </a>
+                      {% if can_change_risk %}
+                        <form method="post" action="{% url 'org_portal:information_risk_disclosure_toggle' organization_slug=organization.slug item_id=disclosure.id %}">
+                          {% csrf_token %}
+                          {% if disclosure.is_active %}
+                            <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Deactivate</button>
+                          {% else %}
+                            <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Activate</button>
+                          {% endif %}
+                        </form>
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+              {% endwith %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="wi-empty">No risk disclosures configured for {{ organization.name }}.</div>
+    {% endif %}
+  </section>
+{% endblock %}

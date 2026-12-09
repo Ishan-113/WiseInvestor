@@ -1,0 +1,74 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Edit Announcement - {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Edit Announcement</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          This announcement belongs to {{ organization.name }} only.
+        </p>
+      </div>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_announcement_list' organization_slug=organization.slug %}">Back to Announcements</a>
+    </div>
+
+    {% if form.non_field_errors %}
+      <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="wi-form-grid">
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+          {{ form.title }}
+          {% if form.title.errors %}<span class="wi-field-error">{{ form.title.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.summary.id_for_label }}">{{ form.summary.label }}</label>
+          {{ form.summary }}
+          {% if form.summary.errors %}<span class="wi-field-error">{{ form.summary.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group wi-form-group--full">
+          <label class="wi-label" for="{{ form.content_blocks.id_for_label }}">{{ form.content_blocks.label }}</label>
+          {{ form.content_blocks }}
+          {% if form.content_blocks.errors %}<span class="wi-field-error">{{ form.content_blocks.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.expires_at.id_for_label }}">{{ form.expires_at.label }}</label>
+          {{ form.expires_at }}
+          {% if form.expires_at.errors %}<span class="wi-field-error">{{ form.expires_at.errors|striptags }}</span>{% endif %}
+        </div>
+        <div class="wi-form-group">
+          <label class="wi-label" for="{{ form.display_order.id_for_label }}">{{ form.display_order.label }}</label>
+          {{ form.display_order }}
+          {% if form.display_order.errors %}<span class="wi-field-error">{{ form.display_order.errors|striptags }}</span>{% endif %}
+        </div>
+      </div>
+
+      {% if can_change_announcement %}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+          <button type="submit" class="wi-btn wi-btn--primary">Save Announcement</button>
+        </div>
+      {% endif %}
+    </form>
+
+    {% if can_change_announcement %}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        {% if announcement.status == 'DRAFT' %}
+          <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='publish' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-btn wi-btn--primary">Publish Announcement</button>
+          </form>
+        {% elif announcement.status == 'PUBLISHED' %}
+          <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='archive' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-btn wi-btn--danger">Unpublish Announcement</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

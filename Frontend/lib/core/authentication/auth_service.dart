@@ -123,12 +123,14 @@ class AuthService extends ChangeNotifier {
     required String email,
     required String password,
     String? mobile,
+    String? organizationSlug,
   }) => _api.register(
     firstName: firstName,
     lastName: lastName,
     email: email,
     password: password,
     mobile: mobile,
+    organizationSlug: organizationSlug,
   );
 
   Future<void> verifyOtp({

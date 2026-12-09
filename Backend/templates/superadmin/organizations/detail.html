@@ -20,6 +20,9 @@
       <div class="wi-table-actions">
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_edit' org_id=org.id %}">Edit Organization</a>
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_members' org_id=org.id %}">Manage Members</a>
+        {% if org.is_active %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=org.slug %}">Manage Information</a>
+        {% endif %}
         <form method="post" action="{% url 'superadmin:org_toggle_active' org_id=org.id %}" style="display:inline;">
           {% csrf_token %}
           <input type="hidden" name="next" value="{% url 'superadmin:org_detail' org_id=org.id %}">

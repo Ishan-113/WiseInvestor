@@ -322,10 +322,20 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                   else
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        // A 700 px usable content width leaves at least 330 px
-                        // for each card after the column gap.
-                        final isDesktopGrid = constraints.maxWidth >= 700;
-                        if (!isDesktopGrid) {
+                        final screenType = AppBreakpoints.getScreenType(
+                          MediaQuery.sizeOf(context).width,
+                        );
+                        final columnCount = switch (screenType) {
+                          AppScreenType.desktop =>
+                            constraints.maxWidth >= 660
+                                ? 3
+                                : (constraints.maxWidth >= 430 ? 2 : 1),
+                          AppScreenType.tablet =>
+                            constraints.maxWidth >= 430 ? 2 : 1,
+                          AppScreenType.mobile => 1,
+                        };
+
+                        if (columnCount == 1) {
                           return ListView.separated(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
@@ -347,60 +357,47 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                           );
                         }
 
-                        // Desktop: Exactly two columns per row
                         final rows = <Widget>[];
-                        for (var i = 0; i < filtered.length; i += 2) {
-                          final rec1 = filtered[i];
-                          final state1 = widget.decisionRepository.resolveState(
-                            rec1,
-                            now,
-                          );
-
-                          WiseRecommendation? rec2;
-                          SuggestionEffectiveState? state2;
-                          if (i + 1 < filtered.length) {
-                            rec2 = filtered[i + 1];
-                            state2 = widget.decisionRepository.resolveState(
-                              rec2,
-                              now,
-                            );
+                        for (var i = 0; i < filtered.length; i += columnCount) {
+                          final rowChildren = <Widget>[];
+                          for (var col = 0; col < columnCount; col++) {
+                            if (col > 0) {
+                              rowChildren.add(
+                                const SizedBox(width: AppSpacing.s12),
+                              );
+                            }
+                            final itemIndex = i + col;
+                            if (itemIndex < filtered.length) {
+                              final rec = filtered[itemIndex];
+                              final state = widget.decisionRepository
+                                  .resolveState(rec, now);
+                              rowChildren.add(
+                                Expanded(
+                                  child: _SuggestionListingCard(
+                                    recommendation: rec,
+                                    effectiveState: state,
+                                    stateVariant: _effectiveStateVariant(state),
+                                    palette: palette,
+                                    onViewDetails: () => _openDetail(rec),
+                                  ),
+                                ),
+                              );
+                            } else {
+                              rowChildren.add(
+                                const Expanded(child: SizedBox.shrink()),
+                              );
+                            }
                           }
 
                           rows.add(
                             IntrinsicHeight(
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: _SuggestionListingCard(
-                                      recommendation: rec1,
-                                      effectiveState: state1,
-                                      stateVariant: _effectiveStateVariant(
-                                        state1,
-                                      ),
-                                      palette: palette,
-                                      onViewDetails: () => _openDetail(rec1),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.s16),
-                                  Expanded(
-                                    child: rec2 != null
-                                        ? _SuggestionListingCard(
-                                            recommendation: rec2,
-                                            effectiveState: state2!,
-                                            stateVariant:
-                                                _effectiveStateVariant(state2),
-                                            palette: palette,
-                                            onViewDetails: () =>
-                                                _openDetail(rec2!),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ],
+                                children: rowChildren,
                               ),
                             ),
                           );
-                          if (i + 2 < filtered.length) {
+                          if (i + columnCount < filtered.length) {
                             rows.add(const SizedBox(height: AppSpacing.s12));
                           }
                         }
@@ -457,77 +454,87 @@ class _SuggestionListingCard extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.s12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            recommendation.displayTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                recommendation.displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: palette.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                recommendation.recommendationCode,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: palette.textSecondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            recommendation.recommendationCode,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: palette.textSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: AppSpacing.s8),
+                        AppStatusBadge(
+                          label: effectiveState.label,
+                          variant: stateVariant,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: AppSpacing.s8),
-                    AppStatusBadge(
-                      label: effectiveState.label,
-                      variant: stateVariant,
+                    const SizedBox(height: AppSpacing.s8),
+                    Wrap(
+                      spacing: AppSpacing.s8,
+                      runSpacing: AppSpacing.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        AppStatusBadge(
+                          label: recommendation.directionSummary,
+                          variant:
+                              recommendation.strategyType ==
+                                  RecommendationStrategyType.bearish
+                              ? AppStatusVariant.danger
+                              : AppStatusVariant.success,
+                        ),
+                        AppStatusBadge(
+                          label: recommendation.category.label,
+                          variant: AppStatusVariant.neutral,
+                        ),
+                        AppStatusBadge(
+                          label: recommendation.isLocked ? 'PREMIUM' : 'FREE',
+                          variant: recommendation.isLocked
+                              ? AppStatusVariant.warning
+                              : AppStatusVariant.success,
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: AppSpacing.s12),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.s8),
-                Wrap(
-                  spacing: AppSpacing.s8,
-                  runSpacing: AppSpacing.s4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    AppStatusBadge(
-                      label: recommendation.directionSummary,
-                      variant:
-                          recommendation.strategyType ==
-                              RecommendationStrategyType.bearish
-                          ? AppStatusVariant.danger
-                          : AppStatusVariant.success,
-                    ),
-                    AppStatusBadge(
-                      label: recommendation.category.label,
-                      variant: AppStatusVariant.neutral,
-                    ),
-                    AppStatusBadge(
-                      label: recommendation.isLocked ? 'PREMIUM' : 'FREE',
-                      variant: recommendation.isLocked
-                          ? AppStatusVariant.warning
-                          : AppStatusVariant.success,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.s8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
                         recommendation.expiryDate == null
                             ? recommendation.validity.label
                             : 'Valid until ${recommendation.expiryDate}',
@@ -537,16 +544,15 @@ class _SuggestionListingCard extends StatelessWidget {
                           color: palette.textMuted,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.s8),
-                    AppButton(
-                      text: 'View Details',
-                      variant: AppButtonVariant.outlined,
-                      size: AppButtonSize.small,
-                      icon: const Icon(Icons.visibility_outlined, size: 14),
-                      onPressed: onViewDetails,
-                    ),
-                  ],
+                      AppButton(
+                        text: 'View Details',
+                        variant: AppButtonVariant.outlined,
+                        size: AppButtonSize.small,
+                        icon: const Icon(Icons.visibility_outlined, size: 14),
+                        onPressed: onViewDetails,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -251,8 +251,12 @@ def sync_user_role_groups(user: User) -> None:
             user.groups.add(ensure_role_group(active_role))
 
     if active_role_names:
-        for role in Role.objects.filter(role_name__in=active_role_names):
-            UserRole.objects.get_or_create(user=user, role=role)
+        global_sync_roles = [
+            name for name in active_role_names if name != Role.RoleName.ORG_MEMBER
+        ]
+        if global_sync_roles:
+            for role in Role.objects.filter(role_name__in=global_sync_roles):
+                UserRole.objects.get_or_create(user=user, role=role)
 
 
 def remove_member(

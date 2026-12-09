@@ -71,6 +71,26 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     },
     {
+        "nav_key": "org_information",
+        "label": "Information",
+        "url_name": "org_portal:information",
+        "permissions": (
+            "information.view_informationpage",
+            "information.add_informationpage",
+            "information.change_informationpage",
+            "information.view_informationfaq",
+            "information.add_informationfaq",
+            "information.change_informationfaq",
+            "information.view_publicannouncement",
+            "information.add_publicannouncement",
+            "information.change_publicannouncement",
+            "configuration.view_riskdisclosure",
+            "configuration.add_riskdisclosure",
+            "configuration.change_riskdisclosure",
+        ),
+        "icon": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    },
+    {
         "nav_key": "org_instruments",
         "label": "Master",
         "url_name": "org_portal:instrument_list",
@@ -154,11 +174,25 @@ ORG_PORTAL_PERMISSION_FILTER = (
         "change_recommendation",
     ])
     | Q(content_type__app_label="research", codename__in=["view_researcharticle"])
+    | Q(content_type__app_label="information", codename__in=[
+        "view_informationpage",
+        "add_informationpage",
+        "change_informationpage",
+        "view_informationfaq",
+        "add_informationfaq",
+        "change_informationfaq",
+        "view_publicannouncement",
+        "add_publicannouncement",
+        "change_publicannouncement",
+    ])
     | Q(content_type__app_label="audit", codename__in=["view_adminauditlog"])
     | Q(content_type__app_label="configuration", codename__in=[
         "view_systemsetting",
         "add_systemsetting",
         "change_systemsetting",
+        "view_riskdisclosure",
+        "add_riskdisclosure",
+        "change_riskdisclosure",
     ])
 )
 
@@ -514,6 +548,18 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("configuration", "view_systemsetting"),
         ("configuration", "add_systemsetting"),
         ("configuration", "change_systemsetting"),
+        ("configuration", "view_riskdisclosure"),
+        ("configuration", "add_riskdisclosure"),
+        ("configuration", "change_riskdisclosure"),
+        ("information", "view_informationpage"),
+        ("information", "add_informationpage"),
+        ("information", "change_informationpage"),
+        ("information", "view_informationfaq"),
+        ("information", "add_informationfaq"),
+        ("information", "change_informationfaq"),
+        ("information", "view_publicannouncement"),
+        ("information", "add_publicannouncement"),
+        ("information", "change_publicannouncement"),
     ),
     "ADMIN": (
         ("organizations", "view_organization"),
@@ -534,6 +580,18 @@ ROLE_GROUP_DEFAULT_PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("configuration", "view_systemsetting"),
         ("configuration", "add_systemsetting"),
         ("configuration", "change_systemsetting"),
+        ("configuration", "view_riskdisclosure"),
+        ("configuration", "add_riskdisclosure"),
+        ("configuration", "change_riskdisclosure"),
+        ("information", "view_informationpage"),
+        ("information", "add_informationpage"),
+        ("information", "change_informationpage"),
+        ("information", "view_informationfaq"),
+        ("information", "add_informationfaq"),
+        ("information", "change_informationfaq"),
+        ("information", "view_publicannouncement"),
+        ("information", "add_publicannouncement"),
+        ("information", "change_publicannouncement"),
     ),
     "RESEARCH_ANALYST": (
         ("organizations", "view_organization"),
@@ -1052,6 +1110,66 @@ _ACTIVITY_METADATA_MAP = {
         "An organization record was deleted.",
         "danger",
     ),
+    "ORG_INFORMATION_PAGE_SAVED": (
+        "Information Page Draft Saved",
+        "An organization information page draft was saved.",
+        "info",
+    ),
+    "ORG_INFORMATION_PAGE_VERSION_CREATED": (
+        "Information Page Draft Version Created",
+        "A new draft version of an information page was created.",
+        "info",
+    ),
+    "ORG_INFORMATION_PAGE_PUBLISHED": (
+        "Information Page Published",
+        "An organization information page was published.",
+        "success",
+    ),
+    "ORG_INFORMATION_PAGE_ARCHIVED": (
+        "Information Page Archived",
+        "An organization information page was archived.",
+        "warning",
+    ),
+    "ORG_INFORMATION_FAQ_SAVED": (
+        "FAQ Saved",
+        "An organization FAQ was saved.",
+        "info",
+    ),
+    "ORG_INFORMATION_FAQ_PUBLISHED": (
+        "FAQ Published",
+        "An organization FAQ was published.",
+        "success",
+    ),
+    "ORG_INFORMATION_FAQ_ARCHIVED": (
+        "FAQ Archived",
+        "An organization FAQ was archived.",
+        "warning",
+    ),
+    "ORG_INFORMATION_ANNOUNCEMENT_SAVED": (
+        "Announcement Saved",
+        "An organization announcement was saved.",
+        "info",
+    ),
+    "ORG_INFORMATION_ANNOUNCEMENT_PUBLISHED": (
+        "Announcement Published",
+        "An organization announcement was published.",
+        "success",
+    ),
+    "ORG_INFORMATION_ANNOUNCEMENT_ARCHIVED": (
+        "Announcement Archived",
+        "An organization announcement was archived.",
+        "warning",
+    ),
+    "ORG_INFORMATION_RISK_DISCLOSURE_SAVED": (
+        "Risk Disclosure Saved",
+        "An organization risk disclosure record was saved.",
+        "info",
+    ),
+    "ORG_INFORMATION_RISK_DISCLOSURE_TOGGLED": (
+        "Risk Disclosure Status Changed",
+        "An organization risk disclosure active status was updated.",
+        "warning",
+    ),
 }
 
 _ENTITY_DISPLAY_MAP = {
@@ -1062,6 +1180,10 @@ _ENTITY_DISPLAY_MAP = {
     "Broker": "Broker",
     "SystemSetting": "Setting",
     "User": "User",
+    "InformationPage": "Information Page",
+    "InformationFAQ": "FAQ",
+    "PublicAnnouncement": "Announcement",
+    "RiskDisclosure": "Risk Disclosure",
 }
 
 _REC_STATUS_DISPLAY_MAP = {

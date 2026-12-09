@@ -1,0 +1,116 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}FAQs - {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">FAQs</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Drafts are visible only inside this portal. Published FAQs appear in the public Information Hub for {{ organization.name }}.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Public FAQs</a>
+      </div>
+    </div>
+
+    {% if can_add_faq %}
+      {% if form.non_field_errors %}
+        <div class="wi-alert wi-alert--error" style="margin-bottom:12px;">{{ form.non_field_errors|striptags }}</div>
+      {% endif %}
+
+      <form method="post">
+        {% csrf_token %}
+        <div class="wi-form-grid">
+          <div class="wi-form-group wi-form-group--full">
+            <label class="wi-label" for="{{ form.question.id_for_label }}">{{ form.question.label }}</label>
+            {{ form.question }}
+            {% if form.question.errors %}<span class="wi-field-error">{{ form.question.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group wi-form-group--full">
+            <label class="wi-label" for="{{ form.answer.id_for_label }}">{{ form.answer.label }}</label>
+            {{ form.answer }}
+            {% if form.answer.errors %}<span class="wi-field-error">{{ form.answer.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+            {{ form.category }}
+            {% if form.category.errors %}<span class="wi-field-error">{{ form.category.errors|striptags }}</span>{% endif %}
+          </div>
+          <div class="wi-form-group">
+            <label class="wi-label" for="{{ form.display_order.id_for_label }}">{{ form.display_order.label }}</label>
+            {{ form.display_order }}
+            {% if form.display_order.errors %}<span class="wi-field-error">{{ form.display_order.errors|striptags }}</span>{% endif %}
+          </div>
+        </div>
+        <div style="margin-top:14px;">
+          <button type="submit" class="wi-btn wi-btn--primary">Save FAQ Draft</button>
+        </div>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h2 class="wi-section-title" style="font-size:18px;">All FAQs</h2>
+    </div>
+
+    {% if page_obj.object_list %}
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead>
+            <tr>
+              <th>Question</th>
+              <th>Category</th>
+              <th>Status</th>
+              <th>Published</th>
+              <th>Updated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for faq in page_obj.object_list %}
+              <tr>
+                <td style="font-weight:600;max-width:320px;">{{ faq.question|default:"Untitled FAQ" }}</td>
+                <td><span class="wi-badge wi-badge--neutral">{{ faq.category|default:"General" }}</span></td>
+                <td>
+                  <span class="wi-badge wi-badge--{% if faq.status == 'PUBLISHED' %}success{% elif faq.status == 'DRAFT' %}warning{% else %}neutral{% endif %}">
+                    {{ faq.get_status_display }}
+                  </span>
+                </td>
+                <td>{% if faq.published_at %}{{ faq.published_at|date:"M d, Y H:i" }}{% else %}-{% endif %}</td>
+                <td>{{ faq.updated_at|date:"M d, Y H:i" }}</td>
+                <td>
+                  <div class="wi-table-actions">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_faq_edit' organization_slug=organization.slug item_id=faq.id %}">
+                      {% if can_change_faq %}Edit{% else %}View{% endif %}
+                    </a>
+                    {% if can_change_faq %}
+                      {% if faq.status == 'DRAFT' %}
+                        <form method="post" action="{% url 'org_portal:information_faq_action' organization_slug=organization.slug item_id=faq.id action='publish' %}">
+                          {% csrf_token %}
+                          <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Publish</button>
+                        </form>
+                      {% elif faq.status == 'PUBLISHED' %}
+                        <form method="post" action="{% url 'org_portal:information_faq_action' organization_slug=organization.slug item_id=faq.id action='archive' %}">
+                          {% csrf_token %}
+                          <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Unpublish</button>
+                        </form>
+                      {% endif %}
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" %}
+    {% else %}
+      <div class="wi-empty">No FAQs created for {{ organization.name }} yet.</div>
+    {% endif %}
+  </section>
+{% endblock %}

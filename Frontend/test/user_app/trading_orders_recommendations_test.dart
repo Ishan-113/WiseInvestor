@@ -6,7 +6,9 @@ import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repos
 import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendation_detail_screen.dart';
+import 'package:wise_investor/apps/user/recommendations/screens/recommendations_screen.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/suggestions_workspace.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
@@ -570,5 +572,185 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'SuggestionsWorkspace uses 3 columns on desktop (1024/1440), 2 columns on tablet (600/768), and 1 column on mobile (360) without overflow',
+      (WidgetTester tester) async {
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.view.devicePixelRatio = 1.0;
+
+        final now = DateTime(2026, 11, 30, 10, 0);
+        final recRepo = _MixedAccessRecommendationRepository();
+
+        final title1 = find.text('Large-Cap Energy & Retail Momentum Idea');
+        final title2 = find.text('NIFTY Bull Call Spread Strategy');
+        final title3 = find.text('IT Services Swing Accumulation');
+        final title4 = find.text('NIFTY Range-Bound Bear Call / Put Hedge');
+
+        Widget buildStandalone() => MaterialApp(
+          theme: UserTheme.light,
+          home: RecommendationsScreen(
+            recommendationRepository: recRepo,
+            clock: () => now,
+          ),
+        );
+
+        // 1440px Desktop -> 3 columns
+        tester.view.physicalSize = const Size(1440, 900);
+        await tester.pumpWidget(buildStandalone());
+        await tester.pumpAndSettle();
+        expect(find.text('FREE'), findsWidgets);
+        expect(find.text('PREMIUM'), findsWidgets);
+        expect(
+          tester.getTopLeft(title1).dy,
+          closeTo(tester.getTopLeft(title2).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title2).dy,
+          closeTo(tester.getTopLeft(title3).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title4).dy,
+          greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 1024px Desktop inside UserHomeScreen (240px sidebar) -> 3 columns
+        tester.view.physicalSize = const Size(1024, 900);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: UserHomeScreen(
+              environmentLabel: 'development',
+              authService: FakeAuthService(
+                initialSession: FakeAuthService.authenticatedSession(),
+              ),
+              repository: const MockUserDashboardRepository(),
+              marketRepository: const MockMarketRepository(),
+              recommendationRepository: recRepo,
+              clock: () => now,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AppSidebarNav),
+            matching: find.text('Recommendations'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title1).dy,
+          closeTo(tester.getTopLeft(title2).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title2).dy,
+          closeTo(tester.getTopLeft(title3).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title4).dy,
+          greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 768px Tablet -> 2 columns
+        tester.view.physicalSize = const Size(768, 900);
+        await tester.pumpWidget(buildStandalone());
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title1).dy,
+          closeTo(tester.getTopLeft(title2).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title3).dy,
+          greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 600px Tablet -> 2 columns
+        tester.view.physicalSize = const Size(600, 900);
+        await tester.pumpWidget(buildStandalone());
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title1).dy,
+          closeTo(tester.getTopLeft(title2).dy, 2.0),
+        );
+        expect(
+          tester.getTopLeft(title3).dy,
+          greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // 360px Mobile -> 1 column
+        tester.view.physicalSize = const Size(360, 780);
+        await tester.pumpWidget(buildStandalone());
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title2).dy,
+          greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
+}
+
+class _MixedAccessRecommendationRepository
+    implements RecommendationRepository {
+  final MockRecommendationRepository _inner =
+      const MockRecommendationRepository();
+
+  List<WiseRecommendation> _withPremium(List<WiseRecommendation> items) {
+    return [
+      for (var i = 0; i < items.length; i++)
+        if (i == 1)
+          WiseRecommendation(
+            id: items[i].id,
+            recommendationCode: items[i].recommendationCode,
+            title: items[i].title,
+            description: items[i].description,
+            rationale: items[i].rationale,
+            strategyType: items[i].strategyType,
+            category: items[i].category,
+            underlyingSymbol: items[i].underlyingSymbol,
+            exchangeCode: items[i].exchangeCode,
+            riskLevel: items[i].riskLevel,
+            validity: items[i].validity,
+            status: items[i].status,
+            publishedAt: items[i].publishedAt,
+            legs: items[i].legs,
+            isLocked: true,
+            isSimulatedDemo: items[i].isSimulatedDemo,
+          )
+        else
+          items[i],
+    ];
+  }
+
+  @override
+  Future<WiseRecommendation?> fetchById(int id) async => getById(id);
+
+  @override
+  Future<List<WiseRecommendation>> fetchRecommendations() async =>
+      _withPremium(await _inner.fetchRecommendations());
+
+  @override
+  List<WiseRecommendation> forInstrument(String symbol) =>
+      _withPremium(_inner.forInstrument(symbol));
+
+  @override
+  List<WiseRecommendation> forStrategies() =>
+      _withPremium(_inner.forStrategies());
+
+  @override
+  WiseRecommendation? getById(int id) =>
+      _withPremium(_inner.getInitialRecommendations())
+          .where((item) => item.id == id)
+          .firstOrNull;
+
+  @override
+  List<WiseRecommendation> getInitialRecommendations() =>
+      _withPremium(_inner.getInitialRecommendations());
 }

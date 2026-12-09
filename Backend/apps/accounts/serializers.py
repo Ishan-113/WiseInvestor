@@ -106,6 +106,12 @@ class RegisterSerializer(serializers.Serializer):
     confirm_password = serializers.CharField(
         write_only=True, min_length=8, max_length=128
     )
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
+    )
 
     def validate(self, attrs):
         if attrs["password"] != attrs["confirm_password"]:

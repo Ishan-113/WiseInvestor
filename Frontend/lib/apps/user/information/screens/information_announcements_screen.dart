@@ -17,12 +17,14 @@ class InformationAnnouncementsScreen extends StatefulWidget {
     this.organizationContext,
     this.organization,
     this.onSelectOrganization,
+    this.allowOrganizationChange = true,
   });
 
   final InformationRepository? repository;
   final OrganizationContextController? organizationContext;
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
+  final bool allowOrganizationChange;
 
   @override
   State<InformationAnnouncementsScreen> createState() =>
@@ -104,11 +106,12 @@ class _InformationAnnouncementsScreenState
     return InformationScreenShell(
       title: 'Announcements',
       organization: selectedOrg,
-      onChangeOrganization:
-          widget.onSelectOrganization ??
-          (widget.organizationContext != null
-              ? () => widget.organizationContext!.clearSelection()
-              : null),
+      onChangeOrganization: widget.allowOrganizationChange
+          ? (widget.onSelectOrganization ??
+                (widget.organizationContext != null
+                    ? () => widget.organizationContext!.clearSelection()
+                    : null))
+          : null,
       child: selectedOrg == null
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,

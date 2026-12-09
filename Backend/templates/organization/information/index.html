@@ -1,0 +1,112 @@
+{% extends "base/organization_base.html" %}
+
+{% block title %}Information - {{ organization.name }}{% endblock %}
+
+{% block content %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title">Information Management</h2>
+        <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+          Manage the published Information Hub content for {{ organization.name }}. Drafts stay private until you publish them.
+        </p>
+      </div>
+      <div class="wi-table-actions">
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_hub_url }}" target="_blank" rel="noopener">View Public Hub</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title" style="font-size:18px;">Information Pages</h2>
+        <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">
+          All 11 public information pages. Each page keeps version history; published versions are immutable.
+        </p>
+      </div>
+    </div>
+
+    <div class="wi-table-scroll">
+      <table class="wi-table">
+        <thead>
+          <tr>
+            <th>Page</th>
+            <th>Status</th>
+            <th>Latest Version</th>
+            <th>Live Version</th>
+            <th>Last Updated</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in page_entries %}
+            <tr>
+              <td>
+                <div style="font-weight:600;">{{ item.title }}</div>
+                <div class="wi-font-mono wi-text-muted" style="font-size:12px;">{{ item.slug }}</div>
+              </td>
+              <td>
+                <span class="wi-badge wi-badge--{{ item.status_tone }}">{{ item.status_label }}</span>
+              </td>
+              <td>
+                {% if item.latest_version %}v{{ item.latest_version }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if item.current_version %}v{{ item.current_version }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if item.updated_at %}{{ item.updated_at|date:"M d, Y H:i" }}{% else %}-{% endif %}
+              </td>
+              <td>
+                {% if item.can_open %}
+                  <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ item.editor_url }}">
+                    {% if item.can_manage %}
+                      {% if item.latest_version %}Manage{% else %}Create{% endif %}
+                    {% else %}
+                      View
+                    {% endif %}
+                  </a>
+                {% else %}
+                  <span class="wi-badge wi-badge--neutral">Restricted</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div>
+        <h2 class="wi-section-title" style="font-size:18px;">Resources</h2>
+        <p class="wi-text-muted" style="margin:3px 0 0;font-size:12.5px;">
+          FAQs, announcements, and risk disclosures shown in the public Information Hub.
+        </p>
+      </div>
+    </div>
+
+    <div class="wi-kpi-grid">
+      {% for resource in resource_entries %}
+        <article class="wi-glass-card" style="padding:18px;">
+          <div class="wi-section-head" style="margin-bottom:10px;">
+            <h3 class="wi-section-title" style="font-size:16px;">{{ resource.label }}</h3>
+            <span class="wi-badge wi-badge--info">{{ resource.published }} live</span>
+          </div>
+          <p class="wi-text-muted" style="margin:0 0 14px;font-size:13px;">
+            {{ resource.total }} total item{{ resource.total|pluralize }} · {{ resource.published }} published
+          </p>
+          {% if resource.can_access %}
+            <a class="wi-btn wi-btn--primary wi-btn--sm" href="{{ resource.url }}">
+              {% if resource.can_manage %}Manage{% else %}View{% endif %} {{ resource.label }}
+            </a>
+          {% else %}
+            <span class="wi-badge wi-badge--neutral">Restricted</span>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

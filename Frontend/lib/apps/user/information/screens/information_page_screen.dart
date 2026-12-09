@@ -20,6 +20,7 @@ class InformationPageScreen extends StatefulWidget {
     this.organizationContext,
     this.organization,
     this.onSelectOrganization,
+    this.allowOrganizationChange = true,
   });
 
   final String slug;
@@ -29,6 +30,7 @@ class InformationPageScreen extends StatefulWidget {
   final OrganizationContextController? organizationContext;
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
+  final bool allowOrganizationChange;
 
   @override
   State<InformationPageScreen> createState() => _InformationPageScreenState();
@@ -107,14 +109,17 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
   @override
   Widget build(BuildContext context) {
     final selectedOrg = _currentOrganization;
+    final canChangeOrganization =
+        widget.allowOrganizationChange && widget.slug != 'help-support';
     return InformationScreenShell(
       title: widget.title,
       organization: selectedOrg,
-      onChangeOrganization:
-          widget.onSelectOrganization ??
-          (widget.organizationContext != null
-              ? () => widget.organizationContext!.clearSelection()
-              : null),
+      onChangeOrganization: canChangeOrganization
+          ? (widget.onSelectOrganization ??
+                (widget.organizationContext != null
+                    ? () => widget.organizationContext!.clearSelection()
+                    : null))
+          : null,
       child: selectedOrg == null
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,
@@ -162,12 +167,13 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
           const SizedBox(height: AppSpacing.s8),
           Text(page.summary, style: theme.textTheme.bodyLarge),
         ],
-        const SizedBox(height: AppSpacing.s8),
-        Text(
-          'Version ${page.version}'
-          '${page.effectiveFrom == null ? '' : ' | Effective ${_formatDate(page.effectiveFrom!)}'}',
-          style: theme.textTheme.bodySmall,
-        ),
+        if (page.effectiveFrom != null) ...[
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            'Effective ${_formatDate(page.effectiveFrom!)}',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
         const SizedBox(height: AppSpacing.s24),
         InformationContentBlocks(
           blocks: page.contentBlocks,

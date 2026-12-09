@@ -450,8 +450,134 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Alpha Capital'), findsOneWidget);
+      expect(find.text('Change'), findsNothing);
       expect(find.text('No published information pages'), findsOneWidget);
       expect(repository.requestedOrganizationSlugs, <String>['alpha-capital']);
+    },
+  );
+
+  testWidgets(
+    'InformationPageScreen omits Version text, hides Change on help-support, and renders bold/italic spans cleanly',
+    (tester) async {
+      final repository = _FakeInformationRepository()
+        ..pagesByOrg['alpha-capital'] = <InformationPage>[
+          InformationPage(
+            slug: 'about-us',
+            title: 'About Alpha Capital',
+            summary: 'Alpha about summary',
+            version: 3,
+            effectiveFrom: DateTime.utc(2026, 3, 15),
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: const <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.heading,
+                level: 2,
+                text: 'Our **Mission**',
+              ),
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Built for **disciplined** and *transparent* investing.',
+              ),
+            ],
+          ),
+          const InformationPage(
+            slug: 'help-support',
+            title: 'Alpha Support',
+            summary: 'Support desk',
+            version: 2,
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Email support@alpha.test for assistance.',
+              ),
+            ],
+          ),
+        ]
+        ..pagesByOrg['beta-wealth'] = const <InformationPage>[
+          InformationPage(
+            slug: 'about-us',
+            title: 'About Beta Wealth',
+            summary: 'Beta about summary',
+            version: 4,
+            organizationSlug: 'beta-wealth',
+            organizationName: 'Beta Wealth',
+            contentBlocks: <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Beta wealth overview.',
+              ),
+            ],
+          ),
+        ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: InformationPageScreen(
+            slug: 'about-us',
+            title: 'About Us',
+            repository: repository,
+            organization: _orgAlpha,
+            allowOrganizationChange: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('About Alpha Capital'), findsOneWidget);
+      expect(find.text('Alpha Capital'), findsOneWidget);
+      expect(find.text('Effective 2026-03-15'), findsOneWidget);
+      expect(find.textContaining('Version 3'), findsNothing);
+      expect(find.textContaining('Draft Version'), findsNothing);
+      expect(find.text('Change'), findsNothing);
+      expect(
+        find.text('Built for disciplined and transparent investing.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('**'), findsNothing);
+
+      // Verify help-support never renders Change button even with onSelectOrganization callback
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: InformationPageScreen(
+            slug: 'help-support',
+            title: 'Help & Support',
+            repository: repository,
+            organization: _orgAlpha,
+            onSelectOrganization: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha Support'), findsOneWidget);
+      expect(find.text('Alpha Capital'), findsOneWidget);
+      expect(find.text('Change'), findsNothing);
+      expect(find.textContaining('Version 2'), findsNothing);
+
+      // Verify Beta Wealth stays strictly isolated and also omits Version text
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: InformationPageScreen(
+            slug: 'about-us',
+            title: 'About Us',
+            repository: repository,
+            organization: _orgBeta,
+            allowOrganizationChange: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('About Beta Wealth'), findsOneWidget);
+      expect(find.text('Beta wealth overview.'), findsOneWidget);
+      expect(find.text('About Alpha Capital'), findsNothing);
+      expect(find.textContaining('Version 4'), findsNothing);
     },
   );
 
