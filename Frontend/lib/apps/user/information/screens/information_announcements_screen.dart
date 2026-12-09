@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/models/paginated_response.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../navigation/user_routes.dart';
@@ -9,9 +11,18 @@ import '../models/information_models.dart';
 import '../widgets/information_screen_widgets.dart';
 
 class InformationAnnouncementsScreen extends StatefulWidget {
-  const InformationAnnouncementsScreen({super.key, required this.repository});
+  const InformationAnnouncementsScreen({
+    super.key,
+    required this.repository,
+    this.organizationContext,
+    this.organization,
+    this.onSelectOrganization,
+  });
 
   final InformationRepository? repository;
+  final OrganizationContextController? organizationContext;
+  final OrganizationSummary? organization;
+  final VoidCallback? onSelectOrganization;
 
   @override
   State<InformationAnnouncementsScreen> createState() =>
@@ -21,39 +32,95 @@ class InformationAnnouncementsScreen extends StatefulWidget {
 class _InformationAnnouncementsScreenState
     extends State<InformationAnnouncementsScreen> {
   Future<PaginatedResponse<PublicAnnouncement>>? _announcementsFuture;
+  String? _loadedOrgSlug;
 
   @override
   void initState() {
     super.initState();
-    _loadAnnouncements();
+    widget.organizationContext?.addListener(_handleOrgChanged);
+    _syncAnnouncementsFuture(force: true);
   }
 
   @override
   void didUpdateWidget(covariant InformationAnnouncementsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.repository, widget.repository)) {
-      _loadAnnouncements();
+    if (!identical(oldWidget.organizationContext, widget.organizationContext)) {
+      oldWidget.organizationContext?.removeListener(_handleOrgChanged);
+      widget.organizationContext?.addListener(_handleOrgChanged);
+    }
+    final nextOrgSlug = _currentOrganization?.slug;
+    if (!identical(oldWidget.repository, widget.repository) ||
+        nextOrgSlug != _loadedOrgSlug) {
+      _syncAnnouncementsFuture(force: true);
     }
   }
 
-  void _loadAnnouncements() {
-    _announcementsFuture = widget.repository?.fetchAnnouncements();
+  @override
+  void dispose() {
+    widget.organizationContext?.removeListener(_handleOrgChanged);
+    super.dispose();
+  }
+
+  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
+    explicitOrganization: widget.organization,
+    controller: widget.organizationContext,
+  );
+
+  void _handleOrgChanged() {
+    final nextSlug = _currentOrganization?.slug;
+    if (nextSlug == _loadedOrgSlug) return;
+    if (mounted) {
+      setState(() {
+        _syncAnnouncementsFuture(force: true);
+      });
+    }
+  }
+
+  void _syncAnnouncementsFuture({bool force = false}) {
+    final org = _currentOrganization;
+    if (org == null) {
+      _loadedOrgSlug = null;
+      _announcementsFuture = null;
+      return;
+    }
+    if (!force && _loadedOrgSlug == org.slug && _announcementsFuture != null) {
+      return;
+    }
+    _loadedOrgSlug = org.slug;
+    _announcementsFuture = widget.repository?.fetchAnnouncements(
+      organizationSlug: org.slug,
+    );
   }
 
   void _retry() {
-    setState(_loadAnnouncements);
+    setState(() {
+      _syncAnnouncementsFuture(force: true);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final selectedOrg = _currentOrganization;
     return InformationScreenShell(
       title: 'Announcements',
-      child: widget.repository == null || _announcementsFuture == null
+      organization: selectedOrg,
+      onChangeOrganization:
+          widget.onSelectOrganization ??
+          (widget.organizationContext != null
+              ? () => widget.organizationContext!.clearSelection()
+              : null),
+      child: selectedOrg == null
+          ? InformationOrganizationPrompt(
+              organizationContext: widget.organizationContext,
+              onSelectOrganization: widget.onSelectOrganization,
+            )
+          : widget.repository == null || _announcementsFuture == null
           ? const AppEmptyState(
               title: 'Information service unavailable',
               description: 'Public announcements cannot be loaded right now.',
             )
           : InformationLoadState<PaginatedResponse<PublicAnnouncement>>(
+              key: ValueKey<String>('info-announcements-${selectedOrg.slug}'),
               future: _announcementsFuture!,
               onRetry: _retry,
               builder: (context, response) {

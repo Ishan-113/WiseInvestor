@@ -5,7 +5,7 @@
 
 {% block content %}
   <section class="information-hero">
-    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}">Information Hub</a></p>
+    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}{{ org_query }}">Information Hub</a>{% if selected_organization %} &middot; {{ selected_organization.name }}{% endif %}</p>
     <h1>Risk Disclosure</h1>
     <p class="information-hero__summary">Active public risk disclosures.</p>
   </section>
@@ -19,7 +19,7 @@
     {% empty %}
       <div class="information-unavailable">
         <h2>No active public risk disclosures</h2>
-        <p>There are no active global disclosures available to display.</p>
+        <p>{% if selected_organization %}There are no active disclosures available for {{ selected_organization.name }}.{% else %}There are no active global disclosures available to display.{% endif %}</p>
       </div>
     {% endfor %}
   </section>

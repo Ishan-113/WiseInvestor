@@ -1134,10 +1134,10 @@ class _RecommendationDetailScreenState
         : null;
     if (min == null && max == null) return 'Not specified';
     if (min != null && max != null) {
-      if (min == max) return InrFormatter.format(min);
-      return '${InrFormatter.format(min)} – ${InrFormatter.format(max)}';
+      if (min == max) return InrFormatter.formatPoints(min);
+      return '${InrFormatter.formatPoints(min)} – ${InrFormatter.formatPoints(max)}';
     }
-    return InrFormatter.format((min ?? max)!);
+    return InrFormatter.formatPoints(min ?? max);
   }
 
   String _formatLegPointValue(double? value) {

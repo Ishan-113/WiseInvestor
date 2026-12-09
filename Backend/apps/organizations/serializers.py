@@ -27,6 +27,21 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "is_platform_org", "member_count", "created_at", "updated_at"]
 
 
+class PublicOrganizationSerializer(serializers.ModelSerializer):
+    """Minimal public organization metadata exposed for login & info hub discovery."""
+
+    class Meta:
+        model = Organization
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "code",
+            "description",
+        ]
+        read_only_fields = fields
+
+
 class OrganizationCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=150)
     code = serializers.CharField(max_length=32)

@@ -4,6 +4,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from apps.accounts.models import Role, User, UserRole
 from apps.organizations.models import OrganizationMembership
+from common.permissions import is_platform_super_admin
 
 
 class UserRoleInline(admin.TabularInline):
@@ -18,6 +19,26 @@ class OrganizationMembershipInline(admin.TabularInline):
     fk_name = "user"
     extra = 0
     autocomplete_fields = ["organization", "role", "invited_by"]
+
+    def has_view_permission(self, request, obj=None):
+        return is_platform_super_admin(request.user) and super().has_view_permission(
+            request, obj
+        )
+
+    def has_add_permission(self, request, obj=None):
+        return is_platform_super_admin(request.user) and super().has_add_permission(
+            request, obj
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return is_platform_super_admin(request.user) and super().has_change_permission(
+            request, obj
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return is_platform_super_admin(request.user) and super().has_delete_permission(
+            request, obj
+        )
 
 
 @admin.register(User)
@@ -39,6 +60,14 @@ class UserAdmin(BaseUserAdmin):
     search_fields = ["email", "first_name", "last_name", "mobile"]
     readonly_fields = ["created_at", "updated_at", "last_login"]
     inlines = [UserRoleInline, OrganizationMembershipInline]
+
+    def get_list_display(self, request):
+        display = list(super().get_list_display(request))
+        if not is_platform_super_admin(request.user):
+            display = [
+                field for field in display if field != "organizations_summary"
+            ]
+        return display
 
     @admin.display(description="Organizations & Roles")
     def organizations_summary(self, obj):

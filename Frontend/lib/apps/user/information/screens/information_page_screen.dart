@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../data/information_repository.dart';
@@ -15,12 +17,18 @@ class InformationPageScreen extends StatefulWidget {
     required this.title,
     required this.repository,
     this.imageBaseUri,
+    this.organizationContext,
+    this.organization,
+    this.onSelectOrganization,
   });
 
   final String slug;
   final String title;
   final InformationRepository? repository;
   final Uri? imageBaseUri;
+  final OrganizationContextController? organizationContext;
+  final OrganizationSummary? organization;
+  final VoidCallback? onSelectOrganization;
 
   @override
   State<InformationPageScreen> createState() => _InformationPageScreenState();
@@ -28,48 +36,108 @@ class InformationPageScreen extends StatefulWidget {
 
 class _InformationPageScreenState extends State<InformationPageScreen> {
   Future<InformationPage>? _pageFuture;
+  String? _loadedOrgSlug;
 
   @override
   void initState() {
     super.initState();
-    _loadPage();
+    widget.organizationContext?.addListener(_handleOrgChanged);
+    _syncPageFuture(force: true);
   }
 
   @override
   void didUpdateWidget(covariant InformationPageScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.organizationContext, widget.organizationContext)) {
+      oldWidget.organizationContext?.removeListener(_handleOrgChanged);
+      widget.organizationContext?.addListener(_handleOrgChanged);
+    }
+    final nextOrgSlug = _currentOrganization?.slug;
     if (oldWidget.slug != widget.slug ||
-        !identical(oldWidget.repository, widget.repository)) {
-      _loadPage();
+        !identical(oldWidget.repository, widget.repository) ||
+        nextOrgSlug != _loadedOrgSlug) {
+      _syncPageFuture(force: true);
     }
   }
 
-  void _loadPage() {
-    _pageFuture = widget.repository?.fetchPage(widget.slug);
+  @override
+  void dispose() {
+    widget.organizationContext?.removeListener(_handleOrgChanged);
+    super.dispose();
+  }
+
+  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
+    explicitOrganization: widget.organization,
+    controller: widget.organizationContext,
+  );
+
+  void _handleOrgChanged() {
+    final nextSlug = _currentOrganization?.slug;
+    if (nextSlug == _loadedOrgSlug) return;
+    if (mounted) {
+      setState(() {
+        _syncPageFuture(force: true);
+      });
+    }
+  }
+
+  void _syncPageFuture({bool force = false}) {
+    final org = _currentOrganization;
+    if (org == null) {
+      _loadedOrgSlug = null;
+      _pageFuture = null;
+      return;
+    }
+    if (!force && _loadedOrgSlug == org.slug && _pageFuture != null) {
+      return;
+    }
+    _loadedOrgSlug = org.slug;
+    _pageFuture = widget.repository?.fetchPage(
+      widget.slug,
+      organizationSlug: org.slug,
+    );
   }
 
   void _retry() {
-    setState(_loadPage);
+    setState(() {
+      _syncPageFuture(force: true);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final selectedOrg = _currentOrganization;
     return InformationScreenShell(
       title: widget.title,
-      child: widget.repository == null || _pageFuture == null
+      organization: selectedOrg,
+      onChangeOrganization:
+          widget.onSelectOrganization ??
+          (widget.organizationContext != null
+              ? () => widget.organizationContext!.clearSelection()
+              : null),
+      child: selectedOrg == null
+          ? InformationOrganizationPrompt(
+              organizationContext: widget.organizationContext,
+              onSelectOrganization: widget.onSelectOrganization,
+            )
+          : widget.repository == null || _pageFuture == null
           ? const AppEmptyState(
               title: 'Information service unavailable',
               description: 'This page cannot be loaded right now.',
               icon: Icon(Icons.info_outline_rounded),
             )
           : InformationLoadState<InformationPage>(
+              key: ValueKey<String>(
+                'info-page-${selectedOrg.slug}-${widget.slug}',
+              ),
               future: _pageFuture!,
               onRetry: _retry,
               errorBuilder: (context, error) {
                 if (error is ApiException && error.statusCode == 404) {
                   return const AppEmptyState(
                     title: 'Content not published',
-                    description: 'Approved information for this page is not currently available.',
+                    description:
+                        'Approved information for this page is not currently available.',
                     icon: Icon(Icons.description_outlined),
                   );
                 }

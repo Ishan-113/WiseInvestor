@@ -5,7 +5,7 @@
 
 {% block content %}
   <section class="information-hero">
-    <p class="information-eyebrow">WiseInvestor</p>
+    <p class="information-eyebrow">{% if selected_organization %}{{ selected_organization.name }}{% else %}WiseInvestor{% endif %}</p>
     <h1>Information Hub</h1>
     <p class="information-hero__summary">Browse published information, policies, FAQs, risk disclosures and announcements.</p>
   </section>
@@ -16,7 +16,7 @@
     </div>
     <div class="information-grid">
       {% for item in catalog_pages %}
-        <a class="information-card" href="{% url 'information_web:page' slug=item.slug %}">
+        <a class="information-card" href="{% url 'information_web:page' slug=item.slug %}{{ org_query }}">
           <h3 class="information-card__title">{{ item.title }}</h3>
           {% if item.is_published and item.summary %}
             <p class="information-card__summary">{{ item.summary }}</p>
@@ -27,7 +27,7 @@
         </a>
       {% endfor %}
       {% for page in other_pages %}
-        <a class="information-card" href="{% url 'information_web:page' slug=page.slug %}">
+        <a class="information-card" href="{% url 'information_web:page' slug=page.slug %}{{ org_query }}">
           <h3 class="information-card__title">{{ page.title }}</h3>
           {% if page.summary %}<p class="information-card__summary">{{ page.summary }}</p>{% endif %}
           <span class="information-card__status">Read page</span>
@@ -41,15 +41,15 @@
       <h2 id="information-resources-heading">Resources</h2>
     </div>
     <div class="information-grid">
-      <a class="information-card" href="{% url 'information_web:faqs' %}">
+      <a class="information-card" href="{% url 'information_web:faqs' %}{{ org_query }}">
         <h3 class="information-card__title">FAQs</h3>
         <span class="information-card__status">Browse published questions</span>
       </a>
-      <a class="information-card" href="{% url 'information_web:announcements' %}">
+      <a class="information-card" href="{% url 'information_web:announcements' %}{{ org_query }}">
         <h3 class="information-card__title">Announcements</h3>
         <span class="information-card__status">View current announcements</span>
       </a>
-      <a class="information-card" href="{% url 'information_web:risk-disclosure' %}">
+      <a class="information-card" href="{% url 'information_web:risk-disclosure' %}{{ org_query }}">
         <h3 class="information-card__title">Risk Disclosure</h3>
         <span class="information-card__status">View active public disclosures</span>
       </a>

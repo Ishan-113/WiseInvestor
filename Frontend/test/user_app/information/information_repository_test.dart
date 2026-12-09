@@ -22,7 +22,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'loads public information contracts without sending auth credentials',
+    'loads organization-scoped public information contracts without sending auth credentials',
     () async {
       final requests = <http.Request>[];
       final auth = FakeAuthService(
@@ -42,6 +42,9 @@ void main() {
             'version': 1,
             'title': 'About',
             'summary': 'Summary',
+            'organization_id': 11,
+            'organization_slug': 'alpha-capital',
+            'organization_name': 'Alpha Capital',
             'content_blocks': <Map<String, dynamic>>[
               <String, dynamic>{'type': 'paragraph', 'text': 'Body'},
             ],
@@ -82,6 +85,9 @@ void main() {
                   'answer': 'Answer',
                   'category': 'General',
                   'display_order': 0,
+                  'organization_id': 11,
+                  'organization_slug': 'alpha-capital',
+                  'organization_name': 'Alpha Capital',
                   'published_at': '2026-01-01T00:00:00Z',
                 },
               ],
@@ -103,6 +109,9 @@ void main() {
                   'content_blocks': <Map<String, dynamic>>[
                     <String, dynamic>{'type': 'paragraph', 'text': 'Details'},
                   ],
+                  'organization_id': 11,
+                  'organization_slug': 'alpha-capital',
+                  'organization_name': 'Alpha Capital',
                   'published_at': '2026-01-01T00:00:00Z',
                   'expires_at': null,
                   'display_order': 0,
@@ -120,6 +129,9 @@ void main() {
                   'content': 'Risk text',
                   'document_reference': 'DISC-1',
                   'effective_from': '2026-01-01',
+                  'organization_id': 11,
+                  'organization_slug': 'alpha-capital',
+                  'organization_name': 'Alpha Capital',
                 },
               ],
             });
@@ -131,13 +143,28 @@ void main() {
       );
       final repository = ApiInformationRepository(apiClient: apiClient);
 
-      final pages = await repository.fetchPages(page: 2, pageSize: 10);
-      final page = await repository.fetchPage('about');
-      final faqs = await repository.fetchFaqs(category: 'General');
-      final announcements = await repository.fetchAnnouncements();
-      final disclosures = await repository.fetchRiskDisclosures();
+      final pages = await repository.fetchPages(
+        organizationSlug: 'alpha-capital',
+        page: 2,
+        pageSize: 10,
+      );
+      final page = await repository.fetchPage(
+        'about',
+        organizationSlug: 'alpha-capital',
+      );
+      final faqs = await repository.fetchFaqs(
+        organizationSlug: 'alpha-capital',
+        category: 'General',
+      );
+      final announcements = await repository.fetchAnnouncements(
+        organizationSlug: 'alpha-capital',
+      );
+      final disclosures = await repository.fetchRiskDisclosures(
+        organizationSlug: 'alpha-capital',
+      );
 
       expect(pages.results.single.slug, 'about');
+      expect(pages.results.single.organizationSlug, 'alpha-capital');
       expect(page.contentBlocks.single.text, 'Body');
       expect(faqs.results.single.question, 'Question?');
       expect(announcements.results.single.title, 'Announcement');
@@ -160,7 +187,16 @@ void main() {
       expect(requests.first.url.queryParameters, <String, String>{
         'page': '2',
         'page_size': '10',
+        'organization_slug': 'alpha-capital',
       });
+      expect(
+        requests.every(
+          (request) =>
+              request.url.queryParameters['organization_slug'] ==
+              'alpha-capital',
+        ),
+        isTrue,
+      );
       expect(requests[2].url.queryParameters['category'], 'General');
       expect(
         requests.every(
@@ -170,6 +206,45 @@ void main() {
       );
     },
   );
+
+  test('rejects empty organizationSlug before issuing HTTP requests', () async {
+    var called = false;
+    final apiClient = ApiClient(
+      config: const AppConfig(
+        environment: AppEnvironment.development,
+        flavor: AppFlavor.user,
+        apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+      ),
+      authService: FakeAuthService(),
+      client: http_testing.MockClient((_) async {
+        called = true;
+        return _jsonResponse(<String, dynamic>{});
+      }),
+    );
+    final repository = ApiInformationRepository(apiClient: apiClient);
+
+    await expectLater(
+      () => repository.fetchPages(organizationSlug: '   '),
+      throwsArgumentError,
+    );
+    await expectLater(
+      () => repository.fetchPage('about-us', organizationSlug: ''),
+      throwsArgumentError,
+    );
+    await expectLater(
+      () => repository.fetchFaqs(organizationSlug: ''),
+      throwsArgumentError,
+    );
+    await expectLater(
+      () => repository.fetchAnnouncements(organizationSlug: ''),
+      throwsArgumentError,
+    );
+    await expectLater(
+      () => repository.fetchRiskDisclosures(organizationSlug: ''),
+      throwsArgumentError,
+    );
+    expect(called, isFalse);
+  });
 
   test('rejects malformed repository response shapes', () async {
     final apiClient = ApiClient(
@@ -186,7 +261,10 @@ void main() {
     );
     final repository = ApiInformationRepository(apiClient: apiClient);
 
-    await expectLater(repository.fetchPages(), throwsFormatException);
+    await expectLater(
+      repository.fetchPages(organizationSlug: 'alpha-capital'),
+      throwsFormatException,
+    );
   });
 
   test(
@@ -212,7 +290,7 @@ void main() {
       final repository = ApiInformationRepository(apiClient: apiClient);
 
       await expectLater(
-        repository.fetchPages(),
+        repository.fetchPages(organizationSlug: 'alpha-capital'),
         throwsA(
           isA<ApiException>()
               .having((error) => error.statusCode, 'statusCode', 500)

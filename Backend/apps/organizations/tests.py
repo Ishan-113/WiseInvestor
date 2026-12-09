@@ -13,7 +13,7 @@ from apps.configuration.models import SystemSetting
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.services import add_or_update_member
-from apps.recommendations.admin import RecommendationAdmin
+from apps.research.admin import RecommendationAdmin
 from apps.recommendations.models import Recommendation
 from apps.recommendations.services import create_recommendation
 

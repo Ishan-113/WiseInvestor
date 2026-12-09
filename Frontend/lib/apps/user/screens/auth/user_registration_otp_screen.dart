@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../shared/authentication/authentication.dart';
 
 class UserRegistrationOtpScreen extends StatelessWidget {
@@ -10,15 +11,19 @@ class UserRegistrationOtpScreen extends StatelessWidget {
     required this.environmentLabel,
     required this.email,
     this.initialCooldownSeconds = 0,
+    this.organizationContext,
   });
 
   final AuthService authService;
   final String environmentLabel;
   final String email;
   final int initialCooldownSeconds;
+  final OrganizationContextController? organizationContext;
 
   @override
   Widget build(BuildContext context) {
+    final orgContext = organizationContext;
+
     return AuthScreenScaffold(
       appBarTitle: 'WiseInvestor',
       eyebrow: 'Verify your account',
@@ -33,10 +38,24 @@ class UserRegistrationOtpScreen extends StatelessWidget {
         initialCooldownSeconds: initialCooldownSeconds,
         verifyLabel: 'Verify and sign in',
         verifySemanticsLabel: 'Verify registration code and sign in',
+        headerContent: orgContext == null
+            ? null
+            : ListenableBuilder(
+                listenable: orgContext,
+                builder: (context, _) {
+                  if (orgContext.selectedOrganization == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return OrganizationContextBadge(
+                    organization: orgContext.selectedOrganization,
+                  );
+                },
+              ),
         onVerify: (email, otp) => authService.verifyOtp(
           email: email,
           otp: otp,
           purpose: 'REGISTER_VERIFY',
+          organizationSlug: orgContext?.selectedSlug,
         ),
         onResend: (email) async {
           await authService.resendOtp(email: email, purpose: 'REGISTER_VERIFY');

@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/config/app_environment.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/organizations/organization_api_service.dart';
+import '../../../core/organizations/organization_context_controller.dart';
+import '../../../core/organizations/organization_model.dart';
 import '../../../shared/authentication/authentication.dart';
 import '../information/data/api_information_repository.dart';
 import '../information/data/information_repository.dart';
@@ -30,17 +33,30 @@ class UserRouter {
     AuthService? authService,
     this.apiClient,
     InformationRepository? informationRepository,
+    OrganizationContextController? organizationContext,
   }) : authService = authService ?? AuthService(),
        informationRepository =
            informationRepository ??
            (apiClient == null
                ? null
-               : ApiInformationRepository(apiClient: apiClient));
+               : ApiInformationRepository(apiClient: apiClient)),
+       organizationContext =
+           organizationContext ??
+           OrganizationContextController(
+             apiService: apiClient == null
+                 ? null
+                 : OrganizationApiService(apiClient: apiClient),
+           ) {
+    this.organizationContext.syncFromAuthenticatedSession(
+      this.authService.session,
+    );
+  }
 
   final AppConfig config;
   final AuthService authService;
   final ApiClient? apiClient;
   final InformationRepository? informationRepository;
+  final OrganizationContextController organizationContext;
 
   Uri get _imageBaseUri => Uri.parse(config.apiBaseUrl);
 
@@ -50,6 +66,9 @@ class UserRouter {
     Widget buildLogin(BuildContext _) => UserLoginScreen(
       authService: authService,
       environmentLabel: environmentLabel,
+      organizationContext: organizationContext,
+      informationRepository: informationRepository,
+      imageBaseUri: _imageBaseUri,
     );
 
     return switch (settings.name) {
@@ -59,6 +78,7 @@ class UserRouter {
         (_) => UserRegistrationScreen(
           authService: authService,
           environmentLabel: environmentLabel,
+          organizationContext: organizationContext,
         ),
       ),
       UserRoutes.registerOtp => _gatedRoute(
@@ -67,6 +87,7 @@ class UserRouter {
           authService: authService,
           environmentLabel: environmentLabel,
           email: emailFrom(settings.arguments) ?? '',
+          organizationContext: organizationContext,
         ),
       ),
       UserRoutes.loginOtp => _gatedRoute(
@@ -75,6 +96,7 @@ class UserRouter {
           authService: authService,
           environmentLabel: environmentLabel,
           initialEmail: emailFrom(settings.arguments) ?? '',
+          organizationContext: organizationContext,
         ),
       ),
       UserRoutes.passwordRecovery => _gatedRoute(
@@ -83,16 +105,22 @@ class UserRouter {
           authService: authService,
           environmentLabel: environmentLabel,
           initialEmail: emailFrom(settings.arguments) ?? '',
+          organizationContext: organizationContext,
         ),
       ),
-      UserRoutes.informationHub => _publicRoute(
-        settings,
-        (_) => InformationHubScreen(
+      UserRoutes.informationHub => _publicRoute(settings, (context) {
+        final orgArg = _organizationFrom(settings.arguments);
+        return InformationHubScreen(
           repository: informationRepository,
           imageBaseUri: _imageBaseUri,
-        ),
-      ),
-      UserRoutes.informationPage => _publicRoute(settings, (_) {
+          organizationContext: organizationContext,
+          organization: orgArg,
+          onSelectOrganization: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+        );
+      }),
+      UserRoutes.informationPage => _publicRoute(settings, (context) {
         final arguments = _informationPageArguments(settings.arguments);
         if (arguments == null) {
           return const InformationUnavailableScreen(
@@ -105,17 +133,35 @@ class UserRouter {
           title: arguments.title,
           repository: informationRepository,
           imageBaseUri: _imageBaseUri,
+          organizationContext: organizationContext,
+          organization: arguments.organization,
+          onSelectOrganization: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
         );
       }),
-      UserRoutes.informationFaqs => _publicRoute(
-        settings,
-        (_) => InformationFaqScreen(repository: informationRepository),
-      ),
-      UserRoutes.informationAnnouncements => _publicRoute(
-        settings,
-        (_) =>
-            InformationAnnouncementsScreen(repository: informationRepository),
-      ),
+      UserRoutes.informationFaqs => _publicRoute(settings, (context) {
+        final orgArg = _organizationFrom(settings.arguments);
+        return InformationFaqScreen(
+          repository: informationRepository,
+          organizationContext: organizationContext,
+          organization: orgArg,
+          onSelectOrganization: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+        );
+      }),
+      UserRoutes.informationAnnouncements => _publicRoute(settings, (context) {
+        final orgArg = _organizationFrom(settings.arguments);
+        return InformationAnnouncementsScreen(
+          repository: informationRepository,
+          organizationContext: organizationContext,
+          organization: orgArg,
+          onSelectOrganization: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+        );
+      }),
       UserRoutes.informationAnnouncementDetail => _publicRoute(settings, (_) {
         final announcement = settings.arguments;
         if (announcement is! PublicAnnouncement) {
@@ -127,19 +173,34 @@ class UserRouter {
         return InformationAnnouncementDetailScreen(
           announcement: announcement,
           imageBaseUri: _imageBaseUri,
+          organization: organizationContext.selectedOrganization,
         );
       }),
-      UserRoutes.informationRiskDisclosure => _publicRoute(
-        settings,
-        (_) =>
-            InformationRiskDisclosureScreen(repository: informationRepository),
-      ),
+      UserRoutes.informationRiskDisclosure => _publicRoute(settings, (context) {
+        final orgArg = _organizationFrom(settings.arguments);
+        return InformationRiskDisclosureScreen(
+          repository: informationRepository,
+          organizationContext: organizationContext,
+          organization: orgArg,
+          onSelectOrganization: () => Navigator.of(
+            context,
+          ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false),
+        );
+      }),
       _ => onUnknownRoute(settings),
     };
   }
 
   Route<dynamic> _publicRoute(RouteSettings settings, WidgetBuilder builder) {
     return MaterialPageRoute<void>(settings: settings, builder: builder);
+  }
+
+  OrganizationSummary? _organizationFrom(Object? arguments) {
+    if (arguments is OrganizationSummary) return arguments;
+    if (arguments is InformationPageRouteArguments) {
+      return arguments.organization;
+    }
+    return null;
   }
 
   InformationPageRouteArguments? _informationPageArguments(Object? arguments) {
@@ -156,6 +217,9 @@ class UserRouter {
         return InformationPageRouteArguments(
           slug: slug,
           title: arguments['title']?.toString() ?? informationPageTitle(slug),
+          organization: arguments['organization'] is OrganizationSummary
+              ? arguments['organization'] as OrganizationSummary
+              : null,
         );
       }
     }

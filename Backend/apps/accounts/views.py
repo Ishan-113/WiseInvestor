@@ -91,6 +91,8 @@ class VerifyOTPView(APIView):
             email=data["email"],
             otp=data["otp"],
             purpose=data.get("purpose", OTPPurpose.REGISTER_VERIFY),
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={
@@ -149,6 +151,7 @@ class LoginView(APIView):
             email=data["email"],
             password=data["password"],
             organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={
@@ -174,8 +177,11 @@ class LoginOTPRequestView(APIView):
     def post(self, request):
         serializer = LoginOTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         expiry_seconds = services.request_login_otp(
-            email=serializer.validated_data["email"]
+            email=data["email"],
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={"otp_expires_in_seconds": expiry_seconds},
@@ -203,6 +209,8 @@ class LoginOTPVerifyView(APIView):
         user, tokens = services.verify_login_otp(
             email=data["email"],
             otp=data["otp"],
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={
@@ -228,9 +236,12 @@ class GoogleAuthView(APIView):
     def post(self, request):
         serializer = GoogleAuthSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
 
         user, tokens, created = services.authenticate_with_google(
-            raw_id_token=serializer.validated_data["id_token"]
+            raw_id_token=data["id_token"],
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
         )
         return success_response(
             data={

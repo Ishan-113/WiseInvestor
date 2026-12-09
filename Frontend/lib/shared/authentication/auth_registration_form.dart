@@ -11,6 +11,7 @@ class AuthRegistrationForm extends StatefulWidget {
     super.key,
     required this.onSubmit,
     this.onSignIn,
+    this.headerContent,
   });
 
   final Future<void> Function({
@@ -22,6 +23,7 @@ class AuthRegistrationForm extends StatefulWidget {
   })
   onSubmit;
   final VoidCallback? onSignIn;
+  final Widget? headerContent;
 
   @override
   State<AuthRegistrationForm> createState() => _AuthRegistrationFormState();
@@ -82,6 +84,10 @@ class _AuthRegistrationFormState extends State<AuthRegistrationForm> {
                 onDismiss: () => setState(() => _error = null),
               ),
             ),
+          if (widget.headerContent != null) ...<Widget>[
+            widget.headerContent!,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           AppTextField(
             controller: _firstName,
             focusNode: _focusNodes[0],

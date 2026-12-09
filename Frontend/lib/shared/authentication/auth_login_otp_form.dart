@@ -15,6 +15,7 @@ class AuthLoginOtpForm extends StatefulWidget {
     required this.onResend,
     required this.onVerify,
     this.onCompleted,
+    this.headerContent,
     this.initialEmail = '',
   });
 
@@ -22,6 +23,7 @@ class AuthLoginOtpForm extends StatefulWidget {
   final Future<void> Function(String email) onResend;
   final Future<void> Function(String email, String otp) onVerify;
   final VoidCallback? onCompleted;
+  final Widget? headerContent;
   final String initialEmail;
 
   @override
@@ -82,6 +84,10 @@ class _AuthLoginOtpFormState extends State<AuthLoginOtpForm> {
                 onDismiss: () => setState(() => _success = null),
               ),
             ),
+          if (widget.headerContent != null) ...<Widget>[
+            widget.headerContent!,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           AppTextField(
             controller: _email,
             label: 'Email Address',

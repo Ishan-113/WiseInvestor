@@ -5,7 +5,7 @@
 
 {% block content %}
   <article class="information-article">
-    <p class="information-eyebrow"><a href="{% url 'information_web:announcements' %}">Announcements</a></p>
+    <p class="information-eyebrow"><a href="{% url 'information_web:announcements' %}{{ org_query }}">Announcements</a>{% if selected_organization %} &middot; {{ selected_organization.name }}{% endif %}</p>
     <h1>{{ announcement.title }}</h1>
     <p class="information-hero__summary">{{ announcement.summary }}</p>
     <p class="information-meta">{{ announcement.published_at|date:"M d, Y" }}</p>

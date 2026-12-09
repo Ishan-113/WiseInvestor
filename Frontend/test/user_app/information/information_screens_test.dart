@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wise_investor/apps/user/account/widgets/help_support_section.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/information/data/information_repository.dart';
@@ -12,36 +13,283 @@ import 'package:wise_investor/apps/user/information/screens/information_page_scr
 import 'package:wise_investor/apps/user/information/widgets/information_screen_widgets.dart';
 import 'package:wise_investor/apps/user/navigation/user_router.dart';
 import 'package:wise_investor/apps/user/navigation/user_routes.dart';
+import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/core/models/paginated_response.dart';
 import 'package:wise_investor/core/network/api_exception.dart';
+import 'package:wise_investor/core/organizations/organization_context_controller.dart';
+import 'package:wise_investor/core/organizations/organization_model.dart';
 
 import '../../support/fake_auth_service.dart';
+
+const OrganizationSummary _orgAlpha = OrganizationSummary(
+  id: 1,
+  name: 'Alpha Capital',
+  slug: 'alpha-capital',
+  code: 'ALPHA',
+);
+
+const OrganizationSummary _orgBeta = OrganizationSummary(
+  id: 2,
+  name: 'Beta Wealth',
+  slug: 'beta-wealth',
+  code: 'BETA',
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('information route is guest accessible from the login screen', (
-    tester,
-  ) async {
-    final authService = FakeAuthService();
-    final router = UserRouter(
-      config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
-      authService: authService,
-      informationRepository: _FakeInformationRepository(),
-    );
-    await tester.pumpWidget(_routerApp(router, UserRoutes.login));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Sign in to your account'), findsOneWidget);
-    final informationLink = find.text('Browse public information');
-    await tester.ensureVisible(informationLink);
-    await tester.tap(informationLink);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Information Hub'), findsWidgets);
-    expect(find.text('No published information pages'), findsOneWidget);
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
   });
+
+  testWidgets(
+    'information tab requires an organization selection and loads zero content without one',
+    (tester) async {
+      final repository = _FakeInformationRepository();
+      final orgContext = OrganizationContextController(
+        initialOrganizations: const <OrganizationSummary>[_orgAlpha, _orgBeta],
+      );
+      addTearDown(orgContext.dispose);
+
+      final router = UserRouter(
+        config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
+        authService: FakeAuthService(),
+        informationRepository: repository,
+        organizationContext: orgContext,
+      );
+      await tester.pumpWidget(_routerApp(router, UserRoutes.login));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Information'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select an organization'), findsOneWidget);
+      expect(repository.requestedOrganizationSlugs, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'selecting Org A opens Org A information hub without login and navigates all sections',
+    (tester) async {
+      final repository = _FakeInformationRepository()
+        ..pagesByOrg['alpha-capital'] = const <InformationPage>[
+          InformationPage(
+            slug: 'about-us',
+            title: 'About Alpha Capital',
+            summary: 'Alpha about summary',
+            version: 1,
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Alpha Capital company overview.',
+              ),
+            ],
+          ),
+          InformationPage(
+            slug: 'how-it-works',
+            title: 'How Alpha Works',
+            summary: 'Alpha workflow summary',
+            version: 1,
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Alpha Capital step-by-step workflow.',
+              ),
+            ],
+          ),
+          InformationPage(
+            slug: 'help-support',
+            title: 'Alpha Support Desk',
+            summary: 'Alpha support summary',
+            version: 1,
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Contact alpha-support@example.com.',
+              ),
+            ],
+          ),
+        ]
+        ..faqsByOrg['alpha-capital'] = const <InformationFAQ>[
+          InformationFAQ(
+            id: 1,
+            question: 'How does Alpha onboard investors?',
+            answer: 'Alpha onboarding takes two minutes.',
+            category: 'Onboarding',
+            displayOrder: 1,
+            organizationSlug: 'alpha-capital',
+          ),
+        ]
+        ..announcementsByOrg['alpha-capital'] = <PublicAnnouncement>[
+          PublicAnnouncement(
+            id: 8,
+            title: 'Alpha Quarterly Desk Notice',
+            summary: 'Alpha summary',
+            organizationSlug: 'alpha-capital',
+            organizationName: 'Alpha Capital',
+            contentBlocks: const <InformationContentBlock>[
+              InformationContentBlock(
+                type: InformationContentBlockType.paragraph,
+                text: 'Alpha announcement body.',
+              ),
+            ],
+            publishedAt: DateTime.utc(2026, 12, 1),
+          ),
+        ]
+        ..disclosuresByOrg['alpha-capital'] = <PublicRiskDisclosure>[
+          PublicRiskDisclosure(
+            version: '1.0',
+            title: 'Alpha Risk Disclosure',
+            content: 'Alpha specific market risk policy.',
+            documentReference: 'ALPHA-RISK-1',
+            effectiveFrom: DateTime.utc(2026, 1, 1),
+            organizationSlug: 'alpha-capital',
+          ),
+        ];
+
+      final orgContext = OrganizationContextController(
+        initialOrganizations: const <OrganizationSummary>[_orgAlpha, _orgBeta],
+      );
+      addTearDown(orgContext.dispose);
+
+      final router = UserRouter(
+        config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
+        authService: FakeAuthService(),
+        informationRepository: repository,
+        organizationContext: orgContext,
+      );
+      await tester.pumpWidget(_routerApp(router, UserRoutes.login));
+      await tester.pumpAndSettle();
+
+      // 1. Select Alpha Capital on login screen.
+      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alpha Capital').last);
+      await tester.pumpAndSettle();
+
+      // 2. Tap Information tab -> opens Alpha Capital's Information Hub without login.
+      await tester.tap(find.text('Information'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Information Hub'), findsOneWidget);
+      expect(find.text('About Alpha Capital'), findsOneWidget);
+      expect(find.text('How Alpha Works'), findsOneWidget);
+      expect(find.text('Alpha Support Desk'), findsOneWidget);
+      expect(
+        repository.requestedOrganizationSlugs,
+        everyElement('alpha-capital'),
+      );
+
+      // 3. Navigate into About Us page and verify org context is preserved.
+      await tester.ensureVisible(find.text('About Alpha Capital'));
+      await tester.tap(find.text('About Alpha Capital'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha Capital company overview.'), findsOneWidget);
+      expect(find.text('Alpha Capital'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 4. Navigate to FAQs, Announcements, and Risk Disclosure for Alpha Capital.
+      await tester.ensureVisible(find.text('FAQs'));
+      await tester.tap(find.text('FAQs'));
+      await tester.pumpAndSettle();
+      expect(find.text('How does Alpha onboard investors?'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Announcements'));
+      await tester.tap(find.text('Announcements'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha Quarterly Desk Notice'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Risk Disclosure'));
+      await tester.tap(find.text('Risk Disclosure'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha Risk Disclosure'), findsOneWidget);
+      expect(find.text('Alpha specific market risk policy.'), findsOneWidget);
+
+      // Returning back to Sign In tab still preserves Alpha Capital selection.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
+      expect(orgContext.selectedOrganization, _orgAlpha);
+      expect(find.text('Alpha Capital'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'switching from Organization A to Organization B immediately clears stale A content',
+    (tester) async {
+      final orgBCompleter = Completer<PaginatedResponse<InformationPage>>();
+      final repository = _FakeInformationRepository()
+        ..pagesByOrg['alpha-capital'] = const <InformationPage>[
+          InformationPage(
+            slug: 'about-us',
+            title: 'Alpha Exclusive Title',
+            summary: 'Alpha exclusive summary',
+            version: 1,
+            contentBlocks: <InformationContentBlock>[],
+          ),
+        ]
+        ..completersByOrg['beta-wealth'] = orgBCompleter;
+
+      final orgContext = OrganizationContextController(
+        initialOrganizations: const <OrganizationSummary>[_orgAlpha, _orgBeta],
+        initialSelectedOrganization: _orgAlpha,
+      );
+      addTearDown(orgContext.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: InformationHubScreen(
+            repository: repository,
+            organizationContext: orgContext,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha Exclusive Title'), findsOneWidget);
+
+      // Switch to Beta Wealth while Beta response is still pending.
+      await orgContext.selectOrganization(_orgBeta);
+      await tester.pump();
+
+      expect(find.text('Alpha Exclusive Title'), findsNothing);
+      expect(find.text('Alpha exclusive summary'), findsNothing);
+      expect(find.text('Loading information'), findsOneWidget);
+
+      orgBCompleter.complete(
+        _response(const <InformationPage>[
+          InformationPage(
+            slug: 'about-us',
+            title: 'Beta Wealth Overview',
+            summary: 'Beta exclusive summary',
+            version: 1,
+            contentBlocks: <InformationContentBlock>[],
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Beta Wealth Overview'), findsOneWidget);
+      expect(find.text('Alpha Exclusive Title'), findsNothing);
+    },
+  );
 
   testWidgets('protected home route still presents login to a guest', (
     tester,
@@ -66,7 +314,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UserTheme.light,
-        home: InformationHubScreen(repository: repository),
+        home: InformationHubScreen(
+          repository: repository,
+          organization: _orgAlpha,
+        ),
       ),
     );
     await tester.pump();
@@ -86,7 +337,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UserTheme.light,
-        home: InformationHubScreen(repository: failingRepository),
+        home: InformationHubScreen(
+          repository: failingRepository,
+          organization: _orgAlpha,
+        ),
       ),
     );
     await tester.pump();
@@ -129,6 +383,7 @@ void main() {
           slug: 'about-us',
           title: 'About Us',
           repository: repository,
+          organization: _orgAlpha,
         ),
       ),
     );
@@ -139,7 +394,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UserTheme.light,
-        home: InformationFaqScreen(repository: _FakeInformationRepository()),
+        home: InformationFaqScreen(
+          repository: _FakeInformationRepository(),
+          organization: _orgAlpha,
+        ),
       ),
     );
     await tester.pump();
@@ -147,37 +405,68 @@ void main() {
     expect(find.text('No published FAQs'), findsOneWidget);
   });
 
-  testWidgets('Help & Support links to the public information hub', (
-    tester,
-  ) async {
-    final router = UserRouter(
-      config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
-      authService: FakeAuthService(),
-      informationRepository: _FakeInformationRepository(),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UserTheme.light,
-        home: const HelpSupportSection(),
-        onGenerateRoute: router.onGenerateRoute,
-        onUnknownRoute: router.onUnknownRoute,
-      ),
-    );
-    await tester.tap(find.text('Information Hub'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Help & Support links to the organization-scoped public information hub',
+    (tester) async {
+      final authService = FakeAuthService(
+        initialSession: const AuthSession(
+          status: AuthStatus.authenticated,
+          accessToken: 'token',
+          refreshToken: 'refresh',
+          role: 'USER',
+          roles: <String>['USER'],
+          user: <String, dynamic>{
+            'id': 7,
+            'email': 'member@example.com',
+            'roles': <String>['USER'],
+            'organizations': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'organization_id': 1,
+                'organization_name': 'Alpha Capital',
+                'organization_slug': 'alpha-capital',
+                'organization_code': 'ALPHA',
+                'role_name': 'USER',
+                'is_default': true,
+              },
+            ],
+          },
+        ),
+      );
+      final repository = _FakeInformationRepository();
+      final router = UserRouter(
+        config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
+        authService: authService,
+        informationRepository: repository,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: const HelpSupportSection(),
+          onGenerateRoute: router.onGenerateRoute,
+          onUnknownRoute: router.onUnknownRoute,
+        ),
+      );
+      await tester.tap(find.text('Information Hub'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('No published information pages'), findsOneWidget);
-  });
+      expect(find.text('Alpha Capital'), findsOneWidget);
+      expect(find.text('No published information pages'), findsOneWidget);
+      expect(repository.requestedOrganizationSlugs, <String>['alpha-capital']);
+    },
+  );
 
   testWidgets('announcement card opens its native detail screen', (
     tester,
   ) async {
     final repository = _FakeInformationRepository()
-      ..announcements = <PublicAnnouncement>[
+      ..announcementsByOrg['alpha-capital'] = <PublicAnnouncement>[
         PublicAnnouncement(
           id: 8,
           title: 'Published announcement',
           summary: 'Approved summary',
+          organizationId: 1,
+          organizationSlug: 'alpha-capital',
+          organizationName: 'Alpha Capital',
           contentBlocks: <InformationContentBlock>[
             InformationContentBlock(
               type: InformationContentBlockType.paragraph,
@@ -187,10 +476,17 @@ void main() {
           publishedAt: DateTime.utc(2026, 12, 1),
         ),
       ];
+    final orgContext = OrganizationContextController(
+      initialOrganizations: const <OrganizationSummary>[_orgAlpha],
+      initialSelectedOrganization: _orgAlpha,
+    );
+    addTearDown(orgContext.dispose);
+
     final router = UserRouter(
       config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
       authService: FakeAuthService(),
       informationRepository: repository,
+      organizationContext: orgContext,
     );
     await tester.pumpWidget(
       _routerApp(router, UserRoutes.informationAnnouncements),
@@ -214,7 +510,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
-          home: InformationHubScreen(repository: repository),
+          home: InformationHubScreen(
+            repository: repository,
+            organization: _orgAlpha,
+          ),
         ),
       );
       await tester.pump();
@@ -227,7 +526,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UserTheme.dark,
-        home: InformationHubScreen(repository: repository),
+        home: InformationHubScreen(
+          repository: repository,
+          organization: _orgAlpha,
+        ),
       ),
     );
     await tester.pump();
@@ -259,33 +561,61 @@ class _FakeInformationRepository implements InformationRepository {
   Object? pagesError;
   Object? pageError;
   Completer<PaginatedResponse<InformationPage>>? pagesCompleter;
-  List<PublicAnnouncement> announcements = const <PublicAnnouncement>[];
+  final Map<String, Completer<PaginatedResponse<InformationPage>>>
+  completersByOrg = <String, Completer<PaginatedResponse<InformationPage>>>{};
+  final List<String> requestedOrganizationSlugs = <String>[];
+  final Map<String, List<InformationPage>> pagesByOrg =
+      <String, List<InformationPage>>{};
+  final Map<String, List<InformationFAQ>> faqsByOrg =
+      <String, List<InformationFAQ>>{};
+  final Map<String, List<PublicAnnouncement>> announcementsByOrg =
+      <String, List<PublicAnnouncement>>{};
+  final Map<String, List<PublicRiskDisclosure>> disclosuresByOrg =
+      <String, List<PublicRiskDisclosure>>{};
 
   @override
   Future<PaginatedResponse<InformationPage>> fetchPages({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
   }) {
     pageListCalls++;
+    requestedOrganizationSlugs.add(organizationSlug);
+    if (completersByOrg.containsKey(organizationSlug)) {
+      return completersByOrg[organizationSlug]!.future;
+    }
     if (pagesCompleter != null) return pagesCompleter!.future;
     if (pagesError != null && pageListCalls == 1) {
       return Future<PaginatedResponse<InformationPage>>.error(pagesError!);
     }
-    return Future<PaginatedResponse<InformationPage>>.value(_pageResponse());
+    return Future<PaginatedResponse<InformationPage>>.value(
+      _response(pagesByOrg[organizationSlug] ?? const <InformationPage>[]),
+    );
   }
 
   @override
-  Future<InformationPage> fetchPage(String slug) {
+  Future<InformationPage> fetchPage(
+    String slug, {
+    required String organizationSlug,
+  }) {
+    requestedOrganizationSlugs.add(organizationSlug);
     if (pageError != null) {
       return Future<InformationPage>.error(pageError!);
     }
+    final pages = pagesByOrg[organizationSlug] ?? const <InformationPage>[];
+    for (final page in pages) {
+      if (page.slug == slug) {
+        return Future<InformationPage>.value(page);
+      }
+    }
     return Future<InformationPage>.value(
-      const InformationPage(
-        slug: 'about-us',
+      InformationPage(
+        slug: slug,
         title: 'About Us',
         summary: 'Approved summary',
         version: 1,
-        contentBlocks: <InformationContentBlock>[
+        organizationSlug: organizationSlug,
+        contentBlocks: const <InformationContentBlock>[
           InformationContentBlock(
             type: InformationContentBlockType.paragraph,
             text: 'Approved content',
@@ -297,18 +627,35 @@ class _FakeInformationRepository implements InformationRepository {
 
   @override
   Future<PaginatedResponse<InformationFAQ>> fetchFaqs({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
     String? category,
-  }) async => _response(const <InformationFAQ>[]);
+  }) async {
+    requestedOrganizationSlugs.add(organizationSlug);
+    return _response(
+      faqsByOrg[organizationSlug] ?? const <InformationFAQ>[],
+    );
+  }
 
   @override
   Future<PaginatedResponse<PublicAnnouncement>> fetchAnnouncements({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
-  }) async => _response(announcements);
+  }) async {
+    requestedOrganizationSlugs.add(organizationSlug);
+    return _response(
+      announcementsByOrg[organizationSlug] ?? const <PublicAnnouncement>[],
+    );
+  }
 
   @override
-  Future<List<PublicRiskDisclosure>> fetchRiskDisclosures() async =>
-      const <PublicRiskDisclosure>[];
+  Future<List<PublicRiskDisclosure>> fetchRiskDisclosures({
+    required String organizationSlug,
+  }) async {
+    requestedOrganizationSlugs.add(organizationSlug);
+    return disclosuresByOrg[organizationSlug] ??
+        const <PublicRiskDisclosure>[];
+  }
 }

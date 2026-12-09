@@ -288,3 +288,154 @@ class AccountsAuthTests(TestCase):
             self.assertEqual(decrypt_secret(token), "kite-access-token-secret")
             rotated = rotate_secret_envelope(token)
             self.assertEqual(decrypt_secret(rotated), "kite-access-token-secret")
+
+    def test_organization_membership_enforced_across_login_and_otp_flows(self):
+        from apps.organizations.models import Organization, OrganizationMembership
+
+        org_a = Organization.objects.create(
+            name="Alpha Advisory",
+            slug="alpha-advisory",
+            code="ALPHA_ADV",
+            is_active=True,
+        )
+        org_b = Organization.objects.create(
+            name="Beta Advisory",
+            slug="beta-advisory",
+            code="BETA_ADV",
+            is_active=True,
+        )
+        inactive_org = Organization.objects.create(
+            name="Inactive Advisory",
+            slug="inactive-advisory",
+            code="INACTIVE_ADV",
+            is_active=False,
+        )
+        user_role, _ = Role.objects.get_or_create(role_name=Role.RoleName.USER)
+
+        member = User.objects.create_user(
+            email="member@example.com",
+            password="StrongPassword!123",
+            first_name="Member",
+            is_verified=True,
+            is_active=True,
+        )
+        OrganizationMembership.objects.create(
+            organization=org_a,
+            user=member,
+            role=user_role,
+            is_active=True,
+        )
+
+        # Password login succeeds for member's own organization
+        ok_login = self.client.post(
+            reverse("accounts:login"),
+            {
+                "email": member.email,
+                "password": "StrongPassword!123",
+                "organization_slug": org_a.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(ok_login.status_code, status.HTTP_200_OK)
+
+        # Password login fails for another organization (does not auto-grant membership)
+        wrong_org_login = self.client.post(
+            reverse("accounts:login"),
+            {
+                "email": member.email,
+                "password": "StrongPassword!123",
+                "organization_slug": org_b.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(wrong_org_login.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            wrong_org_login.data["error"]["code"],
+            "ORGANIZATION_ACCESS_DENIED",
+        )
+        self.assertFalse(
+            OrganizationMembership.objects.filter(
+                organization=org_b, user=member
+            ).exists()
+        )
+
+        # Inactive organization rejected
+        inactive_login = self.client.post(
+            reverse("accounts:login"),
+            {
+                "email": member.email,
+                "password": "StrongPassword!123",
+                "organization_slug": inactive_org.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(inactive_login.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(inactive_login.data["error"]["code"], "ORGANIZATION_INACTIVE")
+
+        # Login OTP verify also enforces organization membership
+        otp_code, _ = create_otp(member.email, OTPPurpose.LOGIN_OTP)
+        wrong_otp_login = self.client.post(
+            reverse("accounts:login-otp-verify"),
+            {
+                "email": member.email,
+                "otp": otp_code,
+                "organization_slug": org_b.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(wrong_otp_login.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            wrong_otp_login.data["error"]["code"],
+            "ORGANIZATION_ACCESS_DENIED",
+        )
+
+        from django.core.cache import cache
+
+        cache.clear()
+        otp_code2, _ = create_otp(member.email, OTPPurpose.LOGIN_OTP)
+        ok_otp_login = self.client.post(
+            reverse("accounts:login-otp-verify"),
+            {
+                "email": member.email,
+                "otp": otp_code2,
+                "organization_slug": org_a.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(ok_otp_login.status_code, status.HTTP_200_OK)
+
+        # Registration & REGISTER_VERIFY never auto-grant membership even if org supplied
+        with self.captureOnCommitCallbacks(execute=True):
+            reg_res = self.client.post(
+                reverse("accounts:register"),
+                {
+                    "first_name": "New",
+                    "last_name": "User",
+                    "email": "newuser@example.com",
+                    "password": "StrongPassword!123",
+                    "confirm_password": "StrongPassword!123",
+                    "organization_slug": org_a.slug,
+                },
+                format="json",
+            )
+        self.assertEqual(reg_res.status_code, status.HTTP_201_CREATED)
+        reg_otp = next(
+            line.strip()
+            for line in mail.outbox[-1].body.splitlines()
+            if line.strip().isdigit() and len(line.strip()) == 6
+        )
+        verify_res = self.client.post(
+            reverse("accounts:verify-otp"),
+            {
+                "email": "newuser@example.com",
+                "otp": reg_otp,
+                "purpose": OTPPurpose.REGISTER_VERIFY,
+                "organization_slug": org_a.slug,
+            },
+            format="json",
+        )
+        self.assertEqual(verify_res.status_code, status.HTTP_200_OK)
+        new_user = User.objects.get(email="newuser@example.com")
+        self.assertFalse(
+            OrganizationMembership.objects.filter(user=new_user).exists()
+        )

@@ -3,12 +3,12 @@ from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
-from apps.information.models import InformationFAQ
 from apps.information.queries import (
     public_announcements,
     public_faqs,
     public_information_pages,
     public_risk_disclosures,
+    resolve_public_organization,
 )
 from apps.information.serializers import (
     InformationFAQSerializer,
@@ -26,8 +26,11 @@ class InformationPageListView(APIView):
 
     @extend_schema(tags=["Public Information"], summary="List published information pages")
     def get(self, request):
+        organization = resolve_public_organization(request, required=False)
         paginator = StandardPageNumberPagination()
-        page = paginator.paginate_queryset(public_information_pages(), request, view=self)
+        page = paginator.paginate_queryset(
+            public_information_pages(organization=organization), request, view=self
+        )
         return paginator.get_paginated_response(
             InformationPageSummarySerializer(page, many=True).data
         )
@@ -38,7 +41,12 @@ class InformationPageDetailView(APIView):
 
     @extend_schema(tags=["Public Information"], summary="Read a published information page")
     def get(self, request, slug: str):
-        page = public_information_pages().filter(slug=slug).first()
+        organization = resolve_public_organization(request, required=False)
+        page = (
+            public_information_pages(organization=organization)
+            .filter(slug=slug)
+            .first()
+        )
         if page is None:
             raise NotFound("Information page not found.")
         return success_response(data=InformationPageSerializer(page).data)
@@ -49,7 +57,8 @@ class InformationFAQListView(APIView):
 
     @extend_schema(tags=["Public Information"], summary="List published FAQs")
     def get(self, request):
-        faqs = public_faqs()
+        organization = resolve_public_organization(request, required=False)
+        faqs = public_faqs(organization=organization)
         category = (request.query_params.get("category") or "").strip()
         if category:
             faqs = faqs.filter(category__iexact=category)
@@ -65,8 +74,11 @@ class PublicAnnouncementListView(APIView):
 
     @extend_schema(tags=["Public Information"], summary="List current public announcements")
     def get(self, request):
+        organization = resolve_public_organization(request, required=False)
         paginator = StandardPageNumberPagination()
-        page = paginator.paginate_queryset(public_announcements(), request, view=self)
+        page = paginator.paginate_queryset(
+            public_announcements(organization=organization), request, view=self
+        )
         return paginator.get_paginated_response(
             PublicAnnouncementSerializer(page, many=True).data
         )
@@ -75,9 +87,10 @@ class PublicAnnouncementListView(APIView):
 class PublicRiskDisclosureListView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="List active global risk disclosures")
+    @extend_schema(tags=["Public Information"], summary="List active risk disclosures")
     def get(self, request):
-        disclosures = public_risk_disclosures()
+        organization = resolve_public_organization(request, required=False)
+        disclosures = public_risk_disclosures(organization=organization)
         return success_response(
             data=PublicRiskDisclosureSerializer(disclosures, many=True).data
         )

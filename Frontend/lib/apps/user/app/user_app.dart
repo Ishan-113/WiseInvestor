@@ -36,6 +36,8 @@ class _UserAppState extends State<UserApp> {
   @override
   void initState() {
     super.initState();
+    widget.bootstrap.authService.addListener(_syncOrganizationContext);
+    _syncOrganizationContext();
     widget.bootstrap.initializeAuthentication();
     final injectedController = widget.themeController;
     if (injectedController != null) {
@@ -49,9 +51,23 @@ class _UserAppState extends State<UserApp> {
     }
   }
 
+  void _syncOrganizationContext() {
+    widget.bootstrap.organizationContext?.syncFromAuthenticatedSession(
+      widget.bootstrap.authService.session,
+    );
+  }
+
   @override
   void didUpdateWidget(covariant UserApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(
+      oldWidget.bootstrap.authService,
+      widget.bootstrap.authService,
+    )) {
+      oldWidget.bootstrap.authService.removeListener(_syncOrganizationContext);
+      widget.bootstrap.authService.addListener(_syncOrganizationContext);
+      _syncOrganizationContext();
+    }
     if (widget.themeController != oldWidget.themeController) {
       _asyncGeneration++;
       if (_ownsController) {
@@ -104,6 +120,7 @@ class _UserAppState extends State<UserApp> {
   @override
   void dispose() {
     _asyncGeneration++;
+    widget.bootstrap.authService.removeListener(_syncOrganizationContext);
     if (_ownsController) {
       _themeController?.dispose();
     }
@@ -124,6 +141,7 @@ class _UserAppState extends State<UserApp> {
       config: widget.bootstrap.config,
       authService: widget.bootstrap.authService,
       apiClient: widget.bootstrap.apiClient,
+      organizationContext: widget.bootstrap.organizationContext,
     );
 
     return ThemeScope(

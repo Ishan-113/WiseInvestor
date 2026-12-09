@@ -17,6 +17,27 @@ def get_admin_staff_org_ids(user) -> list[int]:
     )
 
 
+def get_org_admin_org_ids(user) -> list[int]:
+    """Return organization IDs where `user` holds an active ORG_ADMIN/ADMIN role.
+
+    This is intentionally narrower than `get_admin_staff_org_ids`: membership
+    management must not be available to RESEARCH_ANALYST/SUPPORT staff members.
+    """
+    if not user or not getattr(user, "is_authenticated", False):
+        return []
+    return list(
+        OrganizationMembership.objects.filter(
+            user=user,
+            is_active=True,
+            organization__is_active=True,
+            role__role_name__in=ORG_ADMIN_ROLES,
+        )
+        .order_by("organization_id")
+        .values_list("organization_id", flat=True)
+        .distinct()
+    )
+
+
 def format_organization_admins(org) -> str:
     """Return a readable comma-separated list of active ORG_ADMIN/ADMIN emails for `org`."""
     if org is None:

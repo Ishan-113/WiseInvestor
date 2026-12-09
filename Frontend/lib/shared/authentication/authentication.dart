@@ -8,4 +8,5 @@ export 'auth_registration_form.dart';
 export 'auth_screen_scaffold.dart';
 export 'auth_unauthorized_screen.dart';
 export 'auth_validators.dart';
+export 'organization_selector_field.dart';
 export 'restoring_session_screen.dart';

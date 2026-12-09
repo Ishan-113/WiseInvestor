@@ -18,6 +18,7 @@ class AuthOtpForm extends StatefulWidget {
     required this.onVerify,
     required this.onResend,
     this.onChangeEmail,
+    this.headerContent,
     this.initialCooldownSeconds = 0,
     this.verifyLabel = 'Verify code',
     this.verifySemanticsLabel = 'Verify code',
@@ -28,6 +29,7 @@ class AuthOtpForm extends StatefulWidget {
   final Future<void> Function(String email, String otp) onVerify;
   final Future<void> Function(String email) onResend;
   final VoidCallback? onChangeEmail;
+  final Widget? headerContent;
   final int initialCooldownSeconds;
   final String verifyLabel;
   final String verifySemanticsLabel;
@@ -73,6 +75,10 @@ class _AuthOtpFormState extends State<AuthOtpForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          if (widget.headerContent != null) ...<Widget>[
+            widget.headerContent!,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           AppFeedbackBanner(
             message:
                 'Enter the 6-digit ${widget.purposeDescription} code sent to ${widget.email}.',

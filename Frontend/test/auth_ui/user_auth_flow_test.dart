@@ -1,11 +1,57 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' as http_testing;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wise_investor/apps/user/navigation/user_routes.dart';
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
+import 'package:wise_investor/core/network/api_client.dart';
+import 'package:wise_investor/core/organizations/organization_api_service.dart';
+import 'package:wise_investor/core/organizations/organization_context_controller.dart';
+import 'package:wise_investor/core/organizations/organization_model.dart';
 
 import '../support/auth_ui_test_helpers.dart';
 import '../support/fake_auth_service.dart';
+
+const List<OrganizationSummary> _sampleOrgs = <OrganizationSummary>[
+  OrganizationSummary(
+    id: 1,
+    name: 'Alpha Capital',
+    slug: 'alpha-capital',
+    code: 'ALPHA',
+  ),
+  OrganizationSummary(
+    id: 2,
+    name: 'Beta Wealth',
+    slug: 'beta-wealth',
+    code: 'BETA',
+  ),
+];
+
+OrganizationContextController _seededOrgController({
+  OrganizationSummary? selected,
+}) {
+  return OrganizationContextController(
+    initialOrganizations: _sampleOrgs,
+    initialSelectedOrganization: selected,
+  );
+}
+
+Future<void> _selectOrgFromDropdown(
+  WidgetTester tester,
+  String organizationName,
+) async {
+  final dropdown = find.byType(DropdownButtonFormField<String>).first;
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(organizationName).last);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,17 +68,21 @@ void main() {
     'unauthenticated home shows the login screen, not protected content',
     (WidgetTester tester) async {
       final auth = FakeAuthService();
+      final orgContext = _seededOrgController();
+      addTearDown(orgContext.dispose);
 
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);
 
       expect(find.text('Sign in to your account'), findsOneWidget);
+      expect(find.text('Organization'), findsOneWidget);
       expect(find.text('Portfolio Overview'), findsNothing);
       expect(find.text('Sign in with OTP'), findsOneWidget);
       expect(find.text('Create an account'), findsOneWidget);
@@ -40,17 +90,141 @@ void main() {
   );
 
   testWidgets(
-    'successful login reaches protected home and logout returns to login',
+    'organization dropdown handles loading, error with retry, empty, and loaded states',
     (WidgetTester tester) async {
-      // Clear pre-skipped so login flow tests onboarding first
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-
       final auth = FakeAuthService();
+      var attempt = 0;
+      final firstCall = Completer<http.Response>();
+
+      final apiClient = ApiClient(
+        config: const AppConfig(
+          environment: AppEnvironment.development,
+          flavor: AppFlavor.user,
+          apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+        ),
+        authService: auth,
+        client: http_testing.MockClient((request) async {
+          attempt++;
+          if (attempt == 1) {
+            return firstCall.future;
+          }
+          if (attempt == 2) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'success': false,
+                'error': <String, dynamic>{
+                  'code': 'INTERNAL_SERVER_ERROR',
+                  'message': 'Organization directory failed.',
+                },
+              }),
+              500,
+              headers: const <String, String>{
+                'content-type': 'application/json',
+              },
+            );
+          }
+          if (attempt == 3) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'success': true,
+                'data': const <Map<String, dynamic>>[],
+              }),
+              200,
+              headers: const <String, String>{
+                'content-type': 'application/json',
+              },
+            );
+          }
+          return http.Response(
+            jsonEncode(<String, dynamic>{
+              'success': true,
+              'data': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 1,
+                  'name': 'Alpha Capital',
+                  'slug': 'alpha-capital',
+                  'code': 'ALPHA',
+                },
+              ],
+            }),
+            200,
+            headers: const <String, String>{
+              'content-type': 'application/json',
+            },
+          );
+        }),
+      );
+      final orgContext = OrganizationContextController(
+        apiService: OrganizationApiService(apiClient: apiClient),
+      );
+      addTearDown(orgContext.dispose);
+
+      await tester.pumpWidget(
+        authTestApp(
+          authService: auth,
+          flavor: AppFlavor.user,
+          initialRoute: UserRoutes.login,
+          organizationContext: orgContext,
+        ),
+      );
+      await pumpAuthFrame(tester);
+
+      // 1. Loading state
+      expect(find.text('Loading organizations...'), findsOneWidget);
+
+      // Complete first call with 500 -> error + Retry
+      firstCall.complete(
+        http.Response(
+          jsonEncode(<String, dynamic>{
+            'success': false,
+            'error': <String, dynamic>{
+              'code': 'INTERNAL_SERVER_ERROR',
+              'message': 'Directory temporarily down.',
+            },
+          }),
+          500,
+          headers: const <String, String>{'content-type': 'application/json'},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Directory temporarily down.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      // Tap Retry -> attempt 2 also fails -> tap Retry again -> attempt 3 returns empty
+      await tapAuth(tester, find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Organization directory failed.'), findsOneWidget);
+
+      await tapAuth(tester, find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No active organizations are available right now.'),
+        findsOneWidget,
+      );
+      expect(find.text('Refresh'), findsOneWidget);
+
+      // Tap Refresh -> attempt 4 returns Alpha Capital
+      await tapAuth(tester, find.text('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+      await _selectOrgFromDropdown(tester, 'Alpha Capital');
+      expect(orgContext.selectedOrganization?.slug, 'alpha-capital');
+    },
+  );
+
+  testWidgets(
+    'login requires organization selection before submitting credentials',
+    (WidgetTester tester) async {
+      final auth = FakeAuthService();
+      final orgContext = _seededOrgController();
+      addTearDown(orgContext.dispose);
+
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);
@@ -59,8 +233,39 @@ void main() {
       await enterField(tester, 1, 'Str0ngPass!');
       await tapAuth(tester, find.text('Sign in'));
 
+      expect(find.text('Please select an organization.'), findsOneWidget);
+      expect(auth.didCall('login'), isFalse);
+      expect(find.text('Portfolio Overview'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'successful login passes selected organization and logout returns to login',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final auth = FakeAuthService();
+      final orgContext = _seededOrgController();
+      addTearDown(orgContext.dispose);
+
+      await tester.pumpWidget(
+        authTestApp(
+          authService: auth,
+          flavor: AppFlavor.user,
+          initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
+        ),
+      );
+      await pumpAuthFrame(tester);
+
+      await _selectOrgFromDropdown(tester, 'Alpha Capital');
+      await enterField(tester, 0, 'user@example.com');
+      await enterField(tester, 1, 'Str0ngPass!');
+      await tapAuth(tester, find.text('Sign in'));
+
       expect(auth.call('login')?.values['email'], 'user@example.com');
       expect(auth.call('login')?.values['password'], 'Str0ngPass!');
+      expect(auth.call('login')?.values['organizationSlug'], 'alpha-capital');
 
       await tester.pumpAndSettle();
       expect(find.text('Optional Broker Onboarding'), findsOneWidget);
@@ -82,22 +287,27 @@ void main() {
   );
 
   testWidgets(
-    'registration submits backend fields, opens OTP, then authenticates',
+    'selected organization is preserved across registration, OTP, and back to login',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final auth = FakeAuthService();
+      final orgContext = _seededOrgController(selected: _sampleOrgs.last);
+      addTearDown(orgContext.dispose);
+
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);
 
       await tapAuthNavigation(tester, find.text('Create an account'));
       expect(find.text('Register for WiseInvestor'), findsOneWidget);
+      expect(find.text('Beta Wealth'), findsOneWidget);
 
       await enterField(tester, 0, 'Aarav');
       await enterField(tester, 1, 'Sharma');
@@ -107,15 +317,16 @@ void main() {
       await tapAuthNavigation(tester, find.text('Create account'));
 
       expect(auth.didCall('register'), isTrue);
-      expect(auth.call('register')?.values['first_name'], isNull);
       expect(auth.call('register')?.values['firstName'], 'Aarav');
       expect(find.text('Confirm your email'), findsOneWidget);
+      expect(find.text('Beta Wealth'), findsOneWidget);
 
       await enterField(tester, 0, '224466');
       await tapAuth(tester, find.text('Verify and sign in'));
 
       expect(auth.call('verifyOtp')?.values['purpose'], 'REGISTER_VERIFY');
       expect(auth.call('verifyOtp')?.values['otp'], '224466');
+      expect(auth.call('verifyOtp')?.values['organizationSlug'], 'beta-wealth');
 
       await tester.pumpAndSettle();
       expect(find.text('Optional Broker Onboarding'), findsOneWidget);
@@ -147,31 +358,43 @@ void main() {
   });
 
   testWidgets(
-    'passwordless login requests a code and verifies it through AuthService',
+    'passwordless login preserves organization selection and passes organizationSlug',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final auth = FakeAuthService();
+      final orgContext = _seededOrgController(selected: _sampleOrgs.first);
+      addTearDown(orgContext.dispose);
+
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);
 
       await tapAuthNavigation(tester, find.text('Sign in with OTP'));
       expect(find.text('Sign in with a login code'), findsOneWidget);
+      expect(find.text('Alpha Capital'), findsOneWidget);
 
       await enterField(tester, 0, 'user@example.com');
       await tapAuth(tester, find.text('Send login code'));
-      expect(auth.didCall('requestLoginOtp'), isTrue);
+      expect(
+        auth.call('requestLoginOtp')?.values['organizationSlug'],
+        'alpha-capital',
+      );
 
       await enterField(tester, 1, '654321');
       await tapAuthNavigation(tester, find.text('Verify and sign in'));
 
       expect(auth.call('verifyLoginOtp')?.values['otp'], '654321');
+      expect(
+        auth.call('verifyLoginOtp')?.values['organizationSlug'],
+        'alpha-capital',
+      );
 
       await tester.pumpAndSettle();
       expect(find.text('Optional Broker Onboarding'), findsOneWidget);
@@ -183,20 +406,25 @@ void main() {
   );
 
   testWidgets(
-    'password recovery completes both backend steps and returns success',
+    'password recovery preserves selected organization and back navigation keeps it on login',
     (WidgetTester tester) async {
       final auth = FakeAuthService();
+      final orgContext = _seededOrgController(selected: _sampleOrgs.last);
+      addTearDown(orgContext.dispose);
+
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);
 
       await tapAuthNavigation(tester, find.text('Forgot password?'));
       expect(find.text('Reset your password'), findsOneWidget);
+      expect(find.text('Beta Wealth'), findsOneWidget);
 
       await enterField(tester, 0, 'user@example.com');
       await tapAuth(tester, find.text('Send reset code'));
@@ -221,6 +449,13 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Portfolio Overview'), findsNothing);
+
+      // Navigate back to login and confirm Beta Wealth is still selected
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to your account'), findsOneWidget);
+      expect(orgContext.selectedOrganization?.slug, 'beta-wealth');
+      expect(find.text('Beta Wealth'), findsOneWidget);
     },
   );
 
@@ -230,11 +465,15 @@ void main() {
       final auth = FakeAuthService(
         failures: <String, Object>{'login': authFailure('INVALID_CREDENTIALS')},
       );
+      final orgContext = _seededOrgController(selected: _sampleOrgs.first);
+      addTearDown(orgContext.dispose);
+
       await tester.pumpWidget(
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
           initialRoute: UserRoutes.home,
+          organizationContext: orgContext,
         ),
       );
       await pumpAuthFrame(tester);

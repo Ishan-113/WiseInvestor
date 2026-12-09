@@ -4,10 +4,27 @@ from apps.configuration.models import RiskDisclosure
 from apps.information.models import InformationFAQ, InformationPage, PublicAnnouncement
 
 
-class InformationPageSummarySerializer(serializers.ModelSerializer):
+class _OrganizationMetadataMixin(serializers.Serializer):
+    organization_id = serializers.IntegerField(
+        source="organization.id", read_only=True, default=None
+    )
+    organization_slug = serializers.CharField(
+        source="organization.slug", read_only=True, default=None
+    )
+    organization_name = serializers.CharField(
+        source="organization.name", read_only=True, default=None
+    )
+
+
+class InformationPageSummarySerializer(
+    _OrganizationMetadataMixin, serializers.ModelSerializer
+):
     class Meta:
         model = InformationPage
         fields = [
+            "organization_id",
+            "organization_slug",
+            "organization_name",
             "slug",
             "version",
             "title",
@@ -24,17 +41,34 @@ class InformationPageSerializer(InformationPageSummarySerializer):
         fields = InformationPageSummarySerializer.Meta.fields + ["content_blocks"]
 
 
-class InformationFAQSerializer(serializers.ModelSerializer):
+class InformationFAQSerializer(
+    _OrganizationMetadataMixin, serializers.ModelSerializer
+):
     class Meta:
         model = InformationFAQ
-        fields = ["id", "question", "answer", "category", "display_order", "published_at"]
+        fields = [
+            "id",
+            "organization_id",
+            "organization_slug",
+            "organization_name",
+            "question",
+            "answer",
+            "category",
+            "display_order",
+            "published_at",
+        ]
 
 
-class PublicAnnouncementSerializer(serializers.ModelSerializer):
+class PublicAnnouncementSerializer(
+    _OrganizationMetadataMixin, serializers.ModelSerializer
+):
     class Meta:
         model = PublicAnnouncement
         fields = [
             "id",
+            "organization_id",
+            "organization_slug",
+            "organization_name",
             "title",
             "summary",
             "content_blocks",
@@ -44,7 +78,18 @@ class PublicAnnouncementSerializer(serializers.ModelSerializer):
         ]
 
 
-class PublicRiskDisclosureSerializer(serializers.ModelSerializer):
+class PublicRiskDisclosureSerializer(
+    _OrganizationMetadataMixin, serializers.ModelSerializer
+):
     class Meta:
         model = RiskDisclosure
-        fields = ["version", "title", "content", "document_reference", "effective_from"]
+        fields = [
+            "organization_id",
+            "organization_slug",
+            "organization_name",
+            "version",
+            "title",
+            "content",
+            "document_reference",
+            "effective_from",
+        ]

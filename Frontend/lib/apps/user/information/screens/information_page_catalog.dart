@@ -1,11 +1,15 @@
+import '../../../../core/organizations/organization_model.dart';
+
 class InformationPageRouteArguments {
   const InformationPageRouteArguments({
     required this.slug,
     required this.title,
+    this.organization,
   });
 
   final String slug;
   final String title;
+  final OrganizationSummary? organization;
 }
 
 class InformationPageCatalogEntry {

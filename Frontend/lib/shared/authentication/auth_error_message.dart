@@ -91,6 +91,18 @@ class AuthErrorMessage {
       case 'RATE_LIMIT_EXCEEDED':
       case 'THROTTLED':
         return 'Too many attempts. Please wait a moment before trying again.';
+      case 'ORGANIZATION_ACCESS_DENIED':
+        return 'Your account does not belong to the selected organization.';
+      case 'ORGANIZATION_NOT_FOUND':
+        return 'The selected organization could not be found.';
+      case 'ORGANIZATION_INACTIVE':
+        return 'The selected organization is currently inactive.';
+      case 'ORGANIZATION_CONTEXT_REQUIRED':
+        return 'Please select an organization before continuing.';
+      case 'ORGANIZATION_MISMATCH':
+      case 'INVALID_ORGANIZATION_SLUG':
+      case 'INVALID_ORGANIZATION_ID':
+        return 'The selected organization is invalid. Please select it again.';
       case 'OTP_STORE_UNAVAILABLE':
       case 'INTERNAL_SERVER_ERROR':
         return 'The service is temporarily unavailable. Please try again shortly.';

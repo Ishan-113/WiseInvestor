@@ -103,9 +103,17 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<void> login({required String email, required String password}) async {
+  Future<void> login({
+    required String email,
+    required String password,
+    String? organizationSlug,
+  }) async {
     final generation = ++_generation;
-    final response = await _api.login(email: email, password: password);
+    final response = await _api.login(
+      email: email,
+      password: password,
+      organizationSlug: organizationSlug,
+    );
     await _acceptAuthResponse(response, generation);
   }
 
@@ -127,25 +135,34 @@ class AuthService extends ChangeNotifier {
     required String email,
     required String otp,
     String purpose = 'REGISTER_VERIFY',
+    String? organizationSlug,
   }) async {
     final generation = ++_generation;
     final response = await _api.verifyOtp(
       email: email,
       otp: otp,
       purpose: purpose,
+      organizationSlug: organizationSlug,
     );
     await _acceptAuthResponse(response, generation);
   }
 
-  Future<void> requestLoginOtp({required String email}) =>
-      _api.requestLoginOtp(email: email);
+  Future<void> requestLoginOtp({
+    required String email,
+    String? organizationSlug,
+  }) => _api.requestLoginOtp(email: email, organizationSlug: organizationSlug);
 
   Future<void> verifyLoginOtp({
     required String email,
     required String otp,
+    String? organizationSlug,
   }) async {
     final generation = ++_generation;
-    final response = await _api.verifyLoginOtp(email: email, otp: otp);
+    final response = await _api.verifyLoginOtp(
+      email: email,
+      otp: otp,
+      organizationSlug: organizationSlug,
+    );
     await _acceptAuthResponse(response, generation);
   }
 
@@ -154,9 +171,15 @@ class AuthService extends ChangeNotifier {
     String purpose = 'REGISTER_VERIFY',
   }) => _api.resendOtp(email: email, purpose: purpose);
 
-  Future<void> googleAuth({required String idToken}) async {
+  Future<void> googleAuth({
+    required String idToken,
+    String? organizationSlug,
+  }) async {
     final generation = ++_generation;
-    final response = await _api.googleAuth(idToken: idToken);
+    final response = await _api.googleAuth(
+      idToken: idToken,
+      organizationSlug: organizationSlug,
+    );
     await _acceptAuthResponse(response, generation);
   }
 

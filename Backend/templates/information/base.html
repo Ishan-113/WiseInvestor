@@ -16,19 +16,19 @@
 <body>
   <div class="information-site">
     <header class="information-header">
-      <a class="information-brand" href="{% url 'information_web:index' %}" aria-label="WiseInvestor information home">
+      <a class="information-brand" href="{% url 'information_web:index' %}{{ org_query }}" aria-label="WiseInvestor information home">
         <span class="information-brand__mark" aria-hidden="true">W</span>
         <span>
-          <strong>WiseInvestor</strong>
+          <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}WiseInvestor{% endif %}</strong>
           <small>Public Information</small>
         </span>
       </a>
       <nav class="information-header__nav" aria-label="Main navigation">
-        <a href="{% url 'information_web:index' %}">Information Hub</a>
-        <a href="{% url 'information_web:page' slug='about-us' %}">About Us</a>
-        <a href="{% url 'information_web:page' slug='how-it-works' %}">How It Works</a>
-        <a href="{% url 'information_web:faqs' %}">FAQs</a>
-        <a href="{% url 'information_web:announcements' %}">Announcements</a>
+        <a href="{% url 'information_web:index' %}{{ org_query }}">Information Hub</a>
+        <a href="{% url 'information_web:page' slug='about-us' %}{{ org_query }}">About Us</a>
+        <a href="{% url 'information_web:page' slug='how-it-works' %}{{ org_query }}">How It Works</a>
+        <a href="{% url 'information_web:faqs' %}{{ org_query }}">FAQs</a>
+        <a href="{% url 'information_web:announcements' %}{{ org_query }}">Announcements</a>
       </nav>
     </header>
 
@@ -38,20 +38,20 @@
 
     <footer class="information-footer">
       <div class="information-footer__brand">
-        <strong>WiseInvestor</strong>
+        <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}WiseInvestor{% endif %}</strong>
         <span>Public information and published notices</span>
       </div>
       <nav class="information-footer__links" aria-label="Information and support">
-        <a href="{% url 'information_web:page' slug='contact-us' %}">Contact Us</a>
-        <a href="{% url 'information_web:page' slug='help-support' %}">Help &amp; Support</a>
-        <a href="{% url 'information_web:risk-disclosure' %}">Risk Disclosure</a>
-        <a href="{% url 'information_web:page' slug='terms-and-conditions' %}">Terms &amp; Conditions</a>
-        <a href="{% url 'information_web:page' slug='privacy-policy' %}">Privacy Policy</a>
-        <a href="{% url 'information_web:page' slug='disclaimer' %}">Disclaimer</a>
-        <a href="{% url 'information_web:page' slug='refund-cancellation-policy' %}">Refund &amp; Cancellation</a>
-        <a href="{% url 'information_web:page' slug='grievance-redressal' %}">Grievance Redressal</a>
-        <a href="{% url 'information_web:page' slug='subscription-information' %}">Subscription Information</a>
-        <a href="{% url 'information_web:page' slug='broker-connection-guide' %}">Broker Connection Guide</a>
+        <a href="{% url 'information_web:page' slug='contact-us' %}{{ org_query }}">Contact Us</a>
+        <a href="{% url 'information_web:page' slug='help-support' %}{{ org_query }}">Help &amp; Support</a>
+        <a href="{% url 'information_web:risk-disclosure' %}{{ org_query }}">Risk Disclosure</a>
+        <a href="{% url 'information_web:page' slug='terms-and-conditions' %}{{ org_query }}">Terms &amp; Conditions</a>
+        <a href="{% url 'information_web:page' slug='privacy-policy' %}{{ org_query }}">Privacy Policy</a>
+        <a href="{% url 'information_web:page' slug='disclaimer' %}{{ org_query }}">Disclaimer</a>
+        <a href="{% url 'information_web:page' slug='refund-cancellation-policy' %}{{ org_query }}">Refund &amp; Cancellation</a>
+        <a href="{% url 'information_web:page' slug='grievance-redressal' %}{{ org_query }}">Grievance Redressal</a>
+        <a href="{% url 'information_web:page' slug='subscription-information' %}{{ org_query }}">Subscription Information</a>
+        <a href="{% url 'information_web:page' slug='broker-connection-guide' %}{{ org_query }}">Broker Connection Guide</a>
       </nav>
     </footer>
   </div>

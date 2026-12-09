@@ -3,15 +3,16 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
 from apps.information.models import InformationFAQ, InformationPage, PublicAnnouncement
+from apps.organizations.admin_mixins import TenantAdminMixin
 
 
 @admin.action(description="Publish selected draft pages as current", permissions=["change"])
 def publish_pages_as_current(modeladmin, request, queryset):
     pages = list(queryset)
-    if len({page.slug for page in pages}) != len(pages):
+    if len({(page.organization_id, page.slug) for page in pages}) != len(pages):
         modeladmin.message_user(
             request,
-            "Publish only one version of each page at a time.",
+            "Publish only one version of each page per organization at a time.",
             level=messages.ERROR,
         )
         return
@@ -52,10 +53,10 @@ def archive_pages(modeladmin, request, queryset):
 )
 def create_next_page_versions(modeladmin, request, queryset):
     pages = list(queryset)
-    if len({page.slug for page in pages}) != len(pages):
+    if len({(page.organization_id, page.slug) for page in pages}) != len(pages):
         modeladmin.message_user(
             request,
-            "Create a version from only one selected row per page.",
+            "Create a version from only one selected row per page per organization.",
             level=messages.ERROR,
         )
         return
@@ -126,8 +127,9 @@ def archive_announcements(modeladmin, request, queryset):
 
 
 @admin.register(InformationPage)
-class InformationPageAdmin(admin.ModelAdmin):
+class InformationPageAdmin(TenantAdminMixin, admin.ModelAdmin):
     list_display = [
+        "organization",
         "slug",
         "title",
         "version",
@@ -138,9 +140,9 @@ class InformationPageAdmin(admin.ModelAdmin):
         "display_order",
         "updated_by",
     ]
-    list_filter = ["status", "is_current", "effective_from"]
-    search_fields = ["slug", "title", "summary"]
-    ordering = ["display_order", "slug", "-version"]
+    list_filter = ["organization", "status", "is_current", "effective_from"]
+    search_fields = ["slug", "title", "summary", "organization__name", "organization__code"]
+    ordering = ["organization__name", "display_order", "slug", "-version"]
     actions = [publish_pages_as_current, archive_pages, create_next_page_versions]
     readonly_fields = [
         "status",
@@ -152,7 +154,7 @@ class InformationPageAdmin(admin.ModelAdmin):
         "updated_at",
     ]
     fieldsets = [
-        ("Page", {"fields": ["slug", "version", "title", "summary", "content_blocks"]}),
+        ("Page", {"fields": ["organization", "slug", "version", "title", "summary", "content_blocks"]}),
         ("Publication", {"fields": ["status", "is_current", "published_at", "effective_from", "display_order"]}),
         ("Audit", {"fields": ["created_by", "updated_by", "created_at", "updated_at"]}),
     ]
@@ -168,6 +170,7 @@ class InformationPageAdmin(admin.ModelAdmin):
         if obj is not None and obj.published_at is not None:
             fields.extend(
                 [
+                    "organization",
                     "slug",
                     "version",
                     "title",
@@ -191,11 +194,11 @@ class InformationPageAdmin(admin.ModelAdmin):
 
 
 @admin.register(InformationFAQ)
-class InformationFAQAdmin(admin.ModelAdmin):
-    list_display = ["question", "category", "status", "display_order", "published_at", "updated_by"]
-    list_filter = ["status", "category"]
-    search_fields = ["question", "answer", "category"]
-    ordering = ["category", "display_order", "id"]
+class InformationFAQAdmin(TenantAdminMixin, admin.ModelAdmin):
+    list_display = ["organization", "question", "category", "status", "display_order", "published_at", "updated_by"]
+    list_filter = ["organization", "status", "category"]
+    search_fields = ["question", "answer", "category", "organization__name", "organization__code"]
+    ordering = ["organization__name", "category", "display_order", "id"]
     actions = [publish_faqs, archive_faqs]
     readonly_fields = ["status", "published_at", "created_by", "updated_by", "created_at", "updated_at"]
 
@@ -207,11 +210,11 @@ class InformationFAQAdmin(admin.ModelAdmin):
 
 
 @admin.register(PublicAnnouncement)
-class PublicAnnouncementAdmin(admin.ModelAdmin):
-    list_display = ["title", "status", "published_at", "expires_at", "display_order", "updated_by"]
-    list_filter = ["status", "published_at"]
-    search_fields = ["title", "summary"]
-    ordering = ["display_order", "-published_at", "id"]
+class PublicAnnouncementAdmin(TenantAdminMixin, admin.ModelAdmin):
+    list_display = ["organization", "title", "status", "published_at", "expires_at", "display_order", "updated_by"]
+    list_filter = ["organization", "status", "published_at"]
+    search_fields = ["title", "summary", "organization__name", "organization__code"]
+    ordering = ["organization__name", "display_order", "-published_at", "id"]
     actions = [publish_announcements, archive_announcements]
     readonly_fields = ["status", "published_at", "created_by", "updated_by", "created_at", "updated_at"]
 

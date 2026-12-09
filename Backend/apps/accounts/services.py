@@ -41,6 +41,66 @@ def _normalize_email(email: str) -> str:
     return User.objects.normalize_email(email)
 
 
+def _resolve_login_organization(
+    *,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+):
+    from apps.organizations.models import Organization
+
+    slug = (organization_slug or "").strip()
+    if not slug and organization_id is None:
+        return None
+
+    if organization_id is not None:
+        org = Organization.objects.filter(id=organization_id).first()
+        if org is None:
+            raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
+        if slug and org.slug != slug:
+            raise ValidationError(
+                message="Organization ID and slug do not match.",
+                code="ORGANIZATION_MISMATCH",
+            )
+    else:
+        org = Organization.objects.filter(slug=slug).first()
+        if org is None:
+            raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
+
+    if not org.is_active:
+        raise PermissionDeniedError(
+            message="This organization is currently inactive.",
+            code="ORGANIZATION_INACTIVE",
+        )
+    return org
+
+
+def _validate_user_organization_membership(
+    *,
+    user: User,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+) -> None:
+    from apps.organizations.models import OrganizationMembership
+
+    org = _resolve_login_organization(
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+    )
+    if org is None:
+        return
+
+    has_membership = OrganizationMembership.objects.filter(
+        organization=org,
+        user=user,
+        is_active=True,
+    ).exists()
+    if not has_membership:
+        raise PermissionDeniedError(
+            message="You do not belong to the requested organization.",
+            code="ORGANIZATION_ACCESS_DENIED",
+        )
+
+
 def _dispatch_otp_email(email: str, otp: str, purpose: str, user_name: str) -> None:
     """Enqueue OTP email via Celery task."""
     send_otp_email_task.delay(
@@ -179,6 +239,8 @@ def verify_registration_or_login_otp(
     email: str,
     otp: str,
     purpose: str = OTPPurpose.REGISTER_VERIFY,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
 ) -> tuple[User, dict[str, str]]:
     """
     Verify OTP for `REGISTER_VERIFY` (activating/verifying user) or `LOGIN_OTP`,
@@ -223,6 +285,13 @@ def verify_registration_or_login_otp(
         raise NotFoundError(
             message="Account not found.",
             code="ACCOUNT_NOT_FOUND",
+        )
+
+    if purpose == OTPPurpose.LOGIN_OTP:
+        _validate_user_organization_membership(
+            user=user,
+            organization_slug=organization_slug,
+            organization_id=organization_id,
         )
 
     if purpose == OTPPurpose.REGISTER_VERIFY:
@@ -276,11 +345,16 @@ def resend_otp(*, email: str, purpose: str) -> int:
 
 
 def login_with_password(
-    *, email: str, password: str, organization_slug: str | None = None
+    *,
+    email: str,
+    password: str,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
 ) -> tuple[User, dict[str, str]]:
     """
     Authenticate user with email & password, rejecting unverified or disabled accounts.
-    When `organization_slug` is provided, also enforces active organization membership.
+    When `organization_slug` or `organization_id` is provided, also enforces active
+    organization membership.
     """
     normalized_email = _normalize_email(email)
     user = User.objects.filter(email__iexact=normalized_email).first()
@@ -316,35 +390,28 @@ def login_with_password(
             code="ACCOUNT_DISABLED",
         )
 
-    if organization_slug and organization_slug.strip():
-        from apps.organizations.models import Organization, OrganizationMembership
-
-        org = Organization.objects.filter(slug=organization_slug.strip()).first()
-        if org is None:
-            raise NotFoundError("Organization not found.", code="ORGANIZATION_NOT_FOUND")
-        if not org.is_active:
-            raise PermissionDeniedError(
-                message="This organization is currently inactive.",
-                code="ORGANIZATION_INACTIVE",
-            )
-        has_membership = OrganizationMembership.objects.filter(
-            organization=org,
-            user=user,
-            is_active=True,
-        ).exists()
-        if not has_membership:
-            raise PermissionDeniedError(
-                message="You do not belong to the requested organization.",
-                code="ORGANIZATION_ACCESS_DENIED",
-            )
+    _validate_user_organization_membership(
+        user=user,
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+    )
 
     tokens = issue_tokens_for_user(user)
     logger.info("User logged in via password: %s", mask_email(user.email))
     return user, tokens
 
 
-def request_login_otp(*, email: str) -> int:
+def request_login_otp(
+    *,
+    email: str,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+) -> int:
     """Issue a `LOGIN_OTP` for active, verified users via Gmail SMTP."""
+    _resolve_login_organization(
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+    )
     normalized_email = _normalize_email(email)
     expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
     user = User.objects.filter(email__iexact=normalized_email).first()
@@ -361,20 +428,37 @@ def request_login_otp(*, email: str) -> int:
     return expiry_seconds
 
 
-def verify_login_otp(*, email: str, otp: str) -> tuple[User, dict[str, str]]:
+def verify_login_otp(
+    *,
+    email: str,
+    otp: str,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+) -> tuple[User, dict[str, str]]:
     """Verify passwordless `LOGIN_OTP` and return JWT tokens."""
     return verify_registration_or_login_otp(
         email=email,
         otp=otp,
         purpose=OTPPurpose.LOGIN_OTP,
+        organization_slug=organization_slug,
+        organization_id=organization_id,
     )
 
 
-def authenticate_with_google(*, raw_id_token: str) -> tuple[User, dict[str, str], bool]:
+def authenticate_with_google(
+    *,
+    raw_id_token: str,
+    organization_slug: str | None = None,
+    organization_id: int | None = None,
+) -> tuple[User, dict[str, str], bool]:
     """
     Verify a Google ID token from the client, link or create the User account
     with `is_verified=True`, and issue WiseInvestor JWT tokens.
     """
+    _resolve_login_organization(
+        organization_slug=organization_slug,
+        organization_id=organization_id,
+    )
     allowed_client_ids = getattr(settings, "GOOGLE_OAUTH_CLIENT_IDS", []) or []
     if not allowed_client_ids:
         raise WiseInvestorError(
@@ -480,6 +564,12 @@ def authenticate_with_google(*, raw_id_token: str) -> tuple[User, dict[str, str]
             )
             assign_role(user, Role.RoleName.USER)
             created = True
+
+        _validate_user_organization_membership(
+            user=user,
+            organization_slug=organization_slug,
+            organization_id=organization_id,
+        )
 
     tokens = issue_tokens_for_user(user)
     logger.info(

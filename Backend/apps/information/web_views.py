@@ -8,7 +8,9 @@ from apps.information.queries import (
     public_faqs,
     public_information_pages,
     public_risk_disclosures,
+    resolve_public_organization,
 )
+from common.exceptions import WiseInvestorError
 
 INFORMATION_PAGE_CATALOG = (
     ("about-us", "About Us"),
@@ -26,9 +28,45 @@ INFORMATION_PAGE_CATALOG = (
 _INFORMATION_PAGE_TITLES = dict(INFORMATION_PAGE_CATALOG)
 
 
+def _resolve_web_org(request):
+    return resolve_public_organization(request, required=False)
+
+
+def _org_template_context(organization) -> dict:
+    return {
+        "selected_organization": organization,
+        "org_query": (
+            f"?organization_slug={organization.slug}"
+            if organization is not None
+            else ""
+        ),
+    }
+
+
+def _render_unavailable_org(request, exc: WiseInvestorError):
+    return render(
+        request,
+        "information/unavailable.html",
+        {
+            "page_title": "Organization unavailable",
+            "unavailable_title": "Organization unavailable",
+            "is_known_page": False,
+            "error_message": exc.message,
+            "selected_organization": None,
+            "org_query": "",
+        },
+        status=exc.status_code,
+    )
+
+
 class InformationIndexView(View):
     def get(self, request):
-        pages = list(public_information_pages())
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
+        pages = list(public_information_pages(organization=organization))
         pages_by_slug = {page.slug: page for page in pages}
         catalog_slugs = {slug for slug, _ in INFORMATION_PAGE_CATALOG}
         return render(
@@ -36,6 +74,7 @@ class InformationIndexView(View):
             "information/index.html",
             {
                 "page_title": "Information",
+                **_org_template_context(organization),
                 "catalog_pages": [
                     {
                         "slug": slug,
@@ -58,7 +97,16 @@ class InformationIndexView(View):
 
 class InformationPageView(View):
     def get(self, request, slug: str):
-        page = public_information_pages().filter(slug=slug).first()
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
+        page = (
+            public_information_pages(organization=organization)
+            .filter(slug=slug)
+            .first()
+        )
         if page is None:
             title = _INFORMATION_PAGE_TITLES.get(
                 slug,
@@ -71,6 +119,7 @@ class InformationPageView(View):
                     "page_title": title,
                     "unavailable_title": title,
                     "is_known_page": slug in _INFORMATION_PAGE_TITLES,
+                    **_org_template_context(organization),
                 },
                 status=404,
             )
@@ -80,6 +129,7 @@ class InformationPageView(View):
             {
                 "page_title": page.title,
                 "meta_description": page.summary,
+                **_org_template_context(organization),
                 "page": page,
             },
         )
@@ -87,7 +137,12 @@ class InformationPageView(View):
 
 class InformationFAQView(View):
     def get(self, request):
-        faqs = public_faqs()
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
+        faqs = public_faqs(organization=organization)
         category = (request.GET.get("category") or "").strip()
         if category:
             faqs = faqs.filter(category__iexact=category)
@@ -97,6 +152,7 @@ class InformationFAQView(View):
             "information/faq_list.html",
             {
                 "page_title": "FAQs",
+                **_org_template_context(organization),
                 "page_obj": page_obj,
                 "selected_category": category,
             },
@@ -105,20 +161,34 @@ class InformationFAQView(View):
 
 class PublicAnnouncementListView(View):
     def get(self, request):
-        page_obj = Paginator(public_announcements(), 20).get_page(
-            request.GET.get("page")
-        )
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
+        page_obj = Paginator(
+            public_announcements(organization=organization), 20
+        ).get_page(request.GET.get("page"))
         return render(
             request,
             "information/announcement_list.html",
-            {"page_title": "Announcements", "page_obj": page_obj},
+            {
+                "page_title": "Announcements",
+                **_org_template_context(organization),
+                "page_obj": page_obj,
+            },
         )
 
 
 class PublicAnnouncementDetailView(View):
     def get(self, request, announcement_id: int):
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
         announcement = get_object_or_404(
-            public_announcements(),
+            public_announcements(organization=organization),
             pk=announcement_id,
         )
         return render(
@@ -126,6 +196,7 @@ class PublicAnnouncementDetailView(View):
             "information/announcement_detail.html",
             {
                 "page_title": announcement.title,
+                **_org_template_context(organization),
                 "announcement": announcement,
             },
         )
@@ -133,12 +204,18 @@ class PublicAnnouncementDetailView(View):
 
 class PublicRiskDisclosureView(View):
     def get(self, request):
+        try:
+            organization = _resolve_web_org(request)
+        except WiseInvestorError as exc:
+            return _render_unavailable_org(request, exc)
+
         return render(
             request,
             "information/risk_disclosure.html",
             {
                 "page_title": "Risk Disclosure",
-                "disclosures": public_risk_disclosures(),
+                **_org_template_context(organization),
+                "disclosures": public_risk_disclosures(organization=organization),
                 "today": timezone.localdate(),
             },
         )

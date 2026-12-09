@@ -5,12 +5,13 @@
 
 {% block content %}
   <section class="information-hero">
-    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}">Information Hub</a></p>
+    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}{{ org_query }}">Information Hub</a>{% if selected_organization %} &middot; {{ selected_organization.name }}{% endif %}</p>
     <h1>FAQs</h1>
     <p class="information-hero__summary">Browse published questions and answers.</p>
   </section>
   <section class="information-article">
     <form class="information-filter" method="get">
+      {% if selected_organization %}<input type="hidden" name="organization_slug" value="{{ selected_organization.slug }}">{% endif %}
       <label class="sr-only" for="faq-category">Filter by category</label>
       <input id="faq-category" name="category" value="{{ selected_category }}" placeholder="Filter by category">
       <button class="information-button" type="submit">Filter</button>
@@ -29,10 +30,10 @@
     {% endfor %}
     <nav class="information-pagination" aria-label="FAQ pagination">
       {% if page_obj.has_previous %}
-        <a class="information-button" href="?category={{ selected_category|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>
+        <a class="information-button" href="?{% if selected_organization %}organization_slug={{ selected_organization.slug|urlencode }}&amp;{% endif %}category={{ selected_category|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>
       {% else %}<span></span>{% endif %}
       {% if page_obj.has_next %}
-        <a class="information-button" href="?category={{ selected_category|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>
+        <a class="information-button" href="?{% if selected_organization %}organization_slug={{ selected_organization.slug|urlencode }}&amp;{% endif %}category={{ selected_category|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>
       {% endif %}
     </nav>
   </section>

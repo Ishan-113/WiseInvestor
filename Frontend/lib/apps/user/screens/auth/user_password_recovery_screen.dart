@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../shared/authentication/authentication.dart';
 
 class UserPasswordRecoveryScreen extends StatelessWidget {
@@ -9,14 +10,18 @@ class UserPasswordRecoveryScreen extends StatelessWidget {
     required this.authService,
     required this.environmentLabel,
     this.initialEmail = '',
+    this.organizationContext,
   });
 
   final AuthService authService;
   final String environmentLabel;
   final String initialEmail;
+  final OrganizationContextController? organizationContext;
 
   @override
   Widget build(BuildContext context) {
+    final orgContext = organizationContext;
+
     return AuthScreenScaffold(
       appBarTitle: 'WiseInvestor',
       eyebrow: 'Account recovery',
@@ -27,6 +32,19 @@ class UserPasswordRecoveryScreen extends StatelessWidget {
       showBackButton: true,
       child: AuthPasswordRecoveryForm(
         initialEmail: initialEmail,
+        headerContent: orgContext == null
+            ? null
+            : ListenableBuilder(
+                listenable: orgContext,
+                builder: (context, _) {
+                  if (orgContext.selectedOrganization == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return OrganizationContextBadge(
+                    organization: orgContext.selectedOrganization,
+                  );
+                },
+              ),
         onRequest: (email) async {
           await authService.requestPasswordReset(email: email);
         },

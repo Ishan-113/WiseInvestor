@@ -117,6 +117,9 @@ class InformationPage {
     this.publishedAt,
     this.updatedAt,
     this.displayOrder = 0,
+    this.organizationId,
+    this.organizationSlug,
+    this.organizationName,
   });
 
   final String slug;
@@ -128,6 +131,9 @@ class InformationPage {
   final DateTime? publishedAt;
   final DateTime? updatedAt;
   final int displayOrder;
+  final int? organizationId;
+  final String? organizationSlug;
+  final String? organizationName;
 
   factory InformationPage.fromJson(Map<String, dynamic> json) {
     final rawBlocks = json['content_blocks'] ?? const <dynamic>[];
@@ -150,6 +156,9 @@ class InformationPage {
       publishedAt: _optionalDate(json, 'published_at'),
       updatedAt: _optionalDate(json, 'updated_at'),
       displayOrder: _optionalInt(json, 'display_order') ?? 0,
+      organizationId: _optionalInt(json, 'organization_id'),
+      organizationSlug: _optionalText(json, 'organization_slug'),
+      organizationName: _optionalText(json, 'organization_name'),
     );
   }
 }
@@ -161,6 +170,9 @@ class InformationFAQ {
     required this.answer,
     required this.category,
     required this.displayOrder,
+    this.organizationId,
+    this.organizationSlug,
+    this.organizationName,
   });
 
   final int id;
@@ -168,6 +180,9 @@ class InformationFAQ {
   final String answer;
   final String category;
   final int displayOrder;
+  final int? organizationId;
+  final String? organizationSlug;
+  final String? organizationName;
 
   factory InformationFAQ.fromJson(Map<String, dynamic> json) {
     return InformationFAQ(
@@ -176,6 +191,9 @@ class InformationFAQ {
       answer: _requiredText(json, 'answer'),
       category: _optionalText(json, 'category') ?? '',
       displayOrder: _optionalInt(json, 'display_order') ?? 0,
+      organizationId: _optionalInt(json, 'organization_id'),
+      organizationSlug: _optionalText(json, 'organization_slug'),
+      organizationName: _optionalText(json, 'organization_name'),
     );
   }
 }
@@ -189,6 +207,9 @@ class PublicAnnouncement {
     required this.publishedAt,
     this.expiresAt,
     this.displayOrder = 0,
+    this.organizationId,
+    this.organizationSlug,
+    this.organizationName,
   });
 
   final int id;
@@ -198,6 +219,9 @@ class PublicAnnouncement {
   final DateTime publishedAt;
   final DateTime? expiresAt;
   final int displayOrder;
+  final int? organizationId;
+  final String? organizationSlug;
+  final String? organizationName;
 
   factory PublicAnnouncement.fromJson(Map<String, dynamic> json) {
     final rawBlocks = json['content_blocks'];
@@ -218,6 +242,9 @@ class PublicAnnouncement {
       publishedAt: _requiredDate(json, 'published_at'),
       expiresAt: _optionalDate(json, 'expires_at'),
       displayOrder: _optionalInt(json, 'display_order') ?? 0,
+      organizationId: _optionalInt(json, 'organization_id'),
+      organizationSlug: _optionalText(json, 'organization_slug'),
+      organizationName: _optionalText(json, 'organization_name'),
     );
   }
 }
@@ -229,6 +256,9 @@ class PublicRiskDisclosure {
     required this.content,
     required this.documentReference,
     required this.effectiveFrom,
+    this.organizationId,
+    this.organizationSlug,
+    this.organizationName,
   });
 
   final String version;
@@ -236,6 +266,9 @@ class PublicRiskDisclosure {
   final String content;
   final String documentReference;
   final DateTime effectiveFrom;
+  final int? organizationId;
+  final String? organizationSlug;
+  final String? organizationName;
 
   factory PublicRiskDisclosure.fromJson(Map<String, dynamic> json) {
     return PublicRiskDisclosure(
@@ -244,6 +277,9 @@ class PublicRiskDisclosure {
       content: _requiredText(json, 'content'),
       documentReference: _requiredText(json, 'document_reference'),
       effectiveFrom: _requiredDate(json, 'effective_from'),
+      organizationId: _optionalInt(json, 'organization_id'),
+      organizationSlug: _optionalText(json, 'organization_slug'),
+      organizationName: _optionalText(json, 'organization_name'),
     );
   }
 }

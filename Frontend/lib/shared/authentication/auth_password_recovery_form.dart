@@ -15,6 +15,7 @@ class AuthPasswordRecoveryForm extends StatefulWidget {
     required this.onResend,
     required this.onConfirm,
     required this.onCompleted,
+    this.headerContent,
     this.initialEmail = '',
   });
 
@@ -23,6 +24,7 @@ class AuthPasswordRecoveryForm extends StatefulWidget {
   final Future<void> Function(String email, String otp, String newPassword)
   onConfirm;
   final VoidCallback onCompleted;
+  final Widget? headerContent;
   final String initialEmail;
 
   @override
@@ -90,6 +92,10 @@ class _AuthPasswordRecoveryFormState extends State<AuthPasswordRecoveryForm> {
                 onDismiss: () => setState(() => _success = null),
               ),
             ),
+          if (widget.headerContent != null) ...<Widget>[
+            widget.headerContent!,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           AppTextField(
             controller: _email,
             label: 'Email Address',

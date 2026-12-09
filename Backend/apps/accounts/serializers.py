@@ -124,6 +124,12 @@ class VerifyOTPSerializer(serializers.Serializer):
         default=OTPPurpose.REGISTER_VERIFY,
         required=False,
     )
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
+    )
 
     def validate_otp(self, value: str) -> str:
         return _validate_otp_digits(value)
@@ -141,6 +147,9 @@ class ResendOTPSerializer(serializers.Serializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     password = serializers.CharField(write_only=True)
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
     organization_slug = serializers.SlugField(
         max_length=80, required=False, allow_blank=True, default=""
     )
@@ -148,11 +157,23 @@ class LoginSerializer(serializers.Serializer):
 
 class LoginOTPRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
+    )
 
 
 class LoginOTPVerifySerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     otp = serializers.CharField(max_length=10)
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
+    )
 
     def validate_otp(self, value: str) -> str:
         return _validate_otp_digits(value)
@@ -162,6 +183,12 @@ class GoogleAuthSerializer(serializers.Serializer):
     id_token = serializers.CharField(
         write_only=True,
         help_text="Google OAuth2 ID token obtained by the Flutter/Web client.",
+    )
+    organization_id = serializers.IntegerField(
+        min_value=1, required=False, allow_null=True, default=None
+    )
+    organization_slug = serializers.SlugField(
+        max_length=80, required=False, allow_blank=True, default=""
     )
 
 

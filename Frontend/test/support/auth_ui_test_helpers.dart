@@ -4,17 +4,23 @@ import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/navigation/user_router.dart';
 import 'package:wise_investor/core/authentication/auth_service.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
+import 'package:wise_investor/core/organizations/organization_context_controller.dart';
 
 Widget authTestApp({
   required AuthService authService,
   required AppFlavor flavor,
   required String initialRoute,
   ThemeData? theme,
+  OrganizationContextController? organizationContext,
 }) {
   final config = AppConfig.fromEnvironment(flavor: flavor);
   final appTheme = theme ?? UserTheme.light;
 
-  final router = UserRouter(config: config, authService: authService);
+  final router = UserRouter(
+    config: config,
+    authService: authService,
+    organizationContext: organizationContext,
+  );
   return MaterialApp(
     theme: appTheme,
     initialRoute: initialRoute,

@@ -6,12 +6,17 @@
 
 {% block content %}
   <section class="information-hero">
-    <p class="information-eyebrow">Information</p>
+    <p class="information-eyebrow">{% if selected_organization %}{{ selected_organization.name }}{% else %}Information{% endif %}</p>
     <h1>{{ unavailable_title }}</h1>
     <div class="information-unavailable">
-      <h2>{% if is_known_page %}Content not published{% else %}Page not found{% endif %}</h2>
-      <p>{% if is_known_page %}Approved information for this page has not been published.{% else %}The requested information page could not be found.{% endif %}</p>
-      <a class="information-button" href="{% url 'information_web:index' %}">Return to Information Hub</a>
+      {% if error_message %}
+        <h2>Organization unavailable</h2>
+        <p>{{ error_message }}</p>
+      {% else %}
+        <h2>{% if is_known_page %}Content not published{% else %}Page not found{% endif %}</h2>
+        <p>{% if is_known_page %}Approved information for this page has not been published.{% else %}The requested information page could not be found.{% endif %}</p>
+      {% endif %}
+      <a class="information-button" href="{% url 'information_web:index' %}{{ org_query }}">Return to Information Hub</a>
     </div>
   </section>
 {% endblock %}

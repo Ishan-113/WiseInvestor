@@ -11,21 +11,31 @@ class ApiInformationRepository implements InformationRepository {
 
   @override
   Future<PaginatedResponse<InformationPage>> fetchPages({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
   }) async {
+    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/pages/',
-      queryParameters: _paginationQuery(page, pageSize),
+      queryParameters: <String, String>{
+        ..._paginationQuery(page, pageSize),
+        'organization_slug': orgSlug,
+      },
       includeAuth: false,
     );
     return _parsePaginated(raw, InformationPage.fromJson);
   }
 
   @override
-  Future<InformationPage> fetchPage(String slug) async {
+  Future<InformationPage> fetchPage(
+    String slug, {
+    required String organizationSlug,
+  }) async {
+    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/pages/${Uri.encodeComponent(slug)}/',
+      queryParameters: <String, String>{'organization_slug': orgSlug},
       includeAuth: false,
     );
     return InformationPage.fromJson(ApiParsing.asMap(raw));
@@ -33,11 +43,16 @@ class ApiInformationRepository implements InformationRepository {
 
   @override
   Future<PaginatedResponse<InformationFAQ>> fetchFaqs({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
     String? category,
   }) async {
-    final query = _paginationQuery(page, pageSize);
+    final orgSlug = _requireOrganizationSlug(organizationSlug);
+    final query = <String, String>{
+      ..._paginationQuery(page, pageSize),
+      'organization_slug': orgSlug,
+    };
     final normalizedCategory = category?.trim() ?? '';
     if (normalizedCategory.isNotEmpty) {
       query['category'] = normalizedCategory;
@@ -52,21 +67,30 @@ class ApiInformationRepository implements InformationRepository {
 
   @override
   Future<PaginatedResponse<PublicAnnouncement>> fetchAnnouncements({
+    required String organizationSlug,
     int page = 1,
     int pageSize = 20,
   }) async {
+    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/announcements/',
-      queryParameters: _paginationQuery(page, pageSize),
+      queryParameters: <String, String>{
+        ..._paginationQuery(page, pageSize),
+        'organization_slug': orgSlug,
+      },
       includeAuth: false,
     );
     return _parsePaginated(raw, PublicAnnouncement.fromJson);
   }
 
   @override
-  Future<List<PublicRiskDisclosure>> fetchRiskDisclosures() async {
+  Future<List<PublicRiskDisclosure>> fetchRiskDisclosures({
+    required String organizationSlug,
+  }) async {
+    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/risk-disclosure/',
+      queryParameters: <String, String>{'organization_slug': orgSlug},
       includeAuth: false,
     );
     if (raw is! List) {
@@ -76,6 +100,18 @@ class ApiInformationRepository implements InformationRepository {
       raw.map((item) => PublicRiskDisclosure.fromJson(ApiParsing.asMap(item))),
     );
   }
+}
+
+String _requireOrganizationSlug(String organizationSlug) {
+  final trimmed = organizationSlug.trim();
+  if (trimmed.isEmpty) {
+    throw ArgumentError.value(
+      organizationSlug,
+      'organizationSlug',
+      'An organization slug is required.',
+    );
+  }
+  return trimmed;
 }
 
 Map<String, String> _paginationQuery(int page, int pageSize) {

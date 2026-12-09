@@ -779,7 +779,8 @@ void main() {
 
         expect(find.text('999'), findsNothing);
         expect(find.text('888'), findsNothing);
-        expect(find.text('₹1,440.00 – ₹1,455.00'), findsOneWidget);
+        expect(find.text('1440 – 1455'), findsOneWidget);
+        expect(find.textContaining('₹1,440'), findsNothing);
         expect(find.text('Not specified'), findsNWidgets(3));
       },
     );

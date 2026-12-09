@@ -5,13 +5,13 @@
 
 {% block content %}
   <section class="information-hero">
-    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}">Information Hub</a></p>
+    <p class="information-eyebrow"><a href="{% url 'information_web:index' %}{{ org_query }}">Information Hub</a>{% if selected_organization %} &middot; {{ selected_organization.name }}{% endif %}</p>
     <h1>Announcements</h1>
     <p class="information-hero__summary">Current public announcements.</p>
   </section>
   <section class="information-grid" aria-label="Published announcements">
     {% for announcement in page_obj %}
-      <a class="information-card" href="{% url 'information_web:announcement-detail' announcement_id=announcement.id %}">
+      <a class="information-card" href="{% url 'information_web:announcement-detail' announcement_id=announcement.id %}{{ org_query }}">
         <h2 class="information-card__title">{{ announcement.title }}</h2>
         <p class="information-card__summary">{{ announcement.summary }}</p>
         <span class="information-card__status">{{ announcement.published_at|date:"M d, Y" }}</span>
@@ -25,10 +25,10 @@
   </section>
   <nav class="information-pagination" aria-label="Announcement pagination">
     {% if page_obj.has_previous %}
-      <a class="information-button" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+      <a class="information-button" href="?{% if selected_organization %}organization_slug={{ selected_organization.slug|urlencode }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
     {% else %}<span></span>{% endif %}
     {% if page_obj.has_next %}
-      <a class="information-button" href="?page={{ page_obj.next_page_number }}">Next</a>
+      <a class="information-button" href="?{% if selected_organization %}organization_slug={{ selected_organization.slug|urlencode }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>
     {% endif %}
   </nav>
 {% endblock %}

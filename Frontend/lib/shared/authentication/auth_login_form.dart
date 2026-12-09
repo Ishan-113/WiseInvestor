@@ -16,6 +16,7 @@ class AuthLoginForm extends StatefulWidget {
     this.onForgotPassword,
     this.onRegister,
     this.onOtpLogin,
+    this.headerContent,
     this.initialEmail = '',
     this.submitLabel = 'Sign in',
     this.submitSemanticsLabel = 'Sign in',
@@ -25,6 +26,7 @@ class AuthLoginForm extends StatefulWidget {
   final VoidCallback? onForgotPassword;
   final VoidCallback? onRegister;
   final VoidCallback? onOtpLogin;
+  final Widget? headerContent;
   final String initialEmail;
   final String submitLabel;
   final String submitSemanticsLabel;
@@ -75,6 +77,10 @@ class _AuthLoginFormState extends State<AuthLoginForm> {
                 onDismiss: () => setState(() => _error = null),
               ),
             ),
+          if (widget.headerContent != null) ...<Widget>[
+            widget.headerContent!,
+            const SizedBox(height: AppSpacing.s16),
+          ],
           AppTextField(
             controller: _emailController,
             focusNode: _emailFocus,

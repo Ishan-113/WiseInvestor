@@ -2,6 +2,7 @@
 from django import forms
 from django.contrib import admin
 from django.contrib.admin.utils import get_deleted_objects as admin_get_deleted_objects
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
@@ -11,9 +12,9 @@ from apps.accounts.models import Role
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
 from apps.organizations.admin_mixins import (
-    TenantAdminMixin,
     format_organization_admins,
     get_admin_staff_org_ids,
+    get_org_admin_org_ids,
 )
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.services import (
@@ -22,6 +23,7 @@ from apps.organizations.services import (
     provision_default_brokers_for_organization,
 )
 from common.permissions import (
+    ORG_ADMIN_ROLES,
     ROLE_ADMIN,
     ROLE_RESEARCH_ANALYST,
     ROLE_SUPPORT,
@@ -30,11 +32,62 @@ from common.permissions import (
 from common.utilities import get_client_ip
 
 
+# Tenant admins may manage these organization-scoped roles. Platform-wide
+# SUPER_ADMIN/ADMIN are deliberately excluded: assigning ADMIN would sync a
+# global ADMIN UserRole and make the member a platform super admin.
+TENANT_MEMBERSHIP_ROLES = (
+    Role.RoleName.ORG_ADMIN,
+    Role.RoleName.ORG_MEMBER,
+    Role.RoleName.RESEARCH_ANALYST,
+    Role.RoleName.SUPPORT,
+    Role.RoleName.USER,
+)
+
+
+class OrganizationMembershipInlineForm(forms.ModelForm):
+    """Inline form with duplicate protection for organization memberships."""
+
+    class Meta:
+        model = OrganizationMembership
+        fields = "__all__"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        user = cleaned_data.get("user")
+        organization = self.instance.organization
+        if user is not None and organization is not None and organization.pk:
+            duplicates = OrganizationMembership.objects.filter(
+                organization=organization,
+                user=user,
+            )
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(
+                    "This user is already a member of the selected organization."
+                )
+        return cleaned_data
+
+
 class OrganizationMembershipInline(admin.TabularInline):
     model = OrganizationMembership
+    form = OrganizationMembershipInlineForm
     fk_name = "organization"
     extra = 0
-    autocomplete_fields = ["user", "role", "invited_by"]
+    autocomplete_fields = ["user", "invited_by"]
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "role" and not is_platform_super_admin(request.user):
+            kwargs["queryset"] = Role.objects.filter(
+                role_name__in=TENANT_MEMBERSHIP_ROLES
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def has_delete_permission(self, request, obj=None):
+        # Tenant admins deactivate memberships instead of deleting them.
+        return is_platform_super_admin(request.user) and super().has_delete_permission(
+            request, obj
+        )
 
 
 class OrganizationAdminForm(forms.ModelForm):
@@ -373,6 +426,41 @@ class OrganizationAdmin(admin.ModelAdmin):
         instances = formset.save(commit=False)
         for inst in instances:
             if isinstance(inst, OrganizationMembership):
+                if not is_platform_super_admin(request.user):
+                    if inst.organization_id != form.instance.id:
+                        raise PermissionDenied(
+                            "You can only manage memberships in your own organization."
+                        )
+                    if inst.pk:
+                        previous = OrganizationMembership.objects.get(pk=inst.pk)
+                        if (
+                            previous.role_id is None
+                            or previous.role.role_name not in TENANT_MEMBERSHIP_ROLES
+                        ):
+                            raise PermissionDenied(
+                                "You cannot modify this membership."
+                            )
+                        if (
+                            previous.role.role_name in ORG_ADMIN_ROLES
+                            and previous.is_active
+                            and (
+                                not inst.is_active
+                                or inst.role is None
+                                or inst.role.role_name not in ORG_ADMIN_ROLES
+                            )
+                            and not _has_other_active_org_admin(
+                                inst.organization_id, inst.pk
+                            )
+                        ):
+                            raise PermissionDenied(
+                                "Cannot remove or deactivate the last active "
+                                "organization admin."
+                            )
+                    if (
+                        inst.role
+                        and inst.role.role_name not in TENANT_MEMBERSHIP_ROLES
+                    ):
+                        raise PermissionDenied("You cannot assign this role.")
                 if inst.role and inst.role.role_name in (
                     Role.RoleName.ORG_ADMIN,
                     ROLE_ADMIN,
@@ -401,25 +489,354 @@ class OrganizationAdmin(admin.ModelAdmin):
                     inst.user.groups.add(ensure_role_group(inst.role.role_name))
         formset.save_m2m()
         for deleted in formset.deleted_objects:
+            if not is_platform_super_admin(request.user):
+                raise PermissionDenied("You cannot delete memberships.")
             deleted.delete()
 
 
+def _has_other_active_org_admin(organization_id, exclude_pk) -> bool:
+    """Return True when another active organization admin exists for the org."""
+    return (
+        OrganizationMembership.objects.filter(
+            organization_id=organization_id,
+            role__role_name__in=ORG_ADMIN_ROLES,
+            is_active=True,
+        )
+        .exclude(pk=exclude_pk)
+        .exists()
+    )
+
+
+class TenantOrganizationMembershipFilter(admin.SimpleListFilter):
+    """Organization filter that only exposes organizations the actor may manage."""
+
+    title = "organization"
+    parameter_name = "organization"
+
+    def lookups(self, request, model_admin):
+        if is_platform_super_admin(request.user):
+            organizations = Organization.objects.all()
+        else:
+            organizations = Organization.objects.filter(
+                id__in=get_org_admin_org_ids(request.user)
+            )
+        return [
+            (organization.id, str(organization))
+            for organization in organizations.order_by("name", "id")
+        ]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value and value.isdigit():
+            return queryset.filter(organization_id=value)
+        return queryset
+
+
+class TenantMembershipRoleFilter(admin.SimpleListFilter):
+    """Role filter that hides platform-only roles from tenant admins."""
+
+    title = "role"
+    parameter_name = "role"
+
+    def lookups(self, request, model_admin):
+        if is_platform_super_admin(request.user):
+            roles = Role.objects.all()
+        else:
+            roles = Role.objects.filter(role_name__in=TENANT_MEMBERSHIP_ROLES)
+        return [
+            (role.id, role.role_name) for role in roles.order_by("role_name")
+        ]
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value and value.isdigit():
+            return queryset.filter(role_id=value)
+        return queryset
+
+
+class OrganizationMembershipAdminForm(forms.ModelForm):
+    """Validate tenant boundaries before a membership is persisted."""
+
+    class Meta:
+        model = OrganizationMembership
+        fields = "__all__"
+
+    def __init__(self, *args, actor=None, **kwargs):
+        self.actor = actor
+        self.is_platform_admin = actor is None or is_platform_super_admin(actor)
+        super().__init__(*args, **kwargs)
+        if self.is_platform_admin:
+            return
+        self.fields["role"].queryset = Role.objects.filter(
+            role_name__in=TENANT_MEMBERSHIP_ROLES
+        )
+        allowed_org_ids = get_org_admin_org_ids(actor)
+        if self.instance.pk or len(allowed_org_ids) == 1:
+            self.fields["organization"].disabled = True
+            if not self.instance.pk and allowed_org_ids:
+                self.initial["organization"] = allowed_org_ids[0]
+
+    def _selected_organization(self, cleaned_data):
+        organization = cleaned_data.get("organization")
+        if organization is None and self.instance.pk:
+            organization = self.instance.organization
+        if (
+            organization is None
+            and not self.instance.pk
+            and not self.is_platform_admin
+        ):
+            org_ids = get_org_admin_org_ids(self.actor)
+            if len(org_ids) == 1:
+                organization = Organization.objects.filter(pk=org_ids[0]).first()
+        return organization
+
+    def clean(self):
+        cleaned_data = super().clean()
+        organization = self._selected_organization(cleaned_data)
+        user = cleaned_data.get("user")
+        role = cleaned_data.get("role")
+
+        if organization is not None and user is not None:
+            duplicates = OrganizationMembership.objects.filter(
+                organization=organization,
+                user=user,
+            )
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise forms.ValidationError(
+                    "This user is already a member of the selected organization."
+                )
+
+        if self.is_platform_admin:
+            return cleaned_data
+
+        allowed_org_ids = set(get_org_admin_org_ids(self.actor))
+        if organization is None:
+            self.add_error(
+                "organization",
+                "Select one of the organizations you administer.",
+            )
+        elif organization.id not in allowed_org_ids:
+            self.add_error(
+                "organization",
+                "You can only manage memberships in your own organization.",
+            )
+
+        if self.instance.pk:
+            if (
+                organization is not None
+                and organization.id != self.instance.organization_id
+            ):
+                self.add_error(
+                    "organization",
+                    "You cannot change the organization of an existing membership.",
+                )
+
+            previous_role = self.instance.role
+            new_is_active = cleaned_data.get("is_active", False)
+            removing_admin = bool(
+                previous_role
+                and previous_role.role_name in ORG_ADMIN_ROLES
+                and self.instance.is_active
+                and (
+                    not new_is_active
+                    or role is None
+                    or role.role_name not in ORG_ADMIN_ROLES
+                )
+            )
+            if removing_admin and not _has_other_active_org_admin(
+                self.instance.organization_id, self.instance.pk
+            ):
+                raise forms.ValidationError(
+                    "Cannot remove or deactivate the last active organization admin."
+                )
+
+        if role is not None and role.role_name not in TENANT_MEMBERSHIP_ROLES:
+            self.add_error("role", "You cannot assign this role.")
+        return cleaned_data
+
+
 @admin.register(OrganizationMembership)
-class OrganizationMembershipAdmin(TenantAdminMixin, admin.ModelAdmin):
+class OrganizationMembershipAdmin(admin.ModelAdmin):
+    form = OrganizationMembershipAdminForm
     list_display = [
         "id",
+        "user_email",
+        "user_name",
         "organization",
-        "user",
         "role",
         "is_active",
         "is_default",
         "created_at",
     ]
-    list_filter = ["organization", "role", "is_active", "is_default"]
-    search_fields = ["organization__name", "organization__code", "user__email"]
-    autocomplete_fields = ["organization", "user", "role", "invited_by"]
+    list_filter = [
+        TenantOrganizationMembershipFilter,
+        TenantMembershipRoleFilter,
+        "is_active",
+        "is_default",
+    ]
+    search_fields = [
+        "user__email",
+        "user__first_name",
+        "user__last_name",
+        "organization__name",
+        "organization__code",
+        "organization__slug",
+    ]
+    ordering = ("organization__name", "user__email")
+    list_select_related = ("organization", "user", "role")
+    autocomplete_fields = ["organization", "user", "invited_by"]
+    readonly_fields = ["created_at", "updated_at"]
+    fieldsets = (
+        ("Membership", {"fields": ("organization", "user", "role")}),
+        ("Status", {"fields": ("is_active", "is_default", "invited_by")}),
+        ("Timestamps", {"fields": ("created_at", "updated_at")}),
+    )
+
+    @admin.display(description="User", ordering="user__email")
+    def user_email(self, obj):
+        return obj.user.email
+
+    @admin.display(description="Name", ordering="user__first_name")
+    def user_name(self, obj):
+        return obj.user.full_name or "—"
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if is_platform_super_admin(request.user):
+            return queryset
+        return queryset.filter(
+            organization_id__in=get_org_admin_org_ids(request.user),
+            role__role_name__in=TENANT_MEMBERSHIP_ROLES,
+        )
+
+    def get_autocomplete_fields(self, request):
+        fields = list(self.autocomplete_fields)
+        if not is_platform_super_admin(request.user):
+            fields = [field for field in fields if field != "organization"]
+        return fields
+
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        base_form = super().get_form(request, obj, change=change, **kwargs)
+        actor = request.user
+
+        class ActorScopedForm(base_form):
+            def __init__(self, *args, **inner_kwargs):
+                inner_kwargs["actor"] = actor
+                super().__init__(*args, **inner_kwargs)
+
+        return ActorScopedForm
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if not is_platform_super_admin(request.user):
+            if db_field.name == "organization":
+                kwargs["queryset"] = Organization.objects.filter(
+                    id__in=get_org_admin_org_ids(request.user),
+                    is_active=True,
+                )
+            elif db_field.name == "role":
+                kwargs["queryset"] = Role.objects.filter(
+                    role_name__in=TENANT_MEMBERSHIP_ROLES
+                )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def get_changeform_initial_data(self, request):
+        initial = super().get_changeform_initial_data(request)
+        if not is_platform_super_admin(request.user):
+            org_ids = get_org_admin_org_ids(request.user)
+            if len(org_ids) == 1:
+                initial.setdefault("organization", org_ids[0])
+        return initial
+
+    def has_module_permission(self, request):
+        if is_platform_super_admin(request.user):
+            return super().has_module_permission(request)
+        return bool(
+            get_org_admin_org_ids(request.user)
+            and request.user.has_perm(
+                "organizations.view_organizationmembership"
+            )
+        )
+
+    def has_view_permission(self, request, obj=None):
+        if is_platform_super_admin(request.user):
+            return super().has_view_permission(request, obj=obj)
+        if not request.user.has_perm("organizations.view_organizationmembership"):
+            return False
+        org_ids = set(get_org_admin_org_ids(request.user))
+        if not org_ids:
+            return False
+        if obj is None:
+            return True
+        return (
+            obj.organization_id in org_ids
+            and obj.role_id is not None
+            and obj.role.role_name in TENANT_MEMBERSHIP_ROLES
+        )
+
+    def has_add_permission(self, request):
+        if is_platform_super_admin(request.user):
+            return super().has_add_permission(request)
+        return bool(
+            get_org_admin_org_ids(request.user)
+            and request.user.has_perm(
+                "organizations.add_organizationmembership"
+            )
+        )
+
+    def has_change_permission(self, request, obj=None):
+        if is_platform_super_admin(request.user):
+            return super().has_change_permission(request, obj=obj)
+        if not request.user.has_perm("organizations.change_organizationmembership"):
+            return False
+        org_ids = set(get_org_admin_org_ids(request.user))
+        if not org_ids:
+            return False
+        if obj is None:
+            return True
+        return (
+            obj.organization_id in org_ids
+            and obj.role_id is not None
+            and obj.role.role_name in TENANT_MEMBERSHIP_ROLES
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        if is_platform_super_admin(request.user):
+            return super().has_delete_permission(request, obj=obj)
+        # Tenant admins deactivate memberships instead of deleting them.
+        return False
 
     def save_model(self, request, obj, form, change):
+        if not is_platform_super_admin(request.user):
+            org_ids = set(get_org_admin_org_ids(request.user))
+            if change:
+                previous = OrganizationMembership.objects.select_related(
+                    "role"
+                ).get(pk=obj.pk)
+                if previous.organization_id != obj.organization_id:
+                    raise PermissionDenied(
+                        "You cannot change the organization of an existing membership."
+                    )
+                if previous.role.role_name not in TENANT_MEMBERSHIP_ROLES:
+                    raise PermissionDenied("You cannot modify this membership.")
+            if obj.organization_id is None:
+                if len(org_ids) == 1:
+                    obj.organization_id = next(iter(org_ids))
+                else:
+                    raise PermissionDenied(
+                        "Select one of the organizations you administer."
+                    )
+            if obj.organization_id not in org_ids:
+                raise PermissionDenied(
+                    "You can only manage memberships in your own organization."
+                )
+            if (
+                not obj.role_id
+                or obj.role.role_name not in TENANT_MEMBERSHIP_ROLES
+            ):
+                raise PermissionDenied("You cannot assign this role.")
+
         if obj.role and obj.role.role_name in (
             Role.RoleName.ORG_ADMIN,
             ROLE_ADMIN,

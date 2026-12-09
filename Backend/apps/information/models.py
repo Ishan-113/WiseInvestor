@@ -17,6 +17,13 @@ class PublicationStatus(models.TextChoices):
 
 
 class InformationPage(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="information_pages",
+    )
     slug = models.SlugField(max_length=180)
     version = models.PositiveIntegerField(default=1)
     title = models.CharField(max_length=200)
@@ -51,24 +58,40 @@ class InformationPage(models.Model):
         ordering = ["display_order", "slug", "-version"]
         constraints = [
             models.UniqueConstraint(
+                fields=["organization", "slug", "version"],
+                condition=Q(organization__isnull=False),
+                name="uq_info_page_org_slug_version",
+            ),
+            models.UniqueConstraint(
                 fields=["slug", "version"],
-                name="uq_info_page_slug_version",
+                condition=Q(organization__isnull=True),
+                name="uq_info_page_global_slug_version",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "slug"],
+                condition=Q(is_current=True, organization__isnull=False),
+                name="uq_info_page_org_current_slug",
             ),
             models.UniqueConstraint(
                 fields=["slug"],
-                condition=Q(is_current=True),
-                name="uq_info_page_current_slug",
+                condition=Q(is_current=True, organization__isnull=True),
+                name="uq_info_page_global_current_slug",
             ),
         ]
         indexes = [
             models.Index(
                 fields=["status", "is_current", "published_at"],
                 name="idx_info_page_public",
-            )
+            ),
+            models.Index(
+                fields=["organization", "status", "is_current", "published_at"],
+                name="idx_info_page_org_public",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.title} ({self.slug} v{self.version})"
+        prefix = f"[{self.organization.code}] " if self.organization_id else ""
+        return f"{prefix}{self.title} ({self.slug} v{self.version})"
 
     def clean(self):
         errors = {}
@@ -91,6 +114,7 @@ class InformationPage(models.Model):
             previous = type(self).objects.filter(pk=self.pk).first()
             if previous is not None and previous.published_at is not None:
                 immutable_fields = (
+                    "organization_id",
                     "slug",
                     "version",
                     "title",
@@ -124,15 +148,17 @@ class InformationPage(models.Model):
         with transaction.atomic():
             list(
                 type(self).objects.select_for_update()
-                .filter(slug=self.slug)
+                .filter(organization_id=self.organization_id, slug=self.slug)
                 .values_list("pk", flat=True)
             )
             previous_current_updates = {"is_current": False, "updated_at": now}
             if actor is not None:
                 previous_current_updates["updated_by"] = actor
-            type(self).objects.filter(slug=self.slug, is_current=True).update(
-                **previous_current_updates
-            )
+            type(self).objects.filter(
+                organization_id=self.organization_id,
+                slug=self.slug,
+                is_current=True,
+            ).update(**previous_current_updates)
             self.status = PublicationStatus.PUBLISHED
             self.is_current = True
             self.published_at = now
@@ -153,10 +179,13 @@ class InformationPage(models.Model):
         if self.published_at is None:
             raise ValidationError("A draft version cannot be copied as a new version.")
         latest_version = (
-            type(self).objects.filter(slug=self.slug).aggregate(value=Max("version"))["value"]
+            type(self)
+            .objects.filter(organization_id=self.organization_id, slug=self.slug)
+            .aggregate(value=Max("version"))["value"]
             or 0
         )
         return type(self).objects.create(
+            organization=self.organization,
             slug=self.slug,
             version=latest_version + 1,
             title=self.title,
@@ -171,6 +200,13 @@ class InformationPage(models.Model):
 
 
 class InformationFAQ(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="information_faqs",
+    )
     question = models.CharField(max_length=300, blank=True, default="")
     answer = models.TextField(blank=True, default="")
     category = models.CharField(max_length=100, blank=True, default="")
@@ -199,9 +235,17 @@ class InformationFAQ(models.Model):
     class Meta:
         db_table = "information_faqs"
         ordering = ["category", "display_order", "id"]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "published_at"],
+                name="idx_info_faq_org_public",
+            )
+        ]
 
     def __str__(self):
-        return self.question or f"FAQ #{self.pk or 'new'}"
+        prefix = f"[{self.organization.code}] " if self.organization_id else ""
+        label = self.question or f"FAQ #{self.pk or 'new'}"
+        return f"{prefix}{label}"
 
     def clean(self):
         if self.status == PublicationStatus.PUBLISHED:
@@ -238,6 +282,13 @@ class InformationFAQ(models.Model):
 
 
 class PublicAnnouncement(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="public_announcements",
+    )
     title = models.CharField(max_length=200, blank=True, default="")
     summary = models.TextField(blank=True, default="")
     content_blocks = models.JSONField(default=list, blank=True)
@@ -267,9 +318,17 @@ class PublicAnnouncement(models.Model):
     class Meta:
         db_table = "public_announcements"
         ordering = ["display_order", "-published_at", "id"]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "published_at"],
+                name="idx_info_ann_org_public",
+            )
+        ]
 
     def __str__(self):
-        return self.title or f"Announcement #{self.pk or 'new'}"
+        prefix = f"[{self.organization.code}] " if self.organization_id else ""
+        label = self.title or f"Announcement #{self.pk or 'new'}"
+        return f"{prefix}{label}"
 
     def clean(self):
         errors = {}

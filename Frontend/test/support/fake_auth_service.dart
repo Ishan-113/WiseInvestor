@@ -123,8 +123,16 @@ class FakeAuthService extends AuthService {
   }
 
   @override
-  Future<void> login({required String email, required String password}) async {
-    _record('login', <String, Object?>{'email': email, 'password': password});
+  Future<void> login({
+    required String email,
+    required String password,
+    String? organizationSlug,
+  }) async {
+    _record('login', <String, Object?>{
+      'email': email,
+      'password': password,
+      'organizationSlug': organizationSlug,
+    });
     await _maybeFail('login');
     updateSession(await _sessionForEmail(email));
   }
@@ -156,19 +164,27 @@ class FakeAuthService extends AuthService {
     required String email,
     required String otp,
     String purpose = 'REGISTER_VERIFY',
+    String? organizationSlug,
   }) async {
     _record('verifyOtp', <String, Object?>{
       'email': email,
       'otp': otp,
       'purpose': purpose,
+      'organizationSlug': organizationSlug,
     });
     await _maybeFail('verifyOtp');
     updateSession(await _sessionForEmail(email));
   }
 
   @override
-  Future<void> requestLoginOtp({required String email}) async {
-    _record('requestLoginOtp', <String, Object?>{'email': email});
+  Future<void> requestLoginOtp({
+    required String email,
+    String? organizationSlug,
+  }) async {
+    _record('requestLoginOtp', <String, Object?>{
+      'email': email,
+      'organizationSlug': organizationSlug,
+    });
     await _maybeFail('requestLoginOtp');
   }
 
@@ -176,8 +192,13 @@ class FakeAuthService extends AuthService {
   Future<void> verifyLoginOtp({
     required String email,
     required String otp,
+    String? organizationSlug,
   }) async {
-    _record('verifyLoginOtp', <String, Object?>{'email': email, 'otp': otp});
+    _record('verifyLoginOtp', <String, Object?>{
+      'email': email,
+      'otp': otp,
+      'organizationSlug': organizationSlug,
+    });
     await _maybeFail('verifyLoginOtp');
     updateSession(await _sessionForEmail(email));
   }

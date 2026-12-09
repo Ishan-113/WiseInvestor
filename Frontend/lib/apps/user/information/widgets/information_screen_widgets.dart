@@ -1,18 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
+import '../../../../shared/authentication/organization_selector_field.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
+
+OrganizationSummary? resolveInformationOrganization({
+  OrganizationSummary? explicitOrganization,
+  OrganizationContextController? controller,
+}) {
+  return controller?.selectedOrganization ?? explicitOrganization;
+}
 
 class InformationScreenShell extends StatelessWidget {
   const InformationScreenShell({
     super.key,
     required this.title,
     required this.child,
+    this.organization,
+    this.onChangeOrganization,
   });
 
   final String title;
   final Widget child;
+  final OrganizationSummary? organization;
+  final VoidCallback? onChangeOrganization;
 
   @override
   Widget build(BuildContext context) {
@@ -24,10 +38,92 @@ class InformationScreenShell extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1040),
-              child: child,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (organization != null) ...[
+                    OrganizationContextBadge(
+                      organization: organization,
+                      onChangePressed: onChangeOrganization,
+                    ),
+                    const SizedBox(height: AppSpacing.s16),
+                  ],
+                  child,
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class InformationOrganizationPrompt extends StatelessWidget {
+  const InformationOrganizationPrompt({
+    super.key,
+    this.organizationContext,
+    this.onSelectOrganization,
+    this.actionLabel = 'Select Organization',
+    this.title = 'Select an organization',
+    this.description =
+        'Choose an organization before opening its Information Hub, FAQs, announcements, or risk disclosures.',
+  });
+
+  final OrganizationContextController? organizationContext;
+  final VoidCallback? onSelectOrganization;
+  final String actionLabel;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.s24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.business_outlined,
+            size: 40,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge,
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            description,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (organizationContext != null) ...[
+            const SizedBox(height: AppSpacing.s16),
+            OrganizationSelectorField(
+              controller: organizationContext!,
+              isRequired: false,
+            ),
+          ],
+          if (onSelectOrganization != null) ...[
+            const SizedBox(height: AppSpacing.s16),
+            Center(
+              child: AppButton(
+                text: actionLabel,
+                variant: AppButtonVariant.outlined,
+                onPressed: onSelectOrganization,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

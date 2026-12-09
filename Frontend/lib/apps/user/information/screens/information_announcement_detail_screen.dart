@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../models/information_models.dart';
 import '../widgets/information_content_blocks.dart';
@@ -10,16 +11,31 @@ class InformationAnnouncementDetailScreen extends StatelessWidget {
     super.key,
     required this.announcement,
     this.imageBaseUri,
+    this.organization,
   });
 
   final PublicAnnouncement announcement;
   final Uri? imageBaseUri;
+  final OrganizationSummary? organization;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final effectiveOrg =
+        organization ??
+        (announcement.organizationId != null &&
+                announcement.organizationSlug != null &&
+                announcement.organizationName != null
+            ? OrganizationSummary(
+                id: announcement.organizationId!,
+                name: announcement.organizationName!,
+                slug: announcement.organizationSlug!,
+              )
+            : null);
+
     return InformationScreenShell(
       title: 'Announcement',
+      organization: effectiveOrg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

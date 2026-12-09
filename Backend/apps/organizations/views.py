@@ -2,6 +2,7 @@
 from django.db.models import Count, Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
@@ -15,6 +16,7 @@ from apps.organizations.serializers import (
     OrganizationMembershipSerializer,
     OrganizationSerializer,
     OrganizationUpdateSerializer,
+    PublicOrganizationSerializer,
 )
 from common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from common.pagination import StandardPageNumberPagination
@@ -405,6 +407,36 @@ class AdminOrganizationMemberDetailView(APIView):
             ip_address=get_client_ip(request),
         )
         return success_response(message="Member removed from organization.")
+
+
+class PublicOrganizationListView(APIView):
+    """List active, non-platform organizations for login and public Information Hub selection."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=["Organizations"],
+        summary="List public active organizations",
+        responses={200: PublicOrganizationSerializer(many=True)},
+    )
+    def get(self, request):
+        qs = Organization.objects.filter(
+            is_active=True,
+            is_platform_org=False,
+        ).order_by("name", "id")
+
+        search = request.query_params.get("search")
+        if search and search.strip():
+            term = search.strip()
+            qs = qs.filter(
+                Q(name__icontains=term)
+                | Q(code__icontains=term)
+                | Q(slug__icontains=term)
+            )
+
+        return success_response(
+            data=PublicOrganizationSerializer(qs, many=True).data
+        )
 
 
 class MyOrganizationsView(APIView):

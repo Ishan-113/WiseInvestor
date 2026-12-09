@@ -39,11 +39,15 @@ class AuthApiService {
     required String email,
     required String otp,
     String purpose = 'REGISTER_VERIFY',
+    String? organizationSlug,
   }) async {
+    final normalizedOrgSlug = organizationSlug?.trim();
     final body = <String, dynamic>{
       'email': email,
       'otp': otp,
       'purpose': purpose,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
     };
 
     final response = await apiClient.post(
@@ -75,8 +79,15 @@ class AuthApiService {
   Future<Map<String, dynamic>> login({
     required String email,
     required String password,
+    String? organizationSlug,
   }) async {
-    final body = <String, dynamic>{'email': email, 'password': password};
+    final normalizedOrgSlug = organizationSlug?.trim();
+    final body = <String, dynamic>{
+      'email': email,
+      'password': password,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
+    };
 
     final response = await apiClient.post(
       '/auth/login/',
@@ -88,8 +99,16 @@ class AuthApiService {
   }
 
   /// Request passwordless login OTP.
-  Future<Map<String, dynamic>> requestLoginOtp({required String email}) async {
-    final body = <String, dynamic>{'email': email};
+  Future<Map<String, dynamic>> requestLoginOtp({
+    required String email,
+    String? organizationSlug,
+  }) async {
+    final normalizedOrgSlug = organizationSlug?.trim();
+    final body = <String, dynamic>{
+      'email': email,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
+    };
     final response = await apiClient.post(
       '/auth/login-otp/request/',
       body: body,
@@ -103,8 +122,15 @@ class AuthApiService {
   Future<Map<String, dynamic>> verifyLoginOtp({
     required String email,
     required String otp,
+    String? organizationSlug,
   }) async {
-    final body = <String, dynamic>{'email': email, 'otp': otp};
+    final normalizedOrgSlug = organizationSlug?.trim();
+    final body = <String, dynamic>{
+      'email': email,
+      'otp': otp,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
+    };
     final response = await apiClient.post(
       '/auth/login-otp/verify/',
       body: body,
@@ -115,8 +141,16 @@ class AuthApiService {
   }
 
   /// Sign in with Google OAuth2 ID token.
-  Future<Map<String, dynamic>> googleAuth({required String idToken}) async {
-    final body = <String, dynamic>{'id_token': idToken};
+  Future<Map<String, dynamic>> googleAuth({
+    required String idToken,
+    String? organizationSlug,
+  }) async {
+    final normalizedOrgSlug = organizationSlug?.trim();
+    final body = <String, dynamic>{
+      'id_token': idToken,
+      if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
+        'organization_slug': normalizedOrgSlug,
+    };
     final response = await apiClient.post(
       '/auth/google/',
       body: body,
