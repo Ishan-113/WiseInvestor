@@ -33,8 +33,9 @@ from apps.organizations.portal_utils import (
     user_has_any_perm,
 )
 from common.permissions import ORG_ADMIN_ROLES
+from apps.instruments.models import Instrument
 from apps.recommendations import services as rec_services
-from apps.recommendations.models import Recommendation
+from apps.recommendations.models import Recommendation, RecommendationLeg
 from apps.recommendations.serializers import AdminRecommendationWriteSerializer
 from apps.research.models import ResearchArticle
 from common.exceptions import WiseInvestorError
@@ -388,7 +389,12 @@ def _form_payload_to_serializer_dict(form: RecommendationAuthoringForm, leg_form
                 "instrument": lcd["instrument"].id,
                 "transaction_type": lcd["transaction_type"],
                 "product_type": lcd["product_type"],
-                "quantity_type": lcd["quantity_type"],
+                "quantity_type": (
+                    RecommendationLeg.QuantityType.UNITS
+                    if cd["category"] == Recommendation.Category.EQUITY
+                    or lcd["instrument"].instrument_type == Instrument.InstrumentType.EQ
+                    else lcd["quantity_type"]
+                ),
                 "recommended_quantity": lcd["recommended_quantity"],
                 "entry_price_min": lcd.get("entry_price_min"),
                 "entry_price_max": lcd.get("entry_price_max"),
@@ -825,7 +831,8 @@ def _apply_add_leg_post(request, organization: Organization):
         post_data[f"legs-{total}-leg_number"] = str(active_count + 1)
         post_data[f"legs-{total}-transaction_type"] = "BUY"
         post_data[f"legs-{total}-product_type"] = "MIS"
-        post_data[f"legs-{total}-quantity_type"] = "LOTS"
+        is_equity = str(post_data.get("category") or "").strip().upper() == "EQUITY"
+        post_data[f"legs-{total}-quantity_type"] = "UNITS" if is_equity else "LOTS"
         post_data[f"legs-{total}-recommended_quantity"] = "1"
     else:
         messages.warning(request, f"Maximum {max_legs} legs allowed.")
@@ -921,7 +928,10 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                 post_data, organization=self.organization, is_edit=False
             )
             leg_formset = RecommendationLegFormSet(
-                post_data, organization=self.organization, prefix="legs"
+                post_data,
+                organization=self.organization,
+                category=post_data.get("category"),
+                prefix="legs",
             )
             form.errors.clear()
             for lf in leg_formset.forms:
@@ -932,7 +942,10 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             request.POST, organization=self.organization, is_edit=False
         )
         leg_formset = RecommendationLegFormSet(
-            request.POST, organization=self.organization, prefix="legs"
+            request.POST,
+            organization=self.organization,
+            category=request.POST.get("category"),
+            prefix="legs",
         )
 
         if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):
@@ -1109,7 +1122,11 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "instrument": leg.instrument_id,
                 "transaction_type": leg.transaction_type,
                 "product_type": leg.product_type,
-                "quantity_type": leg.quantity_type,
+                "quantity_type": (
+                    RecommendationLeg.QuantityType.UNITS
+                    if rec.category == Recommendation.Category.EQUITY
+                    else leg.quantity_type
+                ),
                 "recommended_quantity": leg.recommended_quantity,
                 "entry_price_min": leg.entry_price_min,
                 "entry_price_max": leg.entry_price_max,
@@ -1120,7 +1137,10 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
             for leg in rec.legs.order_by("leg_number")
         ] or [{"leg_number": 1}]
         leg_formset = RecommendationLegFormSet(
-            organization=self.organization, prefix="legs", initial=leg_initial
+            organization=self.organization,
+            category=rec.category,
+            prefix="legs",
+            initial=leg_initial,
         )
         return render(
             request,
@@ -1165,7 +1185,10 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 post_data, organization=self.organization, is_edit=True
             )
             leg_formset = RecommendationLegFormSet(
-                post_data, organization=self.organization, prefix="legs"
+                post_data,
+                organization=self.organization,
+                category=post_data.get("category"),
+                prefix="legs",
             )
             form.errors.clear()
             for lf in leg_formset.forms:
@@ -1189,7 +1212,10 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
             request.POST, organization=self.organization, is_edit=True
         )
         leg_formset = RecommendationLegFormSet(
-            request.POST, organization=self.organization, prefix="legs"
+            request.POST,
+            organization=self.organization,
+            category=request.POST.get("category"),
+            prefix="legs",
         )
 
         if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):

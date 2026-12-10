@@ -435,8 +435,12 @@ def calculate_strategy_payoff(legs: list[dict[str, Any]], spot_price: float | No
     for leg in legs:
         side = str(leg.get("side", "BUY")).upper()
         prem = _to_float(leg.get("premium"))
-        qty = max(1, int(_to_float(leg.get("lots"), 1))) * max(1, int(_to_float(leg.get("lot_size"), 1)))
         inst_type = str(leg.get("instrument_type", "CE")).upper()
+        qty = (
+            max(1, int(_to_float(leg.get("quantity") or leg.get("units") or leg.get("lots"), 1)))
+            if inst_type == "EQ"
+            else max(1, int(_to_float(leg.get("lots"), 1))) * max(1, int(_to_float(leg.get("lot_size"), 1)))
+        )
         if inst_type in ("CE", "PE"):
             net_premium += (-prem * qty) if side == "BUY" else (prem * qty)
 
@@ -450,7 +454,11 @@ def calculate_strategy_payoff(legs: list[dict[str, Any]], spot_price: float | No
             inst_type = str(leg.get("instrument_type", "CE")).upper()
             prem = _to_float(leg.get("premium"))
             strike = _to_float(leg.get("strike")) or anchor
-            qty = max(1, int(_to_float(leg.get("lots"), 1))) * max(1, int(_to_float(leg.get("lot_size"), 1)))
+            qty = (
+                max(1, int(_to_float(leg.get("quantity") or leg.get("units") or leg.get("lots"), 1)))
+                if inst_type == "EQ"
+                else max(1, int(_to_float(leg.get("lots"), 1))) * max(1, int(_to_float(leg.get("lot_size"), 1)))
+            )
 
             if inst_type == "CE":
                 intrinsic = max(0.0, s - strike)

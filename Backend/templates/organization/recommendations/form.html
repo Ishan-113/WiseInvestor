@@ -498,7 +498,7 @@
       <div id="wi-tab-risk" class="wi-tab-panel" role="tabpanel" aria-labelledby="tab-risk-btn">
         <div class="wi-section-panel">
           <h3 class="wi-section-panel__title">3. Risk, Capital, Execution Window &amp; Access</h3>
-          <div class="wi-form-grid--4">
+          <div class="wi-risk-grid">
             <div class="wi-form-group">
               <div style="display:flex;align-items:center;justify-content:space-between;">
                 <label class="wi-label" for="{{ form.estimated_capital.id_for_label }}">{{ form.estimated_capital.label }}</label>
@@ -510,28 +510,36 @@
 
             <div class="wi-form-group" style="position:relative;">
               <label class="wi-label" for="{{ form.entry_start.id_for_label }}">{{ form.entry_start.label }}</label>
-              <div style="display:flex;gap:8px;align-items:center;">
+              <div class="wi-window-dt-row">
                 <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;flex:1;min-width:0;">
                   {{ form.entry_start }}
                   <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_start.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
                 </div>
-                <input type="time" id="id_entry_start_time" class="wi-input wi-window-time-input" aria-label="Start Window Time" style="width:128px;display:none;">
+                <div class="wi-time-24h-wrap" data-time-wrap-for="entry_start">
+                  {{ form.entry_start_time }}
+                  <span class="wi-time-tz-badge">IST</span>
+                </div>
               </div>
-              <small class="wi-text-muted" id="wi-entry-start-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 07 Dec 2026)</small>
+              <small class="wi-text-muted" id="wi-entry-start-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY • 24h HH:MM IST (e.g. 07 Dec 2026, 09:15 IST)</small>
               {% if form.entry_start.errors %}<span class="wi-field-error">{{ form.entry_start.errors|striptags }}</span>{% endif %}
+              {% if form.entry_start_time.errors %}<span class="wi-field-error">{{ form.entry_start_time.errors|striptags }}</span>{% endif %}
             </div>
 
             <div class="wi-form-group" style="position:relative;">
               <label class="wi-label" for="{{ form.entry_end.id_for_label }}">{{ form.entry_end.label }}</label>
-              <div style="display:flex;gap:8px;align-items:center;">
+              <div class="wi-window-dt-row">
                 <div class="wi-date-input-wrapper" style="position:relative;display:flex;align-items:center;flex:1;min-width:0;">
                   {{ form.entry_end }}
                   <button type="button" class="wi-date-picker-btn" data-date-picker-for="{{ form.entry_end.id_for_label }}" style="position:absolute;right:8px;background:none;border:none;color:var(--wi-text-muted);cursor:pointer;font-size:15px;padding:4px 8px;" title="Open Calendar">📅</button>
                 </div>
-                <input type="time" id="id_entry_end_time" class="wi-input wi-window-time-input" aria-label="End Window Time" style="width:128px;display:none;">
+                <div class="wi-time-24h-wrap" data-time-wrap-for="entry_end">
+                  {{ form.entry_end_time }}
+                  <span class="wi-time-tz-badge">IST</span>
+                </div>
               </div>
-              <small class="wi-text-muted" id="wi-entry-end-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY (e.g. 15 Jan 2027)</small>
+              <small class="wi-text-muted" id="wi-entry-end-hint" style="font-size:11px;margin-top:2px;display:block;">Format: DD MMM YYYY • 24h HH:MM IST (e.g. 15 Jan 2027, 15:30 IST)</small>
               {% if form.entry_end.errors %}<span class="wi-field-error">{{ form.entry_end.errors|striptags }}</span>{% endif %}
+              {% if form.entry_end_time.errors %}<span class="wi-field-error">{{ form.entry_end_time.errors|striptags }}</span>{% endif %}
             </div>
 
             <div class="wi-form-group">
@@ -812,16 +820,7 @@
 
   function selectDate(d) {
     if (!activeDateInput) return;
-    let formatted = formatDateToDDMMMYYYY(d, activeDateUseSpaces);
-    const timeEl = activeDateInput.id === "id_entry_start"
-      ? document.getElementById("id_entry_start_time")
-      : activeDateInput.id === "id_entry_end"
-        ? document.getElementById("id_entry_end_time")
-        : null;
-    if (timeEl && timeEl.style.display !== "none" && timeEl.value) {
-      formatted += " " + timeEl.value;
-    }
-    activeDateInput.value = formatted;
+    activeDateInput.value = formatDateToDDMMMYYYY(d, activeDateUseSpaces);
     activeDateInput.dispatchEvent(new Event("change", { bubbles: true }));
     calPopup.style.display = "none";
   }
@@ -847,37 +846,79 @@
     openCalendarFor(expiryInput, false);
   }
 
-  // Wire Tab 3 Start Window Date & End Window Date pickers (DD MMM YYYY [HH:MM])
+  // Wire Tab 3 Start Window & End Window (DD MMM YYYY + 24h HH:MM IST)
   const entryStartInput = document.getElementById("id_entry_start");
   const entryEndInput = document.getElementById("id_entry_end");
   const entryStartTimeInput = document.getElementById("id_entry_start_time");
   const entryEndTimeInput = document.getElementById("id_entry_end_time");
 
-  function combineDateAndTime(dateInput, timeInput) {
-    if (!dateInput) return;
-    const parsed = parseInputDate(dateInput.value);
-    if (!parsed) return;
-    let val = formatDateToDDMMMYYYY(parsed, true);
-    if (timeInput && timeInput.style.display !== "none" && timeInput.value) {
-      val += " " + timeInput.value;
+  function normalize24hTime(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return "";
+    let match = trimmed.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (!match) {
+      match = trimmed.match(/^([01]\d|2[0-3])([0-5]\d)$/);
     }
-    dateInput.value = val;
+    if (!match) return null;
+    return String(parseInt(match[1], 10)).padStart(2, "0") + ":" + match[2];
+  }
+
+  function validateWindowTimeField(timeInput, normalizeOnValid) {
+    if (!timeInput) return true;
+    const group = timeInput.closest(".wi-form-group");
+    const oldErr = group ? group.querySelector(".wi-time-format-err") : null;
+    if (oldErr) oldErr.remove();
+    timeInput.classList.remove("is-invalid");
+
+    const raw = (timeInput.value || "").trim();
+    if (!raw) return true;
+
+    const normalized = normalize24hTime(raw);
+    if (!normalized) {
+      timeInput.classList.add("is-invalid");
+      if (group) {
+        const errSpan = document.createElement("span");
+        errSpan.className = "wi-field-error wi-time-format-err";
+        errSpan.textContent = "Use 24-hour HH:MM IST format (00:00–23:59), e.g. 09:15 or 19:40.";
+        group.appendChild(errSpan);
+      }
+      return false;
+    }
+    if (normalizeOnValid) {
+      timeInput.value = normalized;
+    }
+    return true;
+  }
+
+  function parseWindowDateTime(dateInput, timeInput) {
+    if (!dateInput) return null;
+    const base = parseInputDate(dateInput.value);
+    if (!base) return null;
+    const normalizedTime = timeInput ? normalize24hTime(timeInput.value) : "";
+    if (normalizedTime) {
+      const parts = normalizedTime.split(":");
+      base.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
+    }
+    return base;
   }
 
   function syncTab3DateValidation() {
     if (!entryStartInput || !entryEndInput) return;
+    const startOk = validateWindowTimeField(entryStartTimeInput, true);
+    const endOk = validateWindowTimeField(entryEndTimeInput, true);
     const containerGroup = entryEndInput.closest(".wi-form-group");
     const oldErr = containerGroup ? containerGroup.querySelector(".wi-date-range-err") : null;
     if (oldErr) oldErr.remove();
     entryEndInput.classList.remove("is-invalid");
 
-    const sDate = parseInputDate(entryStartInput.value);
-    const eDate = parseInputDate(entryEndInput.value);
+    if (!startOk || !endOk) return;
+    const sDate = parseWindowDateTime(entryStartInput, entryStartTimeInput);
+    const eDate = parseWindowDateTime(entryEndInput, entryEndTimeInput);
     if (sDate && eDate && eDate < sDate) {
       entryEndInput.classList.add("is-invalid");
       const errSpan = document.createElement("span");
       errSpan.className = "wi-field-error wi-date-range-err";
-      errSpan.textContent = "End Window Date/Time cannot be earlier than Start Window Date/Time.";
+      errSpan.textContent = "End Window Date/Time (IST) cannot be earlier than Start Window Date/Time (IST).";
       if (containerGroup) containerGroup.appendChild(errSpan);
     }
   }
@@ -889,15 +930,16 @@
     const inp = pair[0];
     const timeInp = pair[1];
     if (!inp || !calPopup) return;
-    const parsedInit = parseInputDate(inp.value);
+    const rawVal = inp.value ? inp.value.trim() : "";
+    const parsedInit = parseInputDate(rawVal);
     if (parsedInit) {
       const hh = String(parsedInit.getHours()).padStart(2, "0");
       const mm = String(parsedInit.getMinutes()).padStart(2, "0");
-      const hasTime = /\d{1,2}:\d{2}/.test(inp.value);
-      if (timeInp && hasTime) {
+      const hasInlineTime = /\b\d{1,2}:\d{2}\b/.test(rawVal);
+      if (timeInp && hasInlineTime && !timeInp.value.trim()) {
         timeInp.value = hh + ":" + mm;
       }
-      inp.value = formatDateToDDMMMYYYY(parsedInit, true) + (hasTime ? " " + hh + ":" + mm : "");
+      inp.value = formatDateToDDMMMYYYY(parsedInit, true);
     }
     inp.addEventListener("click", function (e) {
       e.stopPropagation();
@@ -908,9 +950,12 @@
     });
     inp.addEventListener("change", syncTab3DateValidation);
     if (timeInp) {
-      timeInp.addEventListener("change", function () {
-        combineDateAndTime(inp, timeInp);
-        syncTab3DateValidation();
+      timeInp.addEventListener("change", syncTab3DateValidation);
+      timeInp.addEventListener("blur", syncTab3DateValidation);
+      timeInp.addEventListener("input", function () {
+        if (timeInp.classList.contains("is-invalid")) {
+          validateWindowTimeField(timeInp, false);
+        }
       });
     }
   });
@@ -971,6 +1016,11 @@
       e.stopPropagation();
       if (activeDateInput) {
         activeDateInput.value = "";
+        if (activeDateInput === entryStartInput && entryStartTimeInput) {
+          entryStartTimeInput.value = "";
+        } else if (activeDateInput === entryEndInput && entryEndTimeInput) {
+          entryEndTimeInput.value = "";
+        }
         activeDateInput.dispatchEvent(new Event("change", { bubbles: true }));
       }
       calPopup.style.display = "none";
@@ -1090,7 +1140,12 @@
 
     const side = sideSel ? sideSel.value : "BUY";
     const prod = prodSel ? prodSel.value : "NRML";
-    const qtyType = qtyTypeSel ? qtyTypeSel.value : "LOTS";
+    const catSel = document.getElementById("id_category");
+    const isEquityCat = (catSel && catSel.value === "EQUITY") || row.dataset.qtyUnit === "shares";
+    const qtyType = isEquityCat ? "UNITS" : (qtyTypeSel ? qtyTypeSel.value : "LOTS");
+    if (isEquityCat && qtyTypeSel && qtyTypeSel.value !== "UNITS") {
+      qtyTypeSel.value = "UNITS";
+    }
     const qty = qtyInput && qtyInput.value ? qtyInput.value : "1";
     const legNum = legNumInput && legNumInput.value ? legNumInput.value : "";
 
@@ -1125,10 +1180,12 @@
     const summaryEl = row.querySelector("[data-leg-summary]");
     if (summaryEl) {
       const lotSize = parseInt(row.dataset.lotSize || "", 10);
-      const qtyUnit = row.dataset.qtyUnit || "units";
+      const qtyUnit = isEquityCat ? "shares" : (row.dataset.qtyUnit || "units");
       const qtyNum = Math.max(0, parseInt(qty, 10) || 0);
-      let qtyLabel = qtyNum + " " + qtyType;
-      if (!isNaN(lotSize) && lotSize >= 1) {
+      let qtyLabel = isEquityCat
+        ? qtyNum + " SHARES"
+        : qtyNum + " " + qtyType;
+      if (!isEquityCat && !isNaN(lotSize) && lotSize >= 1) {
         qtyLabel = qtyType === "LOTS"
           ? qtyNum + " LOTS (" + (qtyNum * lotSize) + " " + qtyUnit + ")"
           : qtyNum + " " + qtyUnit.toUpperCase();
@@ -1211,6 +1268,11 @@
     if (legNumInput) legNumInput.value = String(idx + 1);
     const prodSelect = node.querySelector('select[name$="-product_type"]');
     if (prodSelect) prodSelect.value = "NRML";
+    const catSel = document.getElementById("id_category");
+    const qtyTypeSelect = node.querySelector('select[name$="-quantity_type"]');
+    if (qtyTypeSelect && catSel && catSel.value === "EQUITY") {
+      qtyTypeSelect.value = "UNITS";
+    }
     container.appendChild(node);
     totalInput.value = String(idx + 1);
     initLegTicket(node);

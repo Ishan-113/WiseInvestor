@@ -42,6 +42,17 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    final repository = widget.brokerRepository;
+    if (!repository.hasLoaded && !repository.isLoading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) repository.refresh();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _ownedLauncher?.dispose();
     super.dispose();
@@ -74,6 +85,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     BrokerProviderInfo provider, {
     String? initialAlias,
     String? initialClientId,
+    String? reconnectAccountId,
     bool isReconnect = false,
   }) async {
     if (widget.brokerRepository.isSimulatedMode) {
@@ -85,8 +97,11 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       setState(() {
         _successMessage = null;
         _lastFailedProvider = null;
-        _localErrorMessage =
-            '${provider.brokerName} is listed in the backend catalog as inactive (${provider.availabilityNote}). Enable its backend adapter before authorizing.';
+        _localErrorMessage = provider.isActive &&
+                provider.isBackendAdapterReady &&
+                !provider.isConfigured
+            ? '${provider.brokerName} requires server-side API credentials (${provider.availabilityNote}). Configure the backend environment before connecting.'
+            : '${provider.brokerName} is listed in the backend catalog as inactive (${provider.availabilityNote}). Enable its backend adapter before authorizing.';
       });
       return;
     }
@@ -100,6 +115,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         authLauncher: _effectiveLauncher,
         initialAlias: initialAlias ?? _suggestedAlias(),
         initialClientId: initialClientId ?? '',
+        reconnectAccountId: reconnectAccountId,
         isReconnect: isReconnect,
         onConnectionFailed: () => _lastFailedProvider = provider,
       ),
@@ -160,6 +176,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         provider,
         initialAlias: account.accountAlias,
         initialClientId: account.brokerClientId,
+        reconnectAccountId: account.id,
         isReconnect: true,
       );
       return;
@@ -250,6 +267,99 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     }
   }
 
+  Future<void> _syncAccount(ConnectedBrokerAccount account) async {
+    setState(() {
+      _localErrorMessage = null;
+      _successMessage = null;
+    });
+
+    try {
+      final result = await widget.brokerRepository.syncAccount(account.id);
+      if (!mounted) return;
+      final balance = result.totalBalance ?? result.availableCash;
+      setState(() {
+        _successMessage =
+            '${account.displayLabel} synced: '
+            '${result.holdingsCount} holding(s), '
+            '${result.positionsCount} position(s)'
+            '${balance == null ? '' : ' • Balance ${InrFormatter.format(balance)}'}.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _localErrorMessage = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to sync broker account.',
+        );
+      });
+    }
+  }
+
+  Future<void> _updateAccountSettings(
+    ConnectedBrokerAccount account, {
+    String? accountAlias,
+    bool? syncEnabled,
+    bool? isPrimary,
+  }) async {
+    setState(() {
+      _localErrorMessage = null;
+      _successMessage = null;
+    });
+
+    try {
+      final updated = await widget.brokerRepository.updateAccountSettings(
+        account.id,
+        accountAlias: accountAlias,
+        syncEnabled: syncEnabled,
+        isPrimary: isPrimary,
+      );
+      if (!mounted) return;
+      String change;
+      if (accountAlias != null) {
+        change = 'renamed';
+      } else if (isPrimary == true) {
+        change = 'is now the primary account';
+      } else if (syncEnabled != null) {
+        change = syncEnabled
+            ? 'auto-sync enabled'
+            : 'auto-sync disabled';
+      } else {
+        change = 'settings updated';
+      }
+      setState(() {
+        _successMessage = '${updated.displayLabel} $change.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _localErrorMessage = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to update broker account settings.',
+        );
+      });
+    }
+  }
+
+  Future<void> _openRenameDialog(ConnectedBrokerAccount account) async {
+    final newAlias = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameAccountDialog(initialAlias: account.accountAlias),
+    );
+    if (newAlias != null && mounted && newAlias != account.accountAlias) {
+      await _updateAccountSettings(account, accountAlias: newAlias);
+    }
+  }
+
+  Future<void> _openActivity(ConnectedBrokerAccount account) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _BrokerActivityDialog(
+        account: account,
+        brokerRepository: widget.brokerRepository,
+      ),
+    );
+  }
+
   BrokerProviderInfo _resolvePrimaryProvider(List<BrokerProviderInfo> brokers) {
     if (brokers.isEmpty) {
       return const BrokerProviderInfo(
@@ -295,6 +405,11 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         final accounts = repo.accounts;
         final primaryProvider = _resolvePrimaryProvider(brokers);
         final activeError = _localErrorMessage ?? repo.errorMessage;
+        final limits = repo.accountLimits;
+        final canConnectMore = limits?.canConnect ?? true;
+        final limitSummary = limits == null
+            ? null
+            : '${limits.usageLabel} • ${limits.planLabel}';
         final connectButtonLabel = isSimulated
             ? (accounts.isEmpty
                   ? 'Connect Zerodha (Simulated)'
@@ -348,11 +463,22 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                 onDismiss: () => setState(() => _successMessage = null),
               ),
             ],
+            if (!canConnectMore && limits != null) ...[
+              const SizedBox(height: AppSpacing.s16),
+              AppFeedbackBanner(
+                title: 'Broker Account Limit Reached',
+                message:
+                    '${limits.usageLabel} on ${limits.planLabel}. Disconnect an account or upgrade your plan to connect another broker.',
+                variant: AppFeedbackVariant.warning,
+              ),
+            ],
             const SizedBox(height: AppSpacing.s24),
             AppCard(
               header: AppSectionHeader(
                 title: 'Connected Broker Accounts (${accounts.length})',
-                subtitle: 'Select and manage multiple linked trading accounts independently',
+                subtitle: limitSummary == null
+                    ? 'Select and manage multiple linked trading accounts independently'
+                    : 'Select and manage multiple linked trading accounts independently • $limitSummary',
                 trailing: Wrap(
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
@@ -377,8 +503,10 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                       text: connectButtonLabel,
                       size: AppButtonSize.small,
                       icon: const Icon(Icons.add_link_rounded),
-                      enabled: !repo.isLoading,
-                      onPressed: () => _openConnectFlow(primaryProvider),
+                      enabled: !repo.isLoading && canConnectMore,
+                      onPressed: canConnectMore
+                          ? () => _openConnectFlow(primaryProvider)
+                          : null,
                     ),
                   ],
                 ),
@@ -395,8 +523,10 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                             ? 'Connect Zerodha (Simulated)'
                             : 'Connect ${primaryProvider.brokerName}',
                         icon: const Icon(Icons.link_rounded),
-                        enabled: !repo.isLoading,
-                        onPressed: () => _openConnectFlow(primaryProvider),
+                        enabled: !repo.isLoading && canConnectMore,
+                        onPressed: canConnectMore
+                            ? () => _openConnectFlow(primaryProvider)
+                            : null,
                       ),
                     )
                   : ListView.separated(
@@ -413,14 +543,42 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                           formattedAuthTime: _formatDateTime(
                             account.lastAuthenticatedAt,
                           ),
+                          formattedSyncTime: _formatDateTime(account.lastSyncAt),
+                          formattedExpiryTime: account.tokenExpiry == null
+                              ? null
+                              : _formatDateTime(account.tokenExpiry!),
+                          isExpiringSoon: account.tokenExpiry != null &&
+                              account.status == BrokerAccountStatus.connected &&
+                              account.tokenExpiry!.isAfter(DateTime.now()) &&
+                              account.tokenExpiry!
+                                      .difference(DateTime.now()) <=
+                                  const Duration(hours: 2),
                           isBusy: repo.isLoading,
-                          onReconnect:
-                              account.status ==
-                                      BrokerAccountStatus.reconnectRequired ||
-                                  account.status ==
-                                      BrokerAccountStatus.disconnected
+                          onSync: account.canSync
+                              ? () => _syncAccount(account)
+                              : null,
+                          onReconnect: account.needsReconnect
                               ? () => _reconnectAccount(account)
                               : null,
+                          onRename: () => _openRenameDialog(account),
+                          onSetPrimary:
+                              account.status !=
+                                      BrokerAccountStatus.disconnected &&
+                                  !account.isPrimary
+                              ? () => _updateAccountSettings(
+                                  account,
+                                  isPrimary: true,
+                                )
+                              : null,
+                          onToggleSync:
+                              account.status !=
+                                      BrokerAccountStatus.disconnected
+                              ? () => _updateAccountSettings(
+                                  account,
+                                  syncEnabled: !account.syncEnabled,
+                                )
+                              : null,
+                          onViewActivity: () => _openActivity(account),
                           onSimulateExpiry:
                               repo is MockBrokerRepository &&
                                   account.status ==
@@ -476,6 +634,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                           connectedCount: connectedCount,
                           palette: palette,
                           isBusy: repo.isLoading,
+                          isAccountLimitReached: !canConnectMore,
                           onConnect: broker.isAvailableForConnection
                               ? () => _openConnectFlow(broker)
                               : null,
@@ -528,17 +687,33 @@ class _ConnectedAccountCard extends StatelessWidget {
     required this.account,
     required this.palette,
     required this.formattedAuthTime,
+    required this.formattedSyncTime,
+    this.formattedExpiryTime,
+    this.isExpiringSoon = false,
     required this.isBusy,
     this.onDisconnect,
     this.onReconnect,
+    this.onRename,
+    this.onSync,
+    this.onSetPrimary,
+    this.onToggleSync,
+    this.onViewActivity,
     this.onSimulateExpiry,
   });
 
   final ConnectedBrokerAccount account;
   final AppColorPalette palette;
   final String formattedAuthTime;
+  final String formattedSyncTime;
+  final String? formattedExpiryTime;
+  final bool isExpiringSoon;
   final bool isBusy;
   final VoidCallback? onReconnect;
+  final VoidCallback? onRename;
+  final VoidCallback? onSync;
+  final VoidCallback? onSetPrimary;
+  final VoidCallback? onToggleSync;
+  final VoidCallback? onViewActivity;
   final VoidCallback? onSimulateExpiry;
   final VoidCallback? onDisconnect;
 
@@ -559,8 +734,56 @@ class _ConnectedAccountCard extends StatelessWidget {
     final statusLine = isConnected
         ? (isSimulated
               ? 'Simulated session active • Authenticated $formattedAuthTime'
-              : 'Authenticated $formattedAuthTime')
+              : (formattedExpiryTime == null
+                    ? 'Authenticated $formattedAuthTime'
+                    : 'Authenticated $formattedAuthTime • Expires $formattedExpiryTime'))
         : account.status.descriptionFor(isSimulated: isSimulated);
+    final statusVariant = switch (account.status) {
+      BrokerAccountStatus.connected => AppStatusVariant.success,
+      BrokerAccountStatus.pending => AppStatusVariant.warning,
+      BrokerAccountStatus.reconnectRequired => AppStatusVariant.warning,
+      BrokerAccountStatus.disconnected => AppStatusVariant.neutral,
+      BrokerAccountStatus.error => AppStatusVariant.danger,
+    };
+    final syncLine = account.hasSyncError
+        ? 'Last sync failed: ${account.lastSyncError ?? 'unknown error'}'
+        : (account.lastError?.trim().isNotEmpty ?? false)
+        ? 'Last error: ${account.lastError}'
+        : account.lastSyncStatus == BrokerSyncStatus.never
+        ? 'Not synced yet • Auto-sync ${account.syncEnabled ? 'on' : 'off'}'
+        : 'Last sync $formattedSyncTime • Auto-sync ${account.syncEnabled ? 'on' : 'off'}';
+    final syncColor = account.hasSyncError
+        ? theme.colorScheme.error
+        : palette.textMuted;
+    final menuItems = <PopupMenuEntry<String>>[
+      if (onRename != null)
+        const PopupMenuItem<String>(
+          value: 'rename',
+          child: Text('Rename Account'),
+        ),
+      if (onSetPrimary != null)
+        const PopupMenuItem<String>(
+          value: 'primary',
+          child: Text('Set as Primary Account'),
+        ),
+      if (onToggleSync != null)
+        PopupMenuItem<String>(
+          value: 'sync',
+          child: Text(
+            account.syncEnabled ? 'Disable Auto-Sync' : 'Enable Auto-Sync',
+          ),
+        ),
+      if (onViewActivity != null)
+        const PopupMenuItem<String>(
+          value: 'activity',
+          child: Text('View Activity'),
+        ),
+      if (onSimulateExpiry != null)
+        const PopupMenuItem<String>(
+          value: 'expire',
+          child: Text('Simulate Session Expiry'),
+        ),
+    ];
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s16),
@@ -608,13 +831,28 @@ class _ConnectedAccountCard extends StatelessWidget {
                           label: account.status.labelFor(
                             isSimulated: isSimulated,
                           ),
-                          variant: isConnected
-                              ? AppStatusVariant.success
-                              : (account.status ==
-                                        BrokerAccountStatus.reconnectRequired
-                                    ? AppStatusVariant.warning
-                                    : AppStatusVariant.neutral),
+                          variant: statusVariant,
                         ),
+                        if (account.isPrimary)
+                          const AppStatusBadge(
+                            label: 'Primary',
+                            variant: AppStatusVariant.info,
+                          ),
+                        if (!account.supportsOrders && !isSimulated)
+                          const AppStatusBadge(
+                            label: 'Read-Only',
+                            variant: AppStatusVariant.neutral,
+                          ),
+                        if (isExpiringSoon)
+                          const AppStatusBadge(
+                            label: 'Expiring Soon',
+                            variant: AppStatusVariant.warning,
+                          ),
+                        if (account.hasSyncError)
+                          const AppStatusBadge(
+                            label: 'Sync Failed',
+                            variant: AppStatusVariant.danger,
+                          ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.s4),
@@ -633,6 +871,13 @@ class _ConnectedAccountCard extends StatelessWidget {
                             : palette.textPrimary,
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    Text(
+                      syncLine,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: syncColor,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -644,6 +889,15 @@ class _ConnectedAccountCard extends StatelessWidget {
             runSpacing: AppSpacing.s8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (onSync != null)
+                AppButton(
+                  text: 'Sync Now',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  icon: const Icon(Icons.sync_rounded),
+                  enabled: !isBusy,
+                  onPressed: onSync,
+                ),
               if (onReconnect != null)
                 AppButton(
                   text: 'Reconnect',
@@ -660,21 +914,25 @@ class _ConnectedAccountCard extends StatelessWidget {
                   enabled: !isBusy,
                   onPressed: onDisconnect,
                 ),
-              if (onSimulateExpiry != null)
+              if (menuItems.isNotEmpty)
                 PopupMenuButton<String>(
-                  tooltip: 'Account simulation options',
+                  tooltip: 'Account options',
                   enabled: !isBusy,
                   onSelected: (value) {
-                    if (value == 'expire') {
-                      onSimulateExpiry?.call();
+                    switch (value) {
+                      case 'rename':
+                        onRename?.call();
+                      case 'primary':
+                        onSetPrimary?.call();
+                      case 'sync':
+                        onToggleSync?.call();
+                      case 'activity':
+                        onViewActivity?.call();
+                      case 'expire':
+                        onSimulateExpiry?.call();
                     }
                   },
-                  itemBuilder: (context) => const <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                      value: 'expire',
-                      child: Text('Simulate Session Expiry'),
-                    ),
-                  ],
+                  itemBuilder: (context) => menuItems,
                   icon: Icon(
                     Icons.more_vert_rounded,
                     color: palette.textSecondary,
@@ -715,6 +973,7 @@ class _BrokerProviderRow extends StatelessWidget {
     required this.connectedCount,
     required this.palette,
     required this.isBusy,
+    required this.isAccountLimitReached,
     this.onConnect,
   });
 
@@ -722,17 +981,31 @@ class _BrokerProviderRow extends StatelessWidget {
   final int connectedCount;
   final AppColorPalette palette;
   final bool isBusy;
+  final bool isAccountLimitReached;
   final VoidCallback? onConnect;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canConnect = provider.isAvailableForConnection;
+    final adapterAvailable = provider.isAvailableForConnection;
+    final canConnect = adapterAvailable && !isAccountLimitReached;
     final capabilities = <String>[
-      if (provider.supportsOrders) 'Orders',
+      if (provider.supportsOrders)
+        'Orders'
+      else if (provider.isBackendAdapterReady &&
+          (provider.supportsFunds ||
+              provider.supportsHoldings ||
+              provider.supportsPositions))
+        'Read-Only',
       if (provider.supportsQuotes) 'Quotes',
+      if (provider.supportsFunds) 'Funds',
+      if (provider.supportsHoldings) 'Holdings',
+      if (provider.supportsPositions) 'Positions',
       if (provider.supportsWebsocket) 'Streaming',
     ];
+    final exchangeSummary = provider.supportedExchanges.isEmpty
+        ? null
+        : provider.supportedExchanges.join(' • ');
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
@@ -765,10 +1038,15 @@ class _BrokerProviderRow extends StatelessWidget {
                         ),
                         AppStatusBadge(
                           label: provider.availabilityNote,
-                          variant: canConnect
+                          variant: adapterAvailable
                               ? AppStatusVariant.success
                               : AppStatusVariant.neutral,
                         ),
+                        if (provider.connectionModeLabel.trim().isNotEmpty)
+                          AppStatusBadge(
+                            label: provider.connectionModeLabel,
+                            variant: AppStatusVariant.neutral,
+                          ),
                         if (connectedCount > 0)
                           AppStatusBadge(
                             label: '$connectedCount Connected',
@@ -783,7 +1061,16 @@ class _BrokerProviderRow extends StatelessWidget {
                         color: palette.textSecondary,
                       ),
                     ),
-                    if (capabilities.isNotEmpty) ...[
+                    if (provider.description.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        provider.description,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                    if (capabilities.isNotEmpty || exchangeSummary != null) ...[
                       const SizedBox(height: AppSpacing.s4),
                       Wrap(
                         spacing: AppSpacing.s4,
@@ -792,6 +1079,11 @@ class _BrokerProviderRow extends StatelessWidget {
                           for (final cap in capabilities)
                             AppStatusBadge(
                               label: cap,
+                              variant: AppStatusVariant.neutral,
+                            ),
+                          if (exchangeSummary != null)
+                            AppStatusBadge(
+                              label: exchangeSummary,
                               variant: AppStatusVariant.neutral,
                             ),
                         ],
@@ -804,15 +1096,23 @@ class _BrokerProviderRow extends StatelessWidget {
           );
 
           final trailing = AppButton(
-            text: canConnect
-                ? (connectedCount > 0 ? 'Add Account' : 'Connect')
-                : (provider.isSimulated ? 'Planned' : 'Inactive'),
+            text: adapterAvailable
+                ? (isAccountLimitReached
+                      ? 'Limit Reached'
+                      : (connectedCount > 0 ? 'Add Account' : 'Connect'))
+                : (provider.isSimulated
+                      ? 'Planned'
+                      : (provider.isActive &&
+                                provider.isBackendAdapterReady &&
+                                !provider.isConfigured
+                            ? 'Setup Pending'
+                            : 'Inactive')),
             variant: canConnect
                 ? AppButtonVariant.primary
                 : AppButtonVariant.outlined,
             size: AppButtonSize.small,
             enabled: canConnect && !isBusy,
-            onPressed: onConnect,
+            onPressed: canConnect ? onConnect : null,
           );
 
           if (isCompact) {
@@ -846,6 +1146,7 @@ class _BackendOAuthDialog extends StatefulWidget {
     required this.authLauncher,
     required this.initialAlias,
     required this.initialClientId,
+    this.reconnectAccountId,
     required this.isReconnect,
     required this.onConnectionFailed,
   });
@@ -855,6 +1156,7 @@ class _BackendOAuthDialog extends StatefulWidget {
   final BrokerAuthLauncher authLauncher;
   final String initialAlias;
   final String initialClientId;
+  final String? reconnectAccountId;
   final bool isReconnect;
   final VoidCallback onConnectionFailed;
 
@@ -864,8 +1166,9 @@ class _BackendOAuthDialog extends StatefulWidget {
 
 class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
     with WidgetsBindingObserver {
-  late final TextEditingController _aliasController;
-  late final TextEditingController _clientIdController;
+  late final List<BrokerSetupField> _setupFields;
+  late final Map<String, TextEditingController> _fieldControllers;
+  final Map<String, String?> _fieldErrors = <String, String?>{};
   late final TextEditingController _callbackInputController;
 
   StreamSubscription<Uri>? _callbackSubscription;
@@ -876,12 +1179,29 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
   String? _dialogError;
   String? _infoNotice;
 
+  TextEditingController? get _aliasController =>
+      _fieldControllers['account_alias'];
+  TextEditingController? get _clientIdController =>
+      _fieldControllers['broker_client_id'];
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _aliasController = TextEditingController(text: widget.initialAlias);
-    _clientIdController = TextEditingController(text: widget.initialClientId);
+    _setupFields = widget.provider.effectiveSetupFields;
+    _fieldControllers = <String, TextEditingController>{};
+    for (final field in _setupFields) {
+      final initial = switch (field.key) {
+        'account_alias' => widget.initialAlias.isNotEmpty
+            ? widget.initialAlias
+            : field.defaultValue,
+        'broker_client_id' => widget.initialClientId.isNotEmpty
+            ? widget.initialClientId
+            : field.defaultValue,
+        _ => field.defaultValue,
+      };
+      _fieldControllers[field.key] = TextEditingController(text: initial);
+    }
     _callbackInputController = TextEditingController();
     _callbackSubscription = widget.authLauncher.callbackUriStream.listen(
       _handleIncomingCallbackUri,
@@ -892,8 +1212,9 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _callbackSubscription?.cancel();
-    _aliasController.dispose();
-    _clientIdController.dispose();
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
     _callbackInputController.dispose();
     super.dispose();
   }
@@ -914,18 +1235,40 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
 
   Future<void> _startAuthorization() async {
     if (_isWorking) return;
+    final errors = <String, String?>{};
+    for (final field in _setupFields) {
+      final val = (_fieldControllers[field.key]?.text ?? '').trim();
+      if (field.required && val.isEmpty) {
+        errors[field.key] = '${field.label} is required.';
+      }
+    }
+    if (errors.isNotEmpty) {
+      setState(() {
+        _fieldErrors
+          ..clear()
+          ..addAll(errors);
+        _dialogError = null;
+      });
+      return;
+    }
+
     setState(() {
       _isWorking = true;
       _dialogError = null;
       _infoNotice = null;
+      _fieldErrors.clear();
     });
 
     try {
-      final init = await widget.brokerRepository.initiateConnection(
-        brokerCode: widget.provider.brokerCode,
-        accountAlias: _aliasController.text.trim(),
-        brokerClientId: _clientIdController.text.trim(),
-      );
+      final init = widget.reconnectAccountId != null
+          ? await widget.brokerRepository.initiateReconnect(
+              widget.reconnectAccountId!,
+            )
+          : await widget.brokerRepository.initiateConnection(
+              brokerCode: widget.provider.brokerCode,
+              accountAlias: (_aliasController?.text ?? '').trim(),
+              brokerClientId: (_clientIdController?.text ?? '').trim(),
+            );
       final launched = await widget.authLauncher.launchAuthUrl(
         init.authorizationUrl,
       );
@@ -989,6 +1332,9 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
       _dialogError = null;
     });
 
+    final clientIdText = (_clientIdController?.text ?? '').trim();
+    final aliasText = (_aliasController?.text ?? '').trim();
+
     try {
       final account = await widget.brokerRepository.completeConnectionCallback(
         brokerCode: parsed.brokerCode ?? init.brokerCode,
@@ -996,12 +1342,8 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
         requestToken: parsed.requestToken!,
         brokerClientId:
             parsed.brokerClientId ??
-            (_clientIdController.text.trim().isEmpty
-                ? null
-                : _clientIdController.text.trim()),
-        accountAlias: _aliasController.text.trim().isEmpty
-            ? null
-            : _aliasController.text.trim(),
+            (clientIdText.isEmpty ? null : clientIdText),
+        accountAlias: aliasText.isEmpty ? null : aliasText,
       );
       if (mounted) {
         Navigator.of(context).pop(account);
@@ -1029,6 +1371,9 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
     final title = widget.isReconnect
         ? 'Reconnect ${widget.provider.brokerName}'
         : 'Connect ${widget.provider.brokerName}';
+    final subtitleText = widget.provider.connectionModeLabel.trim().isNotEmpty
+        ? '${widget.provider.connectionModeLabel}: ${widget.provider.tagline}'
+        : widget.provider.tagline;
 
     return AlertDialog(
       title: Text(title),
@@ -1039,9 +1384,10 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppFeedbackBanner(
-                title: 'Backend-Mediated Broker OAuth',
-                message: 'Authorization URLs and token exchange are handled strictly by the WiseInvestor backend. API secrets never touch the Flutter app.',
+              AppFeedbackBanner(
+                title: 'Backend-Mediated Broker Authorization',
+                message:
+                    'Authorization URLs and token exchange are handled strictly by the WiseInvestor backend ($subtitleText). API secrets never touch the Flutter app.',
                 variant: AppFeedbackVariant.info,
               ),
               if (_dialogError != null) ...[
@@ -1062,22 +1408,36 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
                   variant: AppFeedbackVariant.info,
                 ),
               ],
-              const SizedBox(height: AppSpacing.s12),
-              AppTextField(
-                controller: _aliasController,
-                label: 'Account Alias',
-                isOptional: true,
-                hintText: 'e.g. Primary Equity, Family Account',
-                enabled: !_isWorking && init == null,
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              AppTextField(
-                controller: _clientIdController,
-                label: '${widget.provider.brokerName} Client ID',
-                isOptional: true,
-                hintText: 'Optional client ID / UCC',
-                enabled: !_isWorking && init == null,
-              ),
+              for (final field in _setupFields) ...[
+                const SizedBox(height: AppSpacing.s12),
+                AppTextField(
+                  controller: _fieldControllers[field.key],
+                  label: field.label,
+                  isRequired: field.required,
+                  isOptional: !field.required,
+                  obscureText: field.isSensitive ||
+                      field.fieldType.trim().toLowerCase() == 'password',
+                  hintText: field.hintText.isNotEmpty ? field.hintText : null,
+                  helperText: field.helpText.isNotEmpty ? field.helpText : null,
+                  errorText: _fieldErrors[field.key],
+                  enabled: !_isWorking && init == null,
+                  onChanged: (_) {
+                    if (_fieldErrors[field.key] != null || _dialogError != null) {
+                      setState(() {
+                        _fieldErrors[field.key] = null;
+                        _dialogError = null;
+                      });
+                    }
+                  },
+                ),
+              ],
+              if (widget.provider.docsUrl.trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'Docs: ${widget.provider.docsUrl}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
               if (init != null) ...[
                 const SizedBox(height: AppSpacing.s16),
                 const AppDivider(),
@@ -1300,6 +1660,248 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
           enabled: !_submitting,
           onPressed: _submit,
         ),
+      ],
+    );
+  }
+}
+
+class _BrokerActivityDialog extends StatefulWidget {
+  const _BrokerActivityDialog({
+    required this.account,
+    required this.brokerRepository,
+  });
+
+  final ConnectedBrokerAccount account;
+  final BrokerConnectionRepository brokerRepository;
+
+  @override
+  State<_BrokerActivityDialog> createState() => _BrokerActivityDialogState();
+}
+
+class _BrokerActivityDialogState extends State<_BrokerActivityDialog> {
+  late Future<List<BrokerConnectionEvent>> _eventsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _eventsFuture = _loadEvents();
+  }
+
+  Future<List<BrokerConnectionEvent>> _loadEvents() {
+    return widget.brokerRepository.fetchAccountEvents(widget.account.id);
+  }
+
+  void _retry() {
+    setState(() {
+      _eventsFuture = _loadEvents();
+    });
+  }
+
+  String _formatTime(DateTime value) {
+    final hour = value.hour.toString().padLeft(2, '0');
+    final minute = value.minute.toString().padLeft(2, '0');
+    return '${InrFormatter.formatDate(value)}, $hour:$minute';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
+      260.0,
+      520.0,
+    );
+
+    return AlertDialog(
+      title: Text('${widget.account.brokerName} Activity'),
+      content: SizedBox(
+        width: dialogWidth,
+        height: 360,
+        child: FutureBuilder<List<BrokerConnectionEvent>>(
+          future: _eventsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const AppLoadingIndicator(
+                message: 'Loading broker account activity...',
+              );
+            }
+            if (snapshot.hasError) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppFeedbackBanner(
+                    title: 'Activity Unavailable',
+                    message: ApiParsing.friendlyError(
+                      snapshot.error!,
+                      fallback: 'Unable to load broker account activity.',
+                    ),
+                    variant: AppFeedbackVariant.error,
+                  ),
+                  const SizedBox(height: AppSpacing.s12),
+                  AppButton(
+                    text: 'Retry',
+                    variant: AppButtonVariant.outlined,
+                    size: AppButtonSize.small,
+                    onPressed: _retry,
+                  ),
+                ],
+              );
+            }
+
+            final events = snapshot.data ?? const <BrokerConnectionEvent>[];
+            if (events.isEmpty) {
+              return const AppEmptyState(
+                icon: Icon(Icons.history_rounded),
+                title: 'No Account Activity Yet',
+                description:
+                    'Connection, sync, and settings changes will appear here after the backend records them.',
+              );
+            }
+
+            return ListView.separated(
+              shrinkWrap: true,
+              itemCount: events.length,
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.s8),
+              itemBuilder: (context, index) {
+                final event = events[index];
+                final detailText = event.detail.entries
+                    .where((entry) => entry.key != 'account_id')
+                    .map((entry) => '${entry.key}: ${entry.value}')
+                    .join(' • ');
+                return Container(
+                  padding: const EdgeInsets.all(AppSpacing.s12),
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.mediumAll,
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: AppSpacing.s8,
+                        runSpacing: AppSpacing.s4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            event.eventTypeLabel,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          AppStatusBadge(
+                            label: _formatTime(event.createdAt),
+                            variant: AppStatusVariant.neutral,
+                          ),
+                        ],
+                      ),
+                      if (event.actorEmail != null &&
+                          event.actorEmail!.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        Text(
+                          'By ${event.actorEmail}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                      if (detailText.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.s4),
+                        Text(
+                          detailText,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
+      actions: [
+        AppButton(
+          text: 'Close',
+          variant: AppButtonVariant.text,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+}
+
+class _RenameAccountDialog extends StatefulWidget {
+  const _RenameAccountDialog({required this.initialAlias});
+
+  final String initialAlias;
+
+  @override
+  State<_RenameAccountDialog> createState() => _RenameAccountDialogState();
+}
+
+class _RenameAccountDialogState extends State<_RenameAccountDialog> {
+  late final TextEditingController _controller;
+  String? _aliasError;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialAlias);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final cleaned = _controller.text.trim();
+    if (cleaned.isEmpty) {
+      setState(() => _aliasError = 'Account alias cannot be empty.');
+      return;
+    }
+    Navigator.of(context).pop(cleaned);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
+      240.0,
+      420.0,
+    );
+
+    return AlertDialog(
+      title: const Text('Rename Broker Account'),
+      content: SizedBox(
+        width: dialogWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppTextField(
+                controller: _controller,
+                label: 'Account Alias',
+                isRequired: true,
+                hintText: 'e.g. Primary Equity, Swing Trading',
+                errorText: _aliasError,
+                onChanged: (_) {
+                  if (_aliasError != null) {
+                    setState(() => _aliasError = null);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        AppButton(
+          text: 'Cancel',
+          variant: AppButtonVariant.text,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppButton(text: 'Save', onPressed: _save),
       ],
     );
   }

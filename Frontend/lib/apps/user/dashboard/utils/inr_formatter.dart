@@ -129,6 +129,14 @@ abstract final class InrFormatter {
     return '${formatDate(local)}, $hour:$minute';
   }
 
+  /// Formats a date and 24-hour IST time as `30 Nov 2026, 10:15 IST`.
+  static String formatIstTimestamp(DateTime date) {
+    final ist = date.toUtc().add(const Duration(hours: 5, minutes: 30));
+    final hour = ist.hour.toString().padLeft(2, '0');
+    final minute = ist.minute.toString().padLeft(2, '0');
+    return '${formatDate(ist)}, $hour:$minute IST';
+  }
+
   /// Formats a date with weekday as `Monday, 30 Nov 2026`.
   static String formatFullDate(DateTime date) {
     final weekday = _weekdays[date.weekday - 1];

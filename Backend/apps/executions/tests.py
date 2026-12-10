@@ -526,3 +526,563 @@ class WiseInvestorPlatformTests(TestCase):
         idx_res = self.client.get(reverse("marketdata:indices"))
         self.assertEqual(idx_res.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(idx_res.data["data"]), 3)
+
+    @override_settings(BROKER_DEFAULT_MAX_ACCOUNTS=5)
+    def test_multi_tenant_portfolio_execution_order_and_legacy_isolation(self):
+        from django.utils import timezone
+        from apps.organizations.models import Organization, OrganizationMembership
+        from apps.portfolio.models import Holding, Position
+
+        org_a = Organization.objects.create(
+            name="Tenant Alpha", slug="tenant-alpha", code="ALPHA"
+        )
+        org_b = Organization.objects.create(
+            name="Tenant Beta", slug="tenant-beta", code="BETA"
+        )
+        org_member_role = Role.objects.get(role_name=Role.RoleName.ORG_MEMBER)
+        assign_role(self.user_a, Role.RoleName.ORG_MEMBER)
+        OrganizationMembership.objects.create(
+            organization=org_a,
+            user=self.user_a,
+            role=org_member_role,
+            is_active=True,
+            is_default=True,
+        )
+        OrganizationMembership.objects.create(
+            organization=org_b,
+            user=self.user_a,
+            role=org_member_role,
+            is_active=True,
+            is_default=False,
+        )
+
+        # Create Org-scoped published recommendations
+        self.client.force_authenticate(user=self.analyst)
+        rec_a = Recommendation.objects.create(
+            recommendation_code="REC-ALPHA-001",
+            title="Alpha Trade",
+            strategy_type="BULLISH",
+            category="OPTIONS",
+            underlying_symbol="NIFTY",
+            exchange=self.nfo,
+            organization=org_a,
+            created_by=self.analyst,
+            status=Recommendation.Status.PUBLISHED,
+        )
+        rec_a.legs.create(
+            leg_number=1,
+            instrument=self.ce_buy,
+            transaction_type="BUY",
+            recommended_quantity=1,
+        )
+        rec_b = Recommendation.objects.create(
+            recommendation_code="REC-BETA-001",
+            title="Beta Trade",
+            strategy_type="BEARISH",
+            category="OPTIONS",
+            underlying_symbol="NIFTY",
+            exchange=self.nfo,
+            organization=org_b,
+            created_by=self.analyst,
+            status=Recommendation.Status.PUBLISHED,
+        )
+        rec_b.legs.create(
+            leg_number=1,
+            instrument=self.ce_sell,
+            transaction_type="SELL",
+            recommended_quantity=1,
+        )
+
+        # Connect Org A, Org B, and an unscoped legacy account for user_a
+        self.client.force_authenticate(user=self.user_a)
+
+        def _connect_for_org(org, alias, client_id):
+            start = self.client.post(
+                reverse("brokers:broker-connect"),
+                {"broker_code": "MOCK", "account_alias": alias, "broker_client_id": client_id},
+                format="json",
+                **({"HTTP_X_ORGANIZATION_ID": str(org.id)} if org else {}),
+            )
+            self.assertEqual(start.status_code, status.HTTP_200_OK)
+            cb = self.client.get(
+                reverse("brokers:broker-callback"),
+                {"state": start.data["data"]["state"], "request_token": f"tok-{client_id}"},
+                **({"HTTP_X_ORGANIZATION_ID": str(org.id)} if org else {}),
+            )
+            self.assertEqual(cb.status_code, status.HTTP_200_OK)
+            return UserBrokerAccount.objects.get(id=cb.data["data"]["id"])
+
+        acct_a = _connect_for_org(org_a, "Alpha Acct", "CL-ALPHA")
+        acct_b = _connect_for_org(org_b, "Beta Acct", "CL-BETA")
+        legacy_acct = UserBrokerAccount.objects.create(
+            user=self.user_a,
+            organization=None,
+            broker=acct_a.broker,
+            broker_client_id="CL-LEGACY",
+            account_alias="Legacy Unscoped",
+            status=UserBrokerAccount.Status.CONNECTED,
+            is_connected=True,
+        )
+
+        # Seed distinct holdings/positions for Org A, Org B, and legacy account
+        now = timezone.now()
+        Holding.objects.create(
+            user=self.user_a,
+            user_broker_account=acct_a,
+            instrument=self.ce_buy,
+            quantity=10,
+            average_price=Decimal("100.00"),
+            current_price=Decimal("110.00"),
+            investment_value=Decimal("1000.00"),
+            current_value=Decimal("1100.00"),
+            unrealized_pnl=Decimal("100.00"),
+            last_synced_at=now,
+        )
+        Holding.objects.create(
+            user=self.user_a,
+            user_broker_account=acct_b,
+            instrument=self.ce_sell,
+            quantity=20,
+            average_price=Decimal("200.00"),
+            current_price=Decimal("210.00"),
+            investment_value=Decimal("4000.00"),
+            current_value=Decimal("4200.00"),
+            unrealized_pnl=Decimal("200.00"),
+            last_synced_at=now,
+        )
+        Holding.objects.create(
+            user=self.user_a,
+            user_broker_account=legacy_acct,
+            instrument=self.ce_buy,
+            quantity=5,
+            average_price=Decimal("500.00"),
+            current_price=Decimal("520.00"),
+            investment_value=Decimal("2500.00"),
+            current_value=Decimal("2600.00"),
+            unrealized_pnl=Decimal("100.00"),
+            last_synced_at=now,
+        )
+        Position.objects.create(
+            user=self.user_a,
+            user_broker_account=acct_a,
+            instrument=self.ce_buy,
+            product_type="NRML",
+            net_quantity=25,
+            realized_pnl=Decimal("50.00"),
+            unrealized_pnl=Decimal("25.00"),
+            last_synced_at=now,
+        )
+        Position.objects.create(
+            user=self.user_a,
+            user_broker_account=acct_b,
+            instrument=self.ce_sell,
+            product_type="NRML",
+            net_quantity=-50,
+            realized_pnl=Decimal("300.00"),
+            unrealized_pnl=Decimal("100.00"),
+            last_synced_at=now,
+        )
+
+        # Execute Org A and Org B recommendations under their respective tenants
+        with self.captureOnCommitCallbacks(execute=True):
+            exec_a = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": acct_a.id,
+                    "lots": 1,
+                    "idempotency_key": "tenant-alpha-exe",
+                },
+                format="json",
+                HTTP_X_ORGANIZATION_ID=str(org_a.id),
+            )
+            self.assertEqual(exec_a.status_code, status.HTTP_201_CREATED)
+
+            exec_b = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[rec_b.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": acct_b.id,
+                    "lots": 1,
+                    "idempotency_key": "tenant-beta-exe",
+                },
+                format="json",
+                HTTP_X_ORGANIZATION_ID=str(org_b.id),
+            )
+            self.assertEqual(exec_b.status_code, status.HTTP_201_CREATED)
+
+        # 1. Org A cannot read Org B or legacy portfolio holdings/positions/summary/pnl/analytics
+        holdings_a = self.client.get(
+            reverse("portfolio:portfolio-holdings"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(holdings_a.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [h["user_broker_account"] for h in holdings_a.data["data"]],
+            [acct_a.id],
+        )
+
+        positions_a = self.client.get(
+            reverse("portfolio:portfolio-positions"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(
+            [p["user_broker_account"] for p in positions_a.data["data"]],
+            [acct_a.id],
+        )
+
+        summary_a = self.client.get(
+            reverse("portfolio:portfolio-summary"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(summary_a.status_code, status.HTTP_200_OK)
+        self.assertEqual(summary_a.data["data"]["connected_broker_count"], 1)
+        self.assertEqual(summary_a.data["data"]["holdings_count"], 1)
+        self.assertEqual(summary_a.data["data"]["positions_count"], 1)
+        self.assertEqual(summary_a.data["data"]["invested_value"], "1000.00")
+
+        analytics_a = self.client.get(
+            reverse("analytics:analytics-overview"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(analytics_a.data["data"]["invested_value"], "1000.00")
+
+        pnl_a = self.client.get(
+            reverse("portfolio:portfolio-pnl"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(
+            [s["trade_execution"] for s in pnl_a.data["data"]["strategies"]],
+            [exec_a.data["data"]["id"]],
+        )
+
+        # Explicit Org A account list and portfolio sync exclude Org B and legacy unscoped accounts
+        accts_a = self.client.get(
+            reverse("brokers:account-list"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual([a["id"] for a in accts_a.data["data"]], [acct_a.id])
+
+        sync_a = self.client.post(
+            reverse("portfolio:portfolio-sync"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(sync_a.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["account_id"] for item in sync_a.data["data"]["synced_accounts"]],
+            [acct_a.id],
+        )
+
+        # Syncing explicit Org B account_id from Org A fails
+        cross_sync = self.client.post(
+            reverse("portfolio:portfolio-sync"),
+            {"user_broker_account_id": acct_b.id},
+            format="json",
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(cross_sync.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 2. Org A cannot operate on Org B or legacy broker accounts via execution/orders APIs
+        for forbidden_acct in (acct_b.id, legacy_acct.id):
+            blocked_exec = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": forbidden_acct,
+                    "lots": 1,
+                },
+                format="json",
+                HTTP_X_ORGANIZATION_ID=str(org_a.id),
+            )
+            self.assertEqual(blocked_exec.status_code, status.HTTP_404_NOT_FOUND)
+
+        exec_list_a = self.client.get(
+            reverse("executions:execution-list"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        exec_ids_a = [item["id"] for item in exec_list_a.data["results"]]
+        self.assertEqual(exec_ids_a, [exec_a.data["data"]["id"]])
+
+        cross_exec_detail = self.client.get(
+            reverse("executions:execution-detail", args=[exec_b.data["data"]["id"]]),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(cross_exec_detail.status_code, status.HTTP_404_NOT_FOUND)
+
+        cross_exec_reconcile = self.client.post(
+            reverse("executions:execution-reconcile", args=[exec_b.data["data"]["id"]]),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(cross_exec_reconcile.status_code, status.HTTP_404_NOT_FOUND)
+
+        report_a = self.client.get(
+            reverse("reports:performance-report"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(report_a.status_code, status.HTTP_200_OK)
+        self.assertEqual(report_a.data["data"]["live_broker_verified"]["executions_count"], 1)
+
+        order_list_a = self.client.get(
+            reverse("orders:order-list"),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        order_ids_a = [o["id"] for o in order_list_a.data["results"]]
+        order_b = BrokerOrder.objects.get(user_broker_account=acct_b)
+        self.assertNotIn(order_b.id, order_ids_a)
+
+        cross_order_cancel = self.client.post(
+            reverse("orders:order-cancel", args=[order_b.id]),
+            HTTP_X_ORGANIZATION_ID=str(org_a.id),
+        )
+        self.assertEqual(cross_order_cancel.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Manual and broker-assisted order creation using legacy or foreign account under explicit Org A must fail
+        for mode in ("ASSISTED", "MANUAL"):
+            for forbidden_acct in (acct_b.id, legacy_acct.id):
+                res = self.client.post(
+                    reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+                    {
+                        "execution_mode": mode,
+                        "user_broker_account_id": forbidden_acct,
+                        "lots": 1,
+                    },
+                    format="json",
+                    HTTP_X_ORGANIZATION_ID=str(org_a.id),
+                )
+                self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+        # 2b. Fail-closed behavior for multi-organization user omitting org context
+        for url in (
+            reverse("brokers:broker-list"),
+            reverse("brokers:account-list"),
+            reverse("portfolio:portfolio-summary"),
+            reverse("portfolio:portfolio-holdings"),
+            reverse("portfolio:portfolio-positions"),
+            reverse("portfolio:portfolio-pnl"),
+            reverse("analytics:analytics-overview"),
+            reverse("reports:performance-report"),
+            reverse("executions:execution-list"),
+            reverse("orders:order-list"),
+        ):
+            missing_res = self.client.get(url)
+            self.assertEqual(missing_res.status_code, status.HTTP_400_BAD_REQUEST, url)
+            self.assertEqual(
+                missing_res.data["error"]["code"],
+                "ORGANIZATION_CONTEXT_REQUIRED",
+                url,
+            )
+
+        for url, payload in (
+            (reverse("brokers:broker-connect"), {"broker_code": "MOCK"}),
+            (reverse("portfolio:portfolio-sync"), {}),
+            (
+                reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": acct_a.id,
+                    "lots": 1,
+                },
+            ),
+        ):
+            missing_post = self.client.post(url, payload, format="json")
+            self.assertEqual(missing_post.status_code, status.HTTP_400_BAD_REQUEST, url)
+            self.assertEqual(
+                missing_post.data["error"]["code"],
+                "ORGANIZATION_CONTEXT_REQUIRED",
+                url,
+            )
+
+        # Unrelated public/non-org endpoints still work without org header
+        self.assertEqual(
+            self.client.get(reverse("marketdata:indices")).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.get(reverse("recommendations:recommendation-list")).status_code,
+            status.HTTP_200_OK,
+        )
+
+        # 2c. Invalid, non-existent, inactive, and unauthorized organization headers fail cleanly
+        bad_id_res = self.client.get(
+            reverse("portfolio:portfolio-summary"),
+            HTTP_X_ORGANIZATION_ID="abc",
+        )
+        self.assertEqual(bad_id_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(bad_id_res.data["error"]["code"], "INVALID_ORGANIZATION_ID")
+
+        missing_org_res = self.client.get(
+            reverse("portfolio:portfolio-summary"),
+            HTTP_X_ORGANIZATION_ID="999999",
+        )
+        self.assertEqual(missing_org_res.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(missing_org_res.data["error"]["code"], "ORGANIZATION_NOT_FOUND")
+
+        org_c = Organization.objects.create(
+            name="Unauthorized Gamma", slug="unauth-gamma", code="GAMMA"
+        )
+        unauth_res = self.client.post(
+            reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+            {
+                "execution_mode": "ASSISTED",
+                "user_broker_account_id": acct_a.id,
+                "lots": 1,
+            },
+            format="json",
+            HTTP_X_ORGANIZATION_ID=str(org_c.id),
+        )
+        self.assertEqual(unauth_res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(unauth_res.data["error"]["code"], "ORGANIZATION_ACCESS_DENIED")
+
+        org_inactive = Organization.objects.create(
+            name="Inactive Delta",
+            slug="inactive-delta",
+            code="DELTA",
+            is_active=False,
+        )
+        OrganizationMembership.objects.create(
+            organization=org_inactive,
+            user=self.user_a,
+            role=org_member_role,
+            is_active=True,
+        )
+        inactive_res = self.client.get(
+            reverse("portfolio:portfolio-summary"),
+            HTTP_X_ORGANIZATION_ID=str(org_inactive.id),
+        )
+        self.assertEqual(inactive_res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(inactive_res.data["error"]["code"], "ORGANIZATION_INACTIVE")
+
+        # 3. Legacy unscoped accounts & automatic resolution when single-org user omits header
+        OrganizationMembership.objects.filter(
+            user=self.user_a, organization__in=[org_b, org_inactive]
+        ).delete()
+        implicit_accts = self.client.get(reverse("brokers:account-list"))
+        self.assertEqual(implicit_accts.status_code, status.HTTP_200_OK)
+        self.assertCountEqual(
+            [a["id"] for a in implicit_accts.data["data"]],
+            [acct_a.id, legacy_acct.id],
+        )
+        implicit_holdings = self.client.get(reverse("portfolio:portfolio-holdings"))
+        self.assertEqual(implicit_holdings.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {h["user_broker_account"] for h in implicit_holdings.data["data"]},
+            {acct_a.id, legacy_acct.id},
+        )
+        # Single-org implicit execution resolves rec_a & acct_a automatically
+        with self.captureOnCommitCallbacks(execute=True):
+            single_exec = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[rec_a.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": acct_a.id,
+                    "lots": 1,
+                    "idempotency_key": "single-org-implicit-exe",
+                },
+                format="json",
+            )
+        self.assertEqual(single_exec.status_code, status.HTTP_201_CREATED)
+
+        # 4. Standalone user (0 active memberships) keeps standalone MOCK flow & cannot access revoked org accounts
+        OrganizationMembership.objects.filter(user=self.user_a).delete()
+        standalone_accts = self.client.get(reverse("brokers:account-list"))
+        self.assertEqual(standalone_accts.status_code, status.HTTP_200_OK)
+        self.assertEqual([a["id"] for a in standalone_accts.data["data"]], [legacy_acct.id])
+        standalone_orders = self.client.get(reverse("orders:order-list"))
+        self.assertEqual(standalone_orders.status_code, status.HTTP_200_OK)
+        self.assertEqual(standalone_orders.data["results"], [])
+
+        global_rec = Recommendation.objects.create(
+            recommendation_code="REC-GLOBAL-001",
+            title="Standalone Nifty Call",
+            strategy_type="BULLISH",
+            category="OPTIONS",
+            underlying_symbol="NIFTY",
+            exchange=self.nfo,
+            organization=None,
+            created_by=self.analyst,
+            status=Recommendation.Status.PUBLISHED,
+        )
+        global_rec.legs.create(
+            leg_number=1,
+            instrument=self.ce_buy,
+            transaction_type="BUY",
+            recommended_quantity=1,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            standalone_exec = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[global_rec.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": legacy_acct.id,
+                    "lots": 1,
+                    "idempotency_key": "standalone-exe-1",
+                },
+                format="json",
+            )
+        self.assertEqual(standalone_exec.status_code, status.HTTP_201_CREATED)
+        # Standalone user cannot use revoked Org A account
+        revoked_exec = self.client.post(
+            reverse("recommendations:recommendation-execute", args=[global_rec.id]),
+            {
+                "execution_mode": "ASSISTED",
+                "user_broker_account_id": acct_a.id,
+                "lots": 1,
+            },
+            format="json",
+        )
+        self.assertEqual(revoked_exec.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_equity_recommendation_ignores_lots_and_normalizes_units(self):
+        eq_inst = Instrument.objects.create(
+            exchange=self.nse,
+            instrument_token="NSE-ICICIBANK",
+            trading_symbol="ICICIBANK",
+            underlying_symbol="ICICIBANK",
+            instrument_type=Instrument.InstrumentType.EQ,
+            segment="NSE-EQ",
+            lot_size=25,  # deliberate non-1 metadata to verify equity never multiplies by lot_size
+            tick_size=Decimal("0.0500"),
+        )
+        rec = Recommendation.objects.create(
+            recommendation_code="REC-EQ-NOLOTS",
+            title="ICICIBANK Equity Pick",
+            strategy_type="BULLISH",
+            category=Recommendation.Category.EQUITY,
+            underlying_symbol="ICICIBANK",
+            exchange=self.nse,
+            created_by=self.analyst,
+            status=Recommendation.Status.PUBLISHED,
+        )
+        # Simulate a legacy row stored with LOTS to ensure serializer + execution stay share-only.
+        rec.legs.create(
+            leg_number=1,
+            instrument=eq_inst,
+            transaction_type="BUY",
+            product_type="NRML",
+            quantity_type="LOTS",
+            recommended_quantity=12,
+        )
+
+        acct = self._connect_mock_broker(self.user_a)
+        detail_res = self.client.get(reverse("recommendations:recommendation-detail", args=[rec.id]))
+        self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+        leg_payload = detail_res.data["data"]["legs"][0]
+        self.assertEqual(leg_payload["quantity_type"], "UNITS")
+        self.assertEqual(leg_payload["lot_size"], 1)
+        self.assertEqual(leg_payload["recommended_quantity"], 12)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            exec_res = self.client.post(
+                reverse("recommendations:recommendation-execute", args=[rec.id]),
+                {
+                    "execution_mode": "ASSISTED",
+                    "user_broker_account_id": acct.id,
+                    "lots": 1,
+                    "idempotency_key": "eq-nolots-12",
+                },
+                format="json",
+            )
+        self.assertEqual(exec_res.status_code, status.HTTP_201_CREATED)
+        execution = TradeExecution.objects.get(id=exec_res.data["data"]["id"])
+        exec_leg = execution.legs.get()
+        self.assertEqual(exec_leg.requested_quantity, 12)

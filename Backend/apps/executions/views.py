@@ -2,13 +2,31 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
+from apps.analytics.services import _execution_org_q
 from apps.executions import services
 from apps.executions.models import TradeExecution
 from apps.executions.serializers import TradeExecutionSerializer
+from apps.organizations.context import resolve_organization_scope
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
-from common.permissions import IsVerifiedUser
+from common.permissions import IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
+
+
+def _scoped_executions_qs(request):
+    org, include_unscoped = resolve_organization_scope(request)
+    standalone_only = org is None and not is_platform_super_admin(request.user)
+    qs = TradeExecution.objects.filter(user=request.user)
+    if org is not None or standalone_only:
+        qs = qs.filter(
+            _execution_org_q(
+                "",
+                organization=org,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+    return qs
 
 
 class TradeExecutionListView(APIView):
@@ -21,7 +39,7 @@ class TradeExecutionListView(APIView):
     )
     def get(self, request):
         qs = (
-            TradeExecution.objects.filter(user=request.user)
+            _scoped_executions_qs(request)
             .select_related("recommendation")
             .prefetch_related("legs__instrument__exchange")
         )
@@ -42,7 +60,8 @@ class TradeExecutionDetailView(APIView):
     )
     def get(self, request, execution_id: int):
         execution = (
-            TradeExecution.objects.filter(id=execution_id, user=request.user)
+            _scoped_executions_qs(request)
+            .filter(id=execution_id)
             .select_related("recommendation")
             .prefetch_related("legs__instrument__exchange")
             .first()
@@ -61,9 +80,7 @@ class TradeExecutionReconcileView(APIView):
         responses={200: TradeExecutionSerializer},
     )
     def post(self, request, execution_id: int):
-        execution = TradeExecution.objects.filter(
-            id=execution_id, user=request.user
-        ).first()
+        execution = _scoped_executions_qs(request).filter(id=execution_id).first()
         if execution is None:
             raise NotFoundError("Execution not found.", code="EXECUTION_NOT_FOUND")
         updated = services.reconcile_execution(execution=execution)

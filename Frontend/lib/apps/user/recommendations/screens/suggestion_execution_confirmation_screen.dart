@@ -171,13 +171,19 @@ class _SuggestionExecutionConfirmationScreenState
                       ),
                       const AppDivider(),
                       AppInfoRow(
-                        label: 'Quantity / Lots',
+                        label: rec.category == RecommendationCategory.equity
+                            ? 'Quantity'
+                            : 'Quantity / Lots',
                         value: rec.legs.isEmpty
-                            ? 'Researcher-defined (1 lot)'
+                            ? (rec.category == RecommendationCategory.equity
+                                  ? 'Researcher-defined'
+                                  : 'Researcher-defined (1 lot)')
                             : rec.legs
                                   .map(
-                                    (l) =>
-                                        'Leg #${l.legNumber}: ${l.recommendedQuantity} ${l.quantityType.toLowerCase()} (Lot ${l.lotSize})',
+                                    (l) => rec.category ==
+                                            RecommendationCategory.equity
+                                        ? 'Leg #${l.legNumber}: Qty ${l.recommendedQuantity}'
+                                        : 'Leg #${l.legNumber}: ${l.recommendedQuantity} ${l.quantityType.toLowerCase()} (Lot ${l.lotSize})',
                                   )
                                   .join(', '),
                       ),
@@ -238,9 +244,12 @@ class _SuggestionExecutionConfirmationScreenState
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
-                                      '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
-                                      '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
+                                      rec.category ==
+                                              RecommendationCategory.equity
+                                          ? '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity}'
+                                          : '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
+                                                '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
+                                                '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
                                             color: palette.textSecondary,

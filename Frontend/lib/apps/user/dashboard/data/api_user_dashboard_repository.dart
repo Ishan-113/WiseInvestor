@@ -13,16 +13,40 @@ import 'mock_user_dashboard_repository.dart';
 /// - `GET market/watchlists/` + `GET market/quotes/`
 /// - `GET orders/`
 class ApiUserDashboardRepository implements UserDashboardRepository {
-  ApiUserDashboardRepository({required this._apiClient});
+  ApiUserDashboardRepository({
+    required this._apiClient,
+    this.organizationId,
+    this.organizationIdProvider,
+  });
 
   final ApiClient _apiClient;
+  final int? organizationId;
+  final int? Function()? organizationIdProvider;
   UserDashboardSnapshot? _lastSnapshot;
+  int? _lastSnapshotOrganizationId;
+
+  int? get activeOrganizationId =>
+      organizationIdProvider?.call() ?? organizationId;
+
+  Map<String, String>? get _organizationHeaders {
+    final orgId = activeOrganizationId;
+    return orgId == null
+        ? null
+        : <String, String>{'X-Organization-ID': '$orgId'};
+  }
 
   @override
-  UserDashboardSnapshot? getInitialSnapshot() => _lastSnapshot;
+  UserDashboardSnapshot? getInitialSnapshot() {
+    if (_lastSnapshotOrganizationId != activeOrganizationId) {
+      return null;
+    }
+    return _lastSnapshot;
+  }
 
   @override
   Future<UserDashboardSnapshot> fetchDashboard() async {
+    final orgId = activeOrganizationId;
+    final headers = _organizationHeaders;
     String? primaryError;
     Map<String, dynamic> portfolioMap = const <String, dynamic>{};
     List<Map<String, dynamic>> holdingsRows = const <Map<String, dynamic>>[];
@@ -35,7 +59,9 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
     await Future.wait<void>(<Future<void>>[
       () async {
         try {
-          portfolioMap = ApiParsing.asMap(await _apiClient.get('portfolio/'));
+          portfolioMap = ApiParsing.asMap(
+            await _apiClient.get('portfolio/', headers: headers),
+          );
         } catch (error) {
           primaryError = ApiParsing.friendlyError(
             error,
@@ -46,14 +72,14 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       () async {
         try {
           holdingsRows = ApiParsing.extractList(
-            await _apiClient.get('portfolio/holdings/'),
+            await _apiClient.get('portfolio/holdings/', headers: headers),
           );
         } catch (_) {}
       }(),
       () async {
         try {
           positionRows = ApiParsing.extractList(
-            await _apiClient.get('portfolio/positions/'),
+            await _apiClient.get('portfolio/positions/', headers: headers),
           );
         } catch (_) {}
       }(),
@@ -73,7 +99,7 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
         watchlistItems = await _fetchWatchlistQuotes();
       }(),
       () async {
-        availableFunds = await _fetchTotalAvailableFunds();
+        availableFunds = await _fetchTotalAvailableFunds(headers: headers);
       }(),
     ]);
 
@@ -147,14 +173,17 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       isDemo: false,
       errorMessage: primaryError,
     );
+    _lastSnapshotOrganizationId = orgId;
     _lastSnapshot = snapshot;
     return snapshot;
   }
 
-  Future<double?> _fetchTotalAvailableFunds() async {
+  Future<double?> _fetchTotalAvailableFunds({
+    Map<String, String>? headers,
+  }) async {
     try {
       final accounts = ApiParsing.extractList(
-        await _apiClient.get('brokers/accounts/'),
+        await _apiClient.get('brokers/accounts/', headers: headers),
       );
       final connected = accounts
           .where((a) => a['is_connected'] == true)
@@ -169,7 +198,10 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
           if (id.isEmpty) return;
           try {
             final funds = ApiParsing.asMap(
-              await _apiClient.get('brokers/accounts/$id/funds/'),
+              await _apiClient.get(
+                'brokers/accounts/$id/funds/',
+                headers: headers,
+              ),
             );
             final avail =
                 ApiParsing.toNullableDouble(funds['available_margin']) ??

@@ -812,10 +812,14 @@ class IntelligentWorkbenchTests(TestCase):
             follow=False,
         )
         self.assertEqual(good_dates.status_code, 302)
+        from datetime import timezone as dt_timezone
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
         rec_dates = Recommendation.objects.get(title="DD MMM YYYY Equity")
         self.assertIsNone(rec_dates.expiry_date)
-        self.assertEqual(rec_dates.entry_start.strftime("%d %b %Y"), "07 Dec 2026")
-        self.assertEqual(rec_dates.entry_end.strftime("%d %b %Y"), "15 Jan 2027")
+        self.assertEqual(rec_dates.entry_start.astimezone(ist).strftime("%d %b %Y"), "07 Dec 2026")
+        self.assertEqual(rec_dates.entry_end.astimezone(ist).strftime("%d %b %Y"), "15 Jan 2027")
 
         edit_dates_res = client.get(
             reverse(
@@ -825,6 +829,128 @@ class IntelligentWorkbenchTests(TestCase):
         )
         self.assertContains(edit_dates_res, 'value="07 Dec 2026"')
         self.assertContains(edit_dates_res, 'value="15 Jan 2027"')
+        self.assertNotContains(edit_dates_res, 'type="time"')
+        self.assertContains(edit_dates_res, "24h HH:MM IST")
+
+        # 6. 24-hour IST execution window times: reject 12h AM/PM & out-of-range, convert IST->UTC accurately
+        bad_ampm = client.post(
+            create_url,
+            {
+                "title": "Bad 12h Time Equity",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "entry_start": "10 Dec 2026",
+                "entry_start_time": "07:40 PM",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "5",
+                "legs-0-entry_price_min": "2500",
+            },
+        )
+        self.assertEqual(bad_ampm.status_code, 200)
+        self.assertContains(bad_ampm, "24-hour HH:MM IST format")
+
+        bad_ist_range = client.post(
+            create_url,
+            {
+                "title": "Bad Same Day Time Order",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "entry_start": "10 Dec 2026",
+                "entry_start_time": "20:00",
+                "entry_end": "10 Dec 2026",
+                "entry_end_time": "19:30",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "5",
+                "legs-0-entry_price_min": "2500",
+            },
+        )
+        self.assertEqual(bad_ist_range.status_code, 200)
+        self.assertContains(bad_ist_range, "Entry window end cannot be earlier than entry start.")
+
+        good_ist = client.post(
+            create_url,
+            {
+                "title": "IST 24h Window Equity",
+                "category": "EQUITY",
+                "equity_direction": "BUY",
+                "exchange": nse.id,
+                "entry_start": "10 Dec 2026",
+                "entry_start_time": "19:40",
+                "entry_end": "10 Dec 2026",
+                "entry_end_time": "23:45",
+                "risk_level": "MEDIUM",
+                "recommendation_type": "LIVE",
+                "visibility": "FREE",
+                "action": "save_draft",
+                "legs-TOTAL_FORMS": "1",
+                "legs-INITIAL_FORMS": "0",
+                "legs-MIN_NUM_FORMS": "1",
+                "legs-MAX_NUM_FORMS": "20",
+                "legs-0-leg_number": "1",
+                "legs-0-instrument": eq_rel.id,
+                "legs-0-transaction_type": "BUY",
+                "legs-0-product_type": "CNC",
+                "legs-0-quantity_type": "UNITS",
+                "legs-0-recommended_quantity": "5",
+                "legs-0-entry_price_min": "2500",
+            },
+            follow=False,
+        )
+        self.assertEqual(good_ist.status_code, 302)
+        rec_ist = Recommendation.objects.get(title="IST 24h Window Equity")
+        # 19:40 IST = 14:10 UTC, 23:45 IST = 18:15 UTC
+        self.assertEqual(
+            rec_ist.entry_start.astimezone(dt_timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            "2026-12-10 14:10",
+        )
+        self.assertEqual(
+            rec_ist.entry_end.astimezone(dt_timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            "2026-12-10 18:15",
+        )
+
+        ist_edit_res = client.get(
+            reverse(
+                "org_portal:recommendation_edit",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_ist.id},
+            )
+        )
+        self.assertContains(ist_edit_res, 'value="10 Dec 2026"')
+        self.assertContains(ist_edit_res, 'value="19:40"')
+        self.assertContains(ist_edit_res, 'value="23:45"')
+
+        ist_detail_res = client.get(
+            reverse(
+                "org_portal:recommendation_detail",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_ist.id},
+            )
+        )
+        self.assertContains(ist_detail_res, "10 Dec 2026 19:40 to 10 Dec 2026 23:45 IST")
 
     def test_tab2_leg_details_lots_units_and_no_duplicate_target_sl(self):
         """
@@ -897,7 +1023,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertIn('name="legs-0-notes"', html)
         self.assertIn('data-inst-picker', html)
 
-        # Save Equity with LOTS and verify reload
+        # Save Equity even if POST submits LOTS -> backend normalizes to UNITS (shares, no lots)
         res_eq = client.post(
             create_url,
             {
@@ -930,11 +1056,22 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(res_eq.status_code, 302)
         rec_eq = Recommendation.objects.get(title="TCS Lots Equity")
         leg_eq = rec_eq.legs.first()
-        self.assertEqual(leg_eq.quantity_type, "LOTS")
+        self.assertEqual(leg_eq.quantity_type, "UNITS")
         self.assertEqual(leg_eq.recommended_quantity, 3)
         self.assertEqual(leg_eq.notes, "Accumulate in range")
         self.assertEqual(float(rec_eq.target_value), 4200.0)
         self.assertEqual(float(rec_eq.stop_loss_value), 3800.0)
+
+        detail_res = client.get(
+            reverse(
+                "org_portal:recommendation_detail",
+                kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_eq.id},
+            )
+        )
+        self.assertEqual(detail_res.status_code, 200)
+        detail_html = detail_res.content.decode("utf-8")
+        self.assertIn("3 shares", detail_html)
+        self.assertNotIn("3 LOTS", detail_html)
 
         # Save Futures with UNITS and verify reload
         res_fut = client.post(

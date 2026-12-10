@@ -41,6 +41,20 @@ class RecommendationLegSerializer(serializers.ModelSerializer):
             "notes",
         ]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        is_equity = False
+        rec = getattr(instance, "recommendation", None)
+        inst = getattr(instance, "instrument", None)
+        if rec is not None and rec.category == Recommendation.Category.EQUITY:
+            is_equity = True
+        elif inst is not None and inst.instrument_type == "EQ":
+            is_equity = True
+        if is_equity:
+            data["quantity_type"] = RecommendationLeg.QuantityType.UNITS
+            data["lot_size"] = 1
+        return data
+
 
 class RecommendationOutcomeSerializer(serializers.ModelSerializer):
     class Meta:

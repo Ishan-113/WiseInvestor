@@ -5,23 +5,47 @@ import '../../shared/broker_boundary.dart';
 /// Production broker connection repository backed by WiseInvestor Django APIs:
 /// - `GET brokers/?include_inactive=true`
 /// - `GET brokers/accounts/`
+/// - `GET brokers/limits/`
 /// - `POST brokers/connect/`
 /// - `GET brokers/callback/`
-/// - `DELETE brokers/accounts/<account_id>/`
+/// - `GET/PATCH/DELETE brokers/accounts/<account_id>/`
+/// - `POST brokers/accounts/<account_id>/sync/`
+/// - `POST brokers/accounts/<account_id>/reconnect/`
+/// - `GET brokers/accounts/<account_id>/events/`
 class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   ApiBrokerConnectionRepository({
     required this._apiClient,
     DateTime Function()? clock,
+    this.organizationId,
+    this.organizationIdProvider,
   }) : _clock = clock ?? DateTime.now;
 
   final ApiClient _apiClient;
   final DateTime Function() _clock;
+
+  /// Optional active organization context provider (takes precedence over [organizationId]).
+  final int? Function()? organizationIdProvider;
+
+  /// Optional active organization context. The backend expects
+  /// `X-Organization-ID`; single-organization users are resolved server-side.
+  final int? organizationId;
 
   final List<BrokerProviderInfo> _brokers = <BrokerProviderInfo>[];
   final List<ConnectedBrokerAccount> _accounts = <ConnectedBrokerAccount>[];
   bool _isLoading = false;
   bool _hasLoaded = false;
   String? _errorMessage;
+  BrokerAccountLimits? _accountLimits;
+  int? _lastOrganizationId;
+
+  int? get activeOrganizationId => organizationIdProvider?.call() ?? organizationId;
+
+  Map<String, String>? get _organizationHeaders {
+    final orgId = activeOrganizationId;
+    return orgId == null
+        ? null
+        : <String, String>{'X-Organization-ID': '$orgId'};
+  }
 
   @override
   List<BrokerProviderInfo> get availableBrokers =>
@@ -36,6 +60,9 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       List<ConnectedBrokerAccount>.unmodifiable(
         _accounts.where((account) => account.isUsableForOrders),
       );
+
+  @override
+  BrokerAccountLimits? get accountLimits => _accountLimits;
 
   @override
   bool get isLoading => _isLoading;
@@ -61,6 +88,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<void> refresh() async {
     _isLoading = true;
     _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
     notifyListeners();
 
     try {
@@ -68,8 +103,12 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         _apiClient.get(
           'brokers/',
           queryParameters: const <String, String>{'include_inactive': 'true'},
+          headers: _organizationHeaders,
         ),
-        _apiClient.get('brokers/accounts/'),
+        _apiClient.get(
+          'brokers/accounts/',
+          headers: _organizationHeaders,
+        ),
       ]);
 
       final parsedBrokers = ApiParsing.extractList(
@@ -87,6 +126,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         ..clear()
         ..addAll(parsedAccounts);
       _hasLoaded = true;
+      await _loadLimits();
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
         error,
@@ -98,6 +138,34 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     }
   }
 
+  /// Limits are auxiliary metadata; a failure must not hide the catalog or
+  /// connected accounts that already loaded successfully.
+  Future<void> _loadLimits() async {
+    try {
+      final raw = await _apiClient.get(
+        'brokers/limits/',
+        headers: _organizationHeaders,
+      );
+      final map = ApiParsing.asMap(raw);
+      if (map.isEmpty || !map.containsKey('max_accounts')) return;
+      _accountLimits = BrokerAccountLimits(
+        maxAccounts: ApiParsing.toInt(map['max_accounts']),
+        usedAccounts: ApiParsing.toInt(map['used_accounts']),
+        remainingAccounts: ApiParsing.toInt(map['remaining_accounts']),
+        canConnect: map['can_connect'] == true,
+        planCode: ApiParsing.nonEmptyString(map['plan_code']).isEmpty
+            ? null
+            : ApiParsing.nonEmptyString(map['plan_code']),
+        source: ApiParsing.nonEmptyString(
+          map['source'],
+          fallback: 'DEFAULT',
+        ),
+      );
+    } catch (_) {
+      // Keep the previously known limits (if any).
+    }
+  }
+
   @override
   Future<BrokerAuthInitiation> initiateConnection({
     required String brokerCode,
@@ -106,6 +174,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
     notifyListeners();
 
     try {
@@ -119,27 +195,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         body['broker_client_id'] = brokerClientId.trim().toUpperCase();
       }
 
-      final raw = await _apiClient.post('brokers/connect/', body: body);
-      final map = ApiParsing.asMap(raw);
-      final authUrl = ApiParsing.nonEmptyString(map['authorization_url']);
-      final state = ApiParsing.nonEmptyString(map['state']);
-      if (authUrl.isEmpty || state.isEmpty) {
-        throw const FormatException(
-          'Backend did not return an authorization URL and OAuth state.',
-        );
-      }
-
-      return BrokerAuthInitiation(
-        brokerCode: ApiParsing.nonEmptyString(
-          map['broker_code'],
-          fallback: brokerCode.toUpperCase(),
-        ),
-        brokerName: ApiParsing.nonEmptyString(
-          map['broker_name'],
-          fallback: brokerCode.toUpperCase(),
-        ),
-        state: state,
-        authorizationUrl: authUrl,
+      final raw = await _apiClient.post(
+        'brokers/connect/',
+        body: body,
+        headers: _organizationHeaders,
+      );
+      return _mapAuthInitiation(
+        ApiParsing.asMap(raw),
+        fallbackBrokerCode: brokerCode,
       );
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
@@ -154,6 +217,75 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<BrokerAuthInitiation> initiateReconnect(String accountId) async {
+    _isLoading = true;
+    _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
+    notifyListeners();
+
+    try {
+      final raw = await _apiClient.post(
+        'brokers/accounts/$accountId/reconnect/',
+        headers: _organizationHeaders,
+      );
+      final map = ApiParsing.asMap(raw);
+      var fallbackBrokerCode = '';
+      for (final account in _accounts) {
+        if (account.id == accountId) {
+          fallbackBrokerCode = account.brokerCode;
+          break;
+        }
+      }
+      return _mapAuthInitiation(
+        map,
+        fallbackBrokerCode: fallbackBrokerCode,
+      );
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to start broker reconnect authorization.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  BrokerAuthInitiation _mapAuthInitiation(
+    Map<String, dynamic> map, {
+    required String fallbackBrokerCode,
+  }) {
+    final authUrl = ApiParsing.nonEmptyString(map['authorization_url']);
+    final state = ApiParsing.nonEmptyString(map['state']);
+    if (authUrl.isEmpty || state.isEmpty) {
+      throw const FormatException(
+        'Backend did not return an authorization URL and OAuth state.',
+      );
+    }
+
+    return BrokerAuthInitiation(
+      brokerCode: ApiParsing.nonEmptyString(
+        map['broker_code'],
+        fallback: fallbackBrokerCode.toUpperCase(),
+      ),
+      brokerName: ApiParsing.nonEmptyString(
+        map['broker_name'],
+        fallback: fallbackBrokerCode.toUpperCase(),
+      ),
+      state: state,
+      authorizationUrl: authUrl,
+    );
+  }
+
+  @override
   Future<ConnectedBrokerAccount> completeConnectionCallback({
     required String brokerCode,
     required String state,
@@ -163,6 +295,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
     notifyListeners();
 
     try {
@@ -181,10 +321,12 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final raw = await _apiClient.get(
         'brokers/callback/',
         queryParameters: params,
+        headers: _organizationHeaders,
       );
       final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
       _upsertAccount(mapped);
       _hasLoaded = true;
+      await _loadLimits();
       return mapped;
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
@@ -221,18 +363,195 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
-  Future<void> disconnectAccount(String accountId) async {
+  Future<BrokerSyncResult> syncAccount(String accountId) async {
     _isLoading = true;
     _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
     notifyListeners();
 
     try {
-      await _apiClient.delete('brokers/accounts/$accountId/');
-      final idx = _accounts.indexWhere((a) => a.id == accountId);
+      final raw = await _apiClient.post(
+        'brokers/accounts/$accountId/sync/',
+        headers: _organizationHeaders,
+      );
+      final map = ApiParsing.asMap(raw);
+      final syncedAt =
+          ApiParsing.toDateTime(map['synced_at']) ?? _clock();
+      final result = BrokerSyncResult(
+        accountId: ApiParsing.nonEmptyString(
+          map['account_id'],
+          fallback: accountId,
+        ),
+        brokerCode: ApiParsing.nonEmptyString(map['broker_code']),
+        brokerName: ApiParsing.nonEmptyString(map['broker_name']),
+        clientId: ApiParsing.nonEmptyString(map['client_id']),
+        profileName: ApiParsing.nonEmptyString(map['profile_name']),
+        availableCash: ApiParsing.toNullableDouble(
+          ApiParsing.asMap(map['funds'])['available_cash'],
+        ),
+        utilizedMargin: ApiParsing.toNullableDouble(
+          ApiParsing.asMap(map['funds'])['utilized_margin'],
+        ),
+        totalBalance: ApiParsing.toNullableDouble(
+          ApiParsing.asMap(map['funds'])['total_balance'],
+        ),
+        holdingsCount: ApiParsing.toInt(map['holdings_count']),
+        positionsCount: ApiParsing.toInt(map['positions_count']),
+        syncedAt: syncedAt,
+      );
+
+      final idx = _accounts.indexWhere((account) => account.id == accountId);
       if (idx >= 0) {
         _accounts[idx] = _accounts[idx].copyWith(
-          status: BrokerAccountStatus.disconnected,
+          lastSyncAt: syncedAt,
+          lastSyncStatus: BrokerSyncStatus.ok,
+          clearLastSyncError: true,
         );
+      }
+      return result;
+    } catch (error) {
+      final idx = _accounts.indexWhere((account) => account.id == accountId);
+      if (idx >= 0) {
+        _accounts[idx] = _accounts[idx].copyWith(
+          lastSyncStatus: BrokerSyncStatus.failed,
+          lastSyncError: ApiParsing.friendlyError(
+            error,
+            fallback: 'Broker sync failed.',
+          ),
+        );
+      }
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to sync broker account.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<ConnectedBrokerAccount> updateAccountSettings(
+    String accountId, {
+    String? accountAlias,
+    bool? syncEnabled,
+    bool? isPrimary,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
+    notifyListeners();
+
+    try {
+      final body = <String, dynamic>{};
+      if (accountAlias != null) body['account_alias'] = accountAlias.trim();
+      if (syncEnabled != null) body['sync_enabled'] = syncEnabled;
+      if (isPrimary != null) body['is_primary'] = isPrimary;
+
+      final raw = await _apiClient.patch(
+        'brokers/accounts/$accountId/',
+        body: body,
+        headers: _organizationHeaders,
+      );
+      final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
+      if (isPrimary == true) {
+        for (var index = 0; index < _accounts.length; index++) {
+          if (_accounts[index].id != mapped.id && _accounts[index].isPrimary) {
+            _accounts[index] = _accounts[index].copyWith(isPrimary: false);
+          }
+        }
+      }
+      _upsertAccount(mapped);
+      return mapped;
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to update broker account settings.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<List<BrokerConnectionEvent>> fetchAccountEvents(String accountId) async {
+    _errorMessage = null;
+    try {
+      final raw = await _apiClient.get(
+        'brokers/accounts/$accountId/events/',
+        headers: _organizationHeaders,
+      );
+      return ApiParsing.extractList(raw)
+          .map(_mapConnectionEvent)
+          .toList(growable: false);
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to load broker account activity.',
+      );
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> disconnectAccount(String accountId) async {
+    _isLoading = true;
+    _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
+    notifyListeners();
+
+    try {
+      final raw = await _apiClient.delete(
+        'brokers/accounts/$accountId/',
+        headers: _organizationHeaders,
+      );
+      final map = ApiParsing.asMap(raw);
+      final idx = _accounts.indexWhere((account) => account.id == accountId);
+      if (idx >= 0) {
+        final disconnected = map['id'] != null
+            ? _mapConnectedAccount(map)
+            : _accounts[idx].copyWith(
+                status: BrokerAccountStatus.disconnected,
+                disconnectedAt: _clock(),
+              );
+        _accounts[idx] = disconnected;
+        final limits = _accountLimits;
+        if (limits != null && limits.usedAccounts > 0) {
+          final used = limits.usedAccounts - 1;
+          _accountLimits = BrokerAccountLimits(
+            maxAccounts: limits.maxAccounts,
+            usedAccounts: used,
+            remainingAccounts: limits.maxAccounts - used,
+            canConnect: used < limits.maxAccounts,
+            planCode: limits.planCode,
+            source: limits.source,
+          );
+        }
       }
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
@@ -259,41 +578,135 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     final code = ApiParsing.nonEmptyString(map['broker_code']).toUpperCase();
     final name = ApiParsing.nonEmptyString(map['broker_name'], fallback: code);
     final isActive = map['is_active'] == true;
+    final adapterReady = map.containsKey('adapter_ready')
+        ? map['adapter_ready'] == true
+        : isActive;
+    final isConfigured = map.containsKey('is_configured')
+        ? map['is_configured'] == true
+        : (map.containsKey('is_available_for_connection')
+              ? map['is_available_for_connection'] == true
+              : true);
     final supportsOrders = map['supports_orders'] == true;
     final supportsQuotes = map['supports_quotes'] == true;
     final supportsWebsocket = map['supports_websocket'] == true;
+    final supportsFunds = map['supports_funds'] == true;
+    final supportsHoldings = map['supports_holdings'] == true;
+    final supportsPositions = map['supports_positions'] == true;
     final orgCode = ApiParsing.nonEmptyString(map['organization_code']);
+    final docsUrl = ApiParsing.nonEmptyString(map['docs_url']);
+    final connectionMode = ApiParsing.nonEmptyString(map['connection_mode']);
+    final connectionModeLabel = ApiParsing.nonEmptyString(
+      map['connection_mode_label'],
+    );
+    final supportedExchanges = _parseStringList(map['supported_exchanges']);
+    final supportedProducts = _parseStringList(map['supported_products']);
+    final setupFields = _parseSetupFields(map['setup_fields']);
 
-    final tagline = switch (code) {
-      'ZERODHA' =>
-        'Kite Connect (Equity, F&O, Holdings & Orders via Backend OAuth)',
+    final fallbackTagline = switch (code) {
+      'ZERODHA' => supportsOrders
+          ? 'Kite Connect (Equity, F&O, Holdings & Orders via Backend OAuth)'
+          : 'Portfolio holdings, positions & margins via Kite Connect v3 (Read-only)',
       'MOCK' => 'Backend mock broker adapter for integration validation',
       'UPSTOX' => 'Upstox broker integration slot',
       'ANGELONE' || 'ANGEL_ONE' => 'Angel One SmartAPI broker slot',
       'DHAN' => 'Dhan broker integration slot',
       _ => 'Backend broker integration',
     };
+    final tagline = ApiParsing.nonEmptyString(
+      map['tagline'],
+      fallback: fallbackTagline,
+    );
+    final description = ApiParsing.nonEmptyString(map['description']);
 
-    final availabilityNote = isActive
-        ? 'Active on Backend'
-        : 'Backend Adapter Inactive';
+    final availabilityNote = !isActive
+        ? 'Backend Adapter Inactive'
+        : (!adapterReady
+              ? 'Adapter Not Ready'
+              : (!isConfigured ? 'Configuration Required' : 'Active on Backend'));
 
     return BrokerProviderInfo(
       brokerCode: code,
       brokerName: name,
       tagline: tagline,
+      description: description,
+      docsUrl: docsUrl,
+      connectionMode: connectionMode,
+      connectionModeLabel: connectionModeLabel,
+      supportedExchanges: supportedExchanges,
+      supportedProducts: supportedProducts,
+      setupFields: setupFields,
       isEnabledForDemo: false,
       isActive: isActive,
-      isBackendAdapterReady: isActive,
+      isBackendAdapterReady: adapterReady,
+      isConfigured: isConfigured,
       supportsOrders: supportsOrders,
       supportsQuotes: supportsQuotes,
       supportsWebsocket: supportsWebsocket,
-      supportsEquity: true,
-      supportsDerivatives: code != 'MUTUAL_FUNDS',
+      supportsFunds: supportsFunds,
+      supportsHoldings: supportsHoldings,
+      supportsPositions: supportsPositions,
+      supportsEquity: supportedExchanges.isEmpty ||
+          supportedExchanges.contains('NSE') ||
+          supportedExchanges.contains('BSE'),
+      supportsDerivatives: supportedExchanges.isEmpty
+          ? code != 'MUTUAL_FUNDS'
+          : (supportedExchanges.contains('NFO') ||
+                supportedExchanges.contains('BFO') ||
+                supportedExchanges.contains('MCX')),
       organizationCode: orgCode.isEmpty ? null : orgCode,
       availabilityNote: availabilityNote,
       isSimulated: false,
     );
+  }
+
+  static List<String> _parseStringList(Object? raw) {
+    if (raw is! List) return const <String>[];
+    return raw
+        .map((item) => item?.toString().trim() ?? '')
+        .where((item) => item.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  static List<BrokerSetupField> _parseSetupFields(Object? raw) {
+    if (raw is! List) return const <BrokerSetupField>[];
+    final fields = <BrokerSetupField>[];
+    for (final entry in raw) {
+      final map = ApiParsing.asMap(entry);
+      final key = ApiParsing.nonEmptyString(map['key']);
+      if (key.isEmpty) continue;
+      final fieldType = ApiParsing.nonEmptyString(
+        map['field_type'],
+        fallback: 'text',
+      );
+      final lowerKey = key.toLowerCase();
+      final inferredSensitive =
+          fieldType.trim().toLowerCase() == 'password' ||
+          lowerKey.contains('secret') ||
+          lowerKey.contains('password') ||
+          lowerKey.contains('pin') ||
+          lowerKey.contains('totp') ||
+          lowerKey.contains('token') ||
+          lowerKey.contains('api_key');
+      final isSensitive = map.containsKey('is_sensitive')
+          ? (map['is_sensitive'] == true ||
+                fieldType.trim().toLowerCase() == 'password')
+          : inferredSensitive;
+      fields.add(
+        BrokerSetupField(
+          key: key,
+          label: ApiParsing.nonEmptyString(map['label'], fallback: key),
+          fieldType: fieldType,
+          isSensitive: isSensitive,
+          required: map['required'] == true,
+          hintText: ApiParsing.nonEmptyString(map['placeholder']),
+          helpText: ApiParsing.nonEmptyString(map['help_text']),
+          defaultValue: isSensitive
+              ? ''
+              : ApiParsing.nonEmptyString(map['default_value']),
+        ),
+      );
+    }
+    return List<BrokerSetupField>.unmodifiable(fields);
   }
 
   ConnectedBrokerAccount _mapConnectedAccount(Map<String, dynamic> map) {
@@ -310,18 +723,33 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       fallback: brokerCode == 'ZERODHA' ? 'Zerodha' : brokerCode,
     );
 
-    final isConnected = map['is_connected'] == true;
-    final isTokenExpired = map['is_token_expired'] == true;
+    final rawStatus = ApiParsing.nonEmptyString(map['status']);
     final BrokerAccountStatus status;
-    if (!isConnected) {
-      status = BrokerAccountStatus.disconnected;
-    } else if (isTokenExpired) {
-      status = BrokerAccountStatus.reconnectRequired;
+    if (rawStatus.isNotEmpty) {
+      status = BrokerAccountStatus.fromBackendCode(rawStatus);
     } else {
-      status = BrokerAccountStatus.connected;
+      final isConnected = map['is_connected'] == true;
+      final isTokenExpired = map['is_token_expired'] == true;
+      if (!isConnected) {
+        status = BrokerAccountStatus.disconnected;
+      } else if (isTokenExpired) {
+        status = BrokerAccountStatus.reconnectRequired;
+      } else {
+        status = BrokerAccountStatus.connected;
+      }
     }
 
+    final capabilities = ApiParsing.asMap(map['capabilities']);
+    final supportsOrders = capabilities.isEmpty
+        ? map['supports_orders'] != false
+        : capabilities['orders'] != false;
+
     final now = _clock();
+    final lastSyncError = ApiParsing.nonEmptyString(map['last_sync_error']);
+    final lastError = ApiParsing.nonEmptyString(map['last_error']);
+    final lastErrorCode = ApiParsing.nonEmptyString(map['last_error_code']);
+    final rawOrganizationId = map['organization_id'];
+
     return ConnectedBrokerAccount(
       id: ApiParsing.nonEmptyString(map['id']),
       brokerCode: brokerCode,
@@ -338,15 +766,50 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
           ApiParsing.toDateTime(map['last_authenticated_at']) ??
           now,
       tokenExpiry: ApiParsing.toDateTime(map['token_expiry']),
-      availableMargin: null,
+      availableMargin: ApiParsing.toNullableDouble(map['available_margin']),
       availableDemoMargin: 0.0,
+      supportsOrders: supportsOrders,
       isSimulated: false,
+      isPrimary: map['is_primary'] == true,
+      syncEnabled: map['sync_enabled'] != false,
+      lastSyncStatus: BrokerSyncStatus.fromBackendCode(
+        ApiParsing.nonEmptyString(map['last_sync_status']),
+      ),
+      lastSyncError: lastSyncError.isEmpty ? null : lastSyncError,
+      lastError: lastError.isEmpty ? null : lastError,
+      lastErrorCode: lastErrorCode.isEmpty ? null : lastErrorCode,
+      disconnectedAt: ApiParsing.toDateTime(map['disconnected_at']),
+      organizationId: rawOrganizationId == null
+          ? null
+          : ApiParsing.toInt(rawOrganizationId),
+    );
+  }
+
+  BrokerConnectionEvent _mapConnectionEvent(Map<String, dynamic> map) {
+    return BrokerConnectionEvent(
+      id: ApiParsing.nonEmptyString(map['id']),
+      eventType: ApiParsing.nonEmptyString(map['event_type']),
+      eventTypeLabel: ApiParsing.nonEmptyString(
+        map['event_type_label'],
+        fallback: ApiParsing.nonEmptyString(
+          map['event_type'],
+          fallback: 'Broker event',
+        ),
+      ),
+      detail: ApiParsing.asMap(map['detail']),
+      actorEmail: ApiParsing.nonEmptyString(map['actor_email']).isEmpty
+          ? null
+          : ApiParsing.nonEmptyString(map['actor_email']),
+      createdAt: ApiParsing.toDateTime(map['created_at']) ?? _clock(),
     );
   }
 
   static int _sortBrokers(BrokerProviderInfo a, BrokerProviderInfo b) {
     if (a.brokerCode == 'ZERODHA' && b.brokerCode != 'ZERODHA') return -1;
     if (b.brokerCode == 'ZERODHA' && a.brokerCode != 'ZERODHA') return 1;
+    if (a.isAvailableForConnection != b.isAvailableForConnection) {
+      return a.isAvailableForConnection ? -1 : 1;
+    }
     if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
     return a.brokerName.compareTo(b.brokerName);
   }

@@ -26,14 +26,23 @@ enum BrokerConnectionState {
 }
 
 /// Lifecycle status of a user's linked broker account, aligned with Backend
-/// `UserBrokerAccount.is_connected` and `is_token_expired`.
+/// `UserBrokerAccount.Status`.
+///
+/// The backend `status` field is authoritative. Older payloads that only send
+/// `is_connected`/`is_token_expired` are mapped to the closest equivalent by
+/// [ApiBrokerConnectionRepository].
 enum BrokerAccountStatus {
+  pending('Pending', 'Broker authorization is pending'),
   connected('Connected', 'Authenticated broker session ready'),
   reconnectRequired(
     'Reconnect Required',
     'Broker session expired — reconnect before syncing or executing orders',
   ),
-  disconnected('Disconnected', 'Account disconnected');
+  disconnected('Disconnected', 'Account disconnected'),
+  error(
+    'Error',
+    'Broker connection reported an error — reconnect or contact support',
+  );
 
   const BrokerAccountStatus(this.label, this.description);
 
@@ -42,26 +51,85 @@ enum BrokerAccountStatus {
 
   bool get isUsableForOrders => this == BrokerAccountStatus.connected;
 
+  static BrokerAccountStatus fromBackendCode(String? value) {
+    return switch ((value ?? '').trim().toUpperCase()) {
+      'PENDING' => BrokerAccountStatus.pending,
+      'CONNECTED' => BrokerAccountStatus.connected,
+      'RECONNECT_REQUIRED' => BrokerAccountStatus.reconnectRequired,
+      'DISCONNECTED' => BrokerAccountStatus.disconnected,
+      'ERROR' => BrokerAccountStatus.error,
+      _ => BrokerAccountStatus.disconnected,
+    };
+  }
+
   String labelFor({required bool isSimulated}) {
     if (!isSimulated) return label;
     return switch (this) {
+      BrokerAccountStatus.pending => 'Pending (Simulated)',
       BrokerAccountStatus.connected => 'Connected (Simulated)',
       BrokerAccountStatus.reconnectRequired =>
         'Reconnect Required (Simulated)',
       BrokerAccountStatus.disconnected => 'Disconnected',
+      BrokerAccountStatus.error => 'Error (Simulated)',
     };
   }
 
   String descriptionFor({required bool isSimulated}) {
     if (!isSimulated) return description;
     return switch (this) {
+      BrokerAccountStatus.pending => 'Simulated authorization pending',
       BrokerAccountStatus.connected =>
         'Active simulated session ready for review',
       BrokerAccountStatus.reconnectRequired =>
         'Simulated session expired — reconnect before placing orders',
       BrokerAccountStatus.disconnected => 'Account disconnected',
+      BrokerAccountStatus.error =>
+        'Simulated broker error — reconnect to continue',
     };
   }
+}
+
+/// Last known sync outcome for a linked broker account.
+enum BrokerSyncStatus {
+  never('Never synced'),
+  ok('Sync succeeded'),
+  failed('Sync failed');
+
+  const BrokerSyncStatus(this.label);
+
+  final String label;
+
+  static BrokerSyncStatus fromBackendCode(String? value) {
+    return switch ((value ?? '').trim().toUpperCase()) {
+      'OK' => BrokerSyncStatus.ok,
+      'FAILED' => BrokerSyncStatus.failed,
+      _ => BrokerSyncStatus.never,
+    };
+  }
+}
+
+/// Field descriptor for rendering dynamic broker setup forms.
+@immutable
+class BrokerSetupField {
+  const BrokerSetupField({
+    required this.key,
+    required this.label,
+    this.fieldType = 'text',
+    this.isSensitive = false,
+    this.required = false,
+    this.hintText = '',
+    this.helpText = '',
+    this.defaultValue = '',
+  });
+
+  final String key;
+  final String label;
+  final String fieldType;
+  final bool isSensitive;
+  final bool required;
+  final String hintText;
+  final String helpText;
+  final String defaultValue;
 }
 
 /// Supported broker provider catalog model aligned with Backend `BrokerSerializer`.
@@ -74,12 +142,23 @@ class BrokerProviderInfo {
     this.isEnabledForDemo = false,
     this.isActive = false,
     this.isBackendAdapterReady = false,
+    this.isConfigured = true,
     this.supportsOrders = true,
     this.supportsQuotes = true,
     this.supportsWebsocket = false,
+    this.supportsFunds = false,
+    this.supportsHoldings = false,
+    this.supportsPositions = false,
     this.supportsEquity = true,
     this.supportsDerivatives = true,
     this.organizationCode,
+    this.description = '',
+    this.docsUrl = '',
+    this.connectionMode = '',
+    this.connectionModeLabel = '',
+    this.supportedExchanges = const <String>[],
+    this.supportedProducts = const <String>[],
+    this.setupFields = const <BrokerSetupField>[],
     this.availabilityNote = 'Backend Adapter Status Unknown',
     this.isSimulated = false,
   });
@@ -90,17 +169,48 @@ class BrokerProviderInfo {
   final bool isEnabledForDemo;
   final bool isActive;
   final bool isBackendAdapterReady;
+  final bool isConfigured;
   final bool supportsOrders;
   final bool supportsQuotes;
   final bool supportsWebsocket;
+  final bool supportsFunds;
+  final bool supportsHoldings;
+  final bool supportsPositions;
   final bool supportsEquity;
   final bool supportsDerivatives;
   final String? organizationCode;
+  final String description;
+  final String docsUrl;
+  final String connectionMode;
+  final String connectionModeLabel;
+  final List<String> supportedExchanges;
+  final List<String> supportedProducts;
+  final List<BrokerSetupField> setupFields;
   final String availabilityNote;
   final bool isSimulated;
 
-  bool get isAvailableForConnection =>
-      isSimulated ? isEnabledForDemo : isActive;
+  bool get isAvailableForConnection => isSimulated
+      ? isEnabledForDemo
+      : isActive && isBackendAdapterReady && isConfigured;
+
+  List<BrokerSetupField> get effectiveSetupFields {
+    if (setupFields.isNotEmpty) return setupFields;
+    return <BrokerSetupField>[
+      const BrokerSetupField(
+        key: 'account_alias',
+        label: 'Account Alias',
+        required: false,
+        hintText: 'e.g. Primary Equity, Family Account',
+        helpText: 'Friendly display name for distinguishing linked accounts.',
+      ),
+      BrokerSetupField(
+        key: 'broker_client_id',
+        label: '$brokerName Client ID',
+        required: false,
+        hintText: 'Optional client ID / UCC',
+      ),
+    ];
+  }
 }
 
 /// Backend authorization initiation payload returned by `POST brokers/connect/`.
@@ -117,6 +227,87 @@ class BrokerAuthInitiation {
   final String brokerName;
   final String state;
   final String authorizationUrl;
+}
+
+/// Plan allowance and current usage for linked broker accounts, aligned with
+/// Backend `BrokerAccountLimitSerializer`.
+@immutable
+class BrokerAccountLimits {
+  const BrokerAccountLimits({
+    required this.maxAccounts,
+    required this.usedAccounts,
+    required this.remainingAccounts,
+    required this.canConnect,
+    required this.source,
+    this.planCode,
+  });
+
+  final int maxAccounts;
+  final int usedAccounts;
+  final int remainingAccounts;
+  final bool canConnect;
+  final String? planCode;
+  final String source;
+
+  String get usageLabel => '$usedAccounts of $maxAccounts accounts used';
+
+  String get planLabel {
+    final code = planCode?.trim();
+    if (code == null || code.isEmpty) return 'Default allowance';
+    return 'Plan $code';
+  }
+}
+
+/// Result of a broker portfolio sync request, aligned with the Backend sync
+/// endpoint payload.
+@immutable
+class BrokerSyncResult {
+  const BrokerSyncResult({
+    required this.accountId,
+    required this.brokerCode,
+    required this.brokerName,
+    this.clientId = '',
+    this.profileName = '',
+    this.availableCash,
+    this.utilizedMargin,
+    this.totalBalance,
+    required this.holdingsCount,
+    required this.positionsCount,
+    required this.syncedAt,
+  });
+
+  final String accountId;
+  final String brokerCode;
+  final String brokerName;
+  final String clientId;
+  final String profileName;
+  final double? availableCash;
+  final double? utilizedMargin;
+  final double? totalBalance;
+  final int holdingsCount;
+  final int positionsCount;
+  final DateTime syncedAt;
+}
+
+/// Append-only audit event for one broker account, aligned with Backend
+/// `BrokerConnectionEventSerializer`.
+@immutable
+class BrokerConnectionEvent {
+  const BrokerConnectionEvent({
+    required this.id,
+    required this.eventType,
+    required this.eventTypeLabel,
+    required this.createdAt,
+    this.detail = const <String, dynamic>{},
+    this.actorEmail,
+  });
+
+  final String id;
+  final String eventType;
+  final String eventTypeLabel;
+  final DateTime createdAt;
+  final Map<String, dynamic> detail;
+  final String? actorEmail;
 }
 
 /// Connected user broker account model aligned with Backend
@@ -138,6 +329,14 @@ class ConnectedBrokerAccount {
     this.availableDemoMargin = 0.0,
     this.supportsOrders = true,
     this.isSimulated = false,
+    this.isPrimary = false,
+    this.syncEnabled = true,
+    this.lastSyncStatus = BrokerSyncStatus.never,
+    this.lastSyncError,
+    this.lastError,
+    this.lastErrorCode,
+    this.disconnectedAt,
+    this.organizationId,
   });
 
   final String id;
@@ -153,11 +352,30 @@ class ConnectedBrokerAccount {
   final double availableDemoMargin;
   final bool supportsOrders;
   final bool isSimulated;
+  final bool isPrimary;
+  final bool syncEnabled;
+  final BrokerSyncStatus lastSyncStatus;
+  final String? lastSyncError;
+  final String? lastError;
+  final String? lastErrorCode;
+  final DateTime? disconnectedAt;
+  final int? organizationId;
 
   double? get marginIfKnown =>
       availableMargin ?? (isSimulated ? availableDemoMargin : null);
 
   bool get isUsableForOrders => status.isUsableForOrders && supportsOrders;
+
+  bool get canSync => status == BrokerAccountStatus.connected;
+
+  bool get needsReconnect =>
+      status == BrokerAccountStatus.reconnectRequired ||
+      status == BrokerAccountStatus.disconnected ||
+      status == BrokerAccountStatus.error;
+
+  bool get hasSyncError =>
+      lastSyncStatus == BrokerSyncStatus.failed ||
+      (lastSyncError?.trim().isNotEmpty ?? false);
 
   String get displayLabel {
     final alias = accountAlias.trim();
@@ -197,6 +415,17 @@ class ConnectedBrokerAccount {
     DateTime? tokenExpiry,
     double? availableMargin,
     double? availableDemoMargin,
+    bool? supportsOrders,
+    bool? isPrimary,
+    bool? syncEnabled,
+    BrokerSyncStatus? lastSyncStatus,
+    String? lastSyncError,
+    String? lastError,
+    String? lastErrorCode,
+    DateTime? disconnectedAt,
+    int? organizationId,
+    bool clearLastSyncError = false,
+    bool clearLastError = false,
   }) {
     return ConnectedBrokerAccount(
       id: id,
@@ -210,7 +439,18 @@ class ConnectedBrokerAccount {
       tokenExpiry: tokenExpiry ?? this.tokenExpiry,
       availableMargin: availableMargin ?? this.availableMargin,
       availableDemoMargin: availableDemoMargin ?? this.availableDemoMargin,
+      supportsOrders: supportsOrders ?? this.supportsOrders,
       isSimulated: isSimulated,
+      isPrimary: isPrimary ?? this.isPrimary,
+      syncEnabled: syncEnabled ?? this.syncEnabled,
+      lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
+      lastSyncError: clearLastSyncError
+          ? null
+          : (lastSyncError ?? this.lastSyncError),
+      lastError: clearLastError ? null : (lastError ?? this.lastError),
+      lastErrorCode: lastErrorCode ?? this.lastErrorCode,
+      disconnectedAt: disconnectedAt ?? this.disconnectedAt,
+      organizationId: organizationId ?? this.organizationId,
     );
   }
 }
@@ -237,9 +477,41 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
 
   bool get isSimulatedMode => false;
 
+  /// Plan allowance for linked broker accounts, when the backend exposes it.
+  BrokerAccountLimits? get accountLimits => null;
+
   String? get errorMessage;
 
   Future<void> refresh();
+
+  Future<BrokerSyncResult> syncAccount(String accountId) {
+    throw UnsupportedError(
+      'Broker account sync is not implemented in this repository.',
+    );
+  }
+
+  Future<ConnectedBrokerAccount> updateAccountSettings(
+    String accountId, {
+    String? accountAlias,
+    bool? syncEnabled,
+    bool? isPrimary,
+  }) {
+    throw UnsupportedError(
+      'Broker account settings are not implemented in this repository.',
+    );
+  }
+
+  Future<List<BrokerConnectionEvent>> fetchAccountEvents(String accountId) {
+    throw UnsupportedError(
+      'Broker account audit events are not implemented in this repository.',
+    );
+  }
+
+  Future<BrokerAuthInitiation> initiateReconnect(String accountId) {
+    throw UnsupportedError(
+      'Backend broker reconnect initiation is not implemented in this repository.',
+    );
+  }
 
   Future<BrokerAuthInitiation> initiateConnection({
     required String brokerCode,

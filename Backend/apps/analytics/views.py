@@ -3,7 +3,8 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from apps.analytics.services import get_consolidated_portfolio_summary
-from common.permissions import IsVerifiedUser
+from apps.organizations.context import resolve_organization_scope
+from common.permissions import IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
 
 
@@ -12,4 +13,12 @@ class AnalyticsOverviewView(APIView):
 
     @extend_schema(tags=["Analytics"], summary="Portfolio & strategy analytics overview")
     def get(self, request):
-        return success_response(data=get_consolidated_portfolio_summary(request.user))
+        org, include_unscoped = resolve_organization_scope(request)
+        return success_response(
+            data=get_consolidated_portfolio_summary(
+                request.user,
+                organization=org,
+                include_unscoped=include_unscoped,
+                standalone_only=(org is None and not is_platform_super_admin(request.user)),
+            )
+        )

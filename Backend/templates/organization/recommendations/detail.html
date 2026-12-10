@@ -1,4 +1,5 @@
 {% extends "base/organization_base.html" %}
+{% load tz %}
 
 {% block title %}{{ rec.recommendation_code }} — {{ organization.name }}{% endblock %}
 
@@ -65,7 +66,9 @@
         <div>
           Expiry: {{ rec.expiry_date|default:"—" }}
           {% if rec.entry_start or rec.entry_end %}
-            • {{ rec.entry_start|date:"M d H:i"|default:"—" }} to {{ rec.entry_end|date:"M d H:i"|default:"—" }}
+            {% timezone "Asia/Kolkata" %}
+              • {{ rec.entry_start|date:"d M Y H:i"|default:"—" }} to {{ rec.entry_end|date:"d M Y H:i"|default:"—" }} IST
+            {% endtimezone %}
           {% endif %}
         </div>
       </div>
@@ -120,7 +123,7 @@
                 <td><span class="wi-badge {% if leg.transaction_type == 'BUY' %}wi-badge--success{% else %}wi-badge--danger{% endif %}">{{ leg.transaction_type }}</span></td>
                 <td class="wi-font-mono">{{ leg.instrument.exchange.exchange_code }}:{{ leg.instrument.trading_symbol }}</td>
                 <td>{{ leg.product_type }}</td>
-                <td>{{ leg.recommended_quantity }} {{ leg.quantity_type }}</td>
+                <td>{{ leg.recommended_quantity }} {% if rec.category == 'EQUITY' %}shares{% else %}{{ leg.quantity_type }}{% endif %}</td>
                 <td>
                   {% if leg.entry_price_min or leg.entry_price_max %}
                     {{ leg.entry_price_min|default:"—" }} – {{ leg.entry_price_max|default:"—" }}

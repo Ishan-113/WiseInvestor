@@ -10,6 +10,7 @@ import 'package:wise_investor/apps/user/account/data/api_broker_repository.dart'
 import 'package:wise_investor/apps/user/account/widgets/broker_connections_section.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/api_user_dashboard_repository.dart';
+import 'package:wise_investor/apps/user/portfolio/data/api_broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/data/broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/models/broker_portfolio_models.dart';
 import 'package:wise_investor/apps/user/portfolio/widgets/broker_funds_summary_card.dart';
@@ -27,6 +28,8 @@ import 'package:wise_investor/apps/user/trading/widgets/broker_account_selector.
 import 'package:wise_investor/core/authentication/auth_service.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/core/network/api_client.dart';
+import 'package:wise_investor/core/organizations/organization_context_controller.dart';
+import 'package:wise_investor/core/organizations/organization_model.dart';
 
 import '../support/fake_auth_service.dart';
 
@@ -265,7 +268,8 @@ void main() {
           if (request.url.path.endsWith('/brokers/accounts/')) {
             return _json(accountsPayload);
           }
-          if (request.url.path.endsWith('/brokers/connect/') &&
+          if ((request.url.path.endsWith('/brokers/connect/') ||
+                  request.url.path.endsWith('/brokers/accounts/1/reconnect/')) &&
               request.method == 'POST') {
             return _json(<String, dynamic>{
               'broker_code': 'ZERODHA',
@@ -917,6 +921,711 @@ void main() {
         expect(find.text('₹0.00'), findsNothing);
         expect(find.text('Demo Data'), findsNothing);
         expect(find.text('Demo Quotes'), findsNothing);
+      },
+    );
+  });
+
+  group('Production Lifecycle, Metadata, Limits & Organization Scoping', () {
+    testWidgets(
+      'propagates X-Organization-ID, validates dynamic setup_fields, renders 5 statuses, syncs, renames, promotes primary, views activity, and honors account limits',
+      (WidgetTester tester) async {
+        final seenOrgHeaders = <String?>[];
+        final recordedRequests = <String>[];
+        var usedAccountsCount = 3;
+        final clockNow = DateTime(2026, 12, 10, 12, 0);
+
+        final accountsPayload = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 11,
+            'organization_id': 42,
+            'broker': <String, dynamic>{
+              'id': 1,
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'is_active': true,
+            },
+            'account_alias': 'Primary Desk',
+            'broker_client_id': 'MK-11',
+            'status': 'CONNECTED',
+            'is_connected': true,
+            'is_primary': true,
+            'sync_enabled': true,
+            'last_sync_status': 'NEVER',
+            'token_expiry': '2026-12-10T13:00:00Z',
+            'last_authenticated_at': '2026-12-10T09:00:00Z',
+            'last_sync_at': '2026-12-10T09:00:00Z',
+          },
+          <String, dynamic>{
+            'id': 12,
+            'organization_id': 42,
+            'broker': <String, dynamic>{
+              'id': 1,
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'is_active': true,
+            },
+            'account_alias': 'Pending Desk',
+            'broker_client_id': 'MK-12',
+            'status': 'PENDING',
+            'is_connected': false,
+            'is_primary': false,
+            'sync_enabled': true,
+            'last_sync_status': 'NEVER',
+            'last_authenticated_at': '2026-12-10T09:00:00Z',
+            'last_sync_at': '2026-12-10T09:00:00Z',
+          },
+          <String, dynamic>{
+            'id': 13,
+            'organization_id': 42,
+            'broker': <String, dynamic>{
+              'id': 1,
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'is_active': true,
+            },
+            'account_alias': 'Error Desk',
+            'broker_client_id': 'MK-13',
+            'status': 'ERROR',
+            'is_connected': false,
+            'is_primary': false,
+            'sync_enabled': false,
+            'last_sync_status': 'FAILED',
+            'last_sync_error': 'Adapter rate limited',
+            'last_error': 'Gateway timeout',
+            'last_authenticated_at': '2026-12-10T09:00:00Z',
+            'last_sync_at': '2026-12-10T09:00:00Z',
+          },
+          <String, dynamic>{
+            'id': 14,
+            'organization_id': 42,
+            'broker': <String, dynamic>{
+              'id': 1,
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'is_active': true,
+            },
+            'account_alias': 'Archived Desk',
+            'broker_client_id': 'MK-14',
+            'status': 'DISCONNECTED',
+            'is_connected': false,
+            'is_primary': false,
+            'sync_enabled': false,
+            'last_sync_status': 'OK',
+            'last_authenticated_at': '2026-12-10T09:00:00Z',
+            'last_sync_at': '2026-12-10T09:00:00Z',
+          },
+        ];
+
+        final apiClient = _mockApiClient((request) async {
+          seenOrgHeaders.add(request.headers['X-Organization-ID']);
+          recordedRequests.add('${request.method} ${request.url.path}');
+
+          if (request.url.path.endsWith('/brokers/')) {
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'broker_code': 'MOCK',
+                'broker_name': 'Mock Sandbox Broker',
+                'tagline': 'Stateful sandbox broker',
+                'description': 'Isolated simulation adapter',
+                'connection_mode': 'DEMO',
+                'connection_mode_label': 'Simulated / demo',
+                'docs_url': 'https://docs.wiseinvestor.local/mock',
+                'supported_exchanges': <String>['NSE', 'BSE'],
+                'supported_products': <String>['CNC', 'MIS'],
+                'is_active': true,
+                'adapter_ready': true,
+                'supports_orders': true,
+                'supports_quotes': true,
+                'supports_funds': true,
+                'supports_holdings': true,
+                'supports_positions': true,
+                'setup_fields': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'key': 'account_alias',
+                    'label': 'Account Alias',
+                    'field_type': 'text',
+                    'required': false,
+                    'placeholder': 'Primary Equity',
+                    'help_text': 'Label shown in selectors.',
+                  },
+                  <String, dynamic>{
+                    'key': 'broker_client_id',
+                    'label': 'Required Sandbox Code',
+                    'field_type': 'text',
+                    'required': true,
+                    'placeholder': 'MK-NEW',
+                    'help_text': 'Must be provided before launch.',
+                  },
+                ],
+              },
+            ]);
+          }
+          if (request.url.path.endsWith('/brokers/accounts/')) {
+            return _json(accountsPayload);
+          }
+          if (request.url.path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 3,
+              'used_accounts': usedAccountsCount,
+              'remaining_accounts': 3 - usedAccountsCount,
+              'can_connect': usedAccountsCount < 3,
+              'plan_code': 'PRO',
+              'source': 'SUBSCRIPTION',
+            });
+          }
+          if (request.url.path.endsWith('/brokers/accounts/11/sync/') &&
+              request.method == 'POST') {
+            return _json(<String, dynamic>{
+              'account_id': 11,
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'client_id': 'MK-11',
+              'profile_name': 'Primary Desk',
+              'funds': <String, dynamic>{
+                'available_cash': 125000.0,
+                'utilized_margin': 25000.0,
+                'total_balance': 150000.0,
+              },
+              'holdings_count': 3,
+              'positions_count': 1,
+              'synced_at': '2026-12-10T12:05:00Z',
+            });
+          }
+          if (request.url.path.endsWith('/brokers/accounts/11/') &&
+              request.method == 'PATCH') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            if (body.containsKey('account_alias')) {
+              accountsPayload[0]['account_alias'] = body['account_alias'];
+            }
+            if (body.containsKey('sync_enabled')) {
+              accountsPayload[0]['sync_enabled'] = body['sync_enabled'];
+            }
+            return _json(accountsPayload[0]);
+          }
+          if (request.url.path.endsWith('/brokers/accounts/11/events/')) {
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 1,
+                'event_type': 'ACCOUNT_SYNCED',
+                'event_type_label': 'Account synced',
+                'detail': <String, dynamic>{'holdings_count': 3},
+                'actor_email': 'investor@wiseinvestor.in',
+                'created_at': '2026-12-10T12:05:00Z',
+              },
+            ]);
+          }
+          if (request.url.path.endsWith('/brokers/accounts/13/reconnect/') &&
+              request.method == 'POST') {
+            return _json(<String, dynamic>{
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'state': 'reconnect-13',
+              'authorization_url': 'https://sandbox.wiseinvestor.local/auth?state=reconnect-13',
+            });
+          }
+          if (request.url.path.endsWith('/brokers/accounts/11/') &&
+              request.method == 'DELETE') {
+            accountsPayload[0]['status'] = 'DISCONNECTED';
+            accountsPayload[0]['is_connected'] = false;
+            usedAccountsCount = 2;
+            return _json(accountsPayload[0]);
+          }
+          if (request.url.path.endsWith('/brokers/connect/') &&
+              request.method == 'POST') {
+            return _json(<String, dynamic>{
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'state': 'new-connect-state',
+              'authorization_url': 'https://sandbox.wiseinvestor.local/auth?state=new-connect-state',
+            });
+          }
+          return _json(<String, dynamic>{}, statusCode: 404);
+        });
+
+        final brokerRepo = ApiBrokerConnectionRepository(
+          apiClient: apiClient,
+          clock: () => clockNow,
+          organizationIdProvider: () => 42,
+        );
+        final launcher = _FakeBrokerAuthLauncher();
+        addTearDown(brokerRepo.dispose);
+        addTearDown(launcher.dispose);
+
+        await brokerRepo.refresh();
+        expect(seenOrgHeaders, everyElement('42'));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: BrokerConnectionsSection(
+                  brokerRepository: brokerRepo,
+                  authLauncher: launcher,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Limits banner + disabled add button when 3/3 used
+        expect(find.text('Broker Account Limit Reached'), findsOneWidget);
+        expect(find.text('Limit Reached'), findsOneWidget);
+
+        // Backend capability & connection-mode metadata on catalog row
+        expect(find.text('Simulated / demo'), findsOneWidget);
+        expect(find.text('Funds'), findsOneWidget);
+        expect(find.text('Holdings'), findsOneWidget);
+        expect(find.text('NSE • BSE'), findsOneWidget);
+
+        // Statuses + Primary badge
+        expect(find.text('Connected'), findsOneWidget);
+        expect(find.text('Pending'), findsOneWidget);
+        expect(find.text('Error'), findsOneWidget);
+        expect(find.text('Disconnected'), findsOneWidget);
+        expect(find.text('Primary'), findsOneWidget);
+
+        // Sync Now
+        await tester.ensureVisible(find.text('Sync Now'));
+        await tester.tap(find.text('Sync Now'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3 holding(s), 1 position(s)'), findsOneWidget);
+
+        // Rename Account via Account options menu
+        await tester.ensureVisible(find.byTooltip('Account options').first);
+        await tester.tap(find.byTooltip('Account options').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Rename Account'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'Swings Desk');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('Swings Desk'), findsWidgets);
+
+        // View Activity dialog
+        await tester.ensureVisible(find.byTooltip('Account options').first);
+        await tester.tap(find.byTooltip('Account options').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('View Activity'));
+        await tester.pumpAndSettle();
+        expect(find.text('Account synced'), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        // Reconnect ERROR account hits dedicated /accounts/13/reconnect/ endpoint
+        await tester.ensureVisible(find.text('Reconnect').first);
+        await tester.tap(find.text('Reconnect').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start Reconnect'));
+        await tester.pumpAndSettle();
+        expect(
+          recordedRequests,
+          contains('POST /api/v1/brokers/accounts/13/reconnect/'),
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        // Disconnect lowers quota -> enables Add Account -> dynamic setup_fields validates required field
+        await tester.ensureVisible(find.text('Disconnect').first);
+        await tester.tap(find.text('Disconnect').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Disconnect Account'));
+        await tester.pumpAndSettle();
+        expect(find.text('Broker Account Limit Reached'), findsNothing);
+
+        await tester.ensureVisible(find.text('Add Account'));
+        await tester.tap(find.text('Add Account'));
+        await tester.pumpAndSettle();
+        expect(find.text('Required Sandbox Code'), findsOneWidget);
+        await tester.tap(find.text('Continue to Broker Login'));
+        await tester.pumpAndSettle();
+        expect(find.text('Required Sandbox Code is required.'), findsOneWidget);
+      },
+    );
+
+    test(
+      'parses sensitive setup_fields descriptors, scrubs sensitive defaults, and propagates X-Organization-ID across Portfolio, Dashboard, and Org switching',
+      () async {
+        final orgOne = const OrganizationSummary(
+          id: 101,
+          name: 'Alpha Advisory',
+          slug: 'alpha-advisory',
+          code: 'ALPHA',
+        );
+        final orgTwo = const OrganizationSummary(
+          id: 202,
+          name: 'Beta Advisory',
+          slug: 'beta-advisory',
+          code: 'BETA',
+        );
+        final orgController = OrganizationContextController(
+          initialOrganizations: <OrganizationSummary>[orgOne, orgTwo],
+          initialSelectedOrganization: orgOne,
+        );
+        addTearDown(orgController.dispose);
+
+        final recordedHeadersByEndpoint = <String, List<String?>>{};
+        final apiClient = _mockApiClient((request) async {
+          recordedHeadersByEndpoint
+              .putIfAbsent('${request.method} ${request.url.path}', () => <String?>[])
+              .add(request.headers['X-Organization-ID']);
+
+          if (request.url.path.endsWith('/brokers/')) {
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'broker_code': 'MOCK',
+                'broker_name': 'Mock Sandbox Broker',
+                'is_active': true,
+                'adapter_ready': true,
+                'setup_fields': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'key': 'account_alias',
+                    'label': 'Account Alias',
+                    'field_type': 'text',
+                    'is_sensitive': false,
+                    'default_value': 'Desk',
+                  },
+                  <String, dynamic>{
+                    'key': 'api_secret',
+                    'label': 'API Secret',
+                    'field_type': 'password',
+                    'is_sensitive': true,
+                    'default_value': 'should-never-keep',
+                  },
+                  <String, dynamic>{
+                    'key': 'totp_pin',
+                    'label': 'TOTP / PIN',
+                    'field_type': 'text',
+                    'default_value': '9999',
+                  },
+                ],
+              },
+            ]);
+          }
+          if (request.url.path.endsWith('/brokers/accounts/')) {
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 1,
+                'broker': <String, dynamic>{
+                  'id': 1,
+                  'broker_code': 'MOCK',
+                  'broker_name': 'Mock Sandbox Broker',
+                  'is_active': true,
+                },
+                'account_alias': 'Primary',
+                'broker_client_id': 'MK-1',
+                'status': 'CONNECTED',
+                'is_connected': true,
+                'last_authenticated_at': '2026-12-10T10:00:00Z',
+                'last_sync_at': '2026-12-10T10:00:00Z',
+              },
+            ]);
+          }
+          if (request.url.path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 3,
+              'used_accounts': 1,
+              'remaining_accounts': 2,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          if (request.url.path.endsWith('/portfolio/')) {
+            final currentOrg = request.headers['X-Organization-ID'];
+            return _json(<String, dynamic>{
+              'invested_value': currentOrg == '202' ? '25000.00' : '10000.00',
+              'current_value': currentOrg == '202' ? '27000.00' : '11000.00',
+              'connected_broker_count': 1,
+              'holdings_count': 1,
+              'positions_count': 0,
+            });
+          }
+          if (request.url.path.endsWith('/portfolio/holdings/') ||
+              request.url.path.endsWith('/portfolio/positions/') ||
+              request.url.path.endsWith('/market/indices/') ||
+              request.url.path.endsWith('/market/watchlists/') ||
+              request.url.path.endsWith('/orders/')) {
+            return _json(const <Map<String, dynamic>>[]);
+          }
+          if (request.url.path.endsWith('/portfolio/sync/')) {
+            return _json(<String, dynamic>{'synced_accounts': const <dynamic>[]});
+          }
+          if (request.url.path.endsWith('/brokers/accounts/1/funds/')) {
+            return _json(<String, dynamic>{
+              'account_id': 1,
+              'broker_code': 'MOCK',
+              'available_cash': '50000.00',
+              'utilized_margin': '0.00',
+              'total_balance': '50000.00',
+              'collateral': '0.00',
+              'currency': 'INR',
+            });
+          }
+          return _json(<String, dynamic>{}, statusCode: 404);
+        });
+
+        int? orgProvider() => orgController.selectedOrganization?.id;
+        final brokerRepo = ApiBrokerConnectionRepository(
+          apiClient: apiClient,
+          organizationIdProvider: orgProvider,
+        );
+        final portfolioRepo = ApiBrokerPortfolioRepository(
+          apiClient: apiClient,
+          organizationIdProvider: orgProvider,
+        );
+        final dashboardRepo = ApiUserDashboardRepository(
+          apiClient: apiClient,
+          organizationIdProvider: orgProvider,
+        );
+        addTearDown(brokerRepo.dispose);
+
+        await brokerRepo.refresh();
+        final fields = brokerRepo.availableBrokers.single.setupFields;
+        expect(fields.map((f) => f.key), <String>['account_alias', 'api_secret', 'totp_pin']);
+        expect(fields[0].isSensitive, isFalse);
+        expect(fields[0].defaultValue, 'Desk');
+        expect(fields[1].isSensitive, isTrue);
+        expect(fields[1].defaultValue, isEmpty);
+        expect(fields[2].isSensitive, isTrue);
+        expect(fields[2].defaultValue, isEmpty);
+
+        final account = brokerRepo.accounts.single;
+        await portfolioRepo.syncPortfolioForAccount(account);
+        expect(portfolioRepo.getSnapshotForAccount(account), isNotNull);
+
+        final snap1 = await dashboardRepo.fetchDashboard();
+        expect(snap1.summary.totalInvested, 10000.0);
+        expect(dashboardRepo.getInitialSnapshot(), isNotNull);
+
+        // Switch organization -> cache invalidated and new headers sent automatically.
+        await orgController.selectOrganization(orgTwo);
+        expect(portfolioRepo.getSnapshotForAccount(account), isNull);
+        expect(dashboardRepo.getInitialSnapshot(), isNull);
+
+        await brokerRepo.refresh();
+        await portfolioRepo.fetchPortfolioForAccount(account);
+        final snap2 = await dashboardRepo.fetchDashboard();
+        expect(snap2.summary.totalInvested, 25000.0);
+
+        for (final endpoint in <String>[
+          'GET /api/v1/brokers/',
+          'GET /api/v1/brokers/accounts/',
+          'GET /api/v1/brokers/limits/',
+          'GET /api/v1/brokers/accounts/1/funds/',
+          'GET /api/v1/portfolio/',
+          'GET /api/v1/portfolio/holdings/',
+          'GET /api/v1/portfolio/positions/',
+          'POST /api/v1/portfolio/sync/',
+        ]) {
+          final seen = recordedHeadersByEndpoint[endpoint] ?? const <String?>[];
+          expect(seen, contains('101'), reason: '$endpoint missed org 101');
+          if (endpoint != 'POST /api/v1/portfolio/sync/') {
+            expect(seen, contains('202'), reason: '$endpoint missed org 202');
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'UserHomeScreen automatically refreshes broker and portfolio repositories with new X-Organization-ID when active organization switches',
+      (WidgetTester tester) async {
+        final orgOne = const OrganizationSummary(
+          id: 101,
+          name: 'Alpha Advisory',
+          slug: 'alpha-advisory',
+          code: 'ALPHA',
+        );
+        final orgTwo = const OrganizationSummary(
+          id: 202,
+          name: 'Beta Advisory',
+          slug: 'beta-advisory',
+          code: 'BETA',
+        );
+        final orgController = OrganizationContextController(
+          initialOrganizations: <OrganizationSummary>[orgOne, orgTwo],
+          initialSelectedOrganization: orgOne,
+        );
+        addTearDown(orgController.dispose);
+
+        final seenByEndpoint = <String, List<String?>>{};
+        final apiClient = _mockApiClient((request) async {
+          seenByEndpoint
+              .putIfAbsent(request.url.path, () => <String?>[])
+              .add(request.headers['X-Organization-ID']);
+
+          if (request.url.path.endsWith('/brokers/') ||
+              request.url.path.endsWith('/brokers/accounts/') ||
+              request.url.path.endsWith('/portfolio/holdings/') ||
+              request.url.path.endsWith('/portfolio/positions/') ||
+              request.url.path.endsWith('/market/indices/') ||
+              request.url.path.endsWith('/market/watchlists/') ||
+              request.url.path.endsWith('/instruments/') ||
+              request.url.path.endsWith('/orders/') ||
+              request.url.path.endsWith('/executions/') ||
+              request.url.path.endsWith('/notifications/') ||
+              request.url.path.endsWith('/recommendations/')) {
+            return _json(const <Map<String, dynamic>>[]);
+          }
+          if (request.url.path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 3,
+              'used_accounts': 0,
+              'remaining_accounts': 3,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          if (request.url.path.endsWith('/portfolio/')) {
+            return _json(<String, dynamic>{
+              'invested_value': '0.00',
+              'current_value': '0.00',
+              'connected_broker_count': 0,
+              'holdings_count': 0,
+              'positions_count': 0,
+            });
+          }
+          return _json(<String, dynamic>{});
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: UserHomeScreen(
+              environmentLabel: 'development',
+              authService: FakeAuthService(
+                initialSession: FakeAuthService.authenticatedSession(),
+              ),
+              apiClient: apiClient,
+              organizationContext: orgController,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(seenByEndpoint['/api/v1/brokers/accounts/'], contains('101'));
+        expect(seenByEndpoint['/api/v1/portfolio/'], contains('101'));
+
+        await orgController.selectOrganization(orgTwo);
+        await tester.pumpAndSettle();
+
+        expect(seenByEndpoint['/api/v1/brokers/accounts/'], contains('202'));
+        expect(seenByEndpoint['/api/v1/portfolio/'], contains('202'));
+      },
+    );
+
+    testWidgets(
+      'reflects unconfigured vs read-only Zerodha catalog state safely without secrets',
+      (tester) async {
+        bool configured = false;
+        final apiClient = _mockApiClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/brokers/')) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'success': true,
+                'data': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'broker_code': 'ZERODHA',
+                    'broker_name': 'Zerodha Kite Connect',
+                    'is_active': true,
+                    'adapter_ready': true,
+                    'is_configured': configured,
+                    'is_available_for_connection': configured,
+                    'supports_orders': false,
+                    'supports_funds': true,
+                    'supports_holdings': true,
+                    'supports_positions': true,
+                    'supported_exchanges': <String>['NSE', 'BSE', 'NFO'],
+                  },
+                ],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            );
+          }
+          if (path.endsWith('/brokers/limits/')) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'success': true,
+                'data': <String, dynamic>{
+                  'max_accounts': 2,
+                  'used_accounts': configured ? 1 : 0,
+                  'remaining_accounts': configured ? 1 : 2,
+                  'can_connect': true,
+                  'source': 'DEFAULT',
+                },
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            );
+          }
+          if (path.endsWith('/brokers/accounts/')) {
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'success': true,
+                'data': configured
+                    ? <Map<String, dynamic>>[
+                        <String, dynamic>{
+                          'id': 91,
+                          'broker': <String, dynamic>{
+                            'broker_code': 'ZERODHA',
+                            'broker_name': 'Zerodha Kite Connect',
+                          },
+                          'broker_client_id': 'ZD_RO_91',
+                          'account_alias': 'Kite Read-Only',
+                          'status': 'CONNECTED',
+                          'is_connected': true,
+                          'is_usable': true,
+                          'is_primary': true,
+                          'sync_enabled': true,
+                          'last_sync_status': 'OK',
+                          'capabilities': <String, dynamic>{
+                            'orders': false,
+                            'funds': true,
+                            'holdings': true,
+                            'positions': true,
+                          },
+                        },
+                      ]
+                    : const <Map<String, dynamic>>[],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final repo = ApiBrokerConnectionRepository(apiClient: apiClient);
+        addTearDown(repo.dispose);
+        await repo.refresh();
+        expect(repo.availableBrokers.single.isBackendAdapterReady, isTrue);
+        expect(repo.availableBrokers.single.isConfigured, isFalse);
+        expect(repo.availableBrokers.single.isAvailableForConnection, isFalse);
+        expect(repo.availableBrokers.single.supportsOrders, isFalse);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: BrokerConnectionsSection(brokerRepository: repo),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Configuration Required'), findsOneWidget);
+        expect(find.text('Setup Pending'), findsOneWidget);
+
+        configured = true;
+        await repo.refresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Active on Backend'), findsOneWidget);
+        expect(find.text('Read-Only'), findsNWidgets(2));
+        expect(repo.accounts.single.supportsOrders, isFalse);
+        expect(repo.accounts.single.isUsableForOrders, isFalse);
       },
     );
   });

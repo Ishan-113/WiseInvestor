@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/organizations/organization_context_controller.dart';
 import '../../../shared/components/components.dart';
 import '../../../shared/themes/app_spacing.dart';
 import '../account/data/api_broker_repository.dart';
@@ -25,6 +26,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
     this.apiClient,
     this.brokerRepository,
     this.authLauncher,
+    this.organizationContext,
   });
 
   final AuthService authService;
@@ -33,6 +35,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
   final ApiClient? apiClient;
   final BrokerConnectionRepository? brokerRepository;
   final BrokerAuthLauncher? authLauncher;
+  final OrganizationContextController? organizationContext;
 
   @override
   State<BrokerOnboardingScreen> createState() => _BrokerOnboardingScreenState();
@@ -41,11 +44,24 @@ class BrokerOnboardingScreen extends StatefulWidget {
 class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
   late BrokerConnectionRepository _brokerRepository;
   bool _ownsBrokerRepository = false;
+  int? _lastOrganizationId;
 
   @override
   void initState() {
     super.initState();
+    _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+    widget.organizationContext?.addListener(_onOrganizationContextChanged);
     _initRepository();
+  }
+
+  void _onOrganizationContextChanged() {
+    if (!mounted) return;
+    final nextOrgId = widget.organizationContext?.selectedOrganization?.id;
+    if (nextOrgId == _lastOrganizationId) return;
+    _lastOrganizationId = nextOrgId;
+    if (_brokerRepository is ApiBrokerConnectionRepository) {
+      _brokerRepository.refresh();
+    }
   }
 
   void _initRepository() {
@@ -55,6 +71,8 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
     } else if (widget.apiClient != null) {
       _brokerRepository = ApiBrokerConnectionRepository(
         apiClient: widget.apiClient!,
+        organizationIdProvider: () =>
+            widget.organizationContext?.selectedOrganization?.id,
       );
       _ownsBrokerRepository = true;
     } else {
@@ -71,8 +89,16 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
   @override
   void didUpdateWidget(covariant BrokerOnboardingScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.organizationContext != oldWidget.organizationContext) {
+      oldWidget.organizationContext?.removeListener(
+        _onOrganizationContextChanged,
+      );
+      widget.organizationContext?.addListener(_onOrganizationContextChanged);
+      _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+    }
     if (widget.brokerRepository != oldWidget.brokerRepository ||
-        widget.apiClient != oldWidget.apiClient) {
+        widget.apiClient != oldWidget.apiClient ||
+        widget.organizationContext != oldWidget.organizationContext) {
       if (_ownsBrokerRepository) {
         _brokerRepository.dispose();
       }
@@ -82,6 +108,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
 
   @override
   void dispose() {
+    widget.organizationContext?.removeListener(_onOrganizationContextChanged);
     if (_ownsBrokerRepository) {
       _brokerRepository.dispose();
     }

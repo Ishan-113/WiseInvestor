@@ -1,7 +1,12 @@
-"""Serializers for brokers and connected user broker accounts."""
+"""Serializers for the broker catalog, connected accounts, and audit events."""
 from rest_framework import serializers
 
-from apps.brokers.models import Broker, BrokerAuthSession, UserBrokerAccount
+from apps.brokers.models import (
+    Broker,
+    BrokerAuthSession,
+    BrokerConnectionEvent,
+    UserBrokerAccount,
+)
 
 
 class BrokerSerializer(serializers.ModelSerializer):
@@ -9,6 +14,19 @@ class BrokerSerializer(serializers.ModelSerializer):
     organization_code = serializers.CharField(
         source="organization.code", read_only=True, default=None
     )
+    connection_mode_label = serializers.CharField(
+        source="get_connection_mode_display", read_only=True
+    )
+    adapter_ready = serializers.BooleanField(read_only=True)
+    is_configured = serializers.BooleanField(read_only=True)
+    is_available_for_connection = serializers.BooleanField(read_only=True)
+    supports_orders = serializers.SerializerMethodField()
+    supports_quotes = serializers.SerializerMethodField()
+    supports_websocket = serializers.SerializerMethodField()
+    supports_funds = serializers.SerializerMethodField()
+    supports_holdings = serializers.SerializerMethodField()
+    supports_positions = serializers.SerializerMethodField()
+    setup_fields = serializers.SerializerMethodField()
 
     class Meta:
         model = Broker
@@ -18,12 +36,50 @@ class BrokerSerializer(serializers.ModelSerializer):
             "organization_code",
             "broker_code",
             "broker_name",
+            "tagline",
+            "description",
+            "logo_url",
+            "docs_url",
+            "connection_mode",
+            "connection_mode_label",
+            "supported_exchanges",
+            "supported_products",
+            "setup_fields",
             "is_active",
+            "is_public",
+            "adapter_ready",
+            "is_configured",
+            "is_available_for_connection",
             "supports_orders",
             "supports_quotes",
             "supports_websocket",
+            "supports_funds",
+            "supports_holdings",
+            "supports_positions",
+            "display_order",
         ]
         read_only_fields = fields
+
+    def get_supports_orders(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["orders"]
+
+    def get_supports_quotes(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["quotes"]
+
+    def get_supports_websocket(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["websocket"]
+
+    def get_supports_funds(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["funds"]
+
+    def get_supports_holdings(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["holdings"]
+
+    def get_supports_positions(self, obj: Broker) -> bool:
+        return obj.effective_capabilities["positions"]
+
+    def get_setup_fields(self, obj: Broker) -> list[dict]:
+        return obj.get_setup_schema()
 
 
 class BrokerConnectSerializer(serializers.Serializer):
@@ -42,34 +98,99 @@ class BrokerCallbackSerializer(serializers.Serializer):
     request_token = serializers.CharField(required=False, allow_blank=True, default="")
     client_id = serializers.CharField(required=False, allow_blank=True, default="")
     account_alias = serializers.CharField(required=False, allow_blank=True, default="")
+    status = serializers.CharField(required=False, allow_blank=True, default="")
+    action = serializers.CharField(required=False, allow_blank=True, default="")
+    error = serializers.CharField(required=False, allow_blank=True, default="")
+    error_description = serializers.CharField(
+        required=False, allow_blank=True, default=""
+    )
+    message = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class UserBrokerAccountSerializer(serializers.ModelSerializer):
     broker = BrokerSerializer(read_only=True)
-    is_token_expired = serializers.SerializerMethodField()
+    organization_id = serializers.IntegerField(read_only=True, default=None)
+    organization_code = serializers.CharField(
+        source="organization.code", read_only=True, default=None
+    )
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    last_sync_status_label = serializers.CharField(
+        source="get_last_sync_status_display", read_only=True
+    )
+    is_token_expired = serializers.BooleanField(read_only=True)
+    is_usable = serializers.BooleanField(read_only=True)
+    capabilities = serializers.SerializerMethodField()
 
     class Meta:
         model = UserBrokerAccount
         fields = [
             "id",
+            "organization_id",
+            "organization_code",
             "broker",
             "broker_client_id",
             "account_alias",
+            "status",
+            "status_label",
+            "status_changed_at",
             "is_connected",
+            "is_usable",
+            "is_primary",
+            "sync_enabled",
+            "last_sync_status",
+            "last_sync_status_label",
+            "last_sync_error",
+            "last_error",
+            "last_error_code",
             "token_expiry",
             "is_token_expired",
             "last_authenticated_at",
             "last_sync_at",
+            "disconnected_at",
+            "capabilities",
             "created_at",
+            "updated_at",
         ]
         read_only_fields = fields
 
-    def get_is_token_expired(self, obj: UserBrokerAccount) -> bool:
-        from datetime import datetime, timezone
+    def get_capabilities(self, obj: UserBrokerAccount) -> dict:
+        return obj.broker.effective_capabilities
 
-        if obj.token_expiry is None:
-            return False
-        return obj.token_expiry <= datetime.now(timezone.utc)
+
+class BrokerAccountSettingsSerializer(serializers.Serializer):
+    account_alias = serializers.CharField(
+        max_length=100, required=False, allow_blank=False
+    )
+    sync_enabled = serializers.BooleanField(required=False)
+    is_primary = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                "Provide at least one setting to update."
+            )
+        return attrs
+
+
+class BrokerConnectionEventSerializer(serializers.ModelSerializer):
+    event_type_label = serializers.CharField(
+        source="get_event_type_display", read_only=True
+    )
+    actor_email = serializers.CharField(
+        source="actor.email", read_only=True, default=None
+    )
+
+    class Meta:
+        model = BrokerConnectionEvent
+        fields = [
+            "id",
+            "event_type",
+            "event_type_label",
+            "detail",
+            "actor_email",
+            "created_at",
+        ]
+        read_only_fields = fields
 
 
 class BrokerAuthSessionSerializer(serializers.ModelSerializer):
@@ -85,3 +206,12 @@ class BrokerAuthSessionSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+
+class BrokerAccountLimitSerializer(serializers.Serializer):
+    max_accounts = serializers.IntegerField()
+    used_accounts = serializers.IntegerField()
+    remaining_accounts = serializers.IntegerField()
+    can_connect = serializers.BooleanField()
+    plan_code = serializers.CharField(allow_null=True)
+    source = serializers.CharField()

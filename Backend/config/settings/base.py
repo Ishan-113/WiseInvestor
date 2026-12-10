@@ -28,6 +28,9 @@ env = environ.Env(
     OTP_RESEND_COOLDOWN_SECONDS=(int, 60),
     FEATURE_AUTOMATED_EXECUTION_ENABLED=(bool, False),
     MOCK_BROKER_ENABLED=(bool, True),
+    BROKER_DEFAULT_MAX_ACCOUNTS=(int, 3),
+    BROKER_AUTH_STATE_TTL_SECONDS=(int, 600),
+    BROKER_ALLOW_STATELESS_CALLBACK=(bool, False),
     CELERY_TASK_ALWAYS_EAGER=(bool, False),
 )
 
@@ -371,6 +374,20 @@ FEATURE_FLAGS = {
     ),
     "MOCK_BROKER_ENABLED": env.bool("MOCK_BROKER_ENABLED", default=True),
 }
+
+# ------------------------------------------------------------------------------
+# Broker Provider Configurations (Server-Side Only)
+# ------------------------------------------------------------------------------
+ZERODHA_API_KEY = env("ZERODHA_API_KEY", default="").strip()
+ZERODHA_API_SECRET = env("ZERODHA_API_SECRET", default="").strip()
+ZERODHA_REDIRECT_URL = env("ZERODHA_REDIRECT_URL", default="").strip()
+ZERODHA_API_BASE_URL = (
+    env("ZERODHA_API_BASE_URL", default="https://api.kite.trade").strip().rstrip("/")
+)
+ZERODHA_LOGIN_URL = env(
+    "ZERODHA_LOGIN_URL", default="https://kite.zerodha.com/connect/login"
+).strip()
+ZERODHA_TIMEOUT_SECONDS = env.float("ZERODHA_TIMEOUT_SECONDS", default=10.0)
 
 # ------------------------------------------------------------------------------
 # Celery Configuration

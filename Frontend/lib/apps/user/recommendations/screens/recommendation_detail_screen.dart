@@ -448,7 +448,7 @@ class _RecommendationDetailScreenState
               AppInfoRow(
                 label: 'Entry Window',
                 value:
-                    '${rec.entryStart != null ? InrFormatter.formatTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : 'Ongoing'}',
+                    '${rec.entryStart != null ? InrFormatter.formatIstTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatIstTimestamp(rec.entryEnd!) : 'Ongoing'}',
               ),
             AppInfoRow(
               label: 'Estimated Capital / Margin',
@@ -504,7 +504,7 @@ class _RecommendationDetailScreenState
                       AppFeedbackBanner(
                         title: 'Recommendation Expired',
                         message:
-                            'The validity window (${rec.entryEnd != null ? InrFormatter.formatTimestamp(rec.entryEnd!) : (rec.expiryDate ?? 'closed')}) has passed. Order placement is disabled.',
+                            'The validity window (${rec.entryEnd != null ? InrFormatter.formatIstTimestamp(rec.entryEnd!) : (rec.expiryDate ?? 'closed')}) has passed. Order placement is disabled.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
@@ -755,9 +755,12 @@ class _RecommendationDetailScreenState
                                       top: AppSpacing.s4,
                                     ),
                                     child: Text(
-                                      '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
-                                      '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
-                                      '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
+                                      rec.category ==
+                                              RecommendationCategory.equity
+                                          ? '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity}'
+                                          : '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
+                                                '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'
+                                                '${leg.expiryDate != null ? ' • Exp ${leg.expiryDate}' : ''}',
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
                                             color: palette.textSecondary,

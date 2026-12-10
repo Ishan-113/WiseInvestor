@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
@@ -72,6 +73,7 @@ class UserDashboardScaffold extends StatefulWidget {
     this.brokerRepository,
     this.portfolioRepository,
     this.userProfileRepository,
+    this.organizationContext,
     this.authService,
     this.clock,
     this.appBarActions,
@@ -93,6 +95,7 @@ class UserDashboardScaffold extends StatefulWidget {
   final BrokerConnectionRepository? brokerRepository;
   final BrokerPortfolioRepository? portfolioRepository;
   final UserProfileRepository? userProfileRepository;
+  final OrganizationContextController? organizationContext;
   final AuthService? authService;
   final DateTime Function()? clock;
   final List<Widget>? appBarActions;
@@ -185,6 +188,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   bool _ownsBrokerRepository = false;
 
   UserDashboardSnapshot? _snapshot;
+  int? _lastOrganizationId;
   late List<WiseRecommendation> _recommendations;
   Object? _loadError;
   bool _isInitialLoading = false;
@@ -198,17 +202,38 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   @override
   void initState() {
     super.initState();
+    _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+    widget.organizationContext?.addListener(_onOrganizationContextChanged);
     _initRepositories();
     _loadInitialData();
   }
 
+  void _onOrganizationContextChanged() {
+    if (!mounted) return;
+    final nextOrgId = widget.organizationContext?.selectedOrganization?.id;
+    if (nextOrgId == _lastOrganizationId) return;
+    _lastOrganizationId = nextOrgId;
+    setState(() {
+      _snapshot = null;
+      _loadError = null;
+    });
+    if (_brokerRepository is ApiBrokerConnectionRepository) {
+      _brokerRepository.refresh();
+    }
+    _loadInitialDashboard();
+  }
+
   void _initRepositories() {
     final client = widget.apiClient;
+    int? orgIdProvider() => widget.organizationContext?.selectedOrganization?.id;
 
     _repository =
         widget.repository ??
         (client != null
-            ? ApiUserDashboardRepository(apiClient: client)
+            ? ApiUserDashboardRepository(
+                apiClient: client,
+                organizationIdProvider: orgIdProvider,
+              )
             : const EmptyUserDashboardRepository());
 
     if (widget.marketRepository != null) {
@@ -297,6 +322,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _brokerRepository = ApiBrokerConnectionRepository(
         apiClient: client,
         clock: widget.clock,
+        organizationIdProvider: () =>
+            widget.organizationContext?.selectedOrganization?.id,
       );
       _ownsBrokerRepository = true;
     } else {
@@ -310,6 +337,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ? ApiBrokerPortfolioRepository(
                 apiClient: client,
                 clock: widget.clock,
+                organizationIdProvider: orgIdProvider,
               )
             : EmptyBrokerPortfolioRepository(clock: widget.clock));
 
@@ -391,6 +419,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   @override
   void didUpdateWidget(covariant UserDashboardScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.organizationContext != oldWidget.organizationContext) {
+      oldWidget.organizationContext?.removeListener(
+        _onOrganizationContextChanged,
+      );
+      widget.organizationContext?.addListener(_onOrganizationContextChanged);
+      _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+    }
     if (widget.profile != oldWidget.profile) {
       _localProfileDraft = null;
       _decisionRepository.loadForUser(_decisionUserKey());
@@ -407,7 +442,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         widget.brokerGateway != oldWidget.brokerGateway ||
         widget.brokerRepository != oldWidget.brokerRepository ||
         widget.portfolioRepository != oldWidget.portfolioRepository ||
-        widget.userProfileRepository != oldWidget.userProfileRepository;
+        widget.userProfileRepository != oldWidget.userProfileRepository ||
+        widget.organizationContext != oldWidget.organizationContext;
 
     if (changedRepo) {
       _disposeOwnedRepositories();
@@ -419,6 +455,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   @override
   void dispose() {
+    widget.organizationContext?.removeListener(_onOrganizationContextChanged);
     _disposeOwnedRepositories();
     super.dispose();
   }

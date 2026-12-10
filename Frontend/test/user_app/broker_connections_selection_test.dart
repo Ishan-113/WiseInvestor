@@ -212,9 +212,9 @@ void main() {
 
         // Simulate session expiry -> Reconnect Required -> Reconnect restores Connected (Simulated)
         await tester.ensureVisible(
-          find.byTooltip('Account simulation options'),
+          find.byTooltip('Account options'),
         );
-        await tester.tap(find.byTooltip('Account simulation options'));
+        await tester.tap(find.byTooltip('Account options'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Simulate Session Expiry'));
         await tester.pumpAndSettle();

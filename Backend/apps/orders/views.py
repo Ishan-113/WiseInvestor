@@ -2,14 +2,33 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
+from apps.analytics.services import _account_relation_q
 from apps.executions.services import reconcile_execution
 from apps.orders.models import BrokerOrder, BrokerOrderEvent
 from apps.orders.serializers import BrokerOrderSerializer
+from apps.organizations.context import resolve_organization_scope
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
-from common.permissions import IsVerifiedUser
+from common.permissions import IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
+from integrations.brokers.exceptions import BrokerOperationNotSupportedError
 from integrations.brokers.factory import BrokerAdapterFactory
+
+
+def _scoped_orders_qs(request):
+    org, include_unscoped = resolve_organization_scope(request)
+    standalone_only = org is None and not is_platform_super_admin(request.user)
+    qs = BrokerOrder.objects.filter(user_broker_account__user=request.user)
+    if org is not None or standalone_only:
+        qs = qs.filter(
+            _account_relation_q(
+                "user_broker_account__",
+                organization=org,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+    return qs
 
 
 class BrokerOrderListView(APIView):
@@ -22,7 +41,7 @@ class BrokerOrderListView(APIView):
     )
     def get(self, request):
         qs = (
-            BrokerOrder.objects.filter(user_broker_account__user=request.user)
+            _scoped_orders_qs(request)
             .select_related("user_broker_account__broker")
             .prefetch_related("fills", "events")
         )
@@ -46,9 +65,8 @@ class BrokerOrderDetailView(APIView):
     )
     def get(self, request, order_id: int):
         order = (
-            BrokerOrder.objects.filter(
-                id=order_id, user_broker_account__user=request.user
-            )
+            _scoped_orders_qs(request)
+            .filter(id=order_id)
             .select_related("user_broker_account__broker")
             .prefetch_related("fills", "events")
             .first()
@@ -68,9 +86,8 @@ class BrokerOrderCancelView(APIView):
     )
     def post(self, request, order_id: int):
         order = (
-            BrokerOrder.objects.filter(
-                id=order_id, user_broker_account__user=request.user
-            )
+            _scoped_orders_qs(request)
+            .filter(id=order_id)
             .select_related("user_broker_account__broker", "trade_execution_leg__trade_execution")
             .first()
         )
@@ -78,6 +95,15 @@ class BrokerOrderCancelView(APIView):
             raise NotFoundError("Broker order not found.", code="ORDER_NOT_FOUND")
 
         adapter = BrokerAdapterFactory.get_adapter_for_account(order.user_broker_account)
+        caps = adapter.get_capabilities(order.user_broker_account.broker.configuration)
+        if not order.user_broker_account.broker.supports_orders or not caps.order_cancel:
+            raise BrokerOperationNotSupportedError(
+                message=(
+                    f"{order.user_broker_account.broker.broker_name} is read-only "
+                    "and does not support order cancellation."
+                ),
+                code="BROKER_TRADING_NOT_SUPPORTED",
+            )
         resp = adapter.cancel_order(order.broker_order_id)
         prev = order.order_status
         order.order_status = resp.order_status

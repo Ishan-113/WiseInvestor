@@ -218,7 +218,9 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${inst.tradingSymbol} • ${inst.sector} • Lot Size: ${inst.lotSize} • Tick: ₹${inst.tickSize.toStringAsFixed(2)}',
+                            inst.category == InstrumentCategory.equity
+                                ? '${inst.tradingSymbol} • ${inst.sector} • Tick: ₹${inst.tickSize.toStringAsFixed(2)}'
+                                : '${inst.tradingSymbol} • ${inst.sector} • Lot Size: ${inst.lotSize} • Tick: ₹${inst.tickSize.toStringAsFixed(2)}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: palette.textSecondary,
                             ),

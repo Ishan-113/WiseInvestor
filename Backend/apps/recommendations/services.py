@@ -86,7 +86,12 @@ def serialize_recommendation_snapshot(rec: Recommendation) -> dict:
             "tick_size": str(leg.instrument.tick_size),
             "transaction_type": leg.transaction_type,
             "product_type": leg.product_type,
-            "quantity_type": leg.quantity_type,
+            "quantity_type": (
+                RecommendationLeg.QuantityType.UNITS
+                if rec.category == Recommendation.Category.EQUITY
+                or leg.instrument.instrument_type == Instrument.InstrumentType.EQ
+                else leg.quantity_type
+            ),
             "recommended_quantity": leg.recommended_quantity,
             "entry_price_min": str(leg.entry_price_min)
             if leg.entry_price_min is not None
@@ -131,7 +136,9 @@ def serialize_recommendation_snapshot(rec: Recommendation) -> dict:
     }
 
 
-def _validate_legs_payload(legs_data: list[dict], organization=None) -> None:
+def _validate_legs_payload(
+    legs_data: list[dict], organization=None, category: str | None = None
+) -> None:
     if not legs_data:
         raise ValidationError(
             message="Every recommendation must contain at least one leg (BR-001).",
@@ -152,6 +159,12 @@ def _validate_legs_payload(legs_data: list[dict], organization=None) -> None:
                 code="DUPLICATE_LEG_NUMBER",
             )
         seen_numbers.add(leg_num)
+        inst = leg.get("instrument")
+        if category == Recommendation.Category.EQUITY or (
+            inst is not None
+            and getattr(inst, "instrument_type", None) == Instrument.InstrumentType.EQ
+        ):
+            leg["quantity_type"] = RecommendationLeg.QuantityType.UNITS
         p_min = leg.get("entry_price_min")
         p_max = leg.get("entry_price_max")
         if p_min is not None and p_max is not None and p_min > p_max:
@@ -168,7 +181,11 @@ def create_recommendation(
     legs_data: list[dict],
     organization=None,
 ) -> Recommendation:
-    _validate_legs_payload(legs_data, organization=organization)
+    _validate_legs_payload(
+        legs_data,
+        organization=organization,
+        category=validated_data.get("category"),
+    )
 
     rec_type = validated_data.get(
         "recommendation_type", Recommendation.RecommendationType.LIVE
@@ -229,7 +246,12 @@ def update_recommendation(
             setattr(recommendation, field, value)
 
         if legs_data is not None:
-            _validate_legs_payload(legs_data, organization=recommendation.organization)
+            effective_category = validated_data.get("category", recommendation.category)
+            _validate_legs_payload(
+                legs_data,
+                organization=recommendation.organization,
+                category=effective_category,
+            )
             recommendation.legs.all().delete()
             for idx, leg_item in enumerate(legs_data, start=1):
                 leg_fields = dict(leg_item)
@@ -447,7 +469,12 @@ def bulk_import_historical_recommendations(*, uploaded_file, actor, organization
                     instrument=inst,
                     transaction_type=str(r.get("transaction_type") or "BUY").strip().upper(),
                     product_type=str(r.get("product_type") or "MIS").strip().upper(),
-                    quantity_type=str(r.get("quantity_type") or "LOTS").strip().upper(),
+                    quantity_type=(
+                        RecommendationLeg.QuantityType.UNITS
+                        if rec.category == Recommendation.Category.EQUITY
+                        or inst.instrument_type == Instrument.InstrumentType.EQ
+                        else str(r.get("quantity_type") or "LOTS").strip().upper()
+                    ),
                     recommended_quantity=int(r.get("recommended_quantity") or 1),
                     entry_price_min=_parse_decimal(r.get("entry_price_min")),
                     entry_price_max=_parse_decimal(r.get("entry_price_max")),

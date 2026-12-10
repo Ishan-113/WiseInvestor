@@ -9,7 +9,10 @@ from rest_framework.views import APIView
 from apps.audit.services import log_admin_action
 from apps.executions import services as execution_services
 from apps.executions.serializers import ExecuteRecommendationSerializer, TradeExecutionSerializer
-from apps.organizations.context import resolve_request_organization
+from apps.organizations.context import (
+    resolve_organization_scope,
+    resolve_request_organization,
+)
 from apps.organizations.models import OrganizationMembership
 from apps.recommendations import services
 from apps.recommendations.models import Recommendation, RecommendationOutcome
@@ -157,6 +160,7 @@ class RecommendationExecuteView(APIView):
         responses={201: TradeExecutionSerializer},
     )
     def post(self, request, rec_id: int):
+        org, include_unscoped = resolve_organization_scope(request)
         rec = _get_subscriber_recommendations_qs(request).filter(id=rec_id).first()
         if rec is None:
             raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
@@ -178,6 +182,9 @@ class RecommendationExecuteView(APIView):
             lots=data.get("lots", 1),
             leg_overrides=data.get("leg_overrides", []),
             manual_fills=data.get("manual_fills", []),
+            organization=org,
+            include_unscoped=include_unscoped,
+            standalone_only=(org is None and not is_platform_super_admin(request.user)),
         )
         return success_response(
             data=TradeExecutionSerializer(execution).data,

@@ -27,6 +27,50 @@ def get_raw_organization_id(request) -> str | None:
     return None
 
 
+def has_explicit_organization_context(request) -> bool:
+    """Return True when the request explicitly passes an organization ID."""
+    return get_raw_organization_id(request) is not None
+
+
+def resolve_organization_scope(request) -> tuple[Organization | None, bool]:
+    """Return `(organization, include_unscoped)` for fail-closed tenant queries.
+
+    - Explicitly selected org (`X-Organization-ID` or `?organization_id=`):
+      returns `(org, False)` so foreign-org and legacy unscoped rows never leak.
+    - Single active org (without explicit header): auto-resolves `(org, True)`.
+    - Multiple active orgs (without explicit header): raises
+      `ORGANIZATION_CONTEXT_REQUIRED` (fails closed).
+    - Zero active orgs (standalone user): returns `(None, True)`.
+    """
+    organization = resolve_request_organization(
+        request, required=False, auto_single=True
+    )
+    if organization is None and not has_explicit_organization_context(request):
+        user = getattr(request, "user", None)
+        if user and getattr(user, "is_authenticated", False):
+            from common.permissions import get_global_user_roles, is_platform_super_admin
+
+            global_staff = get_global_user_roles(user) & {
+                "ADMIN",
+                "RESEARCH_ANALYST",
+                "SUPPORT",
+            }
+            if not is_platform_super_admin(user) and not global_staff:
+                active_org_count = OrganizationMembership.objects.filter(
+                    user=user, is_active=True, organization__is_active=True
+                ).count()
+                if active_org_count > 1:
+                    raise ValidationError(
+                        message=(
+                            "Multiple organizations found for your account. Specify `X-Organization-ID` "
+                            "header or `organization_id` query parameter."
+                        ),
+                        code="ORGANIZATION_CONTEXT_REQUIRED",
+                    )
+    include_unscoped = not has_explicit_organization_context(request)
+    return organization, include_unscoped
+
+
 def resolve_request_organization(
     request, *, required: bool = False, auto_single: bool = True
 ) -> Organization | None:
@@ -43,7 +87,8 @@ def resolve_request_organization(
         return None
 
     cached = getattr(request, "_resolved_organization", _UNSET)
-    if cached is not _UNSET:
+    cached_auto_single = getattr(request, "_resolved_organization_auto_single", False)
+    if cached is not _UNSET and (cached is not None or not auto_single or cached_auto_single):
         if required and cached is None:
             raise ValidationError(
                 message=(
@@ -93,12 +138,14 @@ def resolve_request_organization(
                 )
 
         request._resolved_organization = org
+        request._resolved_organization_auto_single = auto_single
         request.organization = org
         request.organization_membership = membership
         return org
 
     if super_admin:
         request._resolved_organization = None
+        request._resolved_organization_auto_single = auto_single
         request.organization = None
         request.organization_membership = None
         if required:
@@ -126,6 +173,7 @@ def resolve_request_organization(
         if len(memberships) == 1:
             membership = memberships[0]
             request._resolved_organization = membership.organization
+            request._resolved_organization_auto_single = auto_single
             request.organization = membership.organization
             request.organization_membership = membership
             return membership.organization
@@ -139,6 +187,7 @@ def resolve_request_organization(
             )
 
     request._resolved_organization = None
+    request._resolved_organization_auto_single = auto_single
     request.organization = None
     request.organization_membership = None
     if required:

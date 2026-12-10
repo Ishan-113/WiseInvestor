@@ -2,7 +2,12 @@
 from django.contrib import admin
 from django.utils.html import format_html, format_html_join
 
-from apps.brokers.models import Broker, BrokerAuthSession, UserBrokerAccount
+from apps.brokers.models import (
+    Broker,
+    BrokerAuthSession,
+    BrokerConnectionEvent,
+    UserBrokerAccount,
+)
 from apps.organizations.admin_mixins import (
     TenantAdminMixin,
     get_admin_staff_org_ids,
@@ -61,12 +66,21 @@ class BrokerAdmin(TenantAdminMixin, admin.ModelAdmin):
         "organization_admins",
         "broker_code",
         "broker_name",
+        "connection_mode",
         "is_active",
+        "is_public",
+        "adapter_ready",
         "supports_orders",
         "supports_quotes",
         "org_portal_link",
     ]
-    list_filter = ["organization", OrganizationAdminUserFilter, "is_active"]
+    list_filter = [
+        "organization",
+        OrganizationAdminUserFilter,
+        "connection_mode",
+        "is_active",
+        "is_public",
+    ]
     search_fields = [
         "broker_code",
         "broker_name",
@@ -115,12 +129,62 @@ class UserBrokerAccountAdmin(admin.ModelAdmin):
         "broker",
         "broker_client_id",
         "account_alias",
-        "is_connected",
+        "status",
+        "is_primary",
+        "sync_enabled",
+        "last_sync_status",
         "last_authenticated_at",
     ]
-    list_filter = ["broker", "is_connected"]
+    list_filter = [
+        "broker",
+        "status",
+        "is_connected",
+        "is_primary",
+        "sync_enabled",
+        "last_sync_status",
+    ]
     search_fields = ["user__email", "broker_client_id", "account_alias"]
-    readonly_fields = ["access_token_encrypted", "refresh_token_encrypted"]
+    readonly_fields = [
+        "access_token_encrypted",
+        "refresh_token_encrypted",
+        "status_changed_at",
+        "last_error",
+        "last_error_code",
+        "last_sync_error",
+    ]
+
+
+@admin.register(BrokerConnectionEvent)
+class BrokerConnectionEventAdmin(admin.ModelAdmin):
+    list_display = [
+        "id",
+        "user",
+        "user_broker_account",
+        "organization",
+        "event_type",
+        "created_at",
+    ]
+    list_filter = ["event_type", "organization", "created_at"]
+    search_fields = ["user__email", "user_broker_account__account_alias"]
+    readonly_fields = [
+        "user",
+        "user_broker_account",
+        "organization",
+        "actor",
+        "event_type",
+        "detail",
+        "ip_address",
+        "created_at",
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(BrokerAuthSession)

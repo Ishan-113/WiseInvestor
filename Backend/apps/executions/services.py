@@ -19,11 +19,11 @@ import uuid
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 
 from apps.brokers.models import UserBrokerAccount
 from apps.executions.models import TradeExecution, TradeExecutionLeg
-from apps.instruments.models import BrokerInstrument
+from apps.instruments.models import BrokerInstrument, Instrument
 from apps.orders.models import BrokerOrder, BrokerOrderEvent, BrokerOrderFill
 from apps.recommendations.models import Recommendation
 from apps.recommendations.services import serialize_recommendation_snapshot
@@ -36,6 +36,7 @@ from common.exceptions import (
 )
 from common.utilities import generate_idempotency_key, generate_reference_code
 from integrations.brokers.base import OrderRequest
+from integrations.brokers.exceptions import BrokerOperationNotSupportedError
 from integrations.brokers.factory import BrokerAdapterFactory
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,9 @@ def initiate_execution(
     lots: int = 1,
     leg_overrides: list[dict] | None = None,
     manual_fills: list[dict] | None = None,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
 ) -> tuple[TradeExecution, bool]:
     """
     Validate business rules, create an execution batch + leg records inside an
@@ -120,10 +124,24 @@ def initiate_execution(
 
     existing = (
         TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
+        .select_related("user_broker_account", "recommendation")
         .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
         .first()
     )
     if existing is not None:
+        if organization is not None:
+            existing_org_id = (
+                existing.user_broker_account.organization_id
+                if existing.user_broker_account_id is not None
+                else existing.recommendation.organization_id
+            )
+            if (
+                existing_org_id is not None and existing_org_id != organization.id
+            ) or (existing_org_id is None and not include_unscoped):
+                raise IdempotencyConflictError(
+                    message="Idempotency key already used in another organization.",
+                    code="IDEMPOTENCY_PARAMETER_MISMATCH",
+                )
         if existing.recommendation_id != recommendation.id or existing.total_lots != lots:
             raise IdempotencyConflictError(
                 message="Idempotency key already used for a different execution request.",
@@ -179,22 +197,81 @@ def initiate_execution(
                 message="`user_broker_account_id` is required for broker-assisted execution.",
                 code="BROKER_ACCOUNT_REQUIRED",
             )
-        broker_account = (
-            UserBrokerAccount.objects.filter(
-                id=user_broker_account_id, user=user, is_connected=True
-            )
-            .select_related("broker")
-            .first()
-        )
+        acct_qs = UserBrokerAccount.objects.filter(
+            id=user_broker_account_id, user=user, is_connected=True
+        ).select_related("broker")
+        if organization is not None:
+            if include_unscoped:
+                acct_qs = acct_qs.filter(
+                    models.Q(organization=organization)
+                    | models.Q(organization__isnull=True)
+                )
+            else:
+                acct_qs = acct_qs.filter(organization=organization)
+        elif standalone_only:
+            acct_qs = acct_qs.filter(organization__isnull=True)
+        broker_account = acct_qs.first()
         if broker_account is None:
             raise NotFoundError(
                 message="Connected broker account not found for user (BR-003).",
                 code="BROKER_ACCOUNT_NOT_CONNECTED",
             )
+        if not broker_account.is_usable:
+            if broker_account.refresh_status():
+                broker_account.save(
+                    update_fields=[
+                        "status",
+                        "status_changed_at",
+                        "last_error",
+                        "last_error_code",
+                        "updated_at",
+                    ]
+                )
+            raise ValidationError(
+                message="Broker session has expired. Reconnect the account before executing.",
+                code="BROKER_RECONNECT_REQUIRED",
+            )
+        adapter_cls = BrokerAdapterFactory.get_adapter_class(broker_account.broker.broker_code)
+        caps = adapter_cls.get_capabilities(broker_account.broker.configuration)
+        if not broker_account.broker.supports_orders or not caps.orders:
+            raise BrokerOperationNotSupportedError(
+                message=(
+                    f"{broker_account.broker.broker_name} is configured in read-only mode "
+                    "and does not support order placement."
+                ),
+                code="BROKER_TRADING_NOT_SUPPORTED",
+            )
     elif user_broker_account_id:
-        broker_account = UserBrokerAccount.objects.filter(
+        acct_qs = UserBrokerAccount.objects.filter(
             id=user_broker_account_id, user=user
-        ).first()
+        )
+        if organization is not None:
+            if include_unscoped:
+                acct_qs = acct_qs.filter(
+                    models.Q(organization=organization)
+                    | models.Q(organization__isnull=True)
+                )
+            else:
+                acct_qs = acct_qs.filter(organization=organization)
+        elif standalone_only:
+            acct_qs = acct_qs.filter(organization__isnull=True)
+        broker_account = acct_qs.first()
+        if broker_account is None:
+            raise NotFoundError(
+                message="Broker account not found for the active organization.",
+                code="BROKER_ACCOUNT_NOT_FOUND",
+            )
+
+    if (
+        broker_account is not None
+        and recommendation.organization_id is not None
+        and broker_account.organization_id is not None
+        and broker_account.organization_id != recommendation.organization_id
+    ):
+        raise ValidationError(
+            message="Broker account organization does not match recommendation organization.",
+            code="BROKER_ORGANIZATION_MISMATCH",
+        )
 
     rec_legs = list(
         recommendation.legs.select_related("instrument__exchange").order_by("leg_number")
@@ -232,14 +309,25 @@ def initiate_execution(
         )
         _validate_tick_size(limit_price, inst.tick_size, leg.leg_number)
 
+        is_equity_leg = (
+            recommendation.category == Recommendation.Category.EQUITY
+            or inst.instrument_type == Instrument.InstrumentType.EQ
+        )
         if override.get("quantity") is not None:
             requested_qty = int(override["quantity"])
+        elif is_equity_leg:
+            requested_qty = lots * leg.recommended_quantity
         elif leg.quantity_type == "LOTS":
             requested_qty = lots * leg.recommended_quantity * inst.lot_size
         else:
             requested_qty = lots * leg.recommended_quantity
 
-        if requested_qty < 1 or (requested_qty % inst.lot_size) != 0:
+        if requested_qty < 1:
+            raise ValidationError(
+                message=f"Leg {leg.leg_number}: quantity {requested_qty} must be >= 1.",
+                code="INVALID_QUANTITY",
+            )
+        if not is_equity_leg and (requested_qty % inst.lot_size) != 0:
             raise ValidationError(
                 message=(
                     f"Leg {leg.leg_number}: quantity {requested_qty} must be a positive "
@@ -354,6 +442,24 @@ def process_assisted_execution_orders(
 
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
+    caps = adapter.get_capabilities(account.broker.configuration)
+    if not account.broker.supports_orders or not caps.orders:
+        now = datetime.now(timezone.utc)
+        for exec_leg in execution.legs.order_by("leg_number"):
+            if exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING:
+                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
+                exec_leg.remarks = (
+                    f"{account.broker.broker_name} is read-only; order execution disabled."
+                )
+                exec_leg.save(update_fields=["execution_status", "remarks"])
+        _recompute_execution_status(execution)
+        raise BrokerOperationNotSupportedError(
+            message=(
+                f"{account.broker.broker_name} is configured in read-only mode "
+                "and does not support order placement."
+            ),
+            code="BROKER_TRADING_NOT_SUPPORTED",
+        )
     sim_map = simulation_modes or {}
     now = datetime.now(timezone.utc)
     leg_results = []
@@ -527,6 +633,15 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
     adapter = BrokerAdapterFactory.get_adapter_for_account(
         execution.user_broker_account
     )
+    caps = adapter.get_capabilities(execution.user_broker_account.broker.configuration)
+    if not execution.user_broker_account.broker.supports_orders or not caps.orders:
+        raise BrokerOperationNotSupportedError(
+            message=(
+                f"{execution.user_broker_account.broker.broker_name} is read-only "
+                "and does not support order reconciliation."
+            ),
+            code="BROKER_TRADING_NOT_SUPPORTED",
+        )
     order_book = {e.broker_order_id: e for e in adapter.get_order_book()}
     trades_by_order: dict[str, list] = {}
     for tr in adapter.get_trade_book():

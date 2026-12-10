@@ -7,14 +7,15 @@ entries) and itemized charges, never from indicative recommendation prices.
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import models, transaction
 
 from apps.brokers.models import UserBrokerAccount
 from apps.executions.models import TradeExecution
-from apps.instruments.models import Exchange, Instrument
+from apps.instruments.models import BrokerInstrument, Exchange, Instrument
 from apps.marketdata.models import MarketQuote
 from apps.orders.models import BrokerOrderFill
 from apps.portfolio.models import Holding, PortfolioSnapshot, Position, StrategyPnL
+from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
 from integrations.marketdata.mock import get_market_data_provider
 
@@ -152,15 +153,53 @@ def recalculate_strategy_pnl(execution: TradeExecution) -> StrategyPnL:
     return strategy_pnl
 
 
-def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
+def _serialize_position_summary(pos) -> dict:
+    return {
+        "exchange": pos.exchange,
+        "trading_symbol": pos.trading_symbol,
+        "product_type": pos.product_type,
+        "position_scope": pos.position_scope,
+        "quantity": pos.net_quantity,
+        "overnight_quantity": pos.overnight_quantity,
+        "instrument_token": pos.instrument_token,
+        "average_price": str(pos.average_price),
+        "last_price": str(pos.last_price),
+        "realized_pnl": str(pos.realized_pnl),
+        "unrealized_pnl": str(pos.unrealized_pnl),
+        "m2m": str(pos.m2m),
+    }
+
+
+def sync_broker_account_portfolio(
+    account: UserBrokerAccount,
+    *,
+    profile=None,
+    funds=None,
+    holdings_data: list | None = None,
+    positions_breakdown: dict | None = None,
+) -> dict:
     """Sync positions & holdings from a connected broker account into WiseInvestor DB."""
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     now = datetime.now(timezone.utc)
-    positions_data = adapter.get_positions()
-    holdings_data = adapter.get_holdings()
+    if positions_breakdown is None:
+        positions_breakdown = adapter.get_positions_breakdown()
+    net_positions = list(positions_breakdown.get("net") or [])
+    day_positions = list(positions_breakdown.get("day") or [])
+    if holdings_data is None:
+        holdings_data = adapter.get_holdings()
+
+    partial_warnings: list[str] = []
+    if funds is None:
+        try:
+            funds = adapter.get_funds()
+        except BrokerSessionExpiredError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - optional metadata refresh may be partial
+            partial_warnings.append(f"funds:{type(exc).__name__}")
+            funds = None
 
     with transaction.atomic():
-        for pos in positions_data:
+        for pos in net_positions:
             exch, _ = Exchange.objects.get_or_create(
                 exchange_code=pos.exchange,
                 defaults={"exchange_name": pos.exchange},
@@ -168,8 +207,25 @@ def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
             inst, _ = Instrument.objects.get_or_create(
                 exchange=exch,
                 trading_symbol=pos.trading_symbol,
-                defaults={"underlying_symbol": pos.trading_symbol},
+                defaults={
+                    "underlying_symbol": pos.trading_symbol,
+                    "instrument_token": (pos.instrument_token or "")[:64],
+                },
             )
+            if pos.instrument_token and not inst.instrument_token:
+                inst.instrument_token = pos.instrument_token[:64]
+                inst.save(update_fields=["instrument_token", "updated_at"])
+            if pos.instrument_token:
+                BrokerInstrument.objects.update_or_create(
+                    broker=account.broker,
+                    instrument=inst,
+                    effective_from=now.date(),
+                    defaults={
+                        "broker_instrument_token": pos.instrument_token[:100],
+                        "broker_trading_symbol": pos.trading_symbol[:100],
+                        "is_active": True,
+                    },
+                )
             Position.objects.update_or_create(
                 user_broker_account=account,
                 instrument=inst,
@@ -194,8 +250,33 @@ def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
             inst, _ = Instrument.objects.get_or_create(
                 exchange=exch,
                 trading_symbol=hold.trading_symbol,
-                defaults={"underlying_symbol": hold.trading_symbol},
+                defaults={
+                    "underlying_symbol": hold.trading_symbol,
+                    "isin": (hold.isin or "")[:20],
+                    "instrument_token": (hold.instrument_token or "")[:64],
+                },
             )
+            inst_updates = []
+            if hold.isin and not inst.isin:
+                inst.isin = hold.isin[:20]
+                inst_updates.append("isin")
+            if hold.instrument_token and not inst.instrument_token:
+                inst.instrument_token = hold.instrument_token[:64]
+                inst_updates.append("instrument_token")
+            if inst_updates:
+                inst_updates.append("updated_at")
+                inst.save(update_fields=inst_updates)
+            if hold.instrument_token:
+                BrokerInstrument.objects.update_or_create(
+                    broker=account.broker,
+                    instrument=inst,
+                    effective_from=now.date(),
+                    defaults={
+                        "broker_instrument_token": hold.instrument_token[:100],
+                        "broker_trading_symbol": hold.trading_symbol[:100],
+                        "is_active": True,
+                    },
+                )
             Holding.objects.update_or_create(
                 user_broker_account=account,
                 instrument=inst,
@@ -211,8 +292,43 @@ def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
                 },
             )
 
-        account.last_sync_at = now
-        account.save(update_fields=["last_sync_at", "updated_at"])
+        metadata = dict(account.metadata or {})
+        if profile is not None:
+            metadata["profile"] = {
+                "client_id": profile.client_id,
+                "name": profile.name,
+                "broker_name": profile.broker_name,
+                "exchanges": list(profile.exchanges or []),
+                "products": list(profile.products or []),
+            }
+        if funds is not None:
+            metadata["funds_summary"] = {
+                "available_cash": str(funds.available_cash),
+                "utilized_margin": str(funds.utilized_margin),
+                "total_balance": str(funds.total_balance),
+                "collateral": str(funds.collateral),
+                "currency": funds.currency,
+                "segments": funds.segments,
+            }
+        metadata["positions_breakdown"] = {
+            "net_count": len(net_positions),
+            "day_count": len(day_positions),
+            "net": [_serialize_position_summary(p) for p in net_positions],
+            "day": [_serialize_position_summary(p) for p in day_positions],
+        }
+        metadata["partial_warnings"] = partial_warnings
+        account.metadata = metadata
+
+        account.mark_sync_success(now)
+        account.save(
+            update_fields=[
+                "metadata",
+                "last_sync_at",
+                "last_sync_status",
+                "last_sync_error",
+                "updated_at",
+            ]
+        )
 
     summary = get_consolidated_portfolio_summary(account.user)
     PortfolioSnapshot.objects.update_or_create(
@@ -230,19 +346,119 @@ def sync_broker_account_portfolio(account: UserBrokerAccount) -> dict:
     return {
         "account_id": account.id,
         "broker_code": account.broker.broker_code,
-        "positions_synced": len(positions_data),
+        "positions_synced": len(net_positions),
+        "net_positions_count": len(net_positions),
+        "day_positions_count": len(day_positions),
         "holdings_synced": len(holdings_data),
+        "partial_warnings": partial_warnings,
     }
 
 
-def get_consolidated_portfolio_summary(user) -> dict:
-    """Compute consolidated multi-broker portfolio metrics for `user`."""
-    holdings = list(Holding.objects.filter(user=user))
-    positions = list(Position.objects.filter(user=user))
-    strategies = list(StrategyPnL.objects.filter(trade_execution__user=user))
-    connected_brokers = UserBrokerAccount.objects.filter(
-        user=user, is_connected=True
-    ).count()
+def _account_relation_q(
+    prefix: str,
+    *,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+) -> models.Q:
+    field = f"{prefix}organization" if prefix else "organization"
+    null_field = f"{prefix}organization__isnull" if prefix else "organization__isnull"
+    if organization is None:
+        return models.Q(**{null_field: True}) if standalone_only else models.Q()
+    if include_unscoped:
+        return models.Q(**{field: organization}) | models.Q(**{null_field: True})
+    return models.Q(**{field: organization})
+
+
+def _execution_org_q(
+    prefix: str = "",
+    *,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+) -> models.Q:
+    acct_org = f"{prefix}user_broker_account__organization"
+    acct_null = f"{prefix}user_broker_account__isnull"
+    acct_org_null = f"{prefix}user_broker_account__organization__isnull"
+    rec_org = f"{prefix}recommendation__organization"
+    rec_org_null = f"{prefix}recommendation__organization__isnull"
+    if organization is None:
+        if not standalone_only:
+            return models.Q()
+        return models.Q(**{acct_org_null: True}) | models.Q(
+            **{acct_null: True, rec_org_null: True}
+        )
+    if not include_unscoped:
+        return models.Q(**{acct_org: organization}) | models.Q(
+            **{acct_null: True, rec_org: organization}
+        )
+    return (
+        models.Q(**{acct_org: organization})
+        | models.Q(**{acct_org_null: True, rec_org: organization})
+        | models.Q(**{acct_org_null: True, rec_org_null: True})
+        | models.Q(**{acct_null: True, rec_org: organization})
+        | models.Q(**{acct_null: True, rec_org_null: True})
+    )
+
+
+def get_consolidated_portfolio_summary(
+    user,
+    *,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+) -> dict:
+    """Compute consolidated multi-broker portfolio metrics for `user` and org scope."""
+    holding_qs = Holding.objects.filter(user=user)
+    position_qs = Position.objects.filter(user=user)
+    strategy_qs = StrategyPnL.objects.filter(trade_execution__user=user)
+    broker_qs = UserBrokerAccount.objects.filter(
+        user=user,
+        is_connected=True,
+        status=UserBrokerAccount.Status.CONNECTED,
+    ).filter(
+        models.Q(token_expiry__isnull=True)
+        | models.Q(token_expiry__gt=datetime.now(timezone.utc))
+    )
+
+    if organization is not None or standalone_only:
+        holding_qs = holding_qs.filter(
+            _account_relation_q(
+                "user_broker_account__",
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+        position_qs = position_qs.filter(
+            _account_relation_q(
+                "user_broker_account__",
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+        strategy_qs = strategy_qs.filter(
+            _execution_org_q(
+                "trade_execution__",
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+        broker_qs = broker_qs.filter(
+            _account_relation_q(
+                "",
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+
+    holdings = list(holding_qs)
+    positions = list(position_qs)
+    strategies = list(strategy_qs)
+    connected_brokers = broker_qs.count()
 
     invested = sum((h.investment_value for h in holdings), Decimal("0.00"))
     current = sum((h.current_value for h in holdings), Decimal("0.00"))

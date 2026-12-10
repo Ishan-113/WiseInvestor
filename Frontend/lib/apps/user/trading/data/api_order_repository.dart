@@ -674,7 +674,10 @@ class ApiOrderRepository extends OrderRepository {
           : ApiParsing.toInt(row['recommendation']),
       recommendationCode: recCode.isEmpty ? null : recCode,
       recommendationVersion: recVersion,
-      totalLots: row['total_lots'] == null
+      totalLots:
+          (row['total_lots'] == null ||
+              ApiParsing.nonEmptyString(snapshot['category']).toUpperCase() ==
+                  'EQUITY')
           ? null
           : ApiParsing.toInt(row['total_lots']),
       brokerAccountId: brokerAcctId.isEmpty ? null : brokerAcctId,

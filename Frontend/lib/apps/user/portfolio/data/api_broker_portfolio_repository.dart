@@ -14,18 +14,35 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
   ApiBrokerPortfolioRepository({
     required this._apiClient,
     DateTime Function()? clock,
+    this.organizationId,
+    this.organizationIdProvider,
   }) : _clock = clock ?? DateTime.now;
 
   final ApiClient _apiClient;
   final DateTime Function() _clock;
+  final int? organizationId;
+  final int? Function()? organizationIdProvider;
   final Map<String, BrokerAccountPortfolioSnapshot> _cache =
       <String, BrokerAccountPortfolioSnapshot>{};
+
+  int? get activeOrganizationId =>
+      organizationIdProvider?.call() ?? organizationId;
+
+  Map<String, String>? get _organizationHeaders {
+    final orgId = activeOrganizationId;
+    return orgId == null
+        ? null
+        : <String, String>{'X-Organization-ID': '$orgId'};
+  }
+
+  String _cacheKey(String accountId) =>
+      '${activeOrganizationId ?? 'none'}:$accountId';
 
   @override
   BrokerAccountPortfolioSnapshot? getSnapshotForAccount(
     ConnectedBrokerAccount account,
   ) {
-    return _cache[account.id];
+    return _cache[_cacheKey(account.id)];
   }
 
   @override
@@ -33,14 +50,17 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
     ConnectedBrokerAccount account,
   ) async {
     final accountQuery = <String, String>{'user_broker_account': account.id};
+    final headers = _organizationHeaders;
 
     final holdingsFuture = _apiClient.get(
       'portfolio/holdings/',
       queryParameters: accountQuery,
+      headers: headers,
     );
     final positionsFuture = _apiClient.get(
       'portfolio/positions/',
       queryParameters: accountQuery,
+      headers: headers,
     );
     final fundsFuture = _fetchFundsSafely(account.id);
 
@@ -91,7 +111,7 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
       errorMessage: fundsResult.errorMessage,
     );
 
-    _cache[account.id] = snapshot;
+    _cache[_cacheKey(account.id)] = snapshot;
     return snapshot;
   }
 
@@ -105,13 +125,17 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
       body: <String, dynamic>{
         'user_broker_account_id': int.tryParse(account.id) ?? account.id,
       },
+      headers: _organizationHeaders,
     );
     return fetchPortfolioForAccount(account);
   }
 
   Future<_FundsFetchResult> _fetchFundsSafely(String accountId) async {
     try {
-      final raw = await _apiClient.get('brokers/accounts/$accountId/funds/');
+      final raw = await _apiClient.get(
+        'brokers/accounts/$accountId/funds/',
+        headers: _organizationHeaders,
+      );
       final map = ApiParsing.asMap(raw);
       final availableCash = ApiParsing.toDouble(map['available_cash']);
       final utilizedMargin = ApiParsing.toDouble(map['utilized_margin']);

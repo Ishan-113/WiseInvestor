@@ -259,10 +259,12 @@ class UserRouter {
           authService: authService,
           environmentLabel: environmentLabel,
           apiClient: apiClient,
+          organizationContext: organizationContext,
           builder: (_) => UserHomeScreen(
             authService: authService,
             environmentLabel: environmentLabel,
             apiClient: apiClient,
+            organizationContext: organizationContext,
           ),
         ),
         restoringBuilder: (_) => RestoringSessionScreen(

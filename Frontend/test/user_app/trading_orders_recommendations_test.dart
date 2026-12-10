@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
+import 'package:wise_investor/apps/user/dashboard/utils/inr_formatter.dart';
 import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendation_detail_screen.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/recommendations_screen.dart';
+import 'package:wise_investor/apps/user/recommendations/screens/suggestion_execution_confirmation_screen.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/suggestions_workspace.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
@@ -315,20 +317,19 @@ void main() {
           clock: () => now,
         );
         final orderRepo = MockOrderRepository(clock: () => now);
+        final primaryAccount = ConnectedBrokerAccount(
+          id: 'zd-1',
+          brokerCode: 'ZERODHA',
+          brokerName: 'Zerodha',
+          brokerClientId: 'ZD-1',
+          accountAlias: 'Primary',
+          status: BrokerAccountStatus.connected,
+          lastAuthenticatedAt: now,
+          lastSyncAt: now,
+          isSimulated: true,
+        );
         final brokerRepo = MockBrokerRepository(
-          initialAccounts: <ConnectedBrokerAccount>[
-            ConnectedBrokerAccount(
-              id: 'zd-1',
-              brokerCode: 'ZERODHA',
-              brokerName: 'Zerodha',
-              brokerClientId: 'ZD-1',
-              accountAlias: 'Primary',
-              status: BrokerAccountStatus.connected,
-              lastAuthenticatedAt: now,
-              lastSyncAt: now,
-              isSimulated: true,
-            ),
-          ],
+          initialAccounts: <ConnectedBrokerAccount>[primaryAccount],
           clock: () => now,
         );
         addTearDown(decisionRepo.dispose);
@@ -369,6 +370,172 @@ void main() {
         expect(decisionRepo.decisionFor(101), isNull);
         expect(
           find.text('Large-Cap Energy & Retail Momentum Idea'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Equity recommendations display share quantity without lot labels while Options keep lots',
+      (WidgetTester tester) async {
+        final now = DateTime(2026, 11, 30, 15, 0);
+        const recRepo = MockRecommendationRepository();
+        final decisionRepo = LocalSuggestionDecisionRepository(
+          persistToStorage: false,
+          clock: () => now,
+        );
+        final orderRepo = MockOrderRepository(clock: () => now);
+        final primaryAccount = ConnectedBrokerAccount(
+          id: 'zd-1',
+          brokerCode: 'ZERODHA',
+          brokerName: 'Zerodha',
+          brokerClientId: 'ZD-1',
+          accountAlias: 'Primary',
+          status: BrokerAccountStatus.connected,
+          lastAuthenticatedAt: now,
+          lastSyncAt: now,
+          isSimulated: true,
+        );
+        final brokerRepo = MockBrokerRepository(
+          initialAccounts: <ConnectedBrokerAccount>[primaryAccount],
+          clock: () => now,
+        );
+        addTearDown(decisionRepo.dispose);
+        addTearDown(orderRepo.dispose);
+        addTearDown(brokerRepo.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: SuggestionsWorkspace(
+                  recommendationRepository: recRepo,
+                  decisionRepository: decisionRepo,
+                  brokerRepository: brokerRepo,
+                  orderRepository: orderRepo,
+                  clock: () => now,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Equity recommendation should show Qty 10 without lots or "units".
+        await tester.ensureVisible(
+          find.text('Large-Cap Energy & Retail Momentum Idea'),
+        );
+        await tester.tap(find.text('Large-Cap Energy & Retail Momentum Idea'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RecommendationDetailScreen), findsOneWidget);
+        expect(find.text('NSE • CNC • Qty 10'), findsOneWidget);
+        expect(find.textContaining('Lot 1'), findsNothing);
+        expect(find.textContaining('(Lot'), findsNothing);
+        expect(find.textContaining('units'), findsNothing);
+
+        // Standalone confirmation screen for Equity uses Quantity without lot labels.
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey<String>('equity-confirm'),
+            theme: UserTheme.light,
+            home: SuggestionExecutionConfirmationScreen(
+              recommendation: recRepo.getById(101)!,
+              selectedAccount: primaryAccount,
+              orderRepository: orderRepo,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Quantity'), findsOneWidget);
+        expect(find.text('Leg #1: Qty 10'), findsOneWidget);
+        expect(find.text('NSE • CNC • Qty 10'), findsOneWidget);
+        expect(find.textContaining('(Lot'), findsNothing);
+
+        // Options recommendation continues showing lot metadata.
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey<String>('options-detail'),
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: SuggestionsWorkspace(
+                  recommendationRepository: recRepo,
+                  decisionRepository: decisionRepo,
+                  brokerRepository: brokerRepo,
+                  orderRepository: orderRepo,
+                  clock: () => now,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('NIFTY Bull Call Spread Strategy'));
+        await tester.tap(find.text('NIFTY Bull Call Spread Strategy'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RecommendationDetailScreen), findsOneWidget);
+        expect(
+          find.text('NFO • NRML • Qty 1 lots (Lot 75) • CE 24200 • Exp 2026-12-31'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Qty 1 lots (Lot 75)'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets(
+      'Entry Window timestamps format in 24-hour IST regardless of local timezone',
+      (WidgetTester tester) async {
+        final startUtc = DateTime.utc(2026, 12, 10, 14, 10);
+        final endUtc = DateTime.utc(2026, 12, 10, 18, 15);
+        expect(
+          InrFormatter.formatIstTimestamp(startUtc),
+          '10 Dec 2026, 19:40 IST',
+        );
+        expect(
+          InrFormatter.formatIstTimestamp(endUtc),
+          '10 Dec 2026, 23:45 IST',
+        );
+
+        final baseRec = const MockRecommendationRepository().getById(101)!;
+        final istRec = WiseRecommendation(
+          id: baseRec.id,
+          recommendationCode: baseRec.recommendationCode,
+          title: baseRec.title,
+          description: baseRec.description,
+          rationale: baseRec.rationale,
+          strategyType: baseRec.strategyType,
+          category: baseRec.category,
+          underlyingSymbol: baseRec.underlyingSymbol,
+          exchangeCode: baseRec.exchangeCode,
+          riskLevel: baseRec.riskLevel,
+          validity: baseRec.validity,
+          status: baseRec.status,
+          publishedAt: baseRec.publishedAt,
+          entryStart: startUtc,
+          entryEnd: endUtc,
+          legs: baseRec.legs,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: RecommendationDetailScreen(
+              recommendation: istRec,
+              clock: () => DateTime.utc(2026, 12, 10, 15, 0),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('10 Dec 2026, 19:40 IST – 10 Dec 2026, 23:45 IST'),
           findsOneWidget,
         );
       },

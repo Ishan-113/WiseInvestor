@@ -119,7 +119,7 @@
     const lotText = inst.lot_size ? "Lot Size: " + inst.lot_size : "Lot Size: Missing";
     const unitText = inst.quantity_unit ? "Unit: " + inst.quantity_unit : "Unit: Missing";
     if (category === "EQUITY" || inst.instrument_type === "EQ") {
-      return `${inst.exchange_code || "NSE"} • ${inst.trading_symbol} • ${lotText} • ${unitText}`;
+      return `${inst.exchange_code || "NSE"} • ${inst.trading_symbol} • ${unitText}`;
     }
     if (category === "FUTURES" || inst.instrument_type === "FUT") {
       const parts = [`${inst.exchange_code || "NSE"} Futures`];
@@ -244,12 +244,20 @@
 
     const convEl = row.querySelector("[data-qty-conversion]");
     if (convEl) {
+      const cat = getSelectedCategory();
+      const isEquity = cat === "EQUITY" || (m.inst && m.inst.instrument_type === "EQ");
       convEl.style.color = "";
       if (!m.hasInstrument) {
-        convEl.textContent = "Select an instrument to calculate lot/unit conversion.";
+        convEl.textContent = isEquity
+          ? "Select an equity stock and enter share quantity."
+          : "Select an instrument to calculate lot/unit conversion.";
       } else if (!m.validMeta) {
         convEl.style.color = "#f59e0b";
-        convEl.textContent = "Missing lot size or quantity unit metadata for selected instrument.";
+        convEl.textContent = isEquity
+          ? "Missing quantity unit metadata for selected instrument."
+          : "Missing lot size or quantity unit metadata for selected instrument.";
+      } else if (isEquity) {
+        convEl.textContent = "Quantity: " + m.units + " " + m.quantityUnit;
       } else if (m.qtyType === "LOTS") {
         convEl.textContent =
           "Lot Size: " + m.lotSize +
@@ -273,17 +281,23 @@
 
     const summaryEl = row.querySelector("[data-leg-summary]");
     if (summaryEl) {
+      const cat = getSelectedCategory();
+      const isEquity = cat === "EQUITY" || (m.inst && m.inst.instrument_type === "EQ");
       const sideSel = row.querySelector('select[name$="-transaction_type"]');
       const prodSel = row.querySelector('select[name$="-product_type"]');
       const minInput = row.querySelector('input[name$="-entry_price_min"]');
       const maxInput = row.querySelector('input[name$="-entry_price_max"]');
       const side = sideSel ? sideSel.value : "BUY";
       const prod = prodSel ? prodSel.value : "NRML";
-      let qtyLabel = m.qty + " " + m.qtyType;
+      let qtyLabel = isEquity ? ("Qty " + m.qty) : (m.qty + " " + m.qtyType);
       if (m.validMeta) {
-        qtyLabel = m.qtyType === "LOTS"
-          ? m.qty + " LOTS (" + m.units + " " + m.quantityUnit + ")"
-          : m.qty + " " + m.quantityUnit.toUpperCase() + (m.isWholeLotMultiple ? " (" + m.lots + " lots)" : "");
+        if (isEquity) {
+          qtyLabel = m.qty + " " + m.quantityUnit.toUpperCase();
+        } else {
+          qtyLabel = m.qtyType === "LOTS"
+            ? m.qty + " LOTS (" + m.units + " " + m.quantityUnit + ")"
+            : m.qty + " " + m.quantityUnit.toUpperCase() + (m.isWholeLotMultiple ? " (" + m.lots + " lots)" : "");
+        }
       }
       const parts = [side, prod, qtyLabel];
       const minV = minInput ? minInput.value : "";
@@ -358,8 +372,13 @@
 
     if (strategyQtySummaryEl) {
       const legCount = legRows.length;
+      const isEquityCat = getSelectedCategory() === "EQUITY";
       let summaryText = legCount + (legCount === 1 ? " leg configured" : " legs configured");
-      if (lotsModeCount > 0 && unitsModeCount === 0) {
+      if (isEquityCat) {
+        if (totalUnits > 0) {
+          summaryText += " \u2022 " + totalUnits + (totalUnits === 1 ? " share" : " shares");
+        }
+      } else if (lotsModeCount > 0 && unitsModeCount === 0) {
         summaryText += " \u2022 " + totalLots + " lot(s) (" + totalUnits + " units)";
       } else if (lotsModeCount === 0 && totalUnits > 0) {
         summaryText += " \u2022 " + totalUnits + " unit(s)";
@@ -519,21 +538,11 @@
     if (slLabel) {
       slLabel.textContent = isEquity ? "Stop-Loss Point" : "Strategy Stop-Loss Point";
     }
-    if (entryStartTimeInput) {
-      entryStartTimeInput.style.display = isEquity ? "" : "none";
-    }
-    if (entryEndTimeInput) {
-      entryEndTimeInput.style.display = isEquity ? "" : "none";
-    }
     if (entryStartHint) {
-      entryStartHint.textContent = isEquity
-        ? "Format: DD MMM YYYY HH:MM (e.g. 07 Dec 2026 09:15)"
-        : "Format: DD MMM YYYY (e.g. 07 Dec 2026)";
+      entryStartHint.textContent = "Format: DD MMM YYYY • 24h HH:MM IST (e.g. 07 Dec 2026, 09:15 IST)";
     }
     if (entryEndHint) {
-      entryEndHint.textContent = isEquity
-        ? "Format: DD MMM YYYY HH:MM (e.g. 15 Jan 2027 15:30)"
-        : "Format: DD MMM YYYY (e.g. 15 Jan 2027)";
+      entryEndHint.textContent = "Format: DD MMM YYYY • 24h HH:MM IST (e.g. 15 Jan 2027, 15:30 IST)";
     }
 
     document.querySelectorAll("[data-leg-row]").forEach(syncLegCategoryUI);
@@ -583,7 +592,10 @@
         rowCompanyEl.textContent = companyText;
       }
 
-      const lotSizeLabel = "Lot/Unit Size: " + (inst.lot_size || 1);
+      const isEquityInst = getSelectedCategory() === "EQUITY" || inst.instrument_type === "EQ";
+      const lotSizeLabel = isEquityInst
+        ? "Unit: " + (inst.quantity_unit || "shares")
+        : "Lot/Unit Size: " + (inst.lot_size || 1);
       const firstVisible = Array.from(document.querySelectorAll("[data-leg-row]")).find(function (r) {
         return r.style.display !== "none";
       });
@@ -989,6 +1001,12 @@
     const rangeErr = document.querySelector(".wi-date-range-err");
     if (rangeErr && !firstInvalidEl) {
       firstInvalidEl = document.getElementById("id_entry_end");
+    }
+    const timeErr = document.querySelector(".wi-time-format-err");
+    if (timeErr && !firstInvalidEl) {
+      const grp = timeErr.closest(".wi-form-group");
+      const badTime = grp ? grp.querySelector(".wi-window-time-input") : null;
+      firstInvalidEl = badTime || document.getElementById("id_entry_start_time");
     }
 
     if (firstInvalidEl) {

@@ -1,12 +1,15 @@
 """Django Forms for Super Admin and Organization Portals."""
+from datetime import datetime as dt_datetime, timezone as dt_timezone
 import json
 import re
+from zoneinfo import ZoneInfo
 
 from django import forms
 from django.contrib.auth.models import Permission
 from django.contrib.auth.password_validation import validate_password
 from django.db.models import Q
 from django.forms import BaseFormSet, formset_factory
+from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.accounts.models import Role, User
@@ -16,6 +19,10 @@ from apps.recommendations.models import Recommendation, RecommendationLeg
 from apps.recommendations.services import DEFAULT_MAX_RECOMMENDATION_LEGS, _get_max_legs
 
 MAX_DB_POSITIVE_INT = 2_147_483_647
+IST = ZoneInfo("Asia/Kolkata")
+_TIME_24H_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+_COMPACT_TIME_24H_RE = re.compile(r"^([01]\d|2[0-3])([0-5]\d)$")
+_EXPLICIT_TZ_RE = re.compile(r"(Z|[+-]\d{2}:?\d{2})$", re.IGNORECASE)
 
 
 class PortalEmailLoginForm(forms.Form):
@@ -475,10 +482,9 @@ class RecommendationAuthoringForm(forms.Form):
     )
     entry_start = forms.DateTimeField(
         required=False,
-        label="Start Window Date",
+        label="Start Window (IST)",
         input_formats=[
             "%d %b %Y %H:%M",
-            "%d %b %Y %I:%M %p",
             "%d %b %Y",
             "%d %B %Y %H:%M",
             "%d %B %Y",
@@ -499,12 +505,26 @@ class RecommendationAuthoringForm(forms.Form):
             },
         ),
     )
+    entry_start_time = forms.CharField(
+        required=False,
+        max_length=5,
+        label="Start Time (24h IST)",
+        widget=forms.TextInput(
+            attrs={
+                "class": "wi-input wi-window-time-input wi-font-mono",
+                "placeholder": "HH:MM",
+                "maxlength": "5",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "aria-label": "Start Window Time (24-hour IST)",
+            }
+        ),
+    )
     entry_end = forms.DateTimeField(
         required=False,
-        label="End Window Date",
+        label="End Window (IST)",
         input_formats=[
             "%d %b %Y %H:%M",
-            "%d %b %Y %I:%M %p",
             "%d %b %Y",
             "%d %B %Y %H:%M",
             "%d %B %Y",
@@ -523,6 +543,21 @@ class RecommendationAuthoringForm(forms.Form):
                 "placeholder": "DD MMM YYYY",
                 "autocomplete": "off",
             },
+        ),
+    )
+    entry_end_time = forms.CharField(
+        required=False,
+        max_length=5,
+        label="End Time (24h IST)",
+        widget=forms.TextInput(
+            attrs={
+                "class": "wi-input wi-window-time-input wi-font-mono",
+                "placeholder": "HH:MM",
+                "maxlength": "5",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "aria-label": "End Window Time (24-hour IST)",
+            }
         ),
     )
     target_value = forms.DecimalField(
@@ -617,9 +652,20 @@ class RecommendationAuthoringForm(forms.Form):
                 Recommendation.StrategyType.BEARISH: "SELL",
             }.get(st, "")
         for dt_field in ("entry_start", "entry_end"):
+            time_field = f"{dt_field}_time"
             dt_val = self.initial.get(dt_field)
-            if dt_val is not None and hasattr(dt_val, "hour") and (dt_val.hour or dt_val.minute):
-                self.fields[dt_field].widget.format = "%d %b %Y %H:%M"
+            if dt_val is not None and hasattr(dt_val, "hour"):
+                dt_ist = (
+                    timezone.localtime(dt_val, IST)
+                    if timezone.is_aware(dt_val)
+                    else dt_val.replace(tzinfo=IST)
+                )
+                self.initial[dt_field] = dt_ist.strftime("%d %b %Y")
+                if dt_ist.hour or dt_ist.minute:
+                    self.initial[time_field] = dt_ist.strftime("%H:%M")
+                else:
+                    self.initial.setdefault(time_field, "")
+                self.fields[dt_field].widget.format = "%d %b %Y"
 
     def clean_title(self):
         return (self.cleaned_data.get("title") or "").strip()
@@ -630,10 +676,54 @@ class RecommendationAuthoringForm(forms.Form):
     def clean_required_plan_code(self):
         return (self.cleaned_data.get("required_plan_code") or "").strip().upper()
 
+    def _resolve_ist_window_datetime(self, date_field: str, time_field: str, cleaned: dict):
+        dt_val = cleaned.get(date_field)
+        raw_time = (cleaned.get(time_field) or "").strip()
+        parsed_hm: tuple[int, int] | None = None
+
+        if raw_time:
+            m = _TIME_24H_RE.match(raw_time) or _COMPACT_TIME_24H_RE.match(raw_time)
+            if not m:
+                self.add_error(
+                    time_field,
+                    "Enter time in 24-hour HH:MM IST format (00:00–23:59), e.g. 09:15 or 19:40.",
+                )
+            else:
+                parsed_hm = (int(m.group(1)), int(m.group(2)))
+                cleaned[time_field] = f"{parsed_hm[0]:02d}:{parsed_hm[1]:02d}"
+
+        if dt_val is None:
+            if parsed_hm is not None and not self.errors.get(date_field):
+                self.add_error(
+                    date_field,
+                    "Select a date before specifying a 24-hour IST time.",
+                )
+            return None
+
+        raw_date = ""
+        if self.is_bound:
+            raw_date = (self.data.get(self.add_prefix(date_field)) or "").strip()
+
+        if raw_date and _EXPLICIT_TZ_RE.search(raw_date) and parsed_hm is None:
+            dt_aware = (
+                dt_val if timezone.is_aware(dt_val) else dt_val.replace(tzinfo=dt_timezone.utc)
+            )
+            return dt_aware.astimezone(dt_timezone.utc)
+
+        hour, minute = parsed_hm if parsed_hm is not None else (dt_val.hour, dt_val.minute)
+        dt_ist = dt_datetime(
+            dt_val.year, dt_val.month, dt_val.day, hour, minute, 0, tzinfo=IST
+        )
+        return dt_ist.astimezone(dt_timezone.utc)
+
     def clean(self):
         cleaned = super().clean()
-        entry_start = cleaned.get("entry_start")
-        entry_end = cleaned.get("entry_end")
+        entry_start = self._resolve_ist_window_datetime("entry_start", "entry_start_time", cleaned)
+        entry_end = self._resolve_ist_window_datetime("entry_end", "entry_end_time", cleaned)
+        if entry_start is not None:
+            cleaned["entry_start"] = entry_start
+        if entry_end is not None:
+            cleaned["entry_end"] = entry_end
         if entry_start and entry_end and entry_start > entry_end:
             self.add_error("entry_end", "Entry window end cannot be earlier than entry start.")
 
@@ -745,7 +835,14 @@ class RecommendationLegForm(forms.Form):
         ),
     )
 
-    def __init__(self, *args, organization: Organization | None = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        organization: Organization | None = None,
+        category: str | None = None,
+        **kwargs,
+    ):
+        self.category = (category or "").strip().upper()
         super().__init__(*args, **kwargs)
         inst_qs = Instrument.objects.filter(is_active=True).select_related("exchange")
         if organization is not None:
@@ -763,7 +860,12 @@ class RecommendationLegForm(forms.Form):
         inst = cleaned.get("instrument")
         qty_type = cleaned.get("quantity_type")
         qty = cleaned.get("recommended_quantity")
-        if inst is not None:
+        is_equity = self.category == Recommendation.Category.EQUITY or (
+            inst is not None and inst.instrument_type == Instrument.InstrumentType.EQ
+        )
+        if is_equity:
+            cleaned["quantity_type"] = RecommendationLeg.QuantityType.UNITS
+        elif inst is not None:
             if not inst.lot_size or inst.lot_size < 1:
                 self.add_error(
                     "recommended_quantity",
@@ -812,8 +914,15 @@ class BaseRecommendationLegFormSet(BaseFormSet):
         "too_many_forms": "Recommendation cannot exceed %(num)d legs (BR-002).",
     }
 
-    def __init__(self, *args, organization: Organization | None = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        organization: Organization | None = None,
+        category: str | None = None,
+        **kwargs,
+    ):
         self.organization = organization
+        self.category = (category or "").strip().upper()
         max_legs = max(1, min(_get_max_legs(organization=organization), 50))
         self.max_num = max_legs
         self.validate_max = True
@@ -823,6 +932,8 @@ class BaseRecommendationLegFormSet(BaseFormSet):
     def get_form_kwargs(self, index):
         kwargs = super().get_form_kwargs(index)
         kwargs["organization"] = self.organization
+        if self.category:
+            kwargs["category"] = self.category
         return kwargs
 
     def clean(self):

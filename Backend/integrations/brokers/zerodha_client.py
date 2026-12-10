@@ -1,0 +1,327 @@
+"""HTTPS REST client for Zerodha Kite Connect v3 (auth & read-only endpoints only)."""
+from __future__ import annotations
+
+import hashlib
+import logging
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import requests
+
+from common.exceptions import BrokerIntegrationError
+from integrations.brokers.exceptions import (
+    BrokerConfigurationError,
+    BrokerRateLimitError,
+    BrokerSessionExpiredError,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_https_url(url: str, *, field_name: str) -> str:
+    cleaned = (url or "").strip()
+    parsed = urlsplit(cleaned)
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise BrokerConfigurationError(
+            message=f"Zerodha {field_name} must be a valid HTTPS URL.",
+            code="BROKER_INSECURE_ENDPOINT",
+        )
+    return cleaned
+
+
+class ZerodhaKiteClient:
+    """Thin, synchronous HTTPS client for Zerodha Kite Connect v3.
+
+    Supports login URL generation, request-token checksum exchange, session
+    invalidation, and strictly read-only account endpoints (profile, margins,
+    holdings, positions). Never sends order placement/modification/cancellation
+    requests and never logs secrets, tokens, or checksums.
+    """
+
+    KITE_VERSION = "3"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        api_secret: str = "",
+        api_base_url: str = "https://api.kite.trade",
+        login_url: str = "https://kite.zerodha.com/connect/login",
+        timeout_seconds: float = 10.0,
+        session: requests.Session | None = None,
+    ) -> None:
+        self.api_key = (api_key or "").strip()
+        self.api_secret = (api_secret or "").strip()
+        self.api_base_url = _ensure_https_url(
+            api_base_url.rstrip("/"), field_name="api_base_url"
+        )
+        self.login_url = _ensure_https_url(login_url, field_name="login_url")
+        timeout = float(timeout_seconds or 10.0)
+        if timeout <= 0:
+            timeout = 10.0
+        self.timeout: tuple[float, float] = (min(timeout, 5.0), timeout)
+        self._session = session or requests.Session()
+
+    def build_login_url(self, *, state: str = "") -> str:
+        """Build official Kite Connect v3 login URL with optional redirect state."""
+        if not self.api_key:
+            raise BrokerConfigurationError(
+                message="Zerodha API key is not configured on the server.",
+                code="BROKER_NOT_CONFIGURED",
+            )
+        parts = urlsplit(self.login_url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query["v"] = self.KITE_VERSION
+        query["api_key"] = self.api_key
+        if state:
+            existing_redirect_params = dict(
+                parse_qsl(query.get("redirect_params", ""), keep_blank_values=True)
+            )
+            existing_redirect_params["state"] = state
+            query["redirect_params"] = urlencode(existing_redirect_params)
+        return urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+        )
+
+    def compute_checksum(self, *, request_token: str) -> str:
+        """Compute official Kite SHA-256(api_key + request_token + api_secret)."""
+        if not self.api_key or not self.api_secret:
+            raise BrokerConfigurationError(
+                message="Zerodha API key and secret are required for token exchange.",
+                code="BROKER_NOT_CONFIGURED",
+            )
+        payload = f"{self.api_key}{request_token}{self.api_secret}".encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+    def exchange_request_token(self, *, request_token: str) -> dict[str, Any]:
+        """Exchange a single-use Kite request_token for a daily access_token."""
+        cleaned_token = (request_token or "").strip()
+        if not cleaned_token:
+            raise BrokerIntegrationError(
+                message="Missing Zerodha request_token in callback.",
+                code="MISSING_REQUEST_TOKEN",
+            )
+        checksum = self.compute_checksum(request_token=cleaned_token)
+        data = self._request(
+            "POST",
+            "/session/token",
+            data={
+                "api_key": self.api_key,
+                "request_token": cleaned_token,
+                "checksum": checksum,
+            },
+            is_auth_exchange=True,
+        )
+        if not isinstance(data, dict) or not str(data.get("access_token") or "").strip():
+            raise BrokerIntegrationError(
+                message="Zerodha token exchange response did not contain an access token.",
+                code="BROKER_AUTHENTICATION_FAILED",
+            )
+        return data
+
+    def invalidate_session(self, *, access_token: str) -> bool:
+        """Explicitly invalidate a Zerodha session (DELETE /session/token)."""
+        if not self.api_key or not access_token:
+            return False
+        self._request(
+            "DELETE",
+            "/session/token",
+            params={
+                "api_key": self.api_key,
+                "access_token": access_token,
+            },
+            access_token=access_token,
+        )
+        return True
+
+    def get_profile(self, *, access_token: str) -> dict[str, Any]:
+        data = self._request("GET", "/user/profile", access_token=access_token)
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha profile response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def get_margins(
+        self, *, access_token: str, segment: str | None = None
+    ) -> dict[str, Any]:
+        path = f"/user/margins/{segment}" if segment else "/user/margins"
+        data = self._request("GET", path, access_token=access_token)
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha margins response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def get_holdings(self, *, access_token: str) -> list[dict[str, Any]]:
+        data = self._request("GET", "/portfolio/holdings", access_token=access_token)
+        if data is None:
+            return []
+        if not isinstance(data, list):
+            raise BrokerIntegrationError(
+                message="Zerodha holdings response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return [item for item in data if isinstance(item, dict)]
+
+    def get_positions(self, *, access_token: str) -> dict[str, Any]:
+        data = self._request("GET", "/portfolio/positions", access_token=access_token)
+        if data is None:
+            return {"net": [], "day": []}
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha positions response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def _sanitize_error_message(self, raw_message: Any, fallback: str) -> str:
+        msg = str(raw_message or "").strip()
+        if not msg:
+            return fallback
+        lowered = msg.lower()
+        for sensitive in (self.api_secret, self.api_key):
+            if sensitive and sensitive.lower() in lowered:
+                return fallback
+        if "authorization" in lowered or "checksum" in lowered:
+            return fallback
+        return msg[:240]
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        access_token: str = "",
+        params: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        is_auth_exchange: bool = False,
+    ) -> Any:
+        url = f"{self.api_base_url}{path}"
+        headers = {
+            "X-Kite-Version": self.KITE_VERSION,
+            "Accept": "application/json",
+        }
+        if access_token:
+            if not self.api_key:
+                raise BrokerConfigurationError(
+                    message="Zerodha API key is not configured on the server.",
+                    code="BROKER_NOT_CONFIGURED",
+                )
+            headers["Authorization"] = f"token {self.api_key}:{access_token}"
+
+        try:
+            response = self._session.request(
+                method=method,
+                url=url,
+                headers=headers,
+                params=params,
+                data=data,
+                timeout=self.timeout,
+            )
+        except requests.Timeout as exc:
+            logger.warning("Zerodha API timeout on %s %s", method, path)
+            raise BrokerIntegrationError(
+                message="Zerodha API request timed out.",
+                code="BROKER_TIMEOUT",
+            ) from exc
+        except requests.RequestException as exc:
+            logger.warning(
+                "Zerodha API network failure on %s %s: %s",
+                method,
+                path,
+                type(exc).__name__,
+            )
+            raise BrokerIntegrationError(
+                message="Unable to reach Zerodha API.",
+                code="BROKER_NETWORK_ERROR",
+            ) from exc
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            logger.warning(
+                "Zerodha API returned non-JSON body on %s %s (status=%s)",
+                method,
+                path,
+                response.status_code,
+            )
+            raise BrokerIntegrationError(
+                message="Received invalid JSON response from Zerodha.",
+                code="BROKER_MALFORMED_RESPONSE",
+            ) from exc
+
+        if not isinstance(payload, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha response envelope was not a JSON object.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+
+        status_code = response.status_code
+        envelope_status = str(payload.get("status") or "").strip().lower()
+        error_type = str(payload.get("error_type") or "").strip()
+        raw_message = payload.get("message")
+
+        if status_code >= 400 or envelope_status == "error":
+            logger.warning(
+                "Zerodha API error on %s %s (http=%s, error_type=%s)",
+                method,
+                path,
+                status_code,
+                error_type or "unknown",
+            )
+            if status_code == 429:
+                raise BrokerRateLimitError(
+                    message="Zerodha API rate limit exceeded. Please try again shortly.",
+                    code="BROKER_RATE_LIMITED",
+                )
+            if not is_auth_exchange and (
+                status_code == 401
+                or error_type == "TokenException"
+                or (status_code == 403 and error_type != "PermissionException")
+            ):
+                raise BrokerSessionExpiredError(
+                    message="Zerodha session expired or invalidated. Reconnect to continue.",
+                    code="BROKER_RECONNECT_REQUIRED",
+                )
+            if error_type == "PermissionException" or status_code == 403:
+                raise BrokerIntegrationError(
+                    message=self._sanitize_error_message(
+                        raw_message,
+                        "Zerodha denied permission for this operation.",
+                    ),
+                    code=(
+                        "BROKER_AUTHENTICATION_FAILED"
+                        if is_auth_exchange
+                        else "BROKER_PERMISSION_DENIED"
+                    ),
+                )
+            if status_code == 400 or error_type == "InputException":
+                raise BrokerIntegrationError(
+                    message=self._sanitize_error_message(
+                        raw_message,
+                        "Zerodha rejected the request parameters.",
+                    ),
+                    code=(
+                        "BROKER_AUTHENTICATION_FAILED"
+                        if is_auth_exchange
+                        else "BROKER_INVALID_INPUT"
+                    ),
+                )
+            raise BrokerIntegrationError(
+                message=self._sanitize_error_message(
+                    raw_message,
+                    "Zerodha upstream service reported an error.",
+                ),
+                code="BROKER_UPSTREAM_ERROR",
+            )
+
+        if envelope_status != "success" or "data" not in payload:
+            raise BrokerIntegrationError(
+                message="Zerodha response did not contain a valid success envelope.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+
+        return payload["data"]

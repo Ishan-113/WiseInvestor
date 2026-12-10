@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/authentication/auth_session.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/organizations/organization_context_controller.dart';
 import '../account/data/api_user_profile_repository.dart';
 import '../dashboard/data/mock_user_dashboard_repository.dart';
 import '../dashboard/widgets/dashboard_header.dart';
@@ -34,6 +35,7 @@ class UserHomeScreen extends StatelessWidget {
     this.brokerRepository,
     this.portfolioRepository,
     this.userProfileRepository,
+    this.organizationContext,
     this.clock,
   });
 
@@ -51,6 +53,7 @@ class UserHomeScreen extends StatelessWidget {
   final BrokerConnectionRepository? brokerRepository;
   final BrokerPortfolioRepository? portfolioRepository;
   final UserProfileRepository? userProfileRepository;
+  final OrganizationContextController? organizationContext;
   final DateTime Function()? clock;
 
   @override
@@ -85,6 +88,7 @@ class UserHomeScreen extends StatelessWidget {
       brokerRepository: brokerRepository,
       portfolioRepository: portfolioRepository,
       userProfileRepository: userProfileRepository,
+      organizationContext: organizationContext,
       clock: clock,
     );
   }

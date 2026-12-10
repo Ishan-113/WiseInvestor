@@ -14,6 +14,7 @@ from typing import Any
 from integrations.brokers.base import (
     BrokerAdapter,
     BrokerAuthResult,
+    BrokerCapabilities,
     BrokerProfileData,
     FundsData,
     HoldingData,
@@ -40,6 +41,26 @@ class MockBrokerAdapter(BrokerAdapter):
     """
 
     broker_code = "MOCK"
+
+    @classmethod
+    def get_capabilities(
+        cls, configuration: dict[str, Any] | None = None
+    ) -> BrokerCapabilities:
+        return BrokerCapabilities(
+            authentication=True,
+            profile=True,
+            funds=True,
+            holdings=True,
+            positions=True,
+            quotes=True,
+            historical_data=False,
+            websocket=False,
+            orders=True,
+            order_modify=True,
+            order_cancel=True,
+            position_convert=False,
+            holdings_authorize=False,
+        )
 
     _lock = threading.Lock()
     _account_stores: dict[str, dict[str, Any]] = {}
@@ -109,7 +130,12 @@ class MockBrokerAdapter(BrokerAdapter):
 
     def authenticate(self, user: Any, credentials: dict[str, Any]) -> BrokerAuthResult:
         now = datetime.now(timezone.utc)
-        client_id = credentials.get("client_id") or f"MOCK-{user.id}"
+        _ = credentials.get("request_token") or "sandbox_request_token"
+        client_id = (
+            credentials.get("client_id")
+            or credentials.get("expected_client_id")
+            or f"MOCK-{user.id}"
+        )
         access_token = f"mock-access-{uuid.uuid4().hex}"
         refresh_token = f"mock-refresh-{uuid.uuid4().hex}"
         return BrokerAuthResult(

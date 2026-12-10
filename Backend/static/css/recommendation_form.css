@@ -285,6 +285,66 @@
   display: block;
 }
 
+#wi-recommendation-authoring-page .wi-date-input-wrapper .wi-date-input {
+  padding-right: 36px;
+}
+
+#wi-rec-authoring-form .wi-risk-grid {
+  display: grid;
+  grid-template-columns: minmax(165px, 0.8fr) minmax(280px, 1.4fr) minmax(280px, 1.4fr) minmax(135px, 0.7fr);
+  gap: 12px 14px;
+}
+
+#wi-rec-authoring-form .wi-window-dt-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+#wi-rec-authoring-form .wi-time-24h-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  border: 1px solid var(--wi-border-subtle, rgba(255, 255, 255, 0.14));
+  border-radius: var(--wi-radius-md, 8px);
+  background: var(--wi-surface-alt, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+}
+
+#wi-rec-authoring-form .wi-time-24h-wrap .wi-window-time-input {
+  width: 68px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+#wi-rec-authoring-form .wi-time-24h-wrap .wi-window-time-input:focus {
+  box-shadow: none;
+}
+
+#wi-rec-authoring-form .wi-time-tz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--wi-text-muted, #94a3b8);
+  border-left: 1px solid var(--wi-border-subtle, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.03);
+  user-select: none;
+}
+
+@media (max-width: 1120px) {
+  #wi-rec-authoring-form .wi-risk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
   .wi-tabs-nav {
     flex-wrap: nowrap;
@@ -300,6 +360,10 @@
 }
 
 @media (max-width: 640px) {
+  #wi-rec-authoring-form .wi-risk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   #wi-recommendation-authoring-page .wi-underlying-group {
     grid-column: 1 / -1;
   }

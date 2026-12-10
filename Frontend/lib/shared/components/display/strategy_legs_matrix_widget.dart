@@ -13,6 +13,7 @@ class AppStrategyLegData {
     required this.tradingSymbol,
     required this.productType,
     required this.recommendedQuantity,
+    this.isEquity = false,
     this.entryPriceMin,
     this.entryPriceMax,
     this.targetPrice,
@@ -35,6 +36,7 @@ class AppStrategyLegData {
   /// Recommended quantity or lots.
   final int recommendedQuantity;
 
+  final bool isEquity;
   final String? entryPriceMin;
   final String? entryPriceMax;
   final String? targetPrice;
@@ -159,7 +161,9 @@ class AppStrategyLegsMatrix extends StatelessWidget {
                         ),
                         const SizedBox(width: AppSpacing.s8),
                         Text(
-                          '${leg.recommendedQuantity} Lot${leg.recommendedQuantity > 1 ? 's' : ''}',
+                          leg.isEquity
+                              ? 'Qty ${leg.recommendedQuantity}'
+                              : '${leg.recommendedQuantity} Lot${leg.recommendedQuantity > 1 ? 's' : ''}',
                           style: AppTypography.financialNumber(
                             fontSize: 13,
                             fontWeight: AppTypography.medium,

@@ -5,25 +5,58 @@ from common.exceptions import BrokerIntegrationError
 from common.utilities import decrypt_secret
 from integrations.brokers.base import BrokerAdapter
 from integrations.brokers.mock import MockBrokerAdapter
+from integrations.brokers.zerodha import ZerodhaBrokerAdapter
 
 
 class BrokerAdapterFactory:
     """
     Registry mapping canonical `broker_code` identifiers to `BrokerAdapter`
-    subclasses. New brokers (Zerodha, Angel One, Upstox, Dhan) plug in here.
+    subclasses. New brokers (Zerodha, Angel One, Upstox, Dhan) plug in here
+    without changing business services or API views.
     """
 
     _registry: dict[str, type[BrokerAdapter]] = {
         "MOCK": MockBrokerAdapter,
+        "ZERODHA": ZerodhaBrokerAdapter,
     }
 
     @classmethod
-    def register(cls, broker_code: str, adapter_cls: type[BrokerAdapter]) -> None:
-        cls._registry[broker_code.strip().upper()] = adapter_cls
+    def register(
+        cls, broker_code: str, adapter_cls: type[BrokerAdapter]
+    ) -> None:
+        code = broker_code.strip().upper()
+        if not code:
+            raise ValueError("Broker adapter code cannot be empty.")
+        if not isinstance(adapter_cls, type) or not issubclass(
+            adapter_cls, BrokerAdapter
+        ):
+            raise TypeError(
+                f"Adapter for '{code}' must subclass BrokerAdapter."
+            )
+        cls._registry[code] = adapter_cls
+
+    @classmethod
+    def unregister(cls, broker_code: str) -> None:
+        cls._registry.pop(broker_code.strip().upper(), None)
+
+    @classmethod
+    def is_registered(cls, broker_code: str) -> bool:
+        return broker_code.strip().upper() in cls._registry
 
     @classmethod
     def supported_codes(cls) -> list[str]:
         return sorted(cls._registry.keys())
+
+    @classmethod
+    def get_adapter_class(cls, broker_code: str) -> type[BrokerAdapter]:
+        code = broker_code.strip().upper()
+        adapter_cls = cls._registry.get(code)
+        if adapter_cls is None:
+            raise BrokerIntegrationError(
+                message=f"No broker adapter registered for '{code}'.",
+                code="UNSUPPORTED_BROKER",
+            )
+        return adapter_cls
 
     @classmethod
     def get_adapter_for_code(
@@ -35,18 +68,20 @@ class BrokerAdapterFactory:
         refresh_token: str = "",
         configuration: dict[str, Any] | None = None,
     ) -> BrokerAdapter:
-        code = broker_code.strip().upper()
-        adapter_cls = cls._registry.get(code)
-        if adapter_cls is None:
-            raise BrokerIntegrationError(
-                message=f"No broker adapter registered for '{code}'.",
-                code="UNSUPPORTED_BROKER",
-            )
+        adapter_cls = cls.get_adapter_class(broker_code)
         return adapter_cls(
             client_id=client_id,
             access_token=access_token,
             refresh_token=refresh_token,
             configuration=configuration or {},
+        )
+
+    @classmethod
+    def get_adapter_for_broker(cls, broker: Any) -> BrokerAdapter:
+        """Instantiate a pre-authentication adapter for a catalog `Broker`."""
+        return cls.get_adapter_for_code(
+            broker.broker_code,
+            configuration=broker.configuration,
         )
 
     @classmethod
