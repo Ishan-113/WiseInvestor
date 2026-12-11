@@ -275,4 +275,102 @@ void main() {
       );
     });
   });
+
+  group('ApiClient request log redaction', () {
+    const loggingConfig = AppConfig(
+      environment: AppEnvironment.development,
+      flavor: AppFlavor.user,
+      apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+      enableLogging: true,
+    );
+
+    test('redacts callback query secrets and sensitive headers', () async {
+      final logs = <String>[];
+      final originalDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) logs.add(message);
+      };
+      try {
+        final apiClient = ApiClient(
+          config: loggingConfig,
+          authService: AuthService(),
+          client: MockHttpClient((_) async => http.Response('{}', 200)),
+        );
+        await apiClient.get(
+          'brokers/callback/?request_token=callback_req_secret&state=callback_state_secret'
+          '&access_token=query_access_secret&refresh_token=query_refresh_secret'
+          '&api_key=query_api_key_secret&api_secret=query_api_secret'
+          '&token=query_token_secret&code=query_oauth_code_secret'
+          '&authorization=query_auth_secret&ReQuEsT_ToKeN=mixed_case_secret'
+          '&status=success&page=3',
+          headers: const {
+            'Authorization': 'Bearer header_auth_secret',
+            'X-Access-Token': 'header_access_secret',
+            'X-Client-Secret': 'header_client_secret',
+            'X-API-Key': 'header_api_key_secret',
+            'X-Trace-Id': 'trace-safe-42',
+          },
+        );
+      } finally {
+        debugPrint = originalDebugPrint;
+      }
+
+      final captured = logs.join('\n');
+      for (final secret in const [
+        'callback_req_secret',
+        'callback_state_secret',
+        'query_access_secret',
+        'query_refresh_secret',
+        'query_api_key_secret',
+        'query_api_secret',
+        'query_token_secret',
+        'query_oauth_code_secret',
+        'query_auth_secret',
+        'mixed_case_secret',
+        'header_auth_secret',
+        'header_access_secret',
+        'header_client_secret',
+        'header_api_key_secret',
+      ]) {
+        expect(captured, isNot(contains(secret)));
+      }
+      expect(captured, contains('GET'));
+      expect(captured, contains('/brokers/callback/'));
+      expect(captured, contains('request_token=REDACTED'));
+      expect(captured, contains('status=success'));
+      expect(captured, contains('page=3'));
+      expect(captured, contains('trace-safe-42'));
+    });
+
+    test('does not log credential setup request bodies', () async {
+      final logs = <String>[];
+      final originalDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) logs.add(message);
+      };
+      try {
+        final apiClient = ApiClient(
+          config: loggingConfig,
+          authService: AuthService(),
+          client: MockHttpClient((_) async => http.Response('{}', 200)),
+        );
+        await apiClient.post(
+          'brokers/zerodha/credentials/',
+          body: const {
+            'api_key': 'body_api_key_secret_94',
+            'api_secret': 'body_api_secret_95',
+            'account_alias': 'Primary Kite',
+          },
+        );
+      } finally {
+        debugPrint = originalDebugPrint;
+      }
+
+      final captured = logs.join('\n');
+      expect(captured, contains('POST'));
+      expect(captured, contains('/brokers/zerodha/credentials/'));
+      expect(captured, isNot(contains('body_api_key_secret_94')));
+      expect(captured, isNot(contains('body_api_secret_95')));
+    });
+  });
 }

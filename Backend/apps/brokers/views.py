@@ -1,6 +1,11 @@
 """DRF API views for broker catalog, connection lifecycle, sync, and settings."""
+from urllib.parse import urlencode
+
+from django.http import HttpResponse
+from django.utils.html import escape
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.brokers import services
@@ -13,6 +18,7 @@ from apps.brokers.serializers import (
     BrokerConnectionEventSerializer,
     BrokerSerializer,
     UserBrokerAccountSerializer,
+    ZerodhaCredentialsSerializer,
 )
 from apps.organizations.context import (
     resolve_organization_scope,
@@ -74,22 +80,151 @@ class BrokerConnectView(APIView):
         request=BrokerConnectSerializer,
     )
     def post(self, request):
-        organization, _ = resolve_organization_scope(request)
+        organization, include_unscoped = resolve_organization_scope(request)
         serializer = BrokerConnectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         result = services.initiate_broker_connection(
             user=request.user,
             broker_code=data["broker_code"],
+            account_id=data.get("account_id"),
             account_alias=data.get("account_alias", ""),
             broker_client_id=data.get("broker_client_id", ""),
             organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, organization),
+            request=request,
             ip_address=_client_ip(request),
         )
         return success_response(
             data=result,
             message="Broker connection initiated.",
         )
+
+
+class ZerodhaSetupView(APIView):
+    """Return Zerodha setup instructions, trusted callback URL, and saved accounts."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Get Zerodha setup status and trusted callback URL",
+    )
+    def get(self, request):
+        organization, include_unscoped = resolve_organization_scope(request)
+        raw_account_id = request.query_params.get("account_id")
+        account_id: int | None = None
+        if raw_account_id is not None and str(raw_account_id).strip() != "":
+            try:
+                account_id = int(str(raw_account_id).strip())
+                if account_id <= 0:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValidationError(
+                    message="account_id must be a positive integer.",
+                    code="INVALID_ACCOUNT_ID",
+                ) from exc
+
+        setup = services.get_zerodha_setup_info(
+            user=request.user,
+            request=request,
+            account_id=account_id,
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, organization),
+        )
+        broker = setup["broker"]
+        selected = setup["selected_account"]
+        return success_response(
+            data={
+                "broker": BrokerSerializer(broker).data if broker is not None else None,
+                "callback_url": setup["callback_url"],
+                "callback_url_configured": setup["callback_url_configured"],
+                "callback_url_error": setup["callback_url_error"],
+                "developer_portal_url": setup["developer_portal_url"],
+                "docs_url": setup["docs_url"],
+                "accounts": UserBrokerAccountSerializer(
+                    setup["accounts"], many=True
+                ).data,
+                "selected_account": (
+                    UserBrokerAccountSerializer(selected).data
+                    if selected is not None
+                    else None
+                ),
+            }
+        )
+
+
+class ZerodhaCredentialsView(APIView):
+    """Save or update per-user Kite Connect API Key and Secret on a broker account."""
+
+    permission_classes = [IsVerifiedUser]
+
+    def _save(self, request, *, account_id: int | None = None):
+        organization, include_unscoped = resolve_organization_scope(request)
+        serializer = ZerodhaCredentialsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        target_account_id = account_id if account_id is not None else data.get("account_id")
+        account = services.save_zerodha_credentials(
+            user=request.user,
+            api_key=data["api_key"],
+            api_secret=data["api_secret"],
+            account_id=target_account_id,
+            account_alias=data.get("account_alias", ""),
+            broker_client_id=data.get("broker_client_id", ""),
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, organization),
+            ip_address=_client_ip(request),
+        )
+        callback_url = ""
+        try:
+            from integrations.brokers.zerodha import ZerodhaBrokerAdapter
+
+            callback_url = ZerodhaBrokerAdapter.get_trusted_callback_url(
+                request=request, configuration=account.broker.configuration
+            )
+        except Exception:
+            callback_url = ""
+        preserved = bool(getattr(account, "_credentials_preserved", False))
+        return success_response(
+            data={
+                "account": UserBrokerAccountSerializer(account).data,
+                "callback_url": callback_url,
+                "credentials_preserved": preserved,
+            },
+            message=(
+                "Existing Zerodha credentials preserved and broker details saved."
+                if preserved
+                else "Zerodha credentials saved securely."
+            ),
+        )
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Save per-user Zerodha Kite Connect credentials",
+        request=ZerodhaCredentialsSerializer,
+    )
+    def post(self, request, account_id: int | None = None):
+        return self._save(request, account_id=account_id)
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Replace per-user Zerodha Kite Connect credentials",
+        request=ZerodhaCredentialsSerializer,
+    )
+    def put(self, request, account_id: int | None = None):
+        return self._save(request, account_id=account_id)
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Partially replace per-user Zerodha Kite Connect credentials",
+        request=ZerodhaCredentialsSerializer,
+    )
+    def patch(self, request, account_id: int | None = None):
+        return self._save(request, account_id=account_id)
 
 
 class BrokerCallbackView(APIView):
@@ -143,6 +278,182 @@ class BrokerCallbackView(APIView):
         serializer = BrokerCallbackSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._complete(request, serializer.validated_data)
+
+
+class BrokerCallbackRelayView(APIView):
+    """Public stateless HTML relay for browser-based broker OAuth redirects.
+
+    Kite Connect redirects external browsers to the registered HTTP(S) redirect
+    URL without WiseInvestor JWT headers. When configured as
+    ``/api/v1/brokers/callback/relay/``, this view renders a non-cached,
+    no-referrer relay page with a ``wiseinvestor://broker-callback`` deep link
+    and copyable callback URL/request_token so the authenticated app can finish
+    exchange via ``BrokerCallbackView``.
+
+    Performs zero database reads/writes, zero cache mutations, and zero logging
+    of request tokens or state parameters.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Public stateless HTML relay for browser broker OAuth callbacks",
+        responses={200: {"type": "string"}},
+    )
+    def get(self, request):
+        allowed_keys = (
+            "status",
+            "action",
+            "request_token",
+            "token",
+            "state",
+            "broker_code",
+            "client_id",
+            "user_id",
+            "error",
+            "error_description",
+            "message",
+        )
+        relay_params: dict[str, str] = {}
+        for key in allowed_keys:
+            val = request.query_params.get(key)
+            if val is not None and str(val).strip():
+                relay_params[key] = str(val).strip()
+
+        cb_status = relay_params.get("status", "").lower()
+        cb_action = relay_params.get("action", "").lower()
+        cb_error = (
+            relay_params.get("error", "")
+            or relay_params.get("error_description", "")
+            or relay_params.get("message", "")
+        )
+        request_token = (
+            relay_params.get("request_token") or relay_params.get("token") or ""
+        )
+
+        is_cancelled = (
+            cb_status in {"cancelled", "canceled"}
+            or cb_action == "cancel"
+            or cb_error.lower() in {"access_denied", "cancelled", "canceled"}
+        )
+        has_error = bool(cb_error) or cb_status in {"error", "failed", "failure"}
+
+        query_string = urlencode(relay_params)
+        deep_link_url = (
+            f"wiseinvestor://broker-callback?{query_string}"
+            if query_string
+            else "wiseinvestor://broker-callback"
+        )
+        callback_url = request.build_absolute_uri()
+
+        if is_cancelled:
+            heading = "Broker Authorization Cancelled"
+            subtitle = (
+                "Authorization was cancelled at the broker. Return to WiseInvestor "
+                "to restart or close the connection dialog."
+            )
+            badge = "CANCELLED"
+        elif has_error:
+            heading = "Broker Authorization Declined"
+            subtitle = (
+                "The broker returned an authorization error. Return to WiseInvestor "
+                "to review the error and try again."
+            )
+            badge = "ERROR"
+        elif request_token:
+            heading = "Return to WiseInvestor to Complete Connection"
+            subtitle = (
+                "Your broker authorization returned safely. Tap below to open "
+                "WiseInvestor or paste the callback URL into the completion dialog."
+            )
+            badge = "READY"
+        else:
+            heading = "Callback Parameters Incomplete"
+            subtitle = (
+                "No request_token or status parameter was included. Return to "
+                "WiseInvestor and restart the broker connection."
+            )
+            badge = "INCOMPLETE"
+
+        escaped_deep_link = escape(deep_link_url)
+        escaped_callback_url = escape(callback_url)
+        escaped_token = escape(request_token)
+
+        token_block = ""
+        if request_token:
+            token_block = (
+                '<div class="field">'
+                '<label for="wi-token">Request Token (optional manual fallback)</label>'
+                f'<input id="wi-token" type="text" readonly value="{escaped_token}" />'
+                '<button type="button" class="secondary" data-copy-target="wi-token">Copy Token</button>'
+                "</div>"
+            )
+
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>{escape(heading)} - WiseInvestor</title>
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 100vh; }}
+    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; max-width: 560px; width: 100%; padding: 24px; box-sizing: border-box; }}
+    .badge {{ display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: #1d4ed8; color: #eff6ff; margin-bottom: 12px; }}
+    h1 {{ font-size: 20px; margin: 0 0 8px 0; color: #f8fafc; }}
+    p {{ font-size: 14px; line-height: 1.5; color: #cbd5e1; margin: 0 0 18px 0; }}
+    .btn {{ display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 16px; border-radius: 8px; border: none; cursor: pointer; margin-bottom: 16px; }}
+    .field {{ margin-top: 12px; }}
+    label {{ display: block; font-size: 12px; color: #94a3b8; margin-bottom: 6px; }}
+    input {{ width: 100%; box-sizing: border-box; background: #0f172a; color: #f1f5f9; border: 1px solid #475569; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 8px; }}
+    button.secondary {{ background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer; }}
+    .note {{ font-size: 12px; color: #94a3b8; margin-top: 16px; }}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">{escape(badge)}</span>
+    <h1>{escape(heading)}</h1>
+    <p>{escape(subtitle)}</p>
+    <a class="btn" href="{escaped_deep_link}">Open in WiseInvestor App</a>
+    <div class="field">
+      <label for="wi-callback-url">Callback URL (paste into WiseInvestor on Web/Desktop)</label>
+      <input id="wi-callback-url" type="text" readonly value="{escaped_callback_url}" />
+      <button type="button" class="secondary" data-copy-target="wi-callback-url">Copy Callback URL</button>
+    </div>
+    {token_block}
+    <p class="note">Security notice: close this browser tab once WiseInvestor confirms your broker connection.</p>
+  </main>
+  <script>
+    document.querySelectorAll('[data-copy-target]').forEach(function(btn) {{
+      btn.addEventListener('click', function() {{
+        var targetId = btn.getAttribute('data-copy-target');
+        var el = targetId ? document.getElementById(targetId) : null;
+        if (!el) return;
+        el.select();
+        if (navigator.clipboard && navigator.clipboard.writeText) {{
+          navigator.clipboard.writeText(el.value).catch(function() {{}});
+        }} else {{
+          try {{ document.execCommand('copy'); }} catch (e) {{}}
+        }}
+      }});
+    }});
+  </script>
+</body>
+</html>
+"""
+        response = HttpResponse(html, content_type="text/html; charset=utf-8", status=200)
+        response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response["Pragma"] = "no-cache"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["X-Frame-Options"] = "DENY"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+        )
+        return response
 
 
 class UserBrokerAccountListView(APIView):
@@ -275,10 +586,14 @@ class UserBrokerAccountReconnectView(APIView):
         result = services.initiate_broker_connection(
             user=request.user,
             broker_code=account.broker.broker_code,
+            account_id=account.id,
             account_alias=account.account_alias,
             broker_client_id=account.broker_client_id,
             organization=org,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, org),
             reconnect_account=account,
+            request=request,
             ip_address=_client_ip(request),
         )
         return success_response(

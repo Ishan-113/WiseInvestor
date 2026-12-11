@@ -145,6 +145,10 @@ class UserBrokerAccountAdmin(admin.ModelAdmin):
     ]
     search_fields = ["user__email", "broker_client_id", "account_alias"]
     readonly_fields = [
+        "api_key_encrypted",
+        "api_secret_encrypted",
+        "credential_version",
+        "credentials_configured_at",
         "access_token_encrypted",
         "refresh_token_encrypted",
         "status_changed_at",

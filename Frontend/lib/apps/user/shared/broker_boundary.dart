@@ -221,12 +221,82 @@ class BrokerAuthInitiation {
     required this.brokerName,
     required this.state,
     required this.authorizationUrl,
+    this.accountId,
+    this.credentialVersion,
   });
 
   final String brokerCode;
   final String brokerName;
   final String state;
   final String authorizationUrl;
+  final String? accountId;
+  final int? credentialVersion;
+}
+
+/// Non-sensitive identity/profile metadata returned by Zerodha Kite Connect.
+@immutable
+class ZerodhaAccountProfile {
+  const ZerodhaAccountProfile({
+    this.userId = '',
+    this.userName = '',
+    this.userShortname = '',
+    this.email = '',
+    this.userType = '',
+    this.exchanges = const <String>[],
+    this.products = const <String>[],
+  });
+
+  final String userId;
+  final String userName;
+  final String userShortname;
+  final String email;
+  final String userType;
+  final List<String> exchanges;
+  final List<String> products;
+
+  bool get isEmpty =>
+      userId.isEmpty &&
+      userName.isEmpty &&
+      userShortname.isEmpty &&
+      email.isEmpty &&
+      exchanges.isEmpty &&
+      products.isEmpty;
+}
+
+/// Setup status and trusted callback URL for per-user Zerodha Kite Connect.
+@immutable
+class ZerodhaSetupInfo {
+  const ZerodhaSetupInfo({
+    this.broker,
+    required this.callbackUrl,
+    required this.callbackUrlConfigured,
+    this.callbackUrlError = '',
+    this.developerPortalUrl = 'https://developers.kite.trade/',
+    this.docsUrl = 'https://kite.trade/docs/connect/v3/',
+    this.accounts = const <ConnectedBrokerAccount>[],
+    this.selectedAccount,
+  });
+
+  final BrokerProviderInfo? broker;
+  final String callbackUrl;
+  final bool callbackUrlConfigured;
+  final String callbackUrlError;
+  final String developerPortalUrl;
+  final String docsUrl;
+  final List<ConnectedBrokerAccount> accounts;
+  final ConnectedBrokerAccount? selectedAccount;
+}
+
+/// Response payload when saving per-user Zerodha API Key & Secret.
+@immutable
+class ZerodhaCredentialsSaveResult {
+  const ZerodhaCredentialsSaveResult({
+    required this.account,
+    this.callbackUrl = '',
+  });
+
+  final ConnectedBrokerAccount account;
+  final String callbackUrl;
 }
 
 /// Plan allowance and current usage for linked broker accounts, aligned with
@@ -337,6 +407,11 @@ class ConnectedBrokerAccount {
     this.lastErrorCode,
     this.disconnectedAt,
     this.organizationId,
+    this.hasCredentials = false,
+    this.maskedApiKey = '',
+    this.credentialVersion = 0,
+    this.credentialsConfiguredAt,
+    this.profile,
   });
 
   final String id;
@@ -360,9 +435,26 @@ class ConnectedBrokerAccount {
   final String? lastErrorCode;
   final DateTime? disconnectedAt;
   final int? organizationId;
+  final bool hasCredentials;
+  final String maskedApiKey;
+  final int credentialVersion;
+  final DateTime? credentialsConfiguredAt;
+  final ZerodhaAccountProfile? profile;
 
   double? get marginIfKnown =>
       availableMargin ?? (isSimulated ? availableDemoMargin : null);
+
+  bool get isZerodha => brokerCode.trim().toUpperCase() == 'ZERODHA';
+
+  bool get hasPendingClientId =>
+      brokerClientId.trim().toUpperCase().startsWith('PENDING-');
+
+  String get displayClientId => hasPendingClientId ? '' : brokerClientId.trim();
+
+  bool get isConfiguredPendingLogin =>
+      !isSimulated &&
+      hasCredentials &&
+      status == BrokerAccountStatus.pending;
 
   bool get isUsableForOrders => status.isUsableForOrders && supportsOrders;
 
@@ -379,7 +471,7 @@ class ConnectedBrokerAccount {
 
   String get displayLabel {
     final alias = accountAlias.trim();
-    final client = brokerClientId.trim();
+    final client = displayClientId;
     if (alias.isEmpty && client.isEmpty) {
       return '$brokerName (#$id)';
     }
@@ -394,7 +486,7 @@ class ConnectedBrokerAccount {
 
   String get shortAccountLabel {
     final alias = accountAlias.trim();
-    final client = brokerClientId.trim();
+    final client = displayClientId;
     if (alias.isEmpty && client.isEmpty) {
       return '$brokerName #$id';
     }
@@ -424,6 +516,11 @@ class ConnectedBrokerAccount {
     String? lastErrorCode,
     DateTime? disconnectedAt,
     int? organizationId,
+    bool? hasCredentials,
+    String? maskedApiKey,
+    int? credentialVersion,
+    DateTime? credentialsConfiguredAt,
+    ZerodhaAccountProfile? profile,
     bool clearLastSyncError = false,
     bool clearLastError = false,
   }) {
@@ -451,6 +548,12 @@ class ConnectedBrokerAccount {
       lastErrorCode: lastErrorCode ?? this.lastErrorCode,
       disconnectedAt: disconnectedAt ?? this.disconnectedAt,
       organizationId: organizationId ?? this.organizationId,
+      hasCredentials: hasCredentials ?? this.hasCredentials,
+      maskedApiKey: maskedApiKey ?? this.maskedApiKey,
+      credentialVersion: credentialVersion ?? this.credentialVersion,
+      credentialsConfiguredAt:
+          credentialsConfiguredAt ?? this.credentialsConfiguredAt,
+      profile: profile ?? this.profile,
     );
   }
 }
@@ -513,8 +616,27 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     );
   }
 
+  Future<ZerodhaSetupInfo> fetchZerodhaSetup({String? accountId}) {
+    throw UnsupportedError(
+      'Zerodha setup retrieval is not implemented in this repository.',
+    );
+  }
+
+  Future<ZerodhaCredentialsSaveResult> saveZerodhaCredentials({
+    String? accountId,
+    String accountAlias = '',
+    String brokerClientId = '',
+    required String apiKey,
+    required String apiSecret,
+  }) {
+    throw UnsupportedError(
+      'Saving per-user Zerodha credentials is not implemented in this repository.',
+    );
+  }
+
   Future<BrokerAuthInitiation> initiateConnection({
     required String brokerCode,
+    String? accountId,
     String accountAlias = '',
     String brokerClientId = '',
   }) {

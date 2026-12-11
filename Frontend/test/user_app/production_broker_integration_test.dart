@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' as http_testing;
@@ -10,6 +11,7 @@ import 'package:wise_investor/apps/user/account/data/api_broker_repository.dart'
 import 'package:wise_investor/apps/user/account/widgets/broker_connections_section.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/api_user_dashboard_repository.dart';
+import 'package:wise_investor/apps/user/dashboard/widgets/broker_status_card.dart';
 import 'package:wise_investor/apps/user/portfolio/data/api_broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/data/broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/models/broker_portfolio_models.dart';
@@ -30,6 +32,7 @@ import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/core/network/api_client.dart';
 import 'package:wise_investor/core/organizations/organization_context_controller.dart';
 import 'package:wise_investor/core/organizations/organization_model.dart';
+import 'package:wise_investor/shared/components/components.dart';
 
 import '../support/fake_auth_service.dart';
 
@@ -161,6 +164,53 @@ void main() {
         );
         expect(failed.isSuccess, isFalse);
         expect(failed.errorMessage, contains('Token expired'));
+
+        final relayHttps = BrokerAuthLauncher.parseCallbackInput(
+          'https://api.wiseinvestor.local/api/v1/brokers/callback/relay/?status=success&request_token=req-relay&state=st-1',
+          expectedBrokerCode: 'ZERODHA',
+          expectedState: 'st-1',
+        );
+        expect(relayHttps.isSuccess, isTrue);
+        expect(relayHttps.requestToken, 'req-relay');
+        expect(relayHttps.state, 'st-1');
+        expect(relayHttps.brokerCode, 'ZERODHA');
+
+        final wrongBroker = BrokerAuthLauncher.parseCallbackInput(
+          'wiseinvestor://broker-callback?request_token=req-abc&state=st-1&broker_code=UPSTOX',
+          expectedBrokerCode: 'ZERODHA',
+          expectedState: 'st-1',
+        );
+        expect(wrongBroker.isSuccess, isFalse);
+        expect(
+          wrongBroker.errorMessage,
+          'Callback broker does not match selected provider.',
+        );
+      },
+    );
+
+    test(
+      'MethodChannelBrokerAuthLauncher falls back on MissingPluginException and blocks unsafe URL schemes',
+      () async {
+        final launchedUris = <Uri>[];
+        final launcher = MethodChannelBrokerAuthLauncher(
+          channel: const MethodChannel('test/missing_broker_auth_channel'),
+          fallbackLauncher: (uri) async {
+            launchedUris.add(uri);
+            return true;
+          },
+        );
+        addTearDown(launcher.dispose);
+
+        final badScheme = await launcher.launchAuthUrl('javascript:alert(1)');
+        expect(badScheme, isFalse);
+        expect(launchedUris, isEmpty);
+
+        final ok = await launcher.launchAuthUrl(
+          'https://kite.zerodha.com/connect/login?v=3&api_key=k',
+        );
+        expect(ok, isTrue);
+        expect(launchedUris, hasLength(1));
+        expect(launchedUris.first.host, 'kite.zerodha.com');
       },
     );
   });
@@ -230,7 +280,7 @@ void main() {
 
   group('Production Broker OAuth, Multi-Account, Reconnect & Disconnect', () {
     testWidgets(
-      'handles Zerodha OAuth success via deep-link callback, cancellation, expired reconnect, multiple accounts, and disconnect',
+      'completes per-user Zerodha setup, credential validation/obscuring, OAuth callback, cancellation, expired reconnect, multiple accounts, sync, and disconnect',
       (WidgetTester tester) async {
         final accountsPayload = <Map<String, dynamic>>[
           <String, dynamic>{
@@ -240,45 +290,151 @@ void main() {
               'broker_code': 'ZERODHA',
               'broker_name': 'Zerodha Kite Connect',
               'is_active': true,
+              'supports_orders': false,
+              'supports_funds': true,
+              'supports_holdings': true,
+              'supports_positions': true,
             },
             'account_alias': 'Primary Equity',
             'broker_client_id': 'ZD101',
-            'is_connected': true,
+            'status': 'RECONNECT_REQUIRED',
+            'is_connected': false,
             'is_token_expired': true,
+            'has_credentials': true,
+            'masked_api_key': 'kit****101',
+            'credential_version': 1,
+            'credentials_configured_at': '2026-11-28T09:00:00Z',
             'last_authenticated_at': '2026-11-29T09:00:00Z',
             'last_sync_at': '2026-11-29T09:00:00Z',
+            'last_sync_status': 'OK',
+            'profile': <String, dynamic>{
+              'user_id': 'ZD101',
+              'user_name': 'Aarav Mehta',
+              'email': 'aarav@example.com',
+              'exchanges': <String>['NSE', 'BSE'],
+            },
           },
         ];
         var nextConnectId = 2;
         var failCallbackWithDuplicate = false;
+        var connectCalls = 0;
+        var reconnectCalls = 0;
+        final savedCredentialPayloads = <Map<String, dynamic>>[];
 
         final apiClient = _mockApiClient((request) async {
-          if (request.url.path.endsWith('/brokers/')) {
+          final path = request.url.path;
+          if (path.endsWith('/brokers/')) {
             return _json(<Map<String, dynamic>>[
               <String, dynamic>{
                 'broker_code': 'ZERODHA',
                 'broker_name': 'Zerodha Kite Connect',
                 'is_active': true,
                 'adapter_ready': true,
-                'supports_orders': true,
+                'is_configured': true,
+                'is_available_for_connection': true,
+                'supports_orders': false,
                 'supports_quotes': true,
+                'supports_funds': true,
+                'supports_holdings': true,
+                'supports_positions': true,
               },
             ]);
           }
-          if (request.url.path.endsWith('/brokers/accounts/')) {
+          if (path.endsWith('/brokers/accounts/')) {
             return _json(accountsPayload);
           }
-          if ((request.url.path.endsWith('/brokers/connect/') ||
-                  request.url.path.endsWith('/brokers/accounts/1/reconnect/')) &&
+          if (path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 5,
+              'used_accounts': accountsPayload
+                  .where((a) => a['status'] != 'DISCONNECTED')
+                  .length,
+              'remaining_accounts': 3,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          if (path.endsWith('/brokers/zerodha/setup/')) {
+            final requestedId = request.url.queryParameters['account_id'];
+            Map<String, dynamic>? selected;
+            if (requestedId != null) {
+              for (final acc in accountsPayload) {
+                if ('${acc['id']}' == requestedId) {
+                  selected = acc;
+                  break;
+                }
+              }
+            }
+            return _json(<String, dynamic>{
+              'callback_url':
+                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'callback_url_configured': true,
+              'developer_portal_url': 'https://developers.kite.trade/',
+              'docs_url': 'https://kite.trade/docs/connect/v3/',
+              'accounts': accountsPayload,
+              'selected_account': ?selected,
+            });
+          }
+          if (path.endsWith('/brokers/zerodha/credentials/') &&
               request.method == 'POST') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            savedCredentialPayloads.add(body);
+            final id = nextConnectId++;
+            final created = <String, dynamic>{
+              'id': id,
+              'broker': <String, dynamic>{
+                'id': 1,
+                'broker_code': 'ZERODHA',
+                'broker_name': 'Zerodha Kite Connect',
+                'is_active': true,
+              },
+              'account_alias': body['account_alias'] ?? 'Options Desk',
+              'broker_client_id': 'PENDING-$id',
+              'status': 'PENDING',
+              'is_connected': false,
+              'is_token_expired': false,
+              'has_credentials': true,
+              'masked_api_key': 'kit****202',
+              'credential_version': 1,
+              'credentials_configured_at': '2026-12-03T10:10:00Z',
+              'last_authenticated_at': '2026-12-03T10:10:00Z',
+              'last_sync_at': '2026-12-03T10:10:00Z',
+              'last_sync_status': 'NEVER',
+            };
+            accountsPayload.add(created);
+            return _json(<String, dynamic>{
+              'account': created,
+              'callback_url':
+                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+            }, statusCode: 201);
+          }
+          if (path.endsWith('/brokers/connect/') && request.method == 'POST') {
+            connectCalls++;
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            return _json(<String, dynamic>{
+              'broker_code': 'ZERODHA',
+              'broker_name': 'Zerodha Kite Connect',
+              'state': 'oauth-state-2',
+              'account_id': body['account_id'],
+              'credential_version': 1,
+              'authorization_url':
+                  'https://kite.zerodha.com/connect/login?api_key=user-key-2&v=3&state=oauth-state-2',
+            });
+          }
+          if (path.endsWith('/brokers/accounts/1/reconnect/') &&
+              request.method == 'POST') {
+            reconnectCalls++;
             return _json(<String, dynamic>{
               'broker_code': 'ZERODHA',
               'broker_name': 'Zerodha Kite Connect',
               'state': 'oauth-state-1',
-              'authorization_url': 'https://kite.zerodha.com/connect/login?api_key=live&v=3&state=oauth-state-1',
+              'account_id': 1,
+              'credential_version': 1,
+              'authorization_url':
+                  'https://kite.zerodha.com/connect/login?api_key=user-key-1&v=3&state=oauth-state-1',
             });
           }
-          if (request.url.path.endsWith('/brokers/callback/')) {
+          if (path.endsWith('/brokers/callback/')) {
             if (failCallbackWithDuplicate) {
               return _json(<String, dynamic>{
                 'success': false,
@@ -289,34 +445,53 @@ void main() {
               }, statusCode: 400);
             }
             final token = request.url.queryParameters['request_token'];
-            final alias =
-                request.url.queryParameters['account_alias'] ?? 'Options Desk';
             if (token == 'reauth-token') {
+              accountsPayload[0]['status'] = 'CONNECTED';
               accountsPayload[0]['is_connected'] = true;
               accountsPayload[0]['is_token_expired'] = false;
               return _json(accountsPayload[0]);
             }
-            final created = <String, dynamic>{
-              'id': nextConnectId++,
-              'broker': <String, dynamic>{
-                'id': 1,
-                'broker_code': 'ZERODHA',
-                'broker_name': 'Zerodha Kite Connect',
-                'is_active': true,
-              },
-              'account_alias': alias,
-              'broker_client_id': 'ZD102',
-              'is_connected': true,
-              'is_token_expired': false,
-              'last_authenticated_at': '2026-12-03T10:15:00Z',
-              'last_sync_at': '2026-12-03T10:15:00Z',
+            final target = accountsPayload.last;
+            target['broker_client_id'] = 'ZD102';
+            target['status'] = 'CONNECTED';
+            target['is_connected'] = true;
+            target['is_token_expired'] = false;
+            target['last_authenticated_at'] = '2026-12-03T10:15:00Z';
+            target['profile'] = <String, dynamic>{
+              'user_id': 'ZD102',
+              'user_name': 'Neha Rao',
+              'email': 'neha@example.com',
+              'exchanges': <String>['NSE', 'NFO'],
             };
-            accountsPayload.add(created);
-            return _json(created);
+            return _json(target);
           }
-          if (request.url.path.endsWith('/brokers/accounts/1/') &&
-              request.method == 'DELETE') {
-            accountsPayload[0]['is_connected'] = false;
+          if (path.endsWith('/brokers/accounts/2/sync/') &&
+              request.method == 'POST') {
+            accountsPayload.last['last_sync_status'] = 'OK';
+            accountsPayload.last['last_sync_at'] = '2026-12-03T10:20:00Z';
+            return _json(<String, dynamic>{
+              'account_id': 2,
+              'broker_code': 'ZERODHA',
+              'broker_name': 'Zerodha Kite Connect',
+              'client_id': 'ZD102',
+              'available_cash': 125000.0,
+              'total_balance': 125000.0,
+              'holdings_count': 3,
+              'positions_count': 1,
+              'synced_at': '2026-12-03T10:20:00Z',
+            });
+          }
+          final deleteMatch = RegExp(
+            r'/brokers/accounts/([^/]+)/$',
+          ).firstMatch(path);
+          if (deleteMatch != null && request.method == 'DELETE') {
+            final accountId = deleteMatch.group(1)!;
+            for (final acc in accountsPayload) {
+              if ('${acc['id']}' == accountId) {
+                acc['status'] = 'DISCONNECTED';
+                acc['is_connected'] = false;
+              }
+            }
             return _json(<String, dynamic>{'detail': 'Disconnected'});
           }
           return _json(<String, dynamic>{}, statusCode: 404);
@@ -347,21 +522,36 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Expired account shows Reconnect Required and Reconnect action
+        // Expired account shows Reconnect Required, masked API key, and Reconnect action
         expect(find.text('Reconnect Required'), findsOneWidget);
+        expect(find.textContaining('kit****101'), findsOneWidget);
         expect(find.text('Reconnect'), findsOneWidget);
 
-        // 1. Reconnect expired account via deep-link callback
+        // 1. Reconnect expired account via ZerodhaSetupScreen + deep-link callback
         await tester.tap(find.text('Reconnect'));
         await tester.pumpAndSettle();
-        expect(find.text('Reconnect Zerodha Kite Connect'), findsOneWidget);
+        expect(find.text('Zerodha Kite Connect Setup'), findsOneWidget);
+        expect(find.text('Step 1 — Create Kite Connect App'), findsOneWidget);
+        expect(find.text('Step 2 — Configure Callback URL'), findsOneWidget);
+        expect(
+          find.text(
+            'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Saved Kite Connect Credentials'), findsOneWidget);
 
-        await tester.tap(find.text('Start Reconnect'));
+        // Reconnect Zerodha button is enabled because credentials already exist
+        await tester.ensureVisible(find.text('Reconnect Zerodha'));
+        await tester.tap(find.text('Reconnect Zerodha'));
         await tester.pumpAndSettle();
+        expect(reconnectCalls, 1);
         expect(
           launcher.launchedUrls.last,
           contains('https://kite.zerodha.com/connect/login'),
         );
+        // Repeated tap cannot trigger duplicate handshake
+        expect(find.text('Authorization in Progress'), findsOneWidget);
 
         launcher.emitCallbackUri(
           Uri.parse(
@@ -369,67 +559,411 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(find.text('Aarav Mehta'), findsOneWidget);
+
+        // Return to BrokerConnectionsSection
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         expect(
           find.textContaining('reconnected via backend authorization'),
           findsOneWidget,
         );
 
-        // 2. Add second account -> verify cancellation then duplicate failure then success
+        // 2. Add second Zerodha account -> requires saving credentials first
         await tester.ensureVisible(find.text('Add Broker Account'));
         await tester.tap(find.text('Add Broker Account'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Continue to Broker Login'));
+        expect(find.text('Zerodha Kite Connect Setup'), findsOneWidget);
+        expect(find.text('Save Credentials'), findsOneWidget);
+
+        // API Secret is obscured by default and supports show/hide toggle
+        final apiKeyFieldFinder = find.ancestor(
+          of: find.text('API Key'),
+          matching: find.byType(AppTextField),
+        );
+        final apiSecretFieldFinder = find.ancestor(
+          of: find.text('API Secret'),
+          matching: find.byType(AppPasswordTextField),
+        );
+        final secretEditableFinder = find.descendant(
+          of: apiSecretFieldFinder,
+          matching: find.byType(EditableText),
+        );
+        expect(
+          tester.widget<EditableText>(secretEditableFinder).obscureText,
+          isTrue,
+        );
+        await tester.ensureVisible(find.byTooltip('Show password'));
+        await tester.tap(find.byTooltip('Show password'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<EditableText>(secretEditableFinder).obscureText,
+          isFalse,
+        );
+        await tester.tap(find.byTooltip('Hide password'));
         await tester.pumpAndSettle();
 
-        // Cancellation callback keeps dialog open with honest error
+        // Validation blocks blank submit
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Save Credentials')),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save Credentials'));
+        await tester.pumpAndSettle();
+        expect(find.text('API Key is required.'), findsOneWidget);
+        expect(find.text('API Secret is required.'), findsOneWidget);
+
+        // Save valid credentials (API key & secret)
+        await Scrollable.ensureVisible(
+          tester.element(apiKeyFieldFinder),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: apiKeyFieldFinder,
+            matching: find.byType(TextFormField),
+          ),
+          'kitekey_user_202',
+        );
+        await Scrollable.ensureVisible(
+          tester.element(apiSecretFieldFinder),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: apiSecretFieldFinder,
+            matching: find.byType(TextFormField),
+          ),
+          'secret_user_202',
+        );
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Save Credentials')),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save Credentials'));
+        await tester.pumpAndSettle();
+
+        expect(savedCredentialPayloads.single['api_key'], 'kitekey_user_202');
+        expect(savedCredentialPayloads.single['api_secret'], 'secret_user_202');
+        // Secret cleared immediately and never rendered in UI
+        expect(
+          tester.widget<EditableText>(secretEditableFinder).controller.text,
+          isEmpty,
+        );
+        expect(find.textContaining('secret_user_202'), findsNothing);
+        expect(find.textContaining('kit****202'), findsWidgets);
+
+        // Initiate OAuth for second account
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Connect Zerodha')),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Connect Zerodha'));
+        await tester.pumpAndSettle();
+        expect(connectCalls, 1);
+
+        // Cancellation keeps setup open with honest error
         launcher.emitCallbackUri(
           Uri.parse(
-            'wiseinvestor://broker-callback?status=cancelled&state=oauth-state-1',
+            'wiseinvestor://broker-callback?status=cancelled&state=oauth-state-2',
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Authorization Error'), findsOneWidget);
+        expect(find.text('Zerodha Setup Notice'), findsOneWidget);
         expect(find.textContaining('cancelled'), findsWidgets);
 
         // Backend duplicate rejection
         failCallbackWithDuplicate = true;
         launcher.emitCallbackUri(
           Uri.parse(
-            'wiseinvestor://broker-callback?request_token=dup-token&state=oauth-state-1',
+            'wiseinvestor://broker-callback?request_token=dup-token&state=oauth-state-2',
           ),
         );
         await tester.pumpAndSettle();
         expect(find.textContaining('already linked'), findsWidgets);
 
-        // Valid callback succeeds
+        // Valid callback succeeds -> Step 5 Connected Account shows profile & Sync Now
         failCallbackWithDuplicate = false;
         launcher.emitCallbackUri(
           Uri.parse(
-            'wiseinvestor://broker-callback?request_token=good-token&state=oauth-state-1&broker_code=ZERODHA',
+            'wiseinvestor://broker-callback?request_token=good-token&state=oauth-state-2&broker_code=ZERODHA',
           ),
         );
         await tester.pumpAndSettle();
+        expect(find.text('Neha Rao'), findsOneWidget);
+        expect(find.text('ZD102'), findsOneWidget);
+
+        // Sync portfolio from Step 5
+        await tester.ensureVisible(find.text('Sync Now'));
+        await tester.tap(find.text('Sync Now'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3 holding(s), 1 position(s)'), findsOneWidget);
+
+        // Return to BrokerConnectionsSection -> shows both accounts & never leaks secrets
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
         expect(find.text('Connected Broker Accounts (2)'), findsOneWidget);
-        expect(find.text('Client ID: ZD101'), findsOneWidget);
-        expect(find.text('Client ID: ZD102'), findsOneWidget);
-        // Never display Simulated / Demo / API secrets
+        expect(find.textContaining('Client ID: ZD101'), findsOneWidget);
+        expect(find.textContaining('Client ID: ZD102'), findsOneWidget);
         expect(find.textContaining('Demo Margin'), findsNothing);
         expect(find.text('Simulated Only'), findsNothing);
+        expect(find.textContaining('secret_user_202'), findsNothing);
 
-        // 3. Disconnect second account with confirmation
-        await tester.ensureVisible(find.text('Disconnect').last);
+        // 3. Disconnect newly linked account (top of list) with confirmation
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Disconnect').first),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Disconnect').last);
+        await tester.tap(find.text('Disconnect').first);
         await tester.pumpAndSettle();
         expect(find.text('Disconnect Broker Account'), findsOneWidget);
         await tester.tap(find.text('Disconnect Account'));
         await tester.pumpAndSettle();
 
         expect(
-          brokerRepo.accounts.firstWhere((a) => a.id == '1').status,
+          brokerRepo.accounts.firstWhere((a) => a.id == '2').status,
           BrokerAccountStatus.disconnected,
         );
+        expect(
+          brokerRepo.accounts.firstWhere((a) => a.id == '1').status,
+          BrokerAccountStatus.connected,
+        );
+      },
+    );
+
+    test(
+      'ApiBrokerConnectionRepository fetches Zerodha setup and saves/replaces per-user credentials with X-Organization-ID',
+      () async {
+        final recordedHeaders = <String, String?>{};
+        final recordedPaths = <String>[];
+        final apiClient = _mockApiClient((request) async {
+          recordedPaths.add('${request.method} ${request.url.path}');
+          recordedHeaders['${request.method} ${request.url.path}'] =
+              request.headers['X-Organization-ID'];
+          if (request.url.path.endsWith('/brokers/zerodha/setup/')) {
+            return _json(<String, dynamic>{
+              'callback_url':
+                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'callback_url_configured': true,
+              'developer_portal_url': 'https://developers.kite.trade/',
+              'docs_url': 'https://kite.trade/docs/connect/v3/',
+              'accounts': const <dynamic>[],
+            });
+          }
+          if (request.url.path.endsWith('/brokers/zerodha/credentials/') &&
+              request.method == 'POST') {
+            return _json(<String, dynamic>{
+              'callback_url':
+                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'account': <String, dynamic>{
+                'id': 55,
+                'broker': <String, dynamic>{
+                  'broker_code': 'ZERODHA',
+                  'broker_name': 'Zerodha Kite Connect',
+                },
+                'account_alias': 'Main Kite',
+                'broker_client_id': 'PENDING-55',
+                'status': 'PENDING',
+                'has_credentials': true,
+                'masked_api_key': 'kit****555',
+                'credential_version': 1,
+              },
+            }, statusCode: 201);
+          }
+          if (request.url.path.endsWith('/brokers/accounts/55/credentials/') &&
+              request.method == 'PUT') {
+            return _json(<String, dynamic>{
+              'callback_url':
+                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'account': <String, dynamic>{
+                'id': 55,
+                'broker': <String, dynamic>{
+                  'broker_code': 'ZERODHA',
+                  'broker_name': 'Zerodha Kite Connect',
+                },
+                'account_alias': 'Main Kite',
+                'broker_client_id': 'PENDING-55',
+                'status': 'PENDING',
+                'has_credentials': true,
+                'masked_api_key': 'new****999',
+                'credential_version': 2,
+              },
+            });
+          }
+          if (request.url.path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 3,
+              'used_accounts': 1,
+              'remaining_accounts': 2,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          return _json(<String, dynamic>{}, statusCode: 404);
+        });
+
+        final repo = ApiBrokerConnectionRepository(
+          apiClient: apiClient,
+          organizationId: 77,
+        );
+        addTearDown(repo.dispose);
+
+        final setup = await repo.fetchZerodhaSetup();
+        expect(setup.callbackUrlConfigured, isTrue);
+        expect(
+          setup.callbackUrl,
+          'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+        );
+        expect(
+          recordedHeaders['GET /api/v1/brokers/zerodha/setup/'],
+          '77',
+        );
+
+        final created = await repo.saveZerodhaCredentials(
+          accountAlias: 'Main Kite',
+          apiKey: 'kite_key_123555',
+          apiSecret: 'kite_secret_123555',
+        );
+        expect(created.account.id, '55');
+        expect(created.account.hasCredentials, isTrue);
+        expect(created.account.maskedApiKey, 'kit****555');
+        expect(created.account.credentialVersion, 1);
+        expect(created.account.isConfiguredPendingLogin, isTrue);
+        expect(
+          recordedHeaders['POST /api/v1/brokers/zerodha/credentials/'],
+          '77',
+        );
+
+        final replaced = await repo.saveZerodhaCredentials(
+          accountId: '55',
+          apiKey: 'new_key_999',
+          apiSecret: 'new_secret_999',
+        );
+        expect(replaced.account.credentialVersion, 2);
+        expect(replaced.account.maskedApiKey, 'new****999');
+        expect(
+          recordedPaths,
+          contains('PUT /api/v1/brokers/accounts/55/credentials/'),
+        );
+      },
+    );
+
+    testWidgets(
+      'BrokerStatusCard renders disconnected, credentials-saved, connected, and reconnect-required states',
+      (WidgetTester tester) async {
+        var mode = 'disconnected';
+        final apiClient = _mockApiClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/brokers/')) {
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'broker_code': 'ZERODHA',
+                'broker_name': 'Zerodha Kite Connect',
+                'is_active': true,
+                'adapter_ready': true,
+                'is_configured': true,
+                'is_available_for_connection': true,
+                'supports_orders': false,
+                'supports_funds': true,
+                'supports_holdings': true,
+                'supports_positions': true,
+              },
+            ]);
+          }
+          if (path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 2,
+              'used_accounts': mode == 'disconnected' ? 0 : 1,
+              'remaining_accounts': mode == 'disconnected' ? 2 : 1,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          if (path.endsWith('/brokers/accounts/')) {
+            if (mode == 'disconnected') {
+              return _json(const <dynamic>[]);
+            }
+            return _json(<Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 88,
+                'broker': <String, dynamic>{
+                  'broker_code': 'ZERODHA',
+                  'broker_name': 'Zerodha Kite Connect',
+                  'supports_orders': false,
+                },
+                'account_alias': 'Portfolio Sync',
+                'broker_client_id': mode == 'pending' ? 'PENDING-88' : 'ZD088',
+                'status': switch (mode) {
+                  'pending' => 'PENDING',
+                  'reconnect' => 'RECONNECT_REQUIRED',
+                  _ => 'CONNECTED',
+                },
+                'is_connected': mode == 'connected',
+                'is_primary': true,
+                'has_credentials': true,
+                'masked_api_key': 'kit****088',
+                'credential_version': 1,
+                'last_sync_status': mode == 'connected' ? 'OK' : 'NEVER',
+                'last_sync_at': '2026-12-03T11:00:00Z',
+                'capabilities': <String, dynamic>{
+                  'orders': false,
+                  'funds': true,
+                  'holdings': true,
+                  'positions': true,
+                },
+              },
+            ]);
+          }
+          return _json(<String, dynamic>{}, statusCode: 404);
+        });
+
+        final repo = ApiBrokerConnectionRepository(apiClient: apiClient);
+        addTearDown(repo.dispose);
+        await repo.refresh();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: BrokerStatusCard(
+                brokerRepository: repo,
+                onOpenBrokers: () {},
+                onOpenPortfolio: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Not Connected'), findsOneWidget);
+        expect(find.text('Connect Zerodha'), findsOneWidget);
+
+        mode = 'pending';
+        await repo.refresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Credentials Saved'), findsOneWidget);
+        expect(find.text('Complete Login'), findsOneWidget);
+
+        mode = 'connected';
+        await repo.refresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Connected'), findsOneWidget);
+        expect(find.text('Read-Only'), findsOneWidget);
+        expect(find.text('Sync Portfolio'), findsOneWidget);
+        expect(find.text('Open Portfolio'), findsOneWidget);
+        expect(find.text('Manage Setup'), findsOneWidget);
+
+        mode = 'reconnect';
+        await repo.refresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Reconnect Required'), findsOneWidget);
+        expect(find.text('Reconnect Zerodha'), findsOneWidget);
       },
     );
   });
@@ -1668,6 +2202,7 @@ class _StaticProductionBrokerRepo extends BrokerConnectionRepository {
   @override
   Future<BrokerAuthInitiation> initiateConnection({
     required String brokerCode,
+    String? accountId,
     String accountAlias = '',
     String brokerClientId = '',
   }) => throw UnimplementedError();

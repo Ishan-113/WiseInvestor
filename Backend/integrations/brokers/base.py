@@ -198,11 +198,15 @@ class BrokerAdapter(ABC):
         client_id: str = "",
         access_token: str = "",
         refresh_token: str = "",
+        api_key: str = "",
+        api_secret: str = "",
         configuration: dict[str, Any] | None = None,
     ) -> None:
         self.client_id = client_id
         self.access_token = access_token
         self.refresh_token = refresh_token
+        self.api_key = api_key
+        self.api_secret = api_secret
         self.configuration = configuration or {}
 
     @classmethod
@@ -223,6 +227,7 @@ class BrokerAdapter(ABC):
         *,
         state: str,
         login_url: str = "",
+        api_key: str = "",
         configuration: dict[str, Any] | None = None,
     ) -> str:
         """Build the provider-specific authorization redirect URL."""

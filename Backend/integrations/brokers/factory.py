@@ -66,6 +66,8 @@ class BrokerAdapterFactory:
         client_id: str = "",
         access_token: str = "",
         refresh_token: str = "",
+        api_key: str = "",
+        api_secret: str = "",
         configuration: dict[str, Any] | None = None,
     ) -> BrokerAdapter:
         adapter_cls = cls.get_adapter_class(broker_code)
@@ -73,6 +75,8 @@ class BrokerAdapterFactory:
             client_id=client_id,
             access_token=access_token,
             refresh_token=refresh_token,
+            api_key=api_key,
+            api_secret=api_secret,
             configuration=configuration or {},
         )
 
@@ -97,10 +101,22 @@ class BrokerAdapterFactory:
             if account.refresh_token_encrypted
             else ""
         )
+        api_key = (
+            decrypt_secret(account.api_key_encrypted)
+            if getattr(account, "api_key_encrypted", "")
+            else ""
+        )
+        api_secret = (
+            decrypt_secret(account.api_secret_encrypted)
+            if getattr(account, "api_secret_encrypted", "")
+            else ""
+        )
         return cls.get_adapter_for_code(
             account.broker.broker_code,
             client_id=account.broker_client_id,
             access_token=access_token,
             refresh_token=refresh_token,
+            api_key=api_key,
+            api_secret=api_secret,
             configuration=account.broker.configuration,
         )

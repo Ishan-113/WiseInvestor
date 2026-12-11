@@ -263,6 +263,10 @@ class UserBrokerAccount(models.Model):
         default=Status.PENDING,
     )
     status_changed_at = models.DateTimeField(null=True, blank=True)
+    api_key_encrypted = models.TextField(blank=True, default="")
+    api_secret_encrypted = models.TextField(blank=True, default="")
+    credential_version = models.PositiveIntegerField(default=0)
+    credentials_configured_at = models.DateTimeField(null=True, blank=True)
     access_token_encrypted = models.TextField(blank=True, default="")
     refresh_token_encrypted = models.TextField(blank=True, default="")
     token_expiry = models.DateTimeField(null=True, blank=True)
@@ -320,6 +324,91 @@ class UserBrokerAccount(models.Model):
             and self.status == self.Status.CONNECTED
             and not self.is_token_expired
         )
+
+    @property
+    def has_credentials(self) -> bool:
+        """True when per-account API key and secret have been saved."""
+        return bool(self.api_key_encrypted and self.api_secret_encrypted)
+
+    @property
+    def masked_api_key(self) -> str:
+        """Return a safely masked API key for display; never returns the full key or secret."""
+        if not self.api_key_encrypted:
+            return ""
+        try:
+            key = self.get_api_key().strip()
+        except Exception:
+            return "****"
+        if not key:
+            return ""
+        if len(key) <= 4:
+            return "****"
+        if len(key) <= 8:
+            return f"{key[:1]}****{key[-1:]}"
+        return f"{key[:3]}****{key[-3:]}"
+
+    def set_encrypted_credentials(self, *, api_key: str, api_secret: str) -> None:
+        cleaned_key = (api_key or "").strip()
+        cleaned_secret = (api_secret or "").strip()
+        if not cleaned_key or any(ch.isspace() for ch in cleaned_key):
+            raise ValueError("API key must be non-empty and contain no whitespace.")
+        if not cleaned_secret or any(ch.isspace() for ch in cleaned_secret):
+            raise ValueError("API secret must be non-empty and contain no whitespace.")
+        now = datetime.now(timezone.utc)
+        self.api_key_encrypted = encrypt_secret(cleaned_key)
+        self.api_secret_encrypted = encrypt_secret(cleaned_secret)
+        self.credential_version = (self.credential_version or 0) + 1
+        self.credentials_configured_at = now
+        self._invalidate_tokens_for_credential_rotation(now=now)
+
+    def update_encrypted_credentials(
+        self, *, api_key: str = "", api_secret: str = ""
+    ) -> bool:
+        """Save or selectively replace API key/secret; blank inputs preserve saved values.
+
+        Returns True when stored credentials changed (requiring fresh OAuth login),
+        or False when existing saved credentials were preserved unchanged.
+        """
+        cleaned_key = (api_key or "").strip()
+        cleaned_secret = (api_secret or "").strip()
+        if cleaned_key and any(ch.isspace() for ch in cleaned_key):
+            raise ValueError("API key must not contain whitespace.")
+        if cleaned_secret and any(ch.isspace() for ch in cleaned_secret):
+            raise ValueError("API secret must not contain whitespace.")
+
+        if not self.has_credentials:
+            self.set_encrypted_credentials(
+                api_key=cleaned_key, api_secret=cleaned_secret
+            )
+            return True
+
+        if not cleaned_key and not cleaned_secret:
+            return False
+
+        now = datetime.now(timezone.utc)
+        if cleaned_key:
+            self.api_key_encrypted = encrypt_secret(cleaned_key)
+        if cleaned_secret:
+            self.api_secret_encrypted = encrypt_secret(cleaned_secret)
+        self.credential_version = (self.credential_version or 0) + 1
+        self.credentials_configured_at = now
+        self._invalidate_tokens_for_credential_rotation(now=now)
+        return True
+
+    def _invalidate_tokens_for_credential_rotation(self, *, now: datetime) -> None:
+        if (
+            self.access_token_encrypted
+            or self.refresh_token_encrypted
+            or self.is_connected
+            or self.status != self.Status.PENDING
+        ):
+            self.clear_tokens()
+            self.token_expiry = None
+            self.is_connected = False
+            self.status = self.Status.PENDING
+            self.status_changed_at = now
+            self.last_error = ""
+            self.last_error_code = ""
 
     def set_encrypted_tokens(
         self, *, access_token: str, refresh_token: str | None = None
@@ -410,6 +499,16 @@ class UserBrokerAccount(models.Model):
             return True
         return False
 
+    def get_api_key(self) -> str:
+        if not self.api_key_encrypted:
+            return ""
+        return decrypt_secret(self.api_key_encrypted)
+
+    def get_api_secret(self) -> str:
+        if not self.api_secret_encrypted:
+            return ""
+        return decrypt_secret(self.api_secret_encrypted)
+
     def get_access_token(self) -> str:
         if not self.access_token_encrypted:
             return ""
@@ -435,6 +534,7 @@ class BrokerConnectionEvent(models.Model):
         ACCOUNT_SYNCED = "ACCOUNT_SYNCED", "Account synced"
         SYNC_FAILED = "SYNC_FAILED", "Sync failed"
         SETTINGS_UPDATED = "SETTINGS_UPDATED", "Settings updated"
+        CREDENTIALS_UPDATED = "CREDENTIALS_UPDATED", "Credentials updated"
 
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(

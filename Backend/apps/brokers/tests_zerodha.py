@@ -4,11 +4,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from django.core.cache import cache
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -22,6 +26,11 @@ from apps.brokers.models import (
     BrokerConnectionEvent,
     UserBrokerAccount,
 )
+from apps.brokers.services import (
+    STATE_CACHE_PREFIX,
+    _claim_single_use_state,
+    complete_broker_callback,
+)
 from apps.executions.models import TradeExecution, TradeExecutionLeg
 from apps.executions.services import process_assisted_execution_orders, reconcile_execution
 from apps.instruments.models import BrokerInstrument, Exchange, Instrument
@@ -29,6 +38,8 @@ from apps.orders.models import BrokerOrder
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.portfolio.models import Holding, Position
 from apps.recommendations.models import Recommendation, RecommendationLeg
+from common.exceptions import BrokerIntegrationError
+from common.middleware import SensitiveDataLogFilter
 from integrations.brokers.base import OrderRequest
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
@@ -37,6 +48,10 @@ from integrations.brokers.exceptions import (
     BrokerSessionExpiredError,
 )
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.rate_limit import (
+    SharedApiKeyRateLimiter,
+    describe_cache_enforcement,
+)
 from integrations.brokers.zerodha import ZerodhaBrokerAdapter, compute_zerodha_token_expiry
 from integrations.brokers.zerodha_client import ZerodhaKiteClient
 
@@ -67,12 +82,14 @@ ZERODHA_TEST_SETTINGS = dict(
     ZERODHA_API_BASE_URL="https://api.kite.trade",
     ZERODHA_LOGIN_URL="https://kite.zerodha.com/connect/login",
     ZERODHA_TIMEOUT_SECONDS=5.0,
+    ZERODHA_RATE_LIMIT_RPS=10,
 )
 
 
 @override_settings(**ZERODHA_TEST_SETTINGS)
 class ZerodhaBrokerTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.user = User.objects.create_user(
             email="zerodha-user@wiseinvestor.in",
@@ -91,6 +108,34 @@ class ZerodhaBrokerTests(TestCase):
             broker_code="MOCK", organization__isnull=True
         )
 
+    def _save_zerodha_credentials(
+        self,
+        *,
+        api_key: str = ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+        api_secret: str = ZERODHA_TEST_SETTINGS["ZERODHA_API_SECRET"],
+        account_id: int | None = None,
+        account_alias: str = "Primary Kite",
+        broker_client_id: str = "",
+        headers: dict | None = None,
+    ) -> dict:
+        headers = headers or {}
+        payload = {
+            "api_key": api_key,
+            "api_secret": api_secret,
+            "account_alias": account_alias,
+            "broker_client_id": broker_client_id,
+        }
+        if account_id is not None:
+            payload["account_id"] = account_id
+        res = self.client.post(
+            reverse("brokers:zerodha-credentials"),
+            payload,
+            format="json",
+            **headers,
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        return res.data["data"]["account"]
+
     def _connect_zerodha(
         self,
         *,
@@ -98,13 +143,27 @@ class ZerodhaBrokerTests(TestCase):
         request_token: str = "req_tok_123",
         account_alias: str = "Primary Kite",
         broker_client_id: str = "",
+        api_key: str = ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+        api_secret: str = ZERODHA_TEST_SETTINGS["ZERODHA_API_SECRET"],
+        account_id: int | None = None,
         headers: dict | None = None,
     ) -> tuple[dict, MagicMock]:
         headers = headers or {}
+        if account_id is None:
+            saved = self._save_zerodha_credentials(
+                api_key=api_key,
+                api_secret=api_secret,
+                account_alias=account_alias,
+                broker_client_id=broker_client_id,
+                headers=headers,
+            )
+            account_id = saved["id"]
+
         start = self.client.post(
             reverse("brokers:broker-connect"),
             {
                 "broker_code": "ZERODHA",
+                "account_id": account_id,
                 "account_alias": account_alias,
                 "broker_client_id": broker_client_id,
             },
@@ -151,13 +210,15 @@ class ZerodhaBrokerTests(TestCase):
     # Authentication & Security
     # ------------------------------------------------------------------
     def test_catalog_and_login_url_generation_and_missing_configuration(self):
+        # Even when global env API key/secret are empty, ZERODHA remains selectable
+        # when callback configuration is valid; connect requires per-user credentials.
         with override_settings(ZERODHA_API_KEY="", ZERODHA_API_SECRET=""):
-            cat_unconf = self.client.get(reverse("brokers:broker-list"))
-            rows = {r["broker_code"]: r for r in cat_unconf.data["data"]}
+            cat_conf = self.client.get(reverse("brokers:broker-list"))
+            rows = {r["broker_code"]: r for r in cat_conf.data["data"]}
             self.assertIn("ZERODHA", rows)
             self.assertTrue(rows["ZERODHA"]["adapter_ready"])
-            self.assertFalse(rows["ZERODHA"]["is_configured"])
-            self.assertFalse(rows["ZERODHA"]["is_available_for_connection"])
+            self.assertTrue(rows["ZERODHA"]["is_configured"])
+            self.assertTrue(rows["ZERODHA"]["is_available_for_connection"])
             self.assertFalse(rows["ZERODHA"]["supports_orders"])
 
             fail_init = self.client.post(
@@ -166,22 +227,23 @@ class ZerodhaBrokerTests(TestCase):
                 format="json",
             )
             self.assertEqual(fail_init.status_code, status.HTTP_400_BAD_REQUEST)
-            self.assertEqual(fail_init.data["error"]["code"], "BROKER_NOT_CONFIGURED")
+            self.assertEqual(fail_init.data["error"]["code"], "BROKER_CREDENTIALS_REQUIRED")
 
-        cat_conf = self.client.get(reverse("brokers:broker-list"))
-        z_row = next(r for r in cat_conf.data["data"] if r["broker_code"] == "ZERODHA")
-        self.assertTrue(z_row["is_available_for_connection"])
-        self.assertFalse(z_row["supports_orders"])
+        z_row = rows["ZERODHA"]
         serialized = json.dumps(z_row)
         self.assertNotIn("kite_test_api_secret_placeholder", serialized)
         self.assertNotIn("kite_test_api_key_placeholder", serialized)
 
+        saved = self._save_zerodha_credentials(
+            api_key="user_own_api_key_1234",
+            api_secret="user_own_api_secret_5678",
+        )
         start = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA"},
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
             format="json",
         )
-        self.assertEqual(start.status_code, status.HTTP_200_OK)
+        self.assertEqual(start.status_code, status.HTTP_200_OK, start.data)
         auth_url = start.data["data"]["authorization_url"]
         state = start.data["data"]["state"]
         parsed = urlsplit(auth_url)
@@ -189,13 +251,15 @@ class ZerodhaBrokerTests(TestCase):
         self.assertEqual(parsed.netloc, "kite.zerodha.com")
         qs = parse_qs(parsed.query)
         self.assertEqual(qs["v"], ["3"])
-        self.assertEqual(qs["api_key"], ["kite_test_api_key_placeholder"])
+        self.assertEqual(qs["api_key"], ["user_own_api_key_1234"])
         self.assertIn("redirect_params", qs)
         self.assertEqual(parse_qs(qs["redirect_params"][0])["state"], [state])
 
         with override_settings(ZERODHA_LOGIN_URL="http://insecure.example.com/login"):
             with self.assertRaises(BrokerConfigurationError):
-                ZerodhaBrokerAdapter.build_authorization_url(state="s1")
+                ZerodhaBrokerAdapter.build_authorization_url(
+                    state="s1", api_key="user_own_api_key_1234"
+                )
 
     def test_checksum_and_encrypted_token_exchange_and_non_disclosure(self):
         captured_logs: list[str] = []
@@ -268,12 +332,14 @@ class ZerodhaBrokerTests(TestCase):
         self.assertTrue(account["capabilities"]["positions"])
 
     def test_callback_validation_failures_replay_wrong_broker_and_identity_mismatch(self):
+        saved = self._save_zerodha_credentials(account_alias="Validation Kite")
         # 1. Wrong broker rejected before exchange
         start = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA"},
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
             format="json",
         )
+        self.assertEqual(start.status_code, status.HTTP_200_OK, start.data)
         state = start.data["data"]["state"]
         with patch("requests.Session.request") as mock_req:
             wrong_broker = self.client.get(
@@ -305,7 +371,7 @@ class ZerodhaBrokerTests(TestCase):
         # 3. Missing request_token rejected with zero HTTP calls
         start2 = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA"},
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
             format="json",
         )
         with patch("requests.Session.request") as mock_req:
@@ -320,7 +386,11 @@ class ZerodhaBrokerTests(TestCase):
         # 4. Identity mismatch rejected when client_id was supplied
         start3 = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA", "broker_client_id": "EXPECTED_ZD"},
+            {
+                "broker_code": "ZERODHA",
+                "account_id": saved["id"],
+                "broker_client_id": "EXPECTED_ZD",
+            },
             format="json",
         )
         with patch("requests.Session.request") as mock_req:
@@ -345,7 +415,7 @@ class ZerodhaBrokerTests(TestCase):
         # 5. Missing access_token / malformed token response handled safely
         start4 = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA"},
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
             format="json",
         )
         with patch("requests.Session.request") as mock_req:
@@ -513,7 +583,11 @@ class ZerodhaBrokerTests(TestCase):
             self.assertEqual(net_ctx.exception.code, "BROKER_NETWORK_ERROR")
 
         # Empty / null payloads normalize safely via ZerodhaBrokerAdapter
-        adapter = ZerodhaBrokerAdapter(client_id="ZD1", access_token="tok")
+        adapter = ZerodhaBrokerAdapter(
+            client_id="ZD1",
+            api_key=ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+            access_token="tok",
+        )
         with patch("requests.Session.request") as mock_req:
             mock_req.side_effect = [
                 _mock_response(200, {"status": "success", "data": None}),
@@ -754,6 +828,14 @@ class ZerodhaBrokerTests(TestCase):
         OrganizationMembership.objects.create(organization=org_b, user=self.user, role=role, is_active=True, is_default=False)
 
         # Missing org header fails closed
+        no_hdr_cred = self.client.post(
+            reverse("brokers:zerodha-credentials"),
+            {"api_key": "org_a_key_1234", "api_secret": "org_a_secret_5678"},
+            format="json",
+        )
+        self.assertEqual(no_hdr_cred.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(no_hdr_cred.data["error"]["code"], "ORGANIZATION_CONTEXT_REQUIRED")
+
         no_hdr = self.client.post(
             reverse("brokers:broker-connect"),
             {"broker_code": "ZERODHA"},
@@ -762,13 +844,29 @@ class ZerodhaBrokerTests(TestCase):
         self.assertEqual(no_hdr.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(no_hdr.data["error"]["code"], "ORGANIZATION_CONTEXT_REQUIRED")
 
-        # Initiate under Org A, reject mismatched callback under Org B
+        # Save credentials under Org A, initiate under Org A, reject mismatched callback under Org B
+        saved_a = self._save_zerodha_credentials(
+            api_key="org_a_key_1234",
+            api_secret="org_a_secret_5678",
+            account_alias="Alpha Kite",
+            headers={"HTTP_X_ORGANIZATION_ID": str(org_a.id)},
+        )
+        # Org B cannot initiate OAuth using Org A's account_id
+        bad_init_b = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": saved_a["id"]},
+            format="json",
+            HTTP_X_ORGANIZATION_ID=str(org_b.id),
+        )
+        self.assertEqual(bad_init_b.status_code, status.HTTP_404_NOT_FOUND)
+
         start_a = self.client.post(
             reverse("brokers:broker-connect"),
-            {"broker_code": "ZERODHA", "account_alias": "Alpha Kite"},
+            {"broker_code": "ZERODHA", "account_id": saved_a["id"], "account_alias": "Alpha Kite"},
             format="json",
             HTTP_X_ORGANIZATION_ID=str(org_a.id),
         )
+        self.assertEqual(start_a.status_code, status.HTTP_200_OK, start_a.data)
         state_a = start_a.data["data"]["state"]
         with patch("requests.Session.request") as mock_req:
             bad_org = self.client.get(
@@ -925,3 +1023,818 @@ class ZerodhaBrokerTests(TestCase):
             mock_req.assert_not_called()
         self.assertEqual(cancel_res.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(cancel_res.data["error"]["code"], "BROKER_TRADING_NOT_SUPPORTED")
+
+    def test_configuration_validation_checks_all_settings_without_leaking_secrets(self):
+        with override_settings(DEBUG=False, ZERODHA_REDIRECT_URL=""):
+            valid, issues = ZerodhaBrokerAdapter.validate_configuration()
+            self.assertFalse(valid)
+            self.assertTrue(any("ZERODHA_REDIRECT_URL" in item for item in issues))
+            res = self.client.post(
+                reverse("brokers:broker-connect"),
+                {"broker_code": "ZERODHA"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(res.data["error"]["code"], "BROKER_NOT_CONFIGURED")
+            serialized = json.dumps(res.data)
+            self.assertIn("ZERODHA_REDIRECT_URL", serialized)
+            self.assertNotIn("kite_test_api_key_placeholder", serialized)
+            self.assertNotIn("kite_test_api_secret_placeholder", serialized)
+
+        with override_settings(
+            DEBUG=False,
+            ZERODHA_REDIRECT_URL="http://127.0.0.1:8000/api/v1/brokers/callback/relay/",
+        ):
+            valid, issues = ZerodhaBrokerAdapter.validate_configuration()
+            self.assertFalse(valid)
+            self.assertTrue(any("HTTPS" in item for item in issues))
+
+        with override_settings(
+            DEBUG=True,
+            ZERODHA_REDIRECT_URL="http://127.0.0.1:8000/api/v1/brokers/callback/relay/",
+        ):
+            self.assertTrue(ZerodhaBrokerAdapter.is_configured())
+
+        with override_settings(
+            DEBUG=True,
+            ZERODHA_REDIRECT_URL="http://evil.example.com/callback/",
+        ):
+            self.assertFalse(ZerodhaBrokerAdapter.is_configured())
+
+        with override_settings(
+            DEBUG=False,
+            ZERODHA_REDIRECT_URL="wiseinvestor://broker-callback",
+        ):
+            self.assertTrue(ZerodhaBrokerAdapter.is_configured())
+
+        with override_settings(
+            DEBUG=False,
+            ZERODHA_TIMEOUT_SECONDS="invalid",
+            ZERODHA_RATE_LIMIT_RPS=0,
+        ):
+            valid, issues = ZerodhaBrokerAdapter.validate_configuration()
+            self.assertFalse(valid)
+            self.assertTrue(any("ZERODHA_TIMEOUT_SECONDS" in i for i in issues))
+            self.assertTrue(any("ZERODHA_RATE_LIMIT_RPS" in i for i in issues))
+
+    @override_settings(ZERODHA_RATE_LIMIT_RPS=4)
+    def test_shared_api_key_rate_limiter_enforces_cross_user_limit_concurrently(self):
+        client_user_1 = ZerodhaKiteClient(
+            api_key=ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+            rate_limit_rps=4,
+        )
+        client_user_2 = ZerodhaKiteClient(
+            api_key=ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+            rate_limit_rps=4,
+        )
+        work_items = [
+            (client_user_1, "tok-user-1") if i % 2 == 0 else (client_user_2, "tok-user-2")
+            for i in range(8)
+        ]
+        barrier = threading.Barrier(8)
+        results: list[str] = []
+        results_lock = threading.Lock()
+
+        def _worker(c: ZerodhaKiteClient, tok: str):
+            barrier.wait(timeout=5)
+            try:
+                c.get_profile(access_token=tok)
+                with results_lock:
+                    results.append("OK")
+            except BrokerRateLimitError as exc:
+                self.assertEqual(exc.code, "BROKER_RATE_LIMITED")
+                self.assertNotIn(
+                    ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"], exc.message
+                )
+                with results_lock:
+                    results.append("RATE_LIMITED")
+
+        with patch("integrations.brokers.rate_limit.time.time", return_value=1700000123.25):
+            with patch(
+                "requests.Session.request",
+                return_value=_mock_response(
+                    200,
+                    {"status": "success", "data": {"user_id": "ZD100", "user_name": "Test"}},
+                ),
+            ) as mock_req:
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    futures = [pool.submit(_worker, c, tok) for c, tok in work_items]
+                    for fut in futures:
+                        fut.result(timeout=10)
+
+        self.assertEqual(results.count("OK"), 4)
+        self.assertEqual(results.count("RATE_LIMITED"), 4)
+        self.assertEqual(mock_req.call_count, 4)
+
+    def test_rate_limiter_redis_lua_path_and_enforcement_description(self):
+        local_desc = describe_cache_enforcement()
+        self.assertFalse(local_desc["is_distributed"])
+        self.assertIn("LocMem", local_desc["enforcement_scope"])
+
+        store: dict[str, int] = {}
+        store_lock = threading.Lock()
+
+        class _FakeRedisClient:
+            def __init__(self):
+                self.eval_calls = []
+
+            def eval(self, script, numkeys, key, ttl_ms):
+                self.eval_calls.append((numkeys, key, ttl_ms))
+                with store_lock:
+                    store[key] = store.get(key, 0) + 1
+                    return store[key]
+
+        fake_redis = _FakeRedisClient()
+
+        class _FakeRawCache:
+            def get_client(self, key, write=False):
+                return fake_redis
+
+        class _FakeRedisBackend:
+            _cache = _FakeRawCache()
+
+            @staticmethod
+            def make_key(k):
+                return f"wi:1:{k}"
+
+        fake_backend = _FakeRedisBackend()
+        with patch(
+            "integrations.brokers.rate_limit.caches",
+            {"default": fake_backend},
+        ):
+            redis_desc = describe_cache_enforcement()
+            self.assertTrue(redis_desc["is_distributed"])
+            self.assertIn("Redis", redis_desc["enforcement_scope"])
+
+            limiter = SharedApiKeyRateLimiter(
+                provider="ZERODHA",
+                limit_per_window=2,
+                window_seconds=1.0,
+            )
+            with patch(
+                "integrations.brokers.rate_limit.time.time",
+                return_value=1700000456.1,
+            ):
+                self.assertEqual(
+                    limiter.acquire(api_key="shared_key_user_a"), 1
+                )
+                self.assertEqual(
+                    limiter.acquire(api_key="shared_key_user_a"), 2
+                )
+                with self.assertRaises(BrokerRateLimitError):
+                    limiter.acquire(api_key="shared_key_user_a")
+            self.assertEqual(len(fake_redis.eval_calls), 3)
+
+    def test_atomic_state_claim_and_overlapping_callback_prevention(self):
+        state_token = "atomic-race-state-123"
+        cache.set(f"{STATE_CACHE_PREFIX}{state_token}", {"user_id": self.user.id}, timeout=60)
+        barrier = threading.Barrier(8)
+        outcomes: list[bool] = []
+        outcomes_lock = threading.Lock()
+
+        def _claim():
+            barrier.wait(timeout=5)
+            ok = _claim_single_use_state(state_token)
+            with outcomes_lock:
+                outcomes.append(ok)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futs = [pool.submit(_claim) for _ in range(8)]
+            for f in futs:
+                f.result(timeout=10)
+
+        self.assertEqual(outcomes.count(True), 1)
+        self.assertEqual(outcomes.count(False), 7)
+        self.assertIsNone(cache.get(f"{STATE_CACHE_PREFIX}{state_token}"))
+
+        # End-to-end callback claim check when state payload is re-read concurrently
+        saved_race = self._save_zerodha_credentials(account_alias="Race Kite")
+        init_res = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": saved_race["id"]},
+            format="json",
+        )
+        self.assertEqual(init_res.status_code, status.HTTP_200_OK, init_res.data)
+        real_state = init_res.data["data"]["state"]
+        cached_payload = cache.get(f"{STATE_CACHE_PREFIX}{real_state}")
+        self.assertIsNotNone(cached_payload)
+
+        token_payload = {
+            "status": "success",
+            "data": {
+                "user_id": "ZD-RACE-1",
+                "user_name": "Race Check",
+                "access_token": "secret_zd_tok_race",
+                "exchanges": ["NSE"],
+                "products": ["CNC"],
+                "order_types": ["MARKET"],
+            },
+        }
+        with patch(
+            "requests.Session.request",
+            return_value=_mock_response(200, token_payload),
+        ) as mock_req:
+            account = complete_broker_callback(
+                user=self.user,
+                broker_code="ZERODHA",
+                state=real_state,
+                request_token="req_race_1",
+            )
+            self.assertEqual(account.broker_client_id, "ZD-RACE-1")
+            self.assertEqual(mock_req.call_count, 1)
+
+            # Simulate an overlapping thread that had already read state_payload before deletion
+            cache.set(f"{STATE_CACHE_PREFIX}{real_state}", cached_payload, timeout=60)
+            with self.assertRaises(Exception) as ctx:
+                complete_broker_callback(
+                    user=self.user,
+                    broker_code="ZERODHA",
+                    state=real_state,
+                    request_token="req_race_1",
+                )
+            self.assertEqual(getattr(ctx.exception, "code", ""), "INVALID_BROKER_STATE")
+            self.assertEqual(mock_req.call_count, 1)
+        self.assertEqual(
+            UserBrokerAccount.objects.filter(user=self.user, broker=self.zerodha_broker).count(),
+            1,
+        )
+
+    def test_sensitive_tokens_and_checksum_sanitized_in_errors_and_logs(self):
+        client = ZerodhaKiteClient(
+            api_key=ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"],
+            api_secret=ZERODHA_TEST_SETTINGS["ZERODHA_API_SECRET"],
+        )
+        token_expired_echo = {
+            "status": "error",
+            "error_type": "TokenException",
+            "message": "access_token=live_secret_token_999",
+        }
+        with patch("requests.Session.request", return_value=_mock_response(403, token_expired_echo)):
+            with self.assertRaises(BrokerSessionExpiredError) as ctx403:
+                client.get_profile(access_token="live_secret_token_999")
+        self.assertNotIn("live_secret_token_999", ctx403.exception.message)
+
+        secret_echo = {
+            "status": "error",
+            "error_type": "GeneralException",
+            "message": (
+                "access_token=live_secret_token_999 "
+                "request_token=req_secret_888 checksum=deadbeef1234 "
+                f"api_key={ZERODHA_TEST_SETTINGS['ZERODHA_API_KEY']} "
+                f"api_secret={ZERODHA_TEST_SETTINGS['ZERODHA_API_SECRET']}"
+            ),
+        }
+        with self.assertLogs("integrations.brokers.zerodha_client", level="WARNING") as captured_logs:
+            with patch("requests.Session.request", return_value=_mock_response(500, secret_echo)):
+                with self.assertRaises(BrokerIntegrationError) as ctx500:
+                    client.get_profile(access_token="live_secret_token_999")
+        self.assertNotIn("live_secret_token_999", ctx500.exception.message)
+        self.assertNotIn("req_secret_888", ctx500.exception.message)
+        self.assertNotIn("deadbeef1234", ctx500.exception.message)
+        self.assertNotIn(ZERODHA_TEST_SETTINGS["ZERODHA_API_KEY"], ctx500.exception.message)
+        self.assertNotIn(ZERODHA_TEST_SETTINGS["ZERODHA_API_SECRET"], ctx500.exception.message)
+        self.assertEqual(
+            ctx500.exception.message,
+            "access_token=REDACTED request_token=REDACTED checksum=REDACTED "
+            "api_key=REDACTED api_secret=REDACTED",
+        )
+        joined_logs = "\n".join(captured_logs.output)
+        self.assertNotIn("live_secret_token_999", joined_logs)
+        self.assertNotIn("req_secret_888", joined_logs)
+        self.assertNotIn("deadbeef1234", joined_logs)
+
+    def test_sensitive_data_log_filter_redacts_urls_headers_and_tracebacks(self):
+        fake_request_token = "filter_request_secret_31"
+        fake_header_token = "filter_header_secret_32"
+        record = logging.LogRecord(
+            name="test.sensitive",
+            level=logging.ERROR,
+            pathname=__file__,
+            lineno=1,
+            msg=(
+                "GET /callback/?ReQuEsT_ToKeN=%s&page=4 status=503\n"
+                "X-Refresh-Token: %s"
+            ),
+            args=(fake_request_token, fake_header_token),
+            exc_info=None,
+        )
+        SensitiveDataLogFilter().filter(record)
+        captured = record.getMessage()
+
+        self.assertNotIn(fake_request_token, captured)
+        self.assertNotIn(fake_header_token, captured)
+        self.assertIn("/callback/", captured)
+        self.assertIn("page=4", captured)
+        self.assertIn("status=503", captured)
+        self.assertIn("X-Refresh-Token: REDACTED", captured)
+
+    def test_callback_exception_log_redacts_callback_and_header_secrets(self):
+        request_token = "callback_exception_request_41"
+        state = "callback_exception_state_42"
+        header_token = "callback_exception_header_43"
+        self.client.raise_request_exception = False
+
+        with patch(
+            "apps.brokers.views.services.complete_broker_callback",
+            side_effect=RuntimeError(
+                "callback diagnostics "
+                f"request_token={request_token} state={state} {header_token}"
+            ),
+        ):
+            with self.assertLogs("common.exceptions", level="ERROR") as captured_logs:
+                response = self.client.get(
+                    reverse("brokers:broker-callback"),
+                    {
+                        "broker_code": "ZERODHA",
+                        "request_token": request_token,
+                        "state": state,
+                    },
+                    HTTP_X_ACCESS_TOKEN=header_token,
+                )
+
+        output = "\n".join(captured_logs.output)
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        for secret in (request_token, state, header_token):
+            self.assertNotIn(secret, output)
+        self.assertIn("RuntimeError", output)
+        self.assertIn("callback diagnostics", output)
+        self.assertIn("views.py", output)
+        self.assertIn("self._complete", output)
+
+    def test_credential_setup_exception_log_redacts_request_body_values(self):
+        api_key = "credential_body_api_key_secret_51"
+        api_secret = "credential_body_api_secret_52"
+        self.client.raise_request_exception = False
+
+        with patch(
+            "apps.brokers.views.services.save_zerodha_credentials",
+            side_effect=RuntimeError(
+                f"credential setup diagnostics {api_key} {api_secret}"
+            ),
+        ):
+            with self.assertLogs("common.exceptions", level="ERROR") as captured_logs:
+                response = self.client.post(
+                    reverse("brokers:zerodha-credentials"),
+                    {
+                        "api_key": api_key,
+                        "api_secret": api_secret,
+                        "account_alias": "Primary Kite",
+                    },
+                    format="json",
+                )
+
+        output = "\n".join(captured_logs.output)
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertNotIn(api_key, output)
+        self.assertNotIn(api_secret, output)
+        self.assertIn("RuntimeError", output)
+        self.assertIn("credential setup diagnostics", output)
+        self.assertIn("views.py", output)
+        self.assertIn("self._save", output)
+
+    def test_callback_token_exchange_error_log_keeps_diagnostics_and_redacts_values(self):
+        api_key = "exchange_api_key_secret_61"
+        api_secret = "exchange_api_secret_62"
+        request_token = "exchange_request_token_secret_63"
+        access_token = "exchange_access_token_secret_64"
+        saved = self._save_zerodha_credentials(
+            api_key=api_key,
+            api_secret=api_secret,
+        )
+        start = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
+            format="json",
+        )
+        self.assertEqual(start.status_code, status.HTTP_200_OK, start.data)
+        state = start.data["data"]["state"]
+        exchange_error = {
+            "status": "error",
+            "error_type": "GeneralException",
+            "message": (
+                "provider diagnostic "
+                f"request_token={request_token} access_token={access_token} "
+                f"api_key={api_key} api_secret={api_secret}"
+            ),
+        }
+
+        with self.assertLogs(
+            "integrations.brokers.zerodha_client", level="WARNING"
+        ) as captured_logs:
+            with patch(
+                "requests.Session.request",
+                return_value=_mock_response(500, exchange_error),
+            ):
+                response = self.client.get(
+                    reverse("brokers:broker-callback"),
+                    {
+                        "broker_code": "ZERODHA",
+                        "state": state,
+                        "request_token": request_token,
+                    },
+                )
+
+        output = "\n".join(captured_logs.output)
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        for secret in (api_key, api_secret, request_token, access_token):
+            self.assertNotIn(secret, output)
+        self.assertIn("POST /session/token", output)
+        self.assertIn("http=500", output)
+        self.assertIn("GeneralException", output)
+
+    def test_callback_relay_view_renders_no_store_html_and_callback_requires_auth(self):
+        anon = APIClient()
+        unauth_cb = anon.get(
+            reverse("brokers:broker-callback"),
+            {"request_token": "req_unauth", "state": "st_unauth"},
+        )
+        self.assertIn(
+            unauth_cb.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+
+        with patch("requests.Session.request") as mock_req:
+            relay_ok = anon.get(
+                reverse("brokers:broker-callback-relay"),
+                {
+                    "status": "success",
+                    "request_token": "req_relay_ok_123",
+                    "state": "st_relay_456",
+                },
+            )
+            mock_req.assert_not_called()
+        self.assertEqual(relay_ok.status_code, status.HTTP_200_OK)
+        self.assertIn("no-store", relay_ok["Cache-Control"])
+        self.assertEqual(relay_ok["Referrer-Policy"], "no-referrer")
+        self.assertEqual(relay_ok["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(relay_ok["X-Frame-Options"], "DENY")
+        body = relay_ok.content.decode("utf-8")
+        self.assertIn("wiseinvestor://broker-callback?", body)
+        self.assertIn("req_relay_ok_123", body)
+        self.assertIn("st_relay_456", body)
+        self.assertIn("READY", body)
+
+        relay_cancel = anon.get(
+            reverse("brokers:broker-callback-relay"),
+            {
+                "status": "cancelled",
+                "action": "cancel",
+                "error_description": "<script>alert(1)</script>",
+            },
+        )
+        self.assertEqual(relay_cancel.status_code, status.HTTP_200_OK)
+        cancel_body = relay_cancel.content.decode("utf-8")
+        self.assertIn("CANCELLED", cancel_body)
+        self.assertNotIn("<script>alert(1)</script>", cancel_body)
+        self.assertEqual(UserBrokerAccount.objects.count(), 0)
+
+    def test_readiness_and_activate_catalog_management_commands(self):
+        from io import StringIO
+
+        out = StringIO()
+        call_command("check_zerodha_readiness", "--strict", stdout=out)
+        report = out.getvalue()
+        self.assertIn("/api/v1/brokers/callback/", report)
+        self.assertIn("/api/v1/brokers/callback/relay/", report)
+        self.assertNotIn("kite_test_api_key_placeholder", report)
+        self.assertNotIn("kite_test_api_secret_placeholder", report)
+
+        self.zerodha_broker.is_active = False
+        self.zerodha_broker.save(update_fields=["is_active"])
+
+        # Dry run must not mutate DB
+        dry_out = StringIO()
+        call_command("activate_zerodha_catalog", stdout=dry_out)
+        self.zerodha_broker.refresh_from_db()
+        self.assertFalse(self.zerodha_broker.is_active)
+        self.assertIn("Dry-run complete", dry_out.getvalue())
+
+        with self.assertRaises(CommandError):
+            call_command("check_zerodha_readiness", "--strict", stdout=StringIO())
+
+        # Apply activates ZERODHA safely without duplicates or affecting other brokers
+        apply_out = StringIO()
+        call_command("activate_zerodha_catalog", "--apply", stdout=apply_out)
+        self.zerodha_broker.refresh_from_db()
+        self.assertTrue(self.zerodha_broker.is_active)
+        self.assertFalse(self.zerodha_broker.supports_orders)
+        self.assertEqual(
+            Broker.objects.filter(broker_code="ZERODHA", organization__isnull=True).count(),
+            1,
+        )
+        self.mock_broker.refresh_from_db()
+        self.assertTrue(self.mock_broker.is_active)
+        for inactive_code in ("ANGELONE", "UPSTOX", "DHAN"):
+            b = Broker.objects.get(broker_code=inactive_code, organization__isnull=True)
+            self.assertFalse(b.is_active)
+        call_command("check_zerodha_readiness", "--strict", stdout=StringIO())
+
+    # ------------------------------------------------------------------
+    # Per-User Credentials, Trusted Callback URL & Cross-User Isolation
+    # ------------------------------------------------------------------
+    def test_per_user_credentials_setup_masking_replacement_and_no_global_fallback(self):
+        with override_settings(ZERODHA_API_KEY="global_env_key_should_not_be_used", ZERODHA_API_SECRET="global_env_secret_should_not_be_used"):
+            setup_res = self.client.get(reverse("brokers:zerodha-setup"))
+            self.assertEqual(setup_res.status_code, status.HTTP_200_OK, setup_res.data)
+            setup_data = setup_res.data["data"]
+            self.assertTrue(setup_data["callback_url_configured"])
+            self.assertEqual(setup_data["callback_url"], ZERODHA_TEST_SETTINGS["ZERODHA_REDIRECT_URL"])
+            self.assertEqual(setup_data["developer_portal_url"], "https://developers.kite.trade/")
+            self.assertEqual(setup_data["accounts"], [])
+
+            # Connecting without per-user credentials must NOT fall back to global env
+            no_cred = self.client.post(
+                reverse("brokers:broker-connect"),
+                {"broker_code": "ZERODHA"},
+                format="json",
+            )
+            self.assertEqual(no_cred.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(no_cred.data["error"]["code"], "BROKER_CREDENTIALS_REQUIRED")
+
+            user_key = "kite_user_alpha_key_9876"
+            user_secret = "kite_user_alpha_secret_4321"
+            save_res = self.client.post(
+                reverse("brokers:zerodha-credentials"),
+                {
+                    "api_key": user_key,
+                    "api_secret": user_secret,
+                    "account_alias": "My Personal Kite",
+                },
+                format="json",
+            )
+            self.assertEqual(save_res.status_code, status.HTTP_200_OK, save_res.data)
+            saved_acct = save_res.data["data"]["account"]
+            self.assertTrue(saved_acct["has_credentials"])
+            self.assertEqual(saved_acct["credential_version"], 1)
+            self.assertEqual(saved_acct["masked_api_key"], "kit****876")
+            self.assertNotIn(user_key, json.dumps(save_res.data))
+            self.assertNotIn(user_secret, json.dumps(save_res.data))
+
+            acct_obj = UserBrokerAccount.objects.get(id=saved_acct["id"])
+            self.assertNotIn(user_key, acct_obj.api_key_encrypted)
+            self.assertNotIn(user_secret, acct_obj.api_secret_encrypted)
+            self.assertEqual(acct_obj.get_api_key(), user_key)
+            self.assertEqual(acct_obj.get_api_secret(), user_secret)
+
+            connected, mock_req = self._connect_zerodha(
+                user_id="ZD_OWN_1",
+                request_token="req_own_1",
+                account_id=acct_obj.id,
+            )
+            self.assertEqual(connected["status"], UserBrokerAccount.Status.CONNECTED)
+            expected_checksum = hashlib.sha256(
+                f"{user_key}req_own_1{user_secret}".encode("utf-8")
+            ).hexdigest()
+            self.assertEqual(
+                mock_req.call_args.kwargs["data"],
+                {
+                    "api_key": user_key,
+                    "request_token": "req_own_1",
+                    "checksum": expected_checksum,
+                },
+            )
+
+            # Replacing credentials increments credential_version, wipes old access token, resets to PENDING
+            new_key = "kite_user_beta_key_5555"
+            new_secret = "kite_user_beta_secret_9999"
+            rep_res = self.client.put(
+                reverse("brokers:account-credentials", args=[acct_obj.id]),
+                {
+                    "api_key": new_key,
+                    "api_secret": new_secret,
+                    "account_alias": "Rotated Kite",
+                },
+                format="json",
+            )
+            self.assertEqual(rep_res.status_code, status.HTTP_200_OK, rep_res.data)
+            rep_acct = rep_res.data["data"]["account"]
+            self.assertEqual(rep_acct["credential_version"], 2)
+            self.assertEqual(rep_acct["status"], UserBrokerAccount.Status.PENDING)
+            self.assertNotIn(new_key, json.dumps(rep_res.data))
+            self.assertNotIn(new_secret, json.dumps(rep_res.data))
+
+            acct_obj.refresh_from_db()
+            self.assertEqual(acct_obj.access_token_encrypted, "")
+            self.assertEqual(acct_obj.get_api_key(), new_key)
+            self.assertEqual(acct_obj.get_api_secret(), new_secret)
+            self.assertTrue(
+                BrokerConnectionEvent.objects.filter(
+                    user_broker_account=acct_obj,
+                    event_type=BrokerConnectionEvent.EventType.CREDENTIALS_UPDATED,
+                ).exists()
+            )
+
+    def test_zerodha_credential_preservation_and_partial_replacement(self):
+        # 1. First-time setup still rejects blank API Key or blank API Secret
+        blank_new = self.client.post(
+            reverse("brokers:zerodha-credentials"),
+            {"api_key": "", "api_secret": "", "account_alias": "Empty Setup"},
+            format="json",
+        )
+        self.assertEqual(blank_new.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(blank_new.data["error"]["code"], "INVALID_BROKER_CREDENTIALS")
+
+        blank_secret_new = self.client.post(
+            reverse("brokers:zerodha-credentials"),
+            {"api_key": "first_key_1234", "api_secret": ""},
+            format="json",
+        )
+        self.assertEqual(blank_secret_new.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            blank_secret_new.data["error"]["code"], "INVALID_BROKER_CREDENTIALS"
+        )
+
+        # 2. Connect account with valid credentials so it has an active session + tokens
+        initial_key = "preserve_key_1111"
+        initial_secret = "preserve_secret_2222"
+        connected, _ = self._connect_zerodha(
+            user_id="ZD_PRESERVE",
+            request_token="req_preserve",
+            account_alias="Original Alias",
+            api_key=initial_key,
+            api_secret=initial_secret,
+        )
+        acct_obj = UserBrokerAccount.objects.get(id=connected["id"])
+        self.assertEqual(acct_obj.credential_version, 1)
+        self.assertEqual(acct_obj.status, UserBrokerAccount.Status.CONNECTED)
+
+        # 3. Updating broker details with blank api_key and api_secret preserves both & keeps active session
+        preserve_res = self.client.put(
+            reverse("brokers:account-credentials", args=[acct_obj.id]),
+            {"account_alias": "Renamed Desk", "api_key": "", "api_secret": ""},
+            format="json",
+        )
+        self.assertEqual(preserve_res.status_code, status.HTTP_200_OK, preserve_res.data)
+        self.assertTrue(preserve_res.data["data"]["credentials_preserved"])
+        preserved_acct = preserve_res.data["data"]["account"]
+        self.assertEqual(preserved_acct["account_alias"], "Renamed Desk")
+        self.assertEqual(preserved_acct["credential_version"], 1)
+        self.assertEqual(preserved_acct["status"], UserBrokerAccount.Status.CONNECTED)
+        self.assertNotIn(initial_key, json.dumps(preserve_res.data))
+        self.assertNotIn(initial_secret, json.dumps(preserve_res.data))
+
+        acct_obj.refresh_from_db()
+        self.assertEqual(acct_obj.get_api_key(), initial_key)
+        self.assertEqual(acct_obj.get_api_secret(), initial_secret)
+        self.assertEqual(acct_obj.get_access_token(), "kite_access_tok_secret_value")
+        self.assertTrue(
+            BrokerConnectionEvent.objects.filter(
+                user_broker_account=acct_obj,
+                event_type=BrokerConnectionEvent.EventType.SETTINGS_UPDATED,
+            ).exists()
+        )
+
+        # 4. Replacing only api_key (with blank api_secret) preserves existing api_secret,
+        # bumps credential_version, and invalidates active tokens/session.
+        rotated_key = "preserve_key_3333"
+        key_only_res = self.client.put(
+            reverse("brokers:account-credentials", args=[acct_obj.id]),
+            {"api_key": rotated_key, "api_secret": ""},
+            format="json",
+        )
+        self.assertEqual(key_only_res.status_code, status.HTTP_200_OK, key_only_res.data)
+        self.assertFalse(key_only_res.data["data"]["credentials_preserved"])
+        self.assertEqual(key_only_res.data["data"]["account"]["credential_version"], 2)
+        self.assertEqual(
+            key_only_res.data["data"]["account"]["status"],
+            UserBrokerAccount.Status.PENDING,
+        )
+        self.assertNotIn(rotated_key, json.dumps(key_only_res.data))
+        self.assertNotIn(initial_secret, json.dumps(key_only_res.data))
+
+        acct_obj.refresh_from_db()
+        self.assertEqual(acct_obj.get_api_key(), rotated_key)
+        self.assertEqual(acct_obj.get_api_secret(), initial_secret)
+        self.assertEqual(acct_obj.access_token_encrypted, "")
+
+        # 5. Replacing only api_secret (with omitted api_key) preserves rotated_key
+        rotated_secret = "preserve_secret_4444"
+        secret_only_res = self.client.patch(
+            reverse("brokers:account-credentials", args=[acct_obj.id]),
+            {"api_secret": rotated_secret},
+            format="json",
+        )
+        self.assertEqual(
+            secret_only_res.status_code, status.HTTP_200_OK, secret_only_res.data
+        )
+        self.assertFalse(secret_only_res.data["data"]["credentials_preserved"])
+        self.assertEqual(
+            secret_only_res.data["data"]["account"]["credential_version"], 3
+        )
+        self.assertNotIn(rotated_key, json.dumps(secret_only_res.data))
+        self.assertNotIn(rotated_secret, json.dumps(secret_only_res.data))
+
+        acct_obj.refresh_from_db()
+        self.assertEqual(acct_obj.get_api_key(), rotated_key)
+        self.assertEqual(acct_obj.get_api_secret(), rotated_secret)
+
+    def test_mid_oauth_credential_substitution_and_cross_user_isolation(self):
+        saved = self._save_zerodha_credentials(
+            api_key="kite_user1_k1_abcd",
+            api_secret="kite_user1_s1_efgh",
+        )
+        start = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
+            format="json",
+        )
+        self.assertEqual(start.status_code, status.HTTP_200_OK)
+        state = start.data["data"]["state"]
+
+        # Another user cannot read, overwrite, initiate OAuth, or complete callback for user 1
+        other = User.objects.create_user(
+            email="other-zd-user@wiseinvestor.in",
+            password="StrongPassword!123",
+            is_verified=True,
+            is_active=True,
+        )
+        assign_role(other, Role.RoleName.USER)
+        other_client = APIClient()
+        other_client.force_authenticate(user=other)
+
+        other_setup = other_client.get(
+            reverse("brokers:zerodha-setup"), {"account_id": saved["id"]}
+        )
+        self.assertEqual(other_setup.status_code, status.HTTP_404_NOT_FOUND)
+
+        other_overwrite = other_client.put(
+            reverse("brokers:account-credentials", args=[saved["id"]]),
+            {"api_key": "hijack_key_1234", "api_secret": "hijack_sec_5678"},
+            format="json",
+        )
+        self.assertEqual(other_overwrite.status_code, status.HTTP_404_NOT_FOUND)
+
+        other_connect = other_client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": saved["id"]},
+            format="json",
+        )
+        self.assertEqual(other_connect.status_code, status.HTTP_404_NOT_FOUND)
+
+        other_cb = other_client.get(
+            reverse("brokers:broker-callback"),
+            {"broker_code": "ZERODHA", "state": state, "request_token": "req_hijack"},
+        )
+        self.assertEqual(other_cb.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(other_cb.data["error"]["code"], "BROKER_STATE_MISMATCH")
+
+        # Substituting credentials mid-handshake invalidates the pending OAuth state cleanly
+        self.client.put(
+            reverse("brokers:account-credentials", args=[saved["id"]]),
+            {"api_key": "kite_user1_k2_wxyz", "api_secret": "kite_user1_s2_uvwx"},
+            format="json",
+        )
+        with patch("requests.Session.request") as mock_req:
+            substituted_cb = self.client.get(
+                reverse("brokers:broker-callback"),
+                {"broker_code": "ZERODHA", "state": state, "request_token": "req_stale"},
+            )
+            mock_req.assert_not_called()
+        self.assertEqual(substituted_cb.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(substituted_cb.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+
+    def test_trusted_callback_url_generation_and_untrusted_override_prevention(self):
+        # 1. Uses PUBLIC_BASE_URL + relay path when ZERODHA_REDIRECT_URL is unset
+        with override_settings(
+            DEBUG=False,
+            ZERODHA_REDIRECT_URL="",
+            PUBLIC_BASE_URL="https://api.wiseinvestor.example",
+            ALLOWED_HOSTS=["evil.example.com", "testserver"],
+        ):
+            res = self.client.get(
+                reverse("brokers:zerodha-setup"),
+                {"callback_url": "https://evil.example.com/steal"},
+                HTTP_HOST="evil.example.com",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertTrue(res.data["data"]["callback_url_configured"])
+            self.assertEqual(
+                res.data["data"]["callback_url"],
+                "https://api.wiseinvestor.example/api/v1/brokers/callback/relay/",
+            )
+
+        # 2. Fails closed in non-debug mode when neither ZERODHA_REDIRECT_URL nor PUBLIC_BASE_URL is configured
+        with override_settings(DEBUG=False, ZERODHA_REDIRECT_URL="", PUBLIC_BASE_URL=""):
+            res = self.client.get(reverse("brokers:zerodha-setup"))
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertFalse(res.data["data"]["callback_url_configured"])
+            self.assertEqual(res.data["data"]["callback_url"], "")
+            self.assertTrue(res.data["data"]["callback_url_error"])
+
+        # 3. Debug loopback request derives local relay callback when unset
+        with override_settings(
+            DEBUG=True,
+            ZERODHA_REDIRECT_URL="",
+            PUBLIC_BASE_URL="",
+            ALLOWED_HOSTS=["127.0.0.1", "localhost", "testserver"],
+        ):
+            res = self.client.get(
+                reverse("brokers:zerodha-setup"),
+                HTTP_HOST="127.0.0.1:8000",
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertTrue(res.data["data"]["callback_url_configured"])
+            self.assertEqual(
+                res.data["data"]["callback_url"],
+                "http://127.0.0.1:8000/api/v1/brokers/callback/relay/",
+            )

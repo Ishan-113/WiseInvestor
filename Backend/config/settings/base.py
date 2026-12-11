@@ -388,6 +388,7 @@ ZERODHA_LOGIN_URL = env(
     "ZERODHA_LOGIN_URL", default="https://kite.zerodha.com/connect/login"
 ).strip()
 ZERODHA_TIMEOUT_SECONDS = env.float("ZERODHA_TIMEOUT_SECONDS", default=10.0)
+ZERODHA_RATE_LIMIT_RPS = env.int("ZERODHA_RATE_LIMIT_RPS", default=10)
 
 # ------------------------------------------------------------------------------
 # Celery Configuration
@@ -417,6 +418,9 @@ LOGGING = {
         "request_correlation": {
             "()": "common.middleware.RequestCorrelationLogFilter",
         },
+        "sensitive_data": {
+            "()": "common.middleware.SensitiveDataLogFilter",
+        },
     },
     "formatters": {
         "verbose": {
@@ -429,7 +433,7 @@ LOGGING = {
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
-            "filters": ["request_correlation"],
+            "filters": ["request_correlation", "sensitive_data"],
             "formatter": "verbose",
         },
     },

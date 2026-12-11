@@ -3,17 +3,20 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 
 from common.exceptions import BrokerIntegrationError
+from common.middleware import sanitize_sensitive_log_text
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
     BrokerRateLimitError,
     BrokerSessionExpiredError,
 )
+from integrations.brokers.rate_limit import SharedApiKeyRateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,8 @@ class ZerodhaKiteClient:
         api_base_url: str = "https://api.kite.trade",
         login_url: str = "https://kite.zerodha.com/connect/login",
         timeout_seconds: float = 10.0,
+        rate_limit_rps: int = 10,
+        rate_limiter: SharedApiKeyRateLimiter | None = None,
         session: requests.Session | None = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
@@ -56,18 +61,35 @@ class ZerodhaKiteClient:
             api_base_url.rstrip("/"), field_name="api_base_url"
         )
         self.login_url = _ensure_https_url(login_url, field_name="login_url")
-        timeout = float(timeout_seconds or 10.0)
-        if timeout <= 0:
-            timeout = 10.0
+        timeout = float(timeout_seconds if timeout_seconds is not None else 10.0)
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise BrokerConfigurationError(
+                message="Zerodha timeout_seconds must be a positive number.",
+                code="BROKER_INVALID_CONFIGURATION",
+            )
         self.timeout: tuple[float, float] = (min(timeout, 5.0), timeout)
+        if rate_limiter is not None:
+            self._rate_limiter = rate_limiter
+        else:
+            rps = int(rate_limit_rps if rate_limit_rps is not None else 10)
+            if rps <= 0:
+                raise BrokerConfigurationError(
+                    message="Zerodha rate_limit_rps must be >= 1.",
+                    code="BROKER_INVALID_CONFIGURATION",
+                )
+            self._rate_limiter = SharedApiKeyRateLimiter(
+                provider="ZERODHA",
+                limit_per_window=rps,
+                window_seconds=1.0,
+            )
         self._session = session or requests.Session()
 
     def build_login_url(self, *, state: str = "") -> str:
         """Build official Kite Connect v3 login URL with optional redirect state."""
         if not self.api_key:
             raise BrokerConfigurationError(
-                message="Zerodha API key is not configured on the server.",
-                code="BROKER_NOT_CONFIGURED",
+                message="Zerodha API key is not configured for this broker account.",
+                code="BROKER_CREDENTIALS_REQUIRED",
             )
         parts = urlsplit(self.login_url)
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
@@ -177,17 +199,20 @@ class ZerodhaKiteClient:
             )
         return data
 
-    def _sanitize_error_message(self, raw_message: Any, fallback: str) -> str:
+    def _sanitize_error_message(
+        self,
+        raw_message: Any,
+        fallback: str,
+        *,
+        extra_secrets: tuple[str, ...] = (),
+    ) -> str:
         msg = str(raw_message or "").strip()
         if not msg:
             return fallback
-        lowered = msg.lower()
-        for sensitive in (self.api_secret, self.api_key):
-            if sensitive and sensitive.lower() in lowered:
-                return fallback
-        if "authorization" in lowered or "checksum" in lowered:
-            return fallback
-        return msg[:240]
+        return sanitize_sensitive_log_text(
+            msg,
+            secrets=(self.api_key, self.api_secret, *extra_secrets),
+        )[:240]
 
     def _request(
         self,
@@ -204,13 +229,24 @@ class ZerodhaKiteClient:
             "X-Kite-Version": self.KITE_VERSION,
             "Accept": "application/json",
         }
+        scrub_values = [
+            value for value in (self.api_key, self.api_secret, access_token) if value
+        ]
         if access_token:
             if not self.api_key:
                 raise BrokerConfigurationError(
-                    message="Zerodha API key is not configured on the server.",
-                    code="BROKER_NOT_CONFIGURED",
+                    message="Zerodha API key is not configured for this broker account.",
+                    code="BROKER_CREDENTIALS_REQUIRED",
                 )
             headers["Authorization"] = f"token {self.api_key}:{access_token}"
+            scrub_values.append(access_token)
+        for source in (params, data):
+            if source:
+                scrub_values.extend(
+                    str(value) for value in source.values() if value is not None
+                )
+
+        self._rate_limiter.acquire(api_key=self.api_key, bucket="default")
 
         try:
             response = self._session.request(
@@ -226,7 +262,7 @@ class ZerodhaKiteClient:
             raise BrokerIntegrationError(
                 message="Zerodha API request timed out.",
                 code="BROKER_TIMEOUT",
-            ) from exc
+            ) from None
         except requests.RequestException as exc:
             logger.warning(
                 "Zerodha API network failure on %s %s: %s",
@@ -237,7 +273,7 @@ class ZerodhaKiteClient:
             raise BrokerIntegrationError(
                 message="Unable to reach Zerodha API.",
                 code="BROKER_NETWORK_ERROR",
-            ) from exc
+            ) from None
 
         try:
             payload = response.json()
@@ -251,7 +287,7 @@ class ZerodhaKiteClient:
             raise BrokerIntegrationError(
                 message="Received invalid JSON response from Zerodha.",
                 code="BROKER_MALFORMED_RESPONSE",
-            ) from exc
+            ) from None
 
         if not isinstance(payload, dict):
             raise BrokerIntegrationError(
@@ -291,6 +327,7 @@ class ZerodhaKiteClient:
                     message=self._sanitize_error_message(
                         raw_message,
                         "Zerodha denied permission for this operation.",
+                        extra_secrets=tuple(scrub_values),
                     ),
                     code=(
                         "BROKER_AUTHENTICATION_FAILED"
@@ -303,6 +340,7 @@ class ZerodhaKiteClient:
                     message=self._sanitize_error_message(
                         raw_message,
                         "Zerodha rejected the request parameters.",
+                        extra_secrets=tuple(scrub_values),
                     ),
                     code=(
                         "BROKER_AUTHENTICATION_FAILED"
@@ -314,6 +352,7 @@ class ZerodhaKiteClient:
                 message=self._sanitize_error_message(
                     raw_message,
                     "Zerodha upstream service reported an error.",
+                    extra_secrets=tuple(scrub_values),
                 ),
                 code="BROKER_UPSTREAM_ERROR",
             )

@@ -4,6 +4,7 @@ from django.urls import path
 from apps.brokers.views import (
     AdminBrokerListCreateView,
     BrokerAccountLimitView,
+    BrokerCallbackRelayView,
     BrokerCallbackView,
     BrokerConnectView,
     BrokerListView,
@@ -13,6 +14,8 @@ from apps.brokers.views import (
     UserBrokerAccountListView,
     UserBrokerAccountReconnectView,
     UserBrokerAccountSyncView,
+    ZerodhaCredentialsView,
+    ZerodhaSetupView,
 )
 
 app_name = "brokers"
@@ -21,12 +24,28 @@ urlpatterns = [
     path("", BrokerListView.as_view(), name="broker-list"),
     path("connect/", BrokerConnectView.as_view(), name="broker-connect"),
     path("callback/", BrokerCallbackView.as_view(), name="broker-callback"),
+    path(
+        "callback/relay/",
+        BrokerCallbackRelayView.as_view(),
+        name="broker-callback-relay",
+    ),
+    path("zerodha/setup/", ZerodhaSetupView.as_view(), name="zerodha-setup"),
+    path(
+        "zerodha/credentials/",
+        ZerodhaCredentialsView.as_view(),
+        name="zerodha-credentials",
+    ),
     path("limits/", BrokerAccountLimitView.as_view(), name="account-limits"),
     path("accounts/", UserBrokerAccountListView.as_view(), name="account-list"),
     path(
         "accounts/<int:account_id>/",
         UserBrokerAccountDetailView.as_view(),
         name="account-detail",
+    ),
+    path(
+        "accounts/<int:account_id>/credentials/",
+        ZerodhaCredentialsView.as_view(),
+        name="account-credentials",
     ),
     path(
         "accounts/<int:account_id>/funds/",

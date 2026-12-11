@@ -1,6 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+typedef ExternalUrlLauncher = Future<bool> Function(Uri uri);
+
+Future<bool> _defaultExternalUrlLauncher(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// Parsed outcome of a broker OAuth callback redirect or manual token paste.
 class BrokerCallbackParseResult {
@@ -146,6 +152,15 @@ abstract class BrokerAuthLauncher {
       );
     }
 
+    final brokerCode = (params['broker_code'] ?? '').trim();
+    if (brokerCode.isNotEmpty &&
+        expectedBrokerCode.trim().isNotEmpty &&
+        brokerCode.toUpperCase() != expectedBrokerCode.trim().toUpperCase()) {
+      return BrokerCallbackParseResult.failure(
+        'Callback broker does not match selected provider.',
+      );
+    }
+
     final requestToken = (params['request_token'] ?? params['token'] ?? '')
         .trim();
     if (requestToken.isEmpty) {
@@ -154,7 +169,6 @@ abstract class BrokerAuthLauncher {
       );
     }
 
-    final brokerCode = (params['broker_code'] ?? '').trim();
     final clientId = (params['client_id'] ?? params['user_id'] ?? '').trim();
 
     return BrokerCallbackParseResult.success(
@@ -167,15 +181,29 @@ abstract class BrokerAuthLauncher {
 }
 
 class MethodChannelBrokerAuthLauncher implements BrokerAuthLauncher {
-  MethodChannelBrokerAuthLauncher({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(_channelName) {
+  MethodChannelBrokerAuthLauncher({
+    MethodChannel? channel,
+    ExternalUrlLauncher? fallbackLauncher,
+  }) : _channel = channel ?? const MethodChannel(_channelName),
+       _fallbackLauncher = fallbackLauncher ?? _defaultExternalUrlLauncher {
     _channel.setMethodCallHandler(_handlePlatformCall);
   }
 
   static const String _channelName = 'wiseinvestor/broker_auth';
 
   final MethodChannel _channel;
+  final ExternalUrlLauncher _fallbackLauncher;
   final StreamController<Uri> _controller = StreamController<Uri>.broadcast();
+
+  Future<bool> _launchFallback(Uri parsed) async {
+    try {
+      return await _fallbackLauncher(parsed);
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   @override
   Stream<Uri> get callbackUriStream => _controller.stream;
@@ -205,7 +233,7 @@ class MethodChannelBrokerAuthLauncher implements BrokerAuthLauncher {
       );
       return launched ?? false;
     } on MissingPluginException {
-      return false;
+      return await _launchFallback(parsed);
     } on PlatformException {
       return false;
     }

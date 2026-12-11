@@ -167,8 +167,127 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<ZerodhaSetupInfo> fetchZerodhaSetup({String? accountId}) async {
+    _errorMessage = null;
+    try {
+      final cleanAccountId = accountId?.trim() ?? '';
+      final raw = await _apiClient.get(
+        'brokers/zerodha/setup/',
+        queryParameters: cleanAccountId.isEmpty
+            ? null
+            : <String, String>{'account_id': cleanAccountId},
+        headers: _organizationHeaders,
+      );
+      final map = ApiParsing.asMap(raw);
+      final brokerRaw = ApiParsing.asMap(map['broker']);
+      final accountsRaw = ApiParsing.extractList(map['accounts'])
+          .map(_mapConnectedAccount)
+          .toList(growable: false);
+      final selectedRaw = ApiParsing.asMap(map['selected_account']);
+      return ZerodhaSetupInfo(
+        broker: brokerRaw.isEmpty ? null : _mapBrokerProvider(brokerRaw),
+        callbackUrl: ApiParsing.nonEmptyString(map['callback_url']),
+        callbackUrlConfigured: map['callback_url_configured'] == true,
+        callbackUrlError: ApiParsing.nonEmptyString(map['callback_url_error']),
+        developerPortalUrl: ApiParsing.nonEmptyString(
+          map['developer_portal_url'],
+          fallback: 'https://developers.kite.trade/',
+        ),
+        docsUrl: ApiParsing.nonEmptyString(
+          map['docs_url'],
+          fallback: 'https://kite.trade/docs/connect/v3/',
+        ),
+        accounts: accountsRaw,
+        selectedAccount: selectedRaw.isEmpty
+            ? null
+            : _mapConnectedAccount(selectedRaw),
+      );
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to load Zerodha setup details.',
+      );
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ZerodhaCredentialsSaveResult> saveZerodhaCredentials({
+    String? accountId,
+    String accountAlias = '',
+    String brokerClientId = '',
+    required String apiKey,
+    required String apiSecret,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
+    notifyListeners();
+
+    try {
+      final cleanAccountId = accountId?.trim() ?? '';
+      final body = <String, dynamic>{
+        'api_key': apiKey.trim(),
+        'api_secret': apiSecret.trim(),
+      };
+      if (accountAlias.trim().isNotEmpty) {
+        body['account_alias'] = accountAlias.trim();
+      }
+      if (brokerClientId.trim().isNotEmpty) {
+        body['broker_client_id'] = brokerClientId.trim().toUpperCase();
+      }
+
+      final dynamic raw;
+      if (cleanAccountId.isNotEmpty) {
+        raw = await _apiClient.put(
+          'brokers/accounts/$cleanAccountId/credentials/',
+          body: body,
+          headers: _organizationHeaders,
+        );
+      } else {
+        raw = await _apiClient.post(
+          'brokers/zerodha/credentials/',
+          body: body,
+          headers: _organizationHeaders,
+        );
+      }
+
+      final map = ApiParsing.asMap(raw);
+      final accountMap = ApiParsing.asMap(map['account']);
+      final mapped = _mapConnectedAccount(
+        accountMap.isNotEmpty ? accountMap : map,
+      );
+      _upsertAccount(mapped);
+      _hasLoaded = true;
+      await _loadLimits();
+      return ZerodhaCredentialsSaveResult(
+        account: mapped,
+        callbackUrl: ApiParsing.nonEmptyString(map['callback_url']),
+      );
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to save Zerodha credentials.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
   Future<BrokerAuthInitiation> initiateConnection({
     required String brokerCode,
+    String? accountId,
     String accountAlias = '',
     String brokerClientId = '',
   }) async {
@@ -188,6 +307,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final body = <String, dynamic>{
         'broker_code': brokerCode.trim().toUpperCase(),
       };
+      final cleanAccountId = accountId?.trim() ?? '';
+      if (cleanAccountId.isNotEmpty) {
+        body['account_id'] = int.tryParse(cleanAccountId) ?? cleanAccountId;
+      }
       if (accountAlias.trim().isNotEmpty) {
         body['account_alias'] = accountAlias.trim();
       }
@@ -271,6 +394,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       );
     }
 
+    final rawAccountId = ApiParsing.nonEmptyString(map['account_id']);
+    final rawCredVersion = map['credential_version'];
     return BrokerAuthInitiation(
       brokerCode: ApiParsing.nonEmptyString(
         map['broker_code'],
@@ -282,6 +407,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       ),
       state: state,
       authorizationUrl: authUrl,
+      accountId: rawAccountId.isEmpty ? null : rawAccountId,
+      credentialVersion: rawCredVersion == null
+          ? null
+          : ApiParsing.toInt(rawCredVersion),
     );
   }
 
@@ -749,6 +878,21 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     final lastError = ApiParsing.nonEmptyString(map['last_error']);
     final lastErrorCode = ApiParsing.nonEmptyString(map['last_error_code']);
     final rawOrganizationId = map['organization_id'];
+    final maskedApiKey = ApiParsing.nonEmptyString(map['masked_api_key']);
+    final rawProfile = ApiParsing.asMap(map['profile']);
+    final profile = rawProfile.isEmpty
+        ? null
+        : ZerodhaAccountProfile(
+            userId: ApiParsing.nonEmptyString(rawProfile['user_id']),
+            userName: ApiParsing.nonEmptyString(rawProfile['user_name']),
+            userShortname: ApiParsing.nonEmptyString(
+              rawProfile['user_shortname'],
+            ),
+            email: ApiParsing.nonEmptyString(rawProfile['email']),
+            userType: ApiParsing.nonEmptyString(rawProfile['user_type']),
+            exchanges: _parseStringList(rawProfile['exchanges']),
+            products: _parseStringList(rawProfile['products']),
+          );
 
     return ConnectedBrokerAccount(
       id: ApiParsing.nonEmptyString(map['id']),
@@ -782,6 +926,13 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       organizationId: rawOrganizationId == null
           ? null
           : ApiParsing.toInt(rawOrganizationId),
+      hasCredentials: map['has_credentials'] == true || maskedApiKey.isNotEmpty,
+      maskedApiKey: maskedApiKey,
+      credentialVersion: ApiParsing.toInt(map['credential_version']),
+      credentialsConfiguredAt: ApiParsing.toDateTime(
+        map['credentials_configured_at'],
+      ),
+      profile: (profile == null || profile.isEmpty) ? null : profile,
     );
   }
 

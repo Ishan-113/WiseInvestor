@@ -2,6 +2,7 @@
 import logging
 from pathlib import Path
 import sys
+import traceback
 
 if __name__ == "__main__" and __package__ in (None, ""):
     # Allow running/debugging this module directly without breaking `common.*` imports.
@@ -17,7 +18,11 @@ from rest_framework import status
 from rest_framework.exceptions import APIException, Throttled, ValidationError as DRFValidationError
 from rest_framework.response import Response
 
-from common.middleware import get_current_request_id
+from common.middleware import (
+    get_current_request_id,
+    is_sensitive_log_field,
+    sanitize_sensitive_log_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +158,34 @@ def _build_error_response(
     return Response(payload, status=status_code, headers=headers)
 
 
+def _request_sensitive_values(request) -> tuple[str, ...]:
+    values: list[str] = []
+
+    def collect(mapping) -> None:
+        if not hasattr(mapping, "items"):
+            return
+        for key, value in mapping.items():
+            if is_sensitive_log_field(key):
+                candidates = value if isinstance(value, (list, tuple)) else (value,)
+                values.extend(str(item) for item in candidates if item is not None)
+            elif hasattr(value, "items"):
+                collect(value)
+
+    if request is None:
+        return ()
+    collect(getattr(request, "query_params", None))
+    collect(getattr(request, "headers", None))
+    collect(getattr(request, "_full_data", None))
+    return tuple(value for value in values if value)
+
+
+def _safe_exception_traceback(exc, request) -> str:
+    rendered = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    return sanitize_sensitive_log_text(
+        rendered, secrets=_request_sensitive_values(request)
+    )
+
+
 def custom_exception_handler(exc, context):
     """
     Central DRF exception handler producing a consistent JSON error envelope
@@ -185,7 +218,9 @@ def custom_exception_handler(exc, context):
         )
 
     if isinstance(exc, IntegrityError):
-        logger.warning("Database integrity error: %s", exc, exc_info=True)
+        logger.error(
+            "Database integrity error:\n%s", _safe_exception_traceback(exc, request)
+        )
         return _build_error_response(
             code="INTEGRITY_CONFLICT",
             message="The operation conflicts with an existing record or constraint.",
@@ -213,7 +248,10 @@ def custom_exception_handler(exc, context):
 
     response = drf_exception_handler(exc, context)
     if response is None:
-        logger.exception("Unhandled exception during API request", exc_info=exc)
+        logger.error(
+            "Unhandled exception during API request:\n%s",
+            _safe_exception_traceback(exc, request),
+        )
         return _build_error_response(
             code="INTERNAL_SERVER_ERROR",
             message="An unexpected internal error occurred.",

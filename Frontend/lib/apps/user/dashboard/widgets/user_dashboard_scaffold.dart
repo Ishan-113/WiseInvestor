@@ -30,6 +30,7 @@ import '../../recommendations/models/recommendation_models.dart';
 import '../../recommendations/screens/recommendation_detail_screen.dart';
 import '../../recommendations/screens/suggestions_workspace.dart';
 import '../../recommendations/widgets/recommendations_preview_section.dart';
+import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../../trading/data/api_order_repository.dart';
 import '../../trading/data/order_repository.dart';
@@ -43,6 +44,7 @@ import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 import 'active_executions_section.dart';
 import 'asset_allocation_section.dart';
+import 'broker_status_card.dart';
 import 'dashboard_header.dart' show UserDisplayProfile;
 import 'market_watchlist_section.dart';
 import 'my_positions_section.dart';
@@ -71,6 +73,7 @@ class UserDashboardScaffold extends StatefulWidget {
     this.notificationRepository,
     this.brokerGateway,
     this.brokerRepository,
+    this.authLauncher,
     this.portfolioRepository,
     this.userProfileRepository,
     this.organizationContext,
@@ -93,6 +96,7 @@ class UserDashboardScaffold extends StatefulWidget {
   final NotificationRepository? notificationRepository;
   final BrokerGateway? brokerGateway;
   final BrokerConnectionRepository? brokerRepository;
+  final BrokerAuthLauncher? authLauncher;
   final BrokerPortfolioRepository? portfolioRepository;
   final UserProfileRepository? userProfileRepository;
   final OrganizationContextController? organizationContext;
@@ -1168,6 +1172,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         brokerRepository: _brokerRepository,
         notificationRepository: _notificationRepository,
         profileRepository: _profileRepository,
+        authLauncher: widget.authLauncher,
         authService: widget.authService,
         themeController: ThemeScope.maybeOf(context),
         hasLocalProfileDraft: _localProfileDraft != null,
@@ -1177,6 +1182,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         onProfileDraftReset: () {
           setState(() => _localProfileDraft = null);
         },
+        onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
       ),
       _navHelpSupport => const HelpSupportScreen(),
       _ => Column(
@@ -1234,6 +1240,14 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           PortfolioOverviewSection(
             summary: snapshot.summary,
             onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          // Broker Connection Status Card
+          BrokerStatusCard(
+            brokerRepository: _brokerRepository,
+            authLauncher: widget.authLauncher,
+            onOpenBrokers: () => _selectNav(_navAccount),
+            onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
           ),
           const SizedBox(height: AppSpacing.s12),
           // Market overview & watchlist synced with the shared WatchlistRepository.

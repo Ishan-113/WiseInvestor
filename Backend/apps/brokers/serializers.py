@@ -84,12 +84,66 @@ class BrokerSerializer(serializers.ModelSerializer):
 
 class BrokerConnectSerializer(serializers.Serializer):
     broker_code = serializers.CharField(max_length=32)
+    account_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     account_alias = serializers.CharField(
         max_length=100, required=False, allow_blank=True, default=""
     )
     broker_client_id = serializers.CharField(
         max_length=100, required=False, allow_blank=True, default=""
     )
+
+
+class ZerodhaCredentialsSerializer(serializers.Serializer):
+    account_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    api_key = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        trim_whitespace=True,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    api_secret = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        trim_whitespace=True,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    account_alias = serializers.CharField(
+        max_length=100, required=False, allow_blank=True, default=""
+    )
+    broker_client_id = serializers.CharField(
+        max_length=100, required=False, allow_blank=True, default=""
+    )
+
+    @staticmethod
+    def _validate_credential_value(value: str, *, field_label: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        lowered = cleaned.lower()
+        if any(ch.isspace() for ch in cleaned):
+            raise serializers.ValidationError(
+                f"{field_label} must not contain whitespace."
+            )
+        if (
+            lowered.startswith("replace-with-")
+            or lowered.startswith("your-")
+            or "<" in cleaned
+            or ">" in cleaned
+        ):
+            raise serializers.ValidationError(
+                f"Enter a valid Kite Connect {field_label}."
+            )
+        return cleaned
+
+    def validate_api_key(self, value: str) -> str:
+        return self._validate_credential_value(value, field_label="API Key")
+
+    def validate_api_secret(self, value: str) -> str:
+        return self._validate_credential_value(value, field_label="API Secret")
 
 
 class BrokerCallbackSerializer(serializers.Serializer):
@@ -119,7 +173,12 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
     )
     is_token_expired = serializers.BooleanField(read_only=True)
     is_usable = serializers.BooleanField(read_only=True)
+    has_credentials = serializers.BooleanField(read_only=True)
+    masked_api_key = serializers.CharField(read_only=True)
+    credential_version = serializers.IntegerField(read_only=True)
+    credentials_configured_at = serializers.DateTimeField(read_only=True)
     capabilities = serializers.SerializerMethodField()
+    profile = serializers.SerializerMethodField()
 
     class Meta:
         model = UserBrokerAccount
@@ -133,6 +192,10 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
             "status",
             "status_label",
             "status_changed_at",
+            "has_credentials",
+            "masked_api_key",
+            "credential_version",
+            "credentials_configured_at",
             "is_connected",
             "is_usable",
             "is_primary",
@@ -148,6 +211,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
             "last_sync_at",
             "disconnected_at",
             "capabilities",
+            "profile",
             "created_at",
             "updated_at",
         ]
@@ -155,6 +219,20 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
 
     def get_capabilities(self, obj: UserBrokerAccount) -> dict:
         return obj.broker.effective_capabilities
+
+    def get_profile(self, obj: UserBrokerAccount) -> dict | None:
+        raw_profile = (obj.metadata or {}).get("profile")
+        if not isinstance(raw_profile, dict) or not raw_profile:
+            return None
+        return {
+            "user_id": str(raw_profile.get("user_id") or ""),
+            "user_name": str(raw_profile.get("user_name") or ""),
+            "user_shortname": str(raw_profile.get("user_shortname") or ""),
+            "broker": str(raw_profile.get("broker") or obj.broker.broker_code),
+            "exchanges": list(raw_profile.get("exchanges") or []),
+            "products": list(raw_profile.get("products") or []),
+            "login_time": str(raw_profile.get("login_time") or ""),
+        }
 
 
 class BrokerAccountSettingsSerializer(serializers.Serializer):

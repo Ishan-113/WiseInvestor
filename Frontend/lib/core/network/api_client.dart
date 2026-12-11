@@ -22,6 +22,44 @@ class ApiClient {
   final AuthService authService;
   final http.Client _client;
 
+  static const Set<String> _sensitiveQueryParameterNames = <String>{
+    'requesttoken',
+    'state',
+    'accesstoken',
+    'refreshtoken',
+    'apikey',
+    'apisecret',
+    'token',
+    'code',
+    'authorization',
+    'checksum',
+  };
+
+  static bool _isSensitiveName(String name) {
+    final normalized = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return _sensitiveQueryParameterNames.contains(normalized) ||
+        normalized.contains('token') ||
+        normalized.contains('secret') ||
+        normalized.contains('authorization') ||
+        normalized.contains('apikey') ||
+        normalized.contains('credential');
+  }
+
+  static Uri _sanitizeUri(Uri uri) {
+    final safeParameters = <String, List<String>>{};
+    uri.queryParametersAll.forEach((name, values) {
+      safeParameters[name] = _isSensitiveName(name)
+          ? List<String>.filled(values.length, 'REDACTED')
+          : values;
+    });
+    return uri.replace(queryParameters: safeParameters, fragment: '');
+  }
+
+  static Map<String, String> _sanitizeHeaders(Map<String, String> headers) => {
+    for (final entry in headers.entries)
+      entry.key: _isSensitiveName(entry.key) ? 'REDACTED' : entry.value,
+  };
+
   Uri buildUri(String endpoint, {Map<String, String>? queryParameters}) {
     final normalizedBase = config.apiBaseUrl.endsWith('/')
         ? config.apiBaseUrl.substring(0, config.apiBaseUrl.length - 1)
@@ -201,10 +239,9 @@ class ApiClient {
     );
 
     if (config.enableLogging) {
-      final safeHeaders = Map<String, String>.from(requestHeaders);
-      safeHeaders.remove('Authorization');
       AppLogger.info(
-        'API Request: ${method.name.toUpperCase()} $uri (headers: $safeHeaders)',
+        'API Request: ${method.name.toUpperCase()} ${_sanitizeUri(uri)} '
+        '(headers: ${_sanitizeHeaders(requestHeaders)})',
       );
     }
 

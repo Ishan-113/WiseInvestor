@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+import math
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -95,9 +97,8 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         cls, configuration: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         cfg = configuration if isinstance(configuration, dict) else {}
-        api_key = str(getattr(settings, "ZERODHA_API_KEY", "") or "").strip()
-        api_secret = str(getattr(settings, "ZERODHA_API_SECRET", "") or "").strip()
         redirect_url = str(getattr(settings, "ZERODHA_REDIRECT_URL", "") or "").strip()
+        public_base_url = str(getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
         api_base_url = str(
             cfg.get("api_base_url")
             or getattr(settings, "ZERODHA_API_BASE_URL", "https://api.kite.trade")
@@ -115,28 +116,182 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         timeout_raw = cfg.get(
             "timeout_seconds", getattr(settings, "ZERODHA_TIMEOUT_SECONDS", 10.0)
         )
+        timeout_valid = True
         try:
-            timeout_seconds = float(timeout_raw or 10.0)
+            timeout_seconds = float(10.0 if timeout_raw is None else timeout_raw)
+            if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+                timeout_valid = False
         except (TypeError, ValueError):
-            timeout_seconds = 10.0
+            timeout_seconds = -1.0
+            timeout_valid = False
+
+        rate_limit_raw = cfg.get(
+            "rate_limit_rps", getattr(settings, "ZERODHA_RATE_LIMIT_RPS", 10)
+        )
+        rate_limit_valid = True
+        try:
+            rate_limit_rps = int(10 if rate_limit_raw is None else rate_limit_raw)
+            if rate_limit_rps <= 0:
+                rate_limit_valid = False
+        except (TypeError, ValueError):
+            rate_limit_rps = 0
+            rate_limit_valid = False
+
         return {
-            "api_key": api_key,
-            "api_secret": api_secret,
             "redirect_url": redirect_url,
+            "public_base_url": public_base_url,
             "api_base_url": api_base_url,
             "login_url": login_url,
             "timeout_seconds": timeout_seconds,
+            "timeout_valid": timeout_valid,
+            "rate_limit_rps": rate_limit_rps,
+            "rate_limit_valid": rate_limit_valid,
         }
+
+    @staticmethod
+    def _is_unfilled(val: str) -> bool:
+        lowered = val.lower()
+        return (
+            not val
+            or lowered.startswith("replace-with-")
+            or lowered.startswith("your-")
+            or "<" in val
+            or ">" in val
+        )
+
+    @classmethod
+    def _validate_redirect_target(
+        cls, target_url: str, *, setting_name: str, debug: bool
+    ) -> str | None:
+        if cls._is_unfilled(target_url):
+            return f"{setting_name} is missing."
+        if any(ch.isspace() for ch in target_url):
+            return f"{setting_name} must not contain whitespace."
+        r_parts = urlsplit(target_url)
+        r_scheme = r_parts.scheme.lower()
+        r_host = (r_parts.hostname or "").lower()
+        is_deep_link = r_scheme == "wiseinvestor" and r_parts.netloc == "broker-callback"
+        is_https = r_scheme == "https" and bool(r_host)
+        is_dev_loopback = (
+            debug
+            and r_scheme == "http"
+            and r_host in {"localhost", "127.0.0.1", "10.0.2.2", "::1", "testserver"}
+        )
+        if not (is_https or is_deep_link or is_dev_loopback):
+            if r_scheme == "http" and not debug:
+                return (
+                    f"{setting_name} must use HTTPS (or wiseinvestor://broker-callback) "
+                    "when DEBUG=False."
+                )
+            return (
+                f"{setting_name} must be an HTTPS URL, wiseinvestor://broker-callback, "
+                "or loopback HTTP URL in DEBUG mode."
+            )
+        return None
+
+    @classmethod
+    def get_trusted_callback_url(
+        cls,
+        request: Any = None,
+        *,
+        configuration: dict[str, Any] | None = None,
+    ) -> str:
+        """Resolve the trusted server-registered callback URL for Kite Connect."""
+        from django.urls import reverse
+
+        resolved = cls._resolve_server_config(configuration)
+        debug = bool(getattr(settings, "DEBUG", False))
+        relay_path = reverse("brokers:broker-callback-relay")
+
+        redirect_url = resolved["redirect_url"]
+        if redirect_url:
+            issue = cls._validate_redirect_target(
+                redirect_url, setting_name="ZERODHA_REDIRECT_URL", debug=debug
+            )
+            if issue:
+                raise BrokerConfigurationError(
+                    message=issue,
+                    code="BROKER_NOT_CONFIGURED",
+                )
+            return redirect_url
+
+        public_base_url = resolved["public_base_url"]
+        if public_base_url:
+            candidate = f"{public_base_url}{relay_path}"
+            issue = cls._validate_redirect_target(
+                candidate, setting_name="PUBLIC_BASE_URL", debug=debug
+            )
+            if issue:
+                raise BrokerConfigurationError(
+                    message=issue,
+                    code="BROKER_NOT_CONFIGURED",
+                )
+            return candidate
+
+        if debug and request is not None:
+            candidate = request.build_absolute_uri(relay_path)
+            issue = cls._validate_redirect_target(
+                candidate, setting_name="CALLBACK_URL", debug=debug
+            )
+            if issue is None:
+                return candidate
+
+        raise BrokerConfigurationError(
+            message=(
+                "Trusted Zerodha callback URL is not configured. "
+                "Set ZERODHA_REDIRECT_URL or PUBLIC_BASE_URL."
+            ),
+            code="BROKER_CALLBACK_URL_NOT_CONFIGURED",
+        )
+
+    @classmethod
+    def validate_configuration(
+        cls, configuration: dict[str, Any] | None = None
+    ) -> tuple[bool, list[str]]:
+        """Validate Zerodha runtime/platform settings (credentials are per-user)."""
+        from django.urls import reverse
+
+        resolved = cls._resolve_server_config(configuration)
+        issues: list[str] = []
+        debug = bool(getattr(settings, "DEBUG", False))
+
+        redirect_url = resolved["redirect_url"]
+        public_base_url = resolved["public_base_url"]
+        if redirect_url:
+            issue = cls._validate_redirect_target(
+                redirect_url, setting_name="ZERODHA_REDIRECT_URL", debug=debug
+            )
+            if issue:
+                issues.append(issue)
+        elif public_base_url:
+            candidate = f"{public_base_url}{reverse('brokers:broker-callback-relay')}"
+            issue = cls._validate_redirect_target(
+                candidate, setting_name="PUBLIC_BASE_URL", debug=debug
+            )
+            if issue:
+                issues.append(issue)
+        elif not debug:
+            issues.append(
+                "ZERODHA_REDIRECT_URL or PUBLIC_BASE_URL must be configured when DEBUG=False."
+            )
+
+        for key_name in ("api_base_url", "login_url"):
+            raw_url = resolved[key_name]
+            parts = urlsplit(raw_url)
+            if parts.scheme.lower() != "https" or not parts.netloc:
+                issues.append(f"ZERODHA_{key_name.upper()} must be a valid HTTPS URL.")
+
+        if not resolved["timeout_valid"]:
+            issues.append("ZERODHA_TIMEOUT_SECONDS must be a positive number.")
+        if not resolved["rate_limit_valid"]:
+            issues.append("ZERODHA_RATE_LIMIT_RPS must be an integer >= 1.")
+
+        return (len(issues) == 0, issues)
 
     @classmethod
     def is_configured(cls, configuration: dict[str, Any] | None = None) -> bool:
-        resolved = cls._resolve_server_config(configuration)
-        return bool(
-            resolved["api_key"]
-            and resolved["api_secret"]
-            and resolved["api_base_url"].lower().startswith("https://")
-            and resolved["login_url"].lower().startswith("https://")
-        )
+        valid, _ = cls.validate_configuration(configuration)
+        return valid
 
     @classmethod
     def get_capabilities(
@@ -160,20 +315,56 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
 
     @classmethod
     def _build_client(
-        cls, configuration: dict[str, Any] | None = None, *, require_secret: bool = False
+        cls,
+        configuration: dict[str, Any] | None = None,
+        *,
+        api_key: str = "",
+        api_secret: str = "",
+        require_secret: bool = False,
     ) -> ZerodhaKiteClient:
         resolved = cls._resolve_server_config(configuration)
-        if not resolved["api_key"] or (require_secret and not resolved["api_secret"]):
+        cleaned_key = (api_key or "").strip()
+        cleaned_secret = (api_secret or "").strip()
+
+        if cls._is_unfilled(cleaned_key) or any(ch.isspace() for ch in cleaned_key):
             raise BrokerConfigurationError(
-                message="Zerodha Kite Connect API credentials are not configured on the server.",
-                code="BROKER_NOT_CONFIGURED",
+                message="Save your Kite Connect API Key and API Secret before connecting Zerodha.",
+                code="BROKER_CREDENTIALS_REQUIRED",
             )
+        if require_secret and (
+            cls._is_unfilled(cleaned_secret) or any(ch.isspace() for ch in cleaned_secret)
+        ):
+            raise BrokerConfigurationError(
+                message="Save your Kite Connect API Key and API Secret before connecting Zerodha.",
+                code="BROKER_CREDENTIALS_REQUIRED",
+            )
+
+        valid, issues = cls.validate_configuration(configuration)
+        if not valid:
+            runtime_issues = [
+                issue
+                for issue in issues
+                if require_secret
+                or (
+                    not issue.startswith("ZERODHA_REDIRECT_URL")
+                    and not issue.startswith("PUBLIC_BASE_URL")
+                )
+            ]
+            if runtime_issues:
+                raise BrokerConfigurationError(
+                    message=(
+                        "Zerodha Kite Connect runtime configuration is invalid: "
+                        + " ".join(runtime_issues)
+                    ),
+                    code="BROKER_NOT_CONFIGURED",
+                )
         return ZerodhaKiteClient(
-            api_key=resolved["api_key"],
-            api_secret=resolved["api_secret"],
+            api_key=cleaned_key,
+            api_secret=cleaned_secret,
             api_base_url=resolved["api_base_url"],
             login_url=resolved["login_url"],
             timeout_seconds=resolved["timeout_seconds"],
+            rate_limit_rps=resolved["rate_limit_rps"],
         )
 
     @classmethod
@@ -182,21 +373,35 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         *,
         state: str,
         login_url: str = "",
+        api_key: str = "",
         configuration: dict[str, Any] | None = None,
     ) -> str:
         merged = dict(configuration or {})
         if login_url and "login_url" not in merged:
             merged["login_url"] = login_url
-        if not cls.is_configured(merged):
+        valid, issues = cls.validate_configuration(merged)
+        if not valid:
             raise BrokerConfigurationError(
-                message="Zerodha Kite Connect API credentials are not configured on the server.",
+                message=(
+                    "Zerodha Kite Connect runtime configuration is incomplete: "
+                    + " ".join(issues)
+                ),
                 code="BROKER_NOT_CONFIGURED",
             )
-        client = cls._build_client(merged, require_secret=True)
+        client = cls._build_client(
+            merged,
+            api_key=api_key,
+            require_secret=False,
+        )
         return client.build_login_url(state=state)
 
-    def _get_runtime_client(self) -> ZerodhaKiteClient:
-        return self._build_client(self.configuration, require_secret=False)
+    def _get_runtime_client(self, *, require_secret: bool = False) -> ZerodhaKiteClient:
+        return self._build_client(
+            self.configuration,
+            api_key=self.api_key,
+            api_secret=self.api_secret,
+            require_secret=require_secret,
+        )
 
     def _require_access_token(self) -> str:
         token = (self.access_token or "").strip()
@@ -208,7 +413,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         return token
 
     def authenticate(self, user: Any, credentials: dict[str, Any]) -> BrokerAuthResult:
-        client = self._build_client(self.configuration, require_secret=True)
+        client = self._get_runtime_client(require_secret=True)
 
         cb_status = str(credentials.get("callback_status") or "").strip().lower()
         cb_action = str(credentials.get("action") or "").strip().lower()
@@ -245,6 +450,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         expected_client_id = str(credentials.get("expected_client_id") or "").strip()
         if (
             expected_client_id
+            and not expected_client_id.upper().startswith("PENDING-")
             and broker_user_id.upper() != expected_client_id.upper()
         ):
             raise BrokerIntegrationError(
@@ -256,6 +462,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         provided_client_id = str(credentials.get("client_id") or "").strip()
         if (
             provided_client_id
+            and not provided_client_id.upper().startswith("PENDING-")
             and broker_user_id.upper() != provided_client_id.upper()
         ):
             raise BrokerIntegrationError(
@@ -303,7 +510,11 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         )
 
     def validate_session(self) -> bool:
-        if not self.access_token or not self.is_configured(self.configuration):
+        if (
+            not self.access_token
+            or not self.api_key
+            or not self.is_configured(self.configuration)
+        ):
             return False
         try:
             self.get_profile()
@@ -312,7 +523,11 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             return False
 
     def invalidate_session(self) -> bool:
-        if not self.access_token or not self.is_configured(self.configuration):
+        if (
+            not self.access_token
+            or not self.api_key
+            or not self.is_configured(self.configuration)
+        ):
             return False
         try:
             client = self._get_runtime_client()

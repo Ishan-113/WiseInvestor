@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
+import threading
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -32,6 +35,20 @@ from integrations.brokers.factory import BrokerAdapterFactory
 
 STATE_CACHE_PREFIX = "wiseinvestor:broker_connect:"
 DEFAULT_STATE_TTL_SECONDS = 600
+logger = logging.getLogger(__name__)
+_STATE_LOCK = threading.RLock()
+
+
+def _claim_single_use_state(state: str) -> bool:
+    """Atomically claim a valid single-use state token across threads and workers."""
+    claim_key = f"{STATE_CACHE_PREFIX}claimed:{state}"
+    state_key = f"{STATE_CACHE_PREFIX}{state}"
+    with _STATE_LOCK:
+        claimed = cache.add(claim_key, 1, timeout=_state_timeout())
+        if not claimed:
+            return False
+        cache.delete(state_key)
+        return True
 
 
 def _now() -> datetime:
@@ -216,11 +233,14 @@ def _ensure_account_allowed(
         )
 
 
-def _build_authorization_url(broker: Broker, state: str) -> str:
+def _build_authorization_url(
+    broker: Broker, state: str, *, api_key: str = ""
+) -> str:
     adapter_cls = BrokerAdapterFactory.get_adapter_class(broker.broker_code)
     return adapter_cls.build_authorization_url(
         state=state,
         login_url=broker.login_url,
+        api_key=api_key,
         configuration=broker.configuration,
     )
 
@@ -246,14 +266,300 @@ def _log_event(
     )
 
 
+def get_zerodha_setup_info(
+    *,
+    user,
+    request=None,
+    account_id: int | None = None,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+) -> dict[str, Any]:
+    """Return trusted callback URL, setup instructions, and user's Zerodha accounts."""
+    from integrations.brokers.zerodha import ZerodhaBrokerAdapter
+
+    broker = resolve_active_broker(
+        user, "ZERODHA", organization=organization, include_inactive=True
+    )
+    callback_url = ""
+    callback_url_configured = False
+    callback_url_error = ""
+    try:
+        callback_url = ZerodhaBrokerAdapter.get_trusted_callback_url(
+            request=request,
+            configuration=broker.configuration if broker is not None else None,
+        )
+        callback_url_configured = True
+    except BrokerConfigurationError as exc:
+        callback_url_error = exc.message
+
+    accounts_qs = (
+        UserBrokerAccount.objects.select_related("broker", "organization")
+        .filter(user=user, broker__broker_code__iexact="ZERODHA")
+    )
+    if organization is not None or standalone_only:
+        accounts_qs = accounts_qs.filter(
+            _organization_scope_q(
+                organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+        )
+    accounts = list(accounts_qs)
+    for acc in accounts:
+        if acc.refresh_status():
+            acc.save(
+                update_fields=[
+                    "status",
+                    "status_changed_at",
+                    "last_error",
+                    "last_error_code",
+                    "updated_at",
+                ]
+            )
+
+    selected_account = None
+    if account_id is not None:
+        selected_account = get_account_for_user(
+            user,
+            account_id,
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=standalone_only,
+        )
+        if selected_account.broker.broker_code.upper() != "ZERODHA":
+            raise ValidationError(
+                message="Selected broker account is not a Zerodha account.",
+                code="INVALID_BROKER_ACCOUNT",
+            )
+
+    return {
+        "broker": broker,
+        "callback_url": callback_url,
+        "callback_url_configured": callback_url_configured,
+        "callback_url_error": callback_url_error,
+        "developer_portal_url": "https://developers.kite.trade/",
+        "docs_url": (
+            broker.docs_url
+            if broker is not None and broker.docs_url
+            else "https://kite.trade/docs/connect/v3/"
+        ),
+        "accounts": accounts,
+        "selected_account": selected_account,
+    }
+
+
+def save_zerodha_credentials(
+    *,
+    user,
+    api_key: str,
+    api_secret: str,
+    account_id: int | None = None,
+    account_alias: str = "",
+    broker_client_id: str = "",
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+    ip_address: str | None = None,
+) -> UserBrokerAccount:
+    """Encrypt and save per-user Kite Connect credentials on a UserBrokerAccount."""
+    broker = resolve_active_broker(
+        user, "ZERODHA", organization=organization, include_inactive=True
+    )
+    if broker is None:
+        raise NotFoundError(
+            message="Broker 'ZERODHA' not found.",
+            code="BROKER_NOT_FOUND",
+        )
+    if not broker.is_active:
+        raise ValidationError(
+            message=f"Broker '{broker.broker_name}' is not active on this platform.",
+            code="BROKER_INACTIVE",
+        )
+    if broker.organization_id is not None and (
+        organization is None or broker.organization_id != organization.id
+    ):
+        raise PermissionDeniedError(
+            message="Broker is not available in the active organization.",
+            code="BROKER_ORGANIZATION_MISMATCH",
+        )
+    if not BrokerAdapterFactory.is_registered(broker.broker_code):
+        raise ValidationError(
+            message=f"Adapter for broker '{broker.broker_code}' is not enabled yet.",
+            code="BROKER_ADAPTER_UNAVAILABLE",
+        )
+
+    cleaned_key = (api_key or "").strip()
+    cleaned_secret = (api_secret or "").strip()
+    if cleaned_key and any(ch.isspace() for ch in cleaned_key):
+        raise ValidationError(
+            message="API Key must contain no whitespace.",
+            code="INVALID_BROKER_CREDENTIALS",
+        )
+    if cleaned_secret and any(ch.isspace() for ch in cleaned_secret):
+        raise ValidationError(
+            message="API Secret must contain no whitespace.",
+            code="INVALID_BROKER_CREDENTIALS",
+        )
+
+    clean_alias = (account_alias or "").strip()[:100]
+    clean_client_id = (broker_client_id or "").strip().upper()[:100]
+
+    with transaction.atomic():
+        account: UserBrokerAccount | None = None
+        if account_id is not None:
+            account = get_account_for_user(
+                user,
+                account_id,
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
+            )
+            account = UserBrokerAccount.objects.select_for_update().get(id=account.id)
+            if account.broker.broker_code.upper() != "ZERODHA":
+                raise ValidationError(
+                    message="Credentials can only be updated on a Zerodha broker account.",
+                    code="INVALID_BROKER_ACCOUNT",
+                )
+            if account.status == UserBrokerAccount.Status.DISCONNECTED:
+                _ensure_account_allowed(
+                    user=user,
+                    broker=broker,
+                    broker_client_id=account.broker_client_id,
+                    reconnect_account=account,
+                )
+        elif clean_client_id:
+            existing = (
+                UserBrokerAccount.objects.select_for_update()
+                .filter(user=user, broker=broker, broker_client_id=clean_client_id)
+                .first()
+            )
+            if existing is not None:
+                if (
+                    organization is not None
+                    and existing.organization_id is not None
+                    and existing.organization_id != organization.id
+                ) or (
+                    standalone_only and existing.organization_id is not None
+                ):
+                    raise PermissionDeniedError(
+                        message="Broker account does not belong to the active organization.",
+                        code="BROKER_ORGANIZATION_MISMATCH",
+                    )
+                account = existing
+                if account.status == UserBrokerAccount.Status.DISCONNECTED:
+                    _ensure_account_allowed(
+                        user=user,
+                        broker=broker,
+                        broker_client_id=clean_client_id,
+                        reconnect_account=account,
+                    )
+
+        if account is None:
+            _ensure_account_allowed(
+                user=user,
+                broker=broker,
+                broker_client_id=clean_client_id,
+            )
+            fallback_org_ids = _user_organization_ids(user)
+            resolved_org_id = (
+                broker.organization_id
+                or (organization.id if organization is not None else None)
+                or (fallback_org_ids[0] if fallback_org_ids else None)
+            )
+            primary_qs = UserBrokerAccount.objects.filter(user=user).exclude(
+                status=UserBrokerAccount.Status.DISCONNECTED
+            )
+            if resolved_org_id is not None:
+                primary_qs = primary_qs.filter(
+                    Q(organization_id=resolved_org_id) | Q(organization__isnull=True)
+                )
+            account = UserBrokerAccount(
+                user=user,
+                broker=broker,
+                organization_id=resolved_org_id,
+                broker_client_id=(
+                    clean_client_id or f"PENDING-{uuid.uuid4().hex[:12].upper()}"
+                ),
+                account_alias=clean_alias or "Zerodha Kite",
+                status=UserBrokerAccount.Status.PENDING,
+                is_primary=not primary_qs.exists(),
+                sync_enabled=True,
+            )
+        else:
+            if clean_alias:
+                account.account_alias = clean_alias
+            if clean_client_id and (
+                not account.broker_client_id
+                or account.broker_client_id.upper().startswith("PENDING-")
+            ):
+                conflict = (
+                    UserBrokerAccount.objects.filter(
+                        user=user, broker=broker, broker_client_id=clean_client_id
+                    )
+                    .exclude(id=account.id)
+                    .exists()
+                )
+                if conflict:
+                    raise ValidationError(
+                        message=f"Zerodha client ID {clean_client_id} is already configured on another account.",
+                        code="DUPLICATE_BROKER_ACCOUNT",
+                    )
+                account.broker_client_id = clean_client_id
+
+        had_credentials = account.has_credentials
+        if not had_credentials and (not cleaned_key or not cleaned_secret):
+            raise ValidationError(
+                message="Both API Key and API Secret are required when configuring Zerodha credentials.",
+                code="INVALID_BROKER_CREDENTIALS",
+            )
+
+        credentials_changed = account.update_encrypted_credentials(
+            api_key=cleaned_key, api_secret=cleaned_secret
+        )
+        account.sync_enabled = True
+        account.save()
+
+        if credentials_changed:
+            BrokerAuthSession.objects.filter(
+                user_broker_account=account,
+                authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+            ).update(authentication_status=BrokerAuthSession.AuthStatus.EXPIRED)
+
+        _log_event(
+            event_type=(
+                BrokerConnectionEvent.EventType.CREDENTIALS_UPDATED
+                if credentials_changed
+                else BrokerConnectionEvent.EventType.SETTINGS_UPDATED
+            ),
+            user=user,
+            account=account,
+            organization=account.organization,
+            detail={
+                "broker_code": broker.broker_code,
+                "credential_version": account.credential_version,
+                "masked_api_key": account.masked_api_key,
+                "is_replacement": had_credentials and credentials_changed,
+                "credentials_preserved": had_credentials and not credentials_changed,
+            },
+            ip_address=ip_address,
+        )
+        account._credentials_preserved = had_credentials and not credentials_changed
+    return account
+
+
 def initiate_broker_connection(
     *,
     user,
     broker_code: str,
+    account_id: int | None = None,
     account_alias: str = "",
     broker_client_id: str = "",
     organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
     reconnect_account: UserBrokerAccount | None = None,
+    request=None,
     ip_address: str | None = None,
 ) -> dict[str, Any]:
     """Create a single-use state token and broker authorization URL."""
@@ -284,18 +590,72 @@ def initiate_broker_connection(
         )
     adapter_cls = BrokerAdapterFactory.get_adapter_class(broker.broker_code)
     if not adapter_cls.is_configured(broker.configuration):
+        issues: list[str] = []
+        validator = getattr(adapter_cls, "validate_configuration", None)
+        if callable(validator):
+            valid, detected = validator(broker.configuration)
+            if not valid and isinstance(detected, list):
+                issues = detected
+        if issues:
+            logger.warning(
+                "Broker %s configuration validation failed: %s",
+                broker.broker_code,
+                "; ".join(issues),
+            )
+            raise BrokerConfigurationError(
+                message=(
+                    f"{broker.broker_name} is missing or has invalid runtime API configuration: "
+                    + " ".join(issues)
+                ),
+                code="BROKER_NOT_CONFIGURED",
+            )
         raise BrokerConfigurationError(
-            message=f"{broker.broker_name} is missing required server-side API configuration.",
+            message=f"{broker.broker_name} is missing required runtime API configuration.",
             code="BROKER_NOT_CONFIGURED",
         )
 
+    if reconnect_account is None and account_id is not None:
+        reconnect_account = get_account_for_user(
+            user,
+            account_id,
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=standalone_only,
+        )
+        if reconnect_account.broker.broker_code.upper() != broker.broker_code.upper():
+            raise ValidationError(
+                message="Selected broker account does not match the requested broker.",
+                code="INVALID_BROKER_ACCOUNT",
+            )
+
     clean_client_id = broker_client_id.strip()
+    if (
+        not clean_client_id
+        and reconnect_account is not None
+        and reconnect_account.broker_client_id
+        and not reconnect_account.broker_client_id.upper().startswith("PENDING-")
+    ):
+        clean_client_id = reconnect_account.broker_client_id.strip()
+
     _ensure_account_allowed(
         user=user,
         broker=broker,
         broker_client_id=clean_client_id,
         reconnect_account=reconnect_account,
     )
+
+    account_api_key = ""
+    if broker.broker_code.upper() == "ZERODHA":
+        if reconnect_account is None or not reconnect_account.has_credentials:
+            raise ValidationError(
+                message="Save your Kite Connect API Key and API Secret before connecting Zerodha.",
+                code="BROKER_CREDENTIALS_REQUIRED",
+            )
+        # Validate trusted callback configuration before issuing OAuth state.
+        adapter_cls.get_trusted_callback_url(
+            request=request, configuration=broker.configuration
+        )
+        account_api_key = reconnect_account.get_api_key()
 
     state_token = secrets.token_urlsafe(32)
     payload = {
@@ -304,8 +664,15 @@ def initiate_broker_connection(
         "broker_code": broker.broker_code,
         "organization_id": broker.organization_id
         or (organization.id if organization is not None else None),
+        "broker_account_id": reconnect_account.id if reconnect_account is not None else None,
         "reconnect_account_id": reconnect_account.id if reconnect_account is not None else None,
-        "account_alias": account_alias.strip()[:100],
+        "credential_version": (
+            reconnect_account.credential_version if reconnect_account is not None else None
+        ),
+        "account_alias": (
+            account_alias.strip()
+            or (reconnect_account.account_alias if reconnect_account is not None else "")
+        )[:100],
         "broker_client_id": clean_client_id[:100],
         "created_at": _now().isoformat(),
     }
@@ -320,7 +687,11 @@ def initiate_broker_connection(
             "broker_code": broker.broker_code,
             "account_alias": payload["account_alias"],
             "broker_client_id_present": bool(clean_client_id),
-            "is_reconnect": reconnect_account is not None,
+            "is_reconnect": bool(
+                reconnect_account is not None
+                and reconnect_account.last_authenticated_at is not None
+            ),
+            "credential_version": payload["credential_version"],
         },
         ip_address=ip_address,
     )
@@ -329,10 +700,14 @@ def initiate_broker_connection(
         "broker_id": broker.id,
         "broker_code": broker.broker_code,
         "broker_name": broker.broker_name,
+        "account_id": reconnect_account.id if reconnect_account is not None else None,
+        "credential_version": payload["credential_version"],
         "connection_mode": broker.connection_mode,
         "adapter_ready": broker.adapter_ready,
         "state": state_token,
-        "authorization_url": _build_authorization_url(broker, state_token),
+        "authorization_url": _build_authorization_url(
+            broker, state_token, api_key=account_api_key
+        ),
         "expires_in_seconds": _state_timeout(),
     }
 
@@ -414,8 +789,11 @@ def complete_broker_callback(
     state_payload = None
     state_broker: Broker | None = None
     reconnect_account_id: int | None = None
+    state_credential_version: int | None = None
     state_organization_id: int | None = None
     expected_client_id = ""
+    reconnect_target: UserBrokerAccount | None = None
+
     if state:
         state_payload = cache.get(f"{STATE_CACHE_PREFIX}{state}")
         if state_payload is None:
@@ -453,7 +831,11 @@ def complete_broker_callback(
         account_alias = account_alias or state_payload.get("account_alias", "")
         expected_client_id = state_payload.get("broker_client_id", "")
         client_id = client_id or expected_client_id
-        reconnect_account_id = state_payload.get("reconnect_account_id")
+        reconnect_account_id = (
+            state_payload.get("broker_account_id")
+            or state_payload.get("reconnect_account_id")
+        )
+        state_credential_version = state_payload.get("credential_version")
         if state_broker.organization is not None:
             organization = state_broker.organization
         elif organization is None and state_organization_id is not None:
@@ -462,8 +844,54 @@ def complete_broker_callback(
             organization = Organization.objects.filter(
                 id=state_organization_id, is_active=True
             ).first()
-        # State tokens are single-use: consume before exchanging the token.
-        cache.delete(f"{STATE_CACHE_PREFIX}{state}")
+
+        if state_broker.broker_code.upper() == "ZERODHA" and reconnect_account_id is None:
+            raise ValidationError(
+                message="Invalid Zerodha connection state: missing broker account binding.",
+                code="INVALID_BROKER_STATE",
+            )
+
+        if reconnect_account_id is not None:
+            reconnect_target = UserBrokerAccount.objects.filter(
+                id=reconnect_account_id, user=user, broker=state_broker
+            ).first()
+            if reconnect_target is None:
+                raise NotFoundError(
+                    message="Broker account bound to this connection state was not found.",
+                    code="BROKER_ACCOUNT_NOT_FOUND",
+                )
+            if (
+                organization is not None
+                and reconnect_target.organization_id is not None
+                and reconnect_target.organization_id != organization.id
+            ):
+                raise PermissionDeniedError(
+                    message="Broker account does not belong to the active organization.",
+                    code="BROKER_ORGANIZATION_MISMATCH",
+                )
+            if (
+                state_credential_version is not None
+                and reconnect_target.credential_version != state_credential_version
+            ):
+                raise ValidationError(
+                    message="Broker credentials were modified after login started. Please initiate connection again.",
+                    code="BROKER_CREDENTIALS_CHANGED",
+                )
+            if (
+                state_broker.broker_code.upper() == "ZERODHA"
+                and not reconnect_target.has_credentials
+            ):
+                raise ValidationError(
+                    message="Zerodha credentials are missing for this account.",
+                    code="BROKER_CREDENTIALS_REQUIRED",
+                )
+
+        # State tokens are single-use: atomically claim before exchanging the token.
+        if not _claim_single_use_state(state):
+            raise ValidationError(
+                message="Invalid or expired broker connection state.",
+                code="INVALID_BROKER_STATE",
+            )
     elif not getattr(settings, "BROKER_ALLOW_STATELESS_CALLBACK", False):
         raise ValidationError(
             message="A valid broker connection state is required.",
@@ -494,23 +922,30 @@ def complete_broker_callback(
             code="BROKER_INACTIVE",
         )
 
-    reconnect_target = None
-    if reconnect_account_id is not None:
+    if reconnect_target is None and reconnect_account_id is not None:
         reconnect_target = UserBrokerAccount.objects.filter(
             id=reconnect_account_id, user=user, broker=broker
         ).first()
-        if reconnect_target is not None:
-            if (
-                organization is not None
-                and reconnect_target.organization_id is not None
-                and reconnect_target.organization_id != organization.id
-            ):
-                raise PermissionDeniedError(
-                    message="Broker account does not belong to the active organization.",
-                    code="BROKER_ORGANIZATION_MISMATCH",
-                )
-            if reconnect_target.broker_client_id:
-                expected_client_id = reconnect_target.broker_client_id
+    if reconnect_target is not None:
+        if (
+            organization is not None
+            and reconnect_target.organization_id is not None
+            and reconnect_target.organization_id != organization.id
+        ):
+            raise PermissionDeniedError(
+                message="Broker account does not belong to the active organization.",
+                code="BROKER_ORGANIZATION_MISMATCH",
+            )
+        if (
+            reconnect_target.broker_client_id
+            and not reconnect_target.broker_client_id.upper().startswith("PENDING-")
+        ):
+            expected_client_id = reconnect_target.broker_client_id
+
+    if expected_client_id.upper().startswith("PENDING-"):
+        expected_client_id = ""
+    if (client_id or "").strip().upper().startswith("PENDING-"):
+        client_id = ""
 
     cb_status = (callback_status or "").strip().lower()
     cb_action = (action or "").strip().lower()
@@ -538,8 +973,27 @@ def complete_broker_callback(
             status_code=400,
         )
 
+    if broker.broker_code.upper() == "ZERODHA" and (
+        reconnect_target is None or not reconnect_target.has_credentials
+    ):
+        raise ValidationError(
+            message="Save your Kite Connect API Key and API Secret before connecting Zerodha.",
+            code="BROKER_CREDENTIALS_REQUIRED",
+        )
+
     adapter = BrokerAdapterFactory.get_adapter_for_code(
-        broker.broker_code, configuration=broker.configuration
+        broker.broker_code,
+        client_id=(
+            ""
+            if reconnect_target is None
+            or reconnect_target.broker_client_id.upper().startswith("PENDING-")
+            else reconnect_target.broker_client_id
+        ),
+        api_key=reconnect_target.get_api_key() if reconnect_target is not None else "",
+        api_secret=(
+            reconnect_target.get_api_secret() if reconnect_target is not None else ""
+        ),
+        configuration=broker.configuration,
     )
     try:
         auth_result = adapter.authenticate(
@@ -589,6 +1043,7 @@ def complete_broker_callback(
     if (
         reconnect_target is not None
         and reconnect_target.broker_client_id
+        and not reconnect_target.broker_client_id.upper().startswith("PENDING-")
         and auth_result.client_id
         and auth_result.client_id.strip().upper()
         != reconnect_target.broker_client_id.strip().upper()
@@ -626,15 +1081,27 @@ def complete_broker_callback(
                 id=reconnect_account_id, user=user, broker=broker
             )
             account = reconnect_qs.first()
+            if account is None:
+                raise NotFoundError(
+                    message="Broker account bound to this connection state was not found.",
+                    code="BROKER_ACCOUNT_NOT_FOUND",
+                )
             if (
-                account is not None
-                and organization is not None
+                organization is not None
                 and account.organization_id is not None
                 and account.organization_id != organization.id
             ):
                 raise PermissionDeniedError(
                     message="Broker account does not belong to the active organization.",
                     code="BROKER_ORGANIZATION_MISMATCH",
+                )
+            if (
+                state_credential_version is not None
+                and account.credential_version != state_credential_version
+            ):
+                raise ValidationError(
+                    message="Broker credentials were modified after login started. Please initiate connection again.",
+                    code="BROKER_CREDENTIALS_CHANGED",
                 )
         if account is None:
             account = (
@@ -680,7 +1147,30 @@ def complete_broker_callback(
                 )
             account.is_primary = not primary_qs.exists()
         else:
-            was_reconnect = account.status != UserBrokerAccount.Status.PENDING
+            if (
+                not account.broker_client_id
+                or account.broker_client_id.upper().startswith("PENDING-")
+            ):
+                duplicate_exists = (
+                    UserBrokerAccount.objects.filter(
+                        user=user,
+                        broker=broker,
+                        broker_client_id=resolved_client_id,
+                    )
+                    .exclude(id=account.id)
+                    .exists()
+                )
+                if duplicate_exists:
+                    raise ValidationError(
+                        message=(
+                            f"Broker account {resolved_client_id} is already linked. "
+                            "Reconnect the existing account instead."
+                        ),
+                        code="DUPLICATE_BROKER_ACCOUNT",
+                    )
+                account.broker_client_id = resolved_client_id
+
+            was_reconnect = account.last_authenticated_at is not None
             if (
                 account.status == UserBrokerAccount.Status.DISCONNECTED
                 and not UserBrokerAccount.objects.filter(user=user, is_primary=True)
@@ -700,6 +1190,7 @@ def complete_broker_callback(
             expires_at=auth_result.expires_at,
             account_alias=effective_alias,
         )
+        account.sync_enabled = True
         if auth_result.profile_metadata:
             existing_meta = dict(account.metadata or {})
             existing_meta["profile"] = auth_result.profile_metadata

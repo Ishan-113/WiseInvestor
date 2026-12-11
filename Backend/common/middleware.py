@@ -8,6 +8,63 @@ _request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
     "request_id", default="-"
 )
 _VALID_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_SENSITIVE_VALUE_RE = re.compile(
+    r"""(?ix)
+    (?P<prefix>
+        [\"']?
+        (?:
+            [a-z0-9_.-]*(?:authorization|auth|token|secret|api[_-]?key|credential)[a-z0-9_.-]*
+            |request[_-]?token|state|access[_-]?token|refresh[_-]?token
+            |api[_-]?key|api[_-]?secret|code|checksum|password
+        )
+        [\"']?\s*[:=]\s*
+    )
+    (?P<value>\"[^\"]*\"|'[^']*'|[^\s&,;)\]}]+)
+    """
+)
+_SENSITIVE_HEADER_RE = re.compile(
+    r"(?im)^(?P<prefix>[ \t]*[A-Za-z0-9_.-]*(?:authorization|auth|token|secret|api[-_]?key|credential)[A-Za-z0-9_.-]*[ \t]*:[ \t]*).+$"
+)
+_BEARER_CREDENTIAL_RE = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
+_SENSITIVE_FIELD_MARKERS = (
+    "authorization",
+    "auth",
+    "token",
+    "secret",
+    "apikey",
+    "credential",
+)
+
+
+def is_sensitive_log_field(name: object) -> bool:
+    normalized = re.sub(r"[^a-z0-9]", "", str(name).lower())
+    return normalized in {
+        "requesttoken",
+        "state",
+        "accesstoken",
+        "refreshtoken",
+        "apikey",
+        "apisecret",
+        "token",
+        "code",
+        "authorization",
+        "checksum",
+        "password",
+    } or any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS)
+
+
+def sanitize_sensitive_log_text(message: object, *, secrets=()) -> str:
+    """Redact sensitive fields and known credential values from log text."""
+    sanitized = str(message)
+    for secret in sorted((str(value) for value in secrets if value), key=len, reverse=True):
+        sanitized = sanitized.replace(secret, "REDACTED")
+    sanitized = _SENSITIVE_HEADER_RE.sub(
+        lambda match: f"{match.group('prefix')}REDACTED", sanitized
+    )
+    sanitized = _SENSITIVE_VALUE_RE.sub(
+        lambda match: f"{match.group('prefix')}REDACTED", sanitized
+    )
+    return _BEARER_CREDENTIAL_RE.sub("REDACTED", sanitized)
 
 
 def get_current_request_id() -> str:
@@ -20,6 +77,22 @@ class RequestCorrelationLogFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = get_current_request_id()
+        return True
+
+
+class SensitiveDataLogFilter(logging.Filter):
+    """Redact credentials from rendered log messages and exception tracebacks."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = sanitize_sensitive_log_text(record.getMessage())
+        record.args = ()
+        if record.exc_info:
+            record.exc_text = sanitize_sensitive_log_text(
+                record.exc_text or logging.Formatter().formatException(record.exc_info)
+            )
+            record.exc_info = None
+        elif record.exc_text:
+            record.exc_text = sanitize_sensitive_log_text(record.exc_text)
         return True
 
 

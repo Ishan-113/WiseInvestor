@@ -10,6 +10,7 @@ import '../../shared/api_parsing.dart';
 import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../data/broker_repository.dart';
+import '../screens/zerodha_setup_screen.dart';
 
 /// Shared Broker Connections management widget used inside the Account
 /// workspace, Broker Onboarding, and the standalone [BrokerConnectionsScreen].
@@ -19,11 +20,13 @@ class BrokerConnectionsSection extends StatefulWidget {
     required this.brokerRepository,
     this.authLauncher,
     this.onAccountConnected,
+    this.onOpenPortfolio,
   });
 
   final BrokerConnectionRepository brokerRepository;
   final BrokerAuthLauncher? authLauncher;
   final ValueChanged<ConnectedBrokerAccount>? onAccountConnected;
+  final VoidCallback? onOpenPortfolio;
 
   @override
   State<BrokerConnectionsSection> createState() =>
@@ -81,12 +84,48 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     return '';
   }
 
+  Future<void> _openZerodhaSetup({
+    String? accountId,
+    String? initialAlias,
+    bool startNewAccount = false,
+    bool isReconnect = false,
+  }) async {
+    ConnectedBrokerAccount? connectedInFlow;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ZerodhaSetupScreen(
+          brokerRepository: widget.brokerRepository,
+          authLauncher: _effectiveLauncher,
+          initialAccountId: accountId,
+          initialAlias: initialAlias,
+          startNewAccount: startNewAccount,
+          onAccountConnected: (account) {
+            connectedInFlow = account;
+            widget.onAccountConnected?.call(account);
+          },
+          onOpenPortfolio: widget.onOpenPortfolio,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (connectedInFlow != null) {
+      setState(() {
+        _localErrorMessage = null;
+        _lastFailedProvider = null;
+        _successMessage = isReconnect
+            ? '${connectedInFlow!.displayLabel} reconnected via backend authorization.'
+            : '${connectedInFlow!.displayLabel} connected via backend authorization.';
+      });
+    }
+  }
+
   Future<void> _openConnectFlow(
     BrokerProviderInfo provider, {
     String? initialAlias,
     String? initialClientId,
     String? reconnectAccountId,
     bool isReconnect = false,
+    bool startNewAccount = false,
   }) async {
     if (widget.brokerRepository.isSimulatedMode) {
       await _openSimulatedConnectDialog(provider);
@@ -100,9 +139,22 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         _localErrorMessage = provider.isActive &&
                 provider.isBackendAdapterReady &&
                 !provider.isConfigured
-            ? '${provider.brokerName} requires server-side API credentials (${provider.availabilityNote}). Configure the backend environment before connecting.'
+            ? '${provider.brokerName} requires server-side configuration (${provider.availabilityNote}). Configure the backend environment before connecting.'
             : '${provider.brokerName} is listed in the backend catalog as inactive (${provider.availabilityNote}). Enable its backend adapter before authorizing.';
       });
+      return;
+    }
+
+    if (provider.brokerCode.trim().toUpperCase() == 'ZERODHA') {
+      await _openZerodhaSetup(
+        accountId: reconnectAccountId,
+        initialAlias: initialAlias ?? _suggestedAlias(),
+        startNewAccount:
+            startNewAccount ||
+            (reconnectAccountId == null &&
+                widget.brokerRepository.accounts.any((a) => a.isZerodha)),
+        isReconnect: isReconnect,
+      );
       return;
     }
 
@@ -554,6 +606,13 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                       .difference(DateTime.now()) <=
                                   const Duration(hours: 2),
                           isBusy: repo.isLoading,
+                          onCompleteSetup: !isSimulated && account.isZerodha
+                              ? () => _openZerodhaSetup(
+                                  accountId: account.id,
+                                  initialAlias: account.accountAlias,
+                                  isReconnect: account.needsReconnect,
+                                )
+                              : null,
                           onSync: account.canSync
                               ? () => _syncAccount(account)
                               : null,
@@ -691,6 +750,7 @@ class _ConnectedAccountCard extends StatelessWidget {
     this.formattedExpiryTime,
     this.isExpiringSoon = false,
     required this.isBusy,
+    this.onCompleteSetup,
     this.onDisconnect,
     this.onReconnect,
     this.onRename,
@@ -708,6 +768,7 @@ class _ConnectedAccountCard extends StatelessWidget {
   final String? formattedExpiryTime;
   final bool isExpiringSoon;
   final bool isBusy;
+  final VoidCallback? onCompleteSetup;
   final VoidCallback? onReconnect;
   final VoidCallback? onRename;
   final VoidCallback? onSync;
@@ -723,20 +784,26 @@ class _ConnectedAccountCard extends StatelessWidget {
     final isConnected = account.status == BrokerAccountStatus.connected;
     final isSimulated = account.isSimulated;
     final margin = account.marginIfKnown;
-    final clientLabel = account.brokerClientId.trim().isEmpty
+    final effectiveClientId = account.displayClientId;
+    final clientLabel = effectiveClientId.isEmpty
         ? 'ID pending'
-        : 'Client ID: ${account.brokerClientId}';
+        : 'Client ID: $effectiveClientId';
+    final maskedKeyPart = account.maskedApiKey.trim().isNotEmpty
+        ? ' • Key: ${account.maskedApiKey.trim()}'
+        : '';
     final summaryLine = margin != null
         ? (isSimulated
               ? '$clientLabel • Simulated margin: ${InrFormatter.format(margin)}'
-              : '$clientLabel • Available Margin: ${InrFormatter.format(margin)}')
-        : clientLabel;
+              : '$clientLabel$maskedKeyPart • Available Margin: ${InrFormatter.format(margin)}')
+        : '$clientLabel$maskedKeyPart';
     final statusLine = isConnected
         ? (isSimulated
               ? 'Simulated session active • Authenticated $formattedAuthTime'
               : (formattedExpiryTime == null
                     ? 'Authenticated $formattedAuthTime'
                     : 'Authenticated $formattedAuthTime • Expires $formattedExpiryTime'))
+        : account.isConfiguredPendingLogin
+        ? 'Credentials saved — complete Zerodha login to finish connecting'
         : account.status.descriptionFor(isSimulated: isSimulated);
     final statusVariant = switch (account.status) {
       BrokerAccountStatus.connected => AppStatusVariant.success,
@@ -756,6 +823,11 @@ class _ConnectedAccountCard extends StatelessWidget {
         ? theme.colorScheme.error
         : palette.textMuted;
     final menuItems = <PopupMenuEntry<String>>[
+      if (onCompleteSetup != null)
+        const PopupMenuItem<String>(
+          value: 'setup',
+          child: Text('Manage Zerodha Setup'),
+        ),
       if (onRename != null)
         const PopupMenuItem<String>(
           value: 'rename',
@@ -889,6 +961,17 @@ class _ConnectedAccountCard extends StatelessWidget {
             runSpacing: AppSpacing.s8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (onCompleteSetup != null &&
+                  account.status == BrokerAccountStatus.pending)
+                AppButton(
+                  text: account.hasCredentials
+                      ? 'Complete Login'
+                      : 'Configure Credentials',
+                  size: AppButtonSize.small,
+                  icon: const Icon(Icons.vpn_key_outlined),
+                  enabled: !isBusy,
+                  onPressed: onCompleteSetup,
+                ),
               if (onSync != null)
                 AppButton(
                   text: 'Sync Now',
@@ -920,6 +1003,8 @@ class _ConnectedAccountCard extends StatelessWidget {
                   enabled: !isBusy,
                   onSelected: (value) {
                     switch (value) {
+                      case 'setup':
+                        onCompleteSetup?.call();
                       case 'rename':
                         onRename?.call();
                       case 'primary':
