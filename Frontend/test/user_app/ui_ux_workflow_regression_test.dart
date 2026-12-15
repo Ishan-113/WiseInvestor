@@ -287,6 +287,8 @@ void main() {
         );
         await tester.tap(find.byTooltip('Remove TCS from watchlist'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove').last);
+        await tester.pumpAndSettle();
         expect(find.text('My Watchlist (2)'), findsOneWidget);
 
         await tester.tap(
@@ -1087,6 +1089,66 @@ void main() {
           );
           expect(find.text('Cancel Leg'), findsWidgets);
         }
+      },
+    );
+
+    testWidgets(
+      'Mobile demo banner collapses to 1 line with Details dialog while skeleton placeholders render without overflow',
+      (WidgetTester tester) async {
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+
+        final now = DateTime(2026, 12, 1, 10, 0);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.dark,
+            home: UserHomeScreen(
+              environmentLabel: 'development',
+              authService: FakeAuthService(
+                initialSession: FakeAuthService.authenticatedSession(),
+              ),
+              repository: const MockUserDashboardRepository(),
+              clock: () => now,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('not live market data'), findsOneWidget);
+        expect(find.text('Details'), findsOneWidget);
+
+        await tester.tap(find.text('Details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Demo Market Data'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Demo Market Data'), findsNothing);
+
+        // Verify skeleton components render cleanly without overflow on narrow screens
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.dark,
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppDashboardSkeleton(),
+                    SizedBox(height: 16),
+                    AppTableSkeleton(rows: 3, message: 'Loading watchlist...'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Loading investment dashboard...'), findsOneWidget);
+        expect(find.text('Loading watchlist...'), findsOneWidget);
       },
     );
   });

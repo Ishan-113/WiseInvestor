@@ -37,7 +37,6 @@ class ActiveExecutionsSection extends StatelessWidget {
     return AppCard(
       header: AppSectionHeader(
         title: 'Active Executions',
-        subtitle: 'Live submitted and partially filled recommendation executions',
         trailing: onViewMyTrades == null
             ? null
             : AppButton(

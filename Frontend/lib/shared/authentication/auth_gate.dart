@@ -36,7 +36,12 @@ class AuthGate extends StatelessWidget {
 
         if (session.status == AuthStatus.restoring) {
           return restoringBuilder?.call(context) ??
-              const RestoringSessionScreen();
+              RestoringSessionScreen(
+                isRetrying: authService.isRestoringSession,
+                errorMessage: authService.restoreErrorMessage,
+                onRetry: authService.restoreSession,
+                onSignOut: _defaultSignOut,
+              );
         }
 
         if (session.status != AuthStatus.authenticated ||

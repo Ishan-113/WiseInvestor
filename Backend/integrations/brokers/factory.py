@@ -4,6 +4,7 @@ from typing import Any
 from common.exceptions import BrokerIntegrationError
 from common.utilities import decrypt_secret
 from integrations.brokers.base import BrokerAdapter
+from integrations.brokers.dhan import DhanBrokerAdapter
 from integrations.brokers.mock import MockBrokerAdapter
 from integrations.brokers.zerodha import ZerodhaBrokerAdapter
 
@@ -18,6 +19,7 @@ class BrokerAdapterFactory:
     _registry: dict[str, type[BrokerAdapter]] = {
         "MOCK": MockBrokerAdapter,
         "ZERODHA": ZerodhaBrokerAdapter,
+        "DHAN": DhanBrokerAdapter,
     }
 
     @classmethod

@@ -13,6 +13,7 @@ import 'package:wise_investor/core/network/api_client.dart';
 import 'package:wise_investor/core/organizations/organization_api_service.dart';
 import 'package:wise_investor/core/organizations/organization_context_controller.dart';
 import 'package:wise_investor/core/organizations/organization_model.dart';
+import 'package:wise_investor/shared/authentication/restoring_session_screen.dart';
 
 import '../support/auth_ui_test_helpers.dart';
 import '../support/fake_auth_service.dart';
@@ -565,6 +566,36 @@ void main() {
 
       expect(find.text('Portfolio Overview'), findsOneWidget);
       expect(find.text('Restoring your session'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'RestoringSessionScreen surfaces Retry and Sign In Again when session check fails',
+    (WidgetTester tester) async {
+      var retryCount = 0;
+      var signOutCount = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RestoringSessionScreen(
+            isRetrying: false,
+            errorMessage: 'Unable to reach the WiseInvestor server.',
+            onRetry: () => retryCount += 1,
+            onSignOut: () => signOutCount += 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Session check timed out'), findsOneWidget);
+      expect(find.text('Server unreachable'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Sign In Again'), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Sign In Again'));
+      expect(retryCount, 1);
+      expect(signOutCount, 1);
     },
   );
 }

@@ -32,13 +32,14 @@ from apps.brokers.services import (
     complete_broker_callback,
 )
 from apps.executions.models import TradeExecution, TradeExecutionLeg
+from apps.analytics import services as analytics_services
 from apps.executions.services import process_assisted_execution_orders, reconcile_execution
 from apps.instruments.models import BrokerInstrument, Exchange, Instrument
 from apps.orders.models import BrokerOrder
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.portfolio.models import Holding, Position
 from apps.recommendations.models import Recommendation, RecommendationLeg
-from common.exceptions import BrokerIntegrationError
+from common.exceptions import BrokerIntegrationError, ValidationError
 from common.middleware import SensitiveDataLogFilter
 from integrations.brokers.base import OrderRequest
 from integrations.brokers.exceptions import (
@@ -1524,7 +1525,7 @@ class ZerodhaBrokerTests(TestCase):
         )
         self.mock_broker.refresh_from_db()
         self.assertTrue(self.mock_broker.is_active)
-        for inactive_code in ("ANGELONE", "UPSTOX", "DHAN"):
+        for inactive_code in ("ANGELONE", "UPSTOX"):
             b = Broker.objects.get(broker_code=inactive_code, organization__isnull=True)
             self.assertFalse(b.is_active)
         call_command("check_zerodha_readiness", "--strict", stdout=StringIO())
@@ -1838,3 +1839,200 @@ class ZerodhaBrokerTests(TestCase):
                 res.data["data"]["callback_url"],
                 "http://127.0.0.1:8000/api/v1/brokers/callback/relay/",
             )
+
+    def test_oauth_callback_failure_comprehensive_audit_and_security(self):
+        account, connect_data = self._connect_zerodha(user_id="ZD_CB_AUDIT")
+
+        # 1. Expired / Invalid state
+        res = self.client.get(
+            reverse("brokers:broker-callback"),
+            {"broker_code": "ZERODHA", "state": "nonexistent_state_token", "request_token": "req_123"},
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res.data["error"]["code"], "INVALID_BROKER_STATE")
+        event = BrokerConnectionEvent.objects.filter(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED
+        ).order_by("-created_at").first()
+        self.assertIsNotNone(event)
+        self.assertEqual(event.detail.get("failure_code"), "INVALID_BROKER_STATE")
+
+        # 2. Replayed state
+        init_res = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": account["id"]},
+            format="json",
+        )
+        fresh_state = init_res.data["data"]["state"]
+        with patch("requests.Session.request") as mock_req:
+            mock_req.return_value = _mock_response(
+                200,
+                {
+                    "status": "success",
+                    "data": {
+                        "user_id": "ZD_CB_AUDIT",
+                        "access_token": "acc_tok_valid",
+                        "refresh_token": "ref_tok_valid",
+                        "login_time": datetime.now(timezone.utc).isoformat(),
+                    },
+                },
+            )
+            cb1 = self.client.get(
+                reverse("brokers:broker-callback"),
+                {"broker_code": "ZERODHA", "state": fresh_state, "request_token": "req_valid"},
+            )
+        self.assertEqual(cb1.status_code, status.HTTP_200_OK)
+
+        # Replay same state -> fails without calling provider
+        with patch("requests.Session.request") as mock_req:
+            cb_replay = self.client.get(
+                reverse("brokers:broker-callback"),
+                {"broker_code": "ZERODHA", "state": fresh_state, "request_token": "req_replay"},
+            )
+            mock_req.assert_not_called()
+        self.assertEqual(cb_replay.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(cb_replay.data["error"]["code"], "INVALID_BROKER_STATE")
+
+        # 3. Cross-user callback state
+        other_user = User.objects.create_user(email="other_cb@example.com")
+        assign_role(other_user, Role.RoleName.USER)
+        other_client = APIClient()
+        other_client.force_authenticate(user=other_user)
+
+        init_res2 = self.client.post(
+            reverse("brokers:broker-connect"),
+            {"broker_code": "ZERODHA", "account_id": account["id"]},
+            format="json",
+        )
+        user_state = init_res2.data["data"]["state"]
+
+        with patch("requests.Session.request") as mock_req:
+            cross_cb = other_client.get(
+                reverse("brokers:broker-callback"),
+                {"broker_code": "ZERODHA", "state": user_state, "request_token": "req_cross"},
+            )
+            mock_req.assert_not_called()
+        self.assertEqual(cross_cb.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(cross_cb.data["error"]["code"], "PERMISSION_DENIED")
+
+    def test_portfolio_reconciliation_comprehensive(self):
+        account_data, _ = self._connect_zerodha(user_id="ZD_RECON")
+        account_obj = UserBrokerAccount.objects.get(id=account_data["id"])
+
+        margins_payload = {
+            "status": "success",
+            "data": {
+                "equity": {
+                    "enabled": True,
+                    "net": 100000.0,
+                    "available": {"cash": 100000.0, "live_balance": 100000.0, "collateral": 0},
+                    "utilised": {"debits": 0},
+                }
+            },
+        }
+        profile_payload = {
+            "status": "success",
+            "data": {
+                "user_id": "ZD_RECON",
+                "user_name": "Recon User",
+                "email": "recon@example.com",
+                "broker": "ZERODHA",
+                "exchanges": ["NSE"],
+                "products": ["CNC"],
+            },
+        }
+        holdings_payload_1 = {
+            "status": "success",
+            "data": [
+                {
+                    "tradingsymbol": "TCS",
+                    "exchange": "NSE",
+                    "instrument_token": 12345,
+                    "isin": "INE467B01029",
+                    "product": "CNC",
+                    "quantity": 10,
+                    "average_price": 3000.0,
+                    "last_price": 3100.0,
+                    "pnl": 1000.0,
+                },
+                {
+                    "tradingsymbol": "RELIANCE",
+                    "exchange": "NSE",
+                    "instrument_token": 67890,
+                    "isin": "INE002A01018",
+                    "product": "CNC",
+                    "quantity": 5,
+                    "average_price": 2500.0,
+                    "last_price": 2600.0,
+                    "pnl": 500.0,
+                },
+            ],
+        }
+        positions_payload_1 = {
+            "status": "success",
+            "data": {
+                "net": [
+                    {
+                        "tradingsymbol": "NIFTY24JULFUT",
+                        "exchange": "NFO",
+                        "instrument_token": 99999,
+                        "product": "NRML",
+                        "quantity": 50,
+                        "average_price": 19000.0,
+                        "last_price": 19100.0,
+                        "realised": 0,
+                        "unrealised": 5000.0,
+                        "m2m": 5000.0,
+                        "pnl": 5000.0,
+                    }
+                ],
+                "day": [],
+            },
+        }
+
+        # 1. Initial sync with 2 holdings and 1 position
+        with patch("requests.Session.request") as mock_req:
+            mock_req.side_effect = [
+                _mock_response(200, profile_payload),
+                _mock_response(200, margins_payload),
+                _mock_response(200, holdings_payload_1),
+                _mock_response(200, positions_payload_1),
+            ]
+            res1 = self.client.post(
+                reverse("brokers:account-sync", args=[account_data["id"]]),
+                format="json",
+            )
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        self.assertEqual(Holding.objects.filter(user_broker_account=account_obj).count(), 2)
+        self.assertEqual(Position.objects.filter(user_broker_account=account_obj).count(), 1)
+
+        cache.clear()
+
+        # 2. Complete empty snapshot -> removes stale records
+        holdings_payload_empty = {"status": "success", "data": []}
+        positions_payload_empty = {"status": "success", "data": {"net": [], "day": []}}
+
+        with patch("requests.Session.request") as mock_req:
+            mock_req.side_effect = [
+                _mock_response(200, profile_payload),
+                _mock_response(200, margins_payload),
+                _mock_response(200, holdings_payload_empty),
+                _mock_response(200, positions_payload_empty),
+            ]
+            res2 = self.client.post(
+                reverse("brokers:account-sync", args=[account_data["id"]]),
+                format="json",
+            )
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        self.assertEqual(Holding.objects.filter(user_broker_account=account_obj).count(), 0)
+        self.assertEqual(Position.objects.filter(user_broker_account=account_obj).count(), 0)
+
+        cache.clear()
+
+        # 3. Malformed holdings response -> raises validation error
+        with self.assertRaises(ValidationError):
+            analytics_services.sync_broker_account_portfolio(
+                account_obj,
+                holdings_data="not_a_list",
+                positions_breakdown={"net": [], "day": []},
+            )
+

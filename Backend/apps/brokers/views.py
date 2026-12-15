@@ -16,6 +16,7 @@ from apps.brokers.serializers import (
     BrokerCallbackSerializer,
     BrokerConnectSerializer,
     BrokerConnectionEventSerializer,
+    BrokerCredentialsConnectSerializer,
     BrokerSerializer,
     UserBrokerAccountSerializer,
     ZerodhaCredentialsSerializer,
@@ -99,6 +100,45 @@ class BrokerConnectView(APIView):
         return success_response(
             data=result,
             message="Broker connection initiated.",
+        )
+
+
+class BrokerCredentialsConnectView(APIView):
+    """Verify and connect a CREDENTIALS-mode broker (e.g. DhanHQ) directly."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Connect or reconnect a credentials-based broker account",
+        request=BrokerCredentialsConnectSerializer,
+        responses={200: UserBrokerAccountSerializer},
+    )
+    def post(self, request):
+        organization, include_unscoped = resolve_organization_scope(request)
+        serializer = BrokerCredentialsConnectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        account = services.connect_with_credentials(
+            user=request.user,
+            broker_code=data["broker_code"],
+            access_token=data["access_token"],
+            account_id=data.get("account_id"),
+            account_alias=data.get("account_alias", ""),
+            broker_client_id=data.get("broker_client_id", ""),
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, organization),
+            ip_address=_client_ip(request),
+        )
+        message = (
+            "Broker account reconnected successfully."
+            if getattr(account, "_was_reconnect", False)
+            else "Broker account connected successfully."
+        )
+        return success_response(
+            data=UserBrokerAccountSerializer(account).data,
+            message=message,
         )
 
 

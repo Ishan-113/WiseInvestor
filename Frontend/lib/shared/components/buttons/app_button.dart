@@ -74,9 +74,9 @@ class AppButton extends StatelessWidget {
 
     // Size metrics
     final height = switch (size) {
-      AppButtonSize.small => 36.0,
-      AppButtonSize.medium => 44.0,
-      AppButtonSize.large => 52.0,
+      AppButtonSize.small => AppDensity.controlHeightSmall,
+      AppButtonSize.medium => AppDensity.controlHeightMedium,
+      AppButtonSize.large => AppDensity.controlHeightLarge,
     };
 
     final horizontalPadding = switch (size) {
@@ -132,6 +132,13 @@ class AppButton extends StatelessWidget {
       _ => BorderSide.none,
     };
 
+    final label = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: textStyle?.copyWith(color: foregroundColor),
+    );
+
     Widget buttonContent = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -154,14 +161,9 @@ class AppButton extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.s8),
         ],
-        Flexible(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: textStyle?.copyWith(color: foregroundColor),
-          ),
-        ),
+        // Loose Flexible keeps the label able to ellipsize inside tight
+        // layouts without forcing the button to claim the full parent width.
+        Flexible(child: label),
         if (!isLoading && trailingIcon != null) ...[
           const SizedBox(width: AppSpacing.s8),
           IconTheme(
@@ -188,9 +190,8 @@ class AppButton extends StatelessWidget {
         borderRadius: AppRadius.mediumAll,
         child: Container(
           height: height,
-          constraints: const BoxConstraints(minWidth: 48.0, minHeight: 44.0),
+          constraints: const BoxConstraints(minWidth: 48.0),
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          alignment: Alignment.center,
           child: buttonContent,
         ),
       ),

@@ -234,7 +234,7 @@ class PortfolioSyncView(APIView):
                     detail={"broker_code": account.broker.broker_code},
                 )
                 if single_account_mode:
-                    if isinstance(exc, BrokerIntegrationError):
+                    if isinstance(exc, (BrokerIntegrationError, ValidationError)):
                         raise
                     raise BrokerIntegrationError(
                         message="Unable to synchronize portfolio data from the broker.",

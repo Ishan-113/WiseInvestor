@@ -182,7 +182,7 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
         if (!hasActiveAccount) {
           detailLine = isSimulated
               ? 'Optional: link a simulated Zerodha account in Broker Connections to test order and portfolio workflows.'
-              : 'Connect your personal Zerodha Kite Connect API Key and API Secret to sync holdings, positions, and funds.';
+              : 'Connect Zerodha Kite or DhanHQ in Broker Connections to sync holdings, positions, and funds.';
         } else if (account.isConfiguredPendingLogin) {
           detailLine =
               'API Key ${account.maskedApiKey.isEmpty ? 'saved' : account.maskedApiKey} saved. Complete Zerodha login to finish connecting.';
@@ -199,170 +199,265 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
           detailLine = 'Connected • Ready for portfolio synchronization';
         }
 
-        return AppCard(
-          header: AppSectionHeader(
-            title: 'Broker Connection',
-            subtitle: hasActiveAccount
-                ? account.displayLabel
-                : (isSimulated
-                      ? 'Simulated broker workspace'
-                      : 'Zerodha Kite Connect • Read-only portfolio sync'),
-            trailing: Wrap(
-              spacing: AppSpacing.s8,
-              runSpacing: AppSpacing.s4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (hasActiveAccount && !account.supportsOrders && !isSimulated)
-                  const AppStatusBadge(
-                    label: 'Read-Only',
-                    variant: AppStatusVariant.neutral,
-                  ),
-                AppStatusBadge(label: badgeLabel, variant: badgeVariant),
-              ],
+        final subtitleText = hasActiveAccount
+            ? account.displayLabel
+            : (isSimulated ? 'Simulated workspace' : 'Not connected');
+
+        final badges = <Widget>[
+          if (hasActiveAccount && !account.supportsOrders && !isSimulated)
+            const AppStatusBadge(
+              label: 'Read-Only',
+              variant: AppStatusVariant.neutral,
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_syncError != null) ...[
-                AppFeedbackBanner(
-                  title: 'Sync Failed',
-                  message: _syncError!,
-                  variant: AppFeedbackVariant.error,
-                  onDismiss: () => setState(() => _syncError = null),
-                ),
-                const SizedBox(height: AppSpacing.s12),
-              ],
-              if (_syncNotice != null) ...[
-                AppFeedbackBanner(
-                  title: 'Portfolio Synced',
-                  message: _syncNotice!,
-                  variant: AppFeedbackVariant.success,
-                  onDismiss: () => setState(() => _syncNotice = null),
-                ),
-                const SizedBox(height: AppSpacing.s12),
-              ],
-              if (identityParts.isNotEmpty) ...[
-                Text(
-                  identityParts.join(' • '),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
+          AppStatusBadge(label: badgeLabel, variant: badgeVariant),
+        ];
+
+        final actions = <Widget>[
+          if (!isSimulated && !hasActiveAccount) ...[
+            if (zerodhaReady)
+              AppButton(
+                text: 'Connect Zerodha',
+                size: AppButtonSize.small,
+                icon: const Icon(Icons.add_link_rounded),
+                onPressed: () => _openZerodhaSetup(),
+              ),
+            if (widget.onOpenBrokers != null)
+              AppButton(
+                text: 'Broker Connections',
+                variant: zerodhaReady
+                    ? AppButtonVariant.outlined
+                    : AppButtonVariant.primary,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenBrokers,
+              ),
+          ] else if (!isSimulated &&
+              hasActiveAccount &&
+              account.status == BrokerAccountStatus.pending) ...[
+            if (account.isZerodha)
+              AppButton(
+                text: account.hasCredentials
+                    ? 'Complete Login'
+                    : 'Configure Zerodha',
+                size: AppButtonSize.small,
+                icon: const Icon(Icons.vpn_key_outlined),
+                onPressed: () => _openZerodhaSetup(accountId: account.id),
+              ),
+            if (widget.onOpenBrokers != null)
+              AppButton(
+                text: 'Broker Connections',
+                variant: AppButtonVariant.outlined,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenBrokers,
+              ),
+          ] else if (!isSimulated &&
+              hasActiveAccount &&
+              account.needsReconnect) ...[
+            AppButton(
+              text: account.isZerodha
+                  ? 'Reconnect Zerodha'
+                  : 'Reconnect ${account.brokerName}',
+              size: AppButtonSize.small,
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: account.isZerodha
+                  ? () => _openZerodhaSetup(accountId: account.id)
+                  : widget.onOpenBrokers,
+            ),
+            if (widget.onOpenBrokers != null)
+              AppButton(
+                text: 'Broker Connections',
+                variant: AppButtonVariant.outlined,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenBrokers,
+              ),
+          ] else if (hasActiveAccount) ...[
+            if (account.canSync)
+              AppButton(
+                text: 'Sync Portfolio',
+                size: AppButtonSize.small,
+                icon: const Icon(Icons.sync_rounded),
+                isLoading: _isSyncing,
+                enabled: !repo.isLoading,
+                onPressed: () => _syncAccount(account),
+              ),
+            if (widget.onOpenPortfolio != null && account.canSync)
+              AppButton(
+                text: 'Open Portfolio',
+                variant: AppButtonVariant.outlined,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenPortfolio,
+              ),
+            if (!isSimulated && account.isZerodha)
+              AppButton(
+                text: 'Manage Setup',
+                variant: AppButtonVariant.text,
+                size: AppButtonSize.small,
+                onPressed: () => _openZerodhaSetup(accountId: account.id),
+              )
+            else if (widget.onOpenBrokers != null)
+              AppButton(
+                text: 'Broker Connections',
+                variant: AppButtonVariant.text,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenBrokers,
+              ),
+          ] else ...[
+            if (widget.onOpenBrokers != null)
+              AppButton(
+                text: 'Add Broker',
+                variant: AppButtonVariant.outlined,
+                size: AppButtonSize.small,
+                onPressed: widget.onOpenBrokers,
+              ),
+          ],
+        ];
+
+        final notices = <Widget>[
+          if (_syncError != null) ...[
+            AppFeedbackBanner(
+              title: 'Sync Failed',
+              message: _syncError!,
+              variant: AppFeedbackVariant.error,
+              onDismiss: () => setState(() => _syncError = null),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+          if (_syncNotice != null) ...[
+            AppFeedbackBanner(
+              title: 'Portfolio Synced',
+              message: _syncNotice!,
+              variant: AppFeedbackVariant.success,
+              onDismiss: () => setState(() => _syncNotice = null),
+            ),
+            const SizedBox(height: AppSpacing.s12),
+          ],
+        ];
+
+        final descriptionStyle = theme.textTheme.bodySmall?.copyWith(
+          color: (hasActiveAccount && account.hasSyncError)
+              ? theme.colorScheme.error
+              : palette.textSecondary,
+        );
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // Wide layouts read as a single connection status strip instead of
+            // a stacked card, saving a full row of vertical space.
+            final useStrip = constraints.maxWidth >= 900;
+
+            if (!useStrip) {
+              return AppCard(
+                header: AppSectionHeader(
+                  title: 'Broker Connection',
+                  subtitle: subtitleText,
+                  trailing: Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: badges,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.s4),
-              ],
-              Text(
-                detailLine,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: (hasActiveAccount && account.hasSyncError)
-                      ? theme.colorScheme.error
-                      : palette.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: AppSpacing.s8,
-                children: [
-                  if (!isSimulated && !hasActiveAccount) ...[
-                    if (zerodhaReady)
-                      AppButton(
-                        text: 'Connect Zerodha',
-                        size: AppButtonSize.small,
-                        icon: const Icon(Icons.add_link_rounded),
-                        onPressed: () => _openZerodhaSetup(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...notices,
+                    if (identityParts.isNotEmpty) ...[
+                      Text(
+                        identityParts.join(' • '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    if (widget.onOpenBrokers != null)
-                      AppButton(
-                        text: 'Broker Connections',
-                        variant: zerodhaReady
-                            ? AppButtonVariant.outlined
-                            : AppButtonVariant.primary,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenBrokers,
-                      ),
-                  ] else if (!isSimulated &&
-                      hasActiveAccount &&
-                      account.status == BrokerAccountStatus.pending) ...[
-                    if (account.isZerodha)
-                      AppButton(
-                        text: account.hasCredentials
-                            ? 'Complete Login'
-                            : 'Configure Zerodha',
-                        size: AppButtonSize.small,
-                        icon: const Icon(Icons.vpn_key_outlined),
-                        onPressed: () => _openZerodhaSetup(accountId: account.id),
-                      ),
-                    if (widget.onOpenBrokers != null)
-                      AppButton(
-                        text: 'Broker Connections',
-                        variant: AppButtonVariant.outlined,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenBrokers,
-                      ),
-                  ] else if (!isSimulated &&
-                      hasActiveAccount &&
-                      account.needsReconnect) ...[
-                    AppButton(
-                      text: 'Reconnect Zerodha',
-                      size: AppButtonSize.small,
-                      icon: const Icon(Icons.refresh_rounded),
-                      onPressed: account.isZerodha
-                          ? () => _openZerodhaSetup(accountId: account.id)
-                          : widget.onOpenBrokers,
+                      const SizedBox(height: AppSpacing.s4),
+                    ],
+                    Text(detailLine, style: descriptionStyle),
+                    const SizedBox(height: AppSpacing.s12),
+                    Wrap(
+                      spacing: AppSpacing.s8,
+                      runSpacing: AppSpacing.s8,
+                      children: actions,
                     ),
-                    if (widget.onOpenBrokers != null)
-                      AppButton(
-                        text: 'Broker Connections',
-                        variant: AppButtonVariant.outlined,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenBrokers,
-                      ),
-                  ] else if (hasActiveAccount) ...[
-                    if (account.canSync)
-                      AppButton(
-                        text: 'Sync Portfolio',
-                        size: AppButtonSize.small,
-                        icon: const Icon(Icons.sync_rounded),
-                        isLoading: _isSyncing,
-                        enabled: !repo.isLoading,
-                        onPressed: () => _syncAccount(account),
-                      ),
-                    if (widget.onOpenPortfolio != null && account.canSync)
-                      AppButton(
-                        text: 'Open Portfolio',
-                        variant: AppButtonVariant.outlined,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenPortfolio,
-                      ),
-                    if (!isSimulated && account.isZerodha)
-                      AppButton(
-                        text: 'Manage Setup',
-                        variant: AppButtonVariant.text,
-                        size: AppButtonSize.small,
-                        onPressed: () => _openZerodhaSetup(accountId: account.id),
-                      )
-                    else if (widget.onOpenBrokers != null)
-                      AppButton(
-                        text: 'Broker Connections',
-                        variant: AppButtonVariant.text,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenBrokers,
-                      ),
-                  ] else ...[
-                    if (widget.onOpenBrokers != null)
-                      AppButton(
-                        text: 'Add Broker',
-                        variant: AppButtonVariant.outlined,
-                        size: AppButtonSize.small,
-                        onPressed: widget.onOpenBrokers,
-                      ),
                   ],
+                ),
+              );
+            }
+
+            return AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...notices,
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: palette.surfaceSubtle,
+                          borderRadius: AppRadius.smallAll,
+                          border: Border.all(color: palette.border),
+                        ),
+                        child: Icon(
+                          Icons.account_balance_rounded,
+                          size: 18,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Wrap(
+                              spacing: AppSpacing.s8,
+                              runSpacing: AppSpacing.s2,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Broker Connection',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: palette.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  subtitleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                                ...badges,
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              identityParts.isNotEmpty
+                                  ? '${identityParts.join(' • ')} • $detailLine'
+                                  : detailLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: descriptionStyle,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (actions.isNotEmpty) ...[
+                        const SizedBox(width: AppSpacing.s12),
+                        Wrap(
+                          spacing: AppSpacing.s8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: actions,
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

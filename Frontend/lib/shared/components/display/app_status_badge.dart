@@ -87,7 +87,7 @@ class AppStatusBadge extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.s8,
-          vertical: AppSpacing.s4,
+          vertical: AppSpacing.s2,
         ),
         decoration: BoxDecoration(
           color: backgroundColor,

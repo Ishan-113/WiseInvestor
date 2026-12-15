@@ -112,6 +112,21 @@ class WatchlistInstrumentView(APIView):
             status_code=status.HTTP_201_CREATED,
         )
 
+    @extend_schema(tags=["Market Data"], summary="Remove instrument from watchlist")
+    def delete(self, request, watchlist_id: int, instrument_id: int):
+        item = WatchlistInstrument.objects.filter(
+            watchlist_id=watchlist_id,
+            watchlist__user=request.user,
+            instrument_id=instrument_id,
+        ).first()
+        if item is None:
+            raise NotFoundError(
+                "Watchlist instrument not found.",
+                code="WATCHLIST_INSTRUMENT_NOT_FOUND",
+            )
+        item.delete()
+        return success_response(data={"removed": True})
+
 
 class PriceAlertListCreateView(APIView):
     permission_classes = [IsVerifiedUser]

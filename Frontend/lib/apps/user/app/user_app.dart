@@ -130,9 +130,15 @@ class _UserAppState extends State<UserApp> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading || _themeController == null) {
-      return const MaterialApp(
+      return MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+        theme: UserTheme.dark,
+        home: const Scaffold(
+          backgroundColor: Color(0xFF08152E),
+          body: Center(
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        ),
       );
     }
 

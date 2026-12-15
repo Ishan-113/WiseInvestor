@@ -583,6 +583,11 @@ def initiate_broker_connection(
             message="Broker is not available in the active organization.",
             code="BROKER_ORGANIZATION_MISMATCH",
         )
+    if broker.connection_mode == Broker.ConnectionMode.CREDENTIALS:
+        raise ValidationError(
+            message=f"Broker '{broker.broker_name}' uses direct credential authentication.",
+            code="INVALID_CONNECTION_MODE",
+        )
     if not BrokerAdapterFactory.is_registered(broker.broker_code):
         raise ValidationError(
             message=f"Adapter for broker '{broker.broker_code}' is not enabled yet.",
@@ -793,24 +798,93 @@ def complete_broker_callback(
     state_organization_id: int | None = None
     expected_client_id = ""
     reconnect_target: UserBrokerAccount | None = None
+    callback_failure_audited = False
+
+    def safe_bound_account() -> UserBrokerAccount | None:
+        if (
+            not isinstance(state_payload, dict)
+            or state_payload.get("user_id") != user.id
+        ):
+            return None
+        account_id = state_payload.get("broker_account_id") or state_payload.get(
+            "reconnect_account_id"
+        )
+        try:
+            account_id = int(account_id)
+        except (TypeError, ValueError):
+            return None
+        query = UserBrokerAccount.objects.filter(id=account_id, user=user)
+        bound_broker_id = state_payload.get("broker_id")
+        if bound_broker_id is not None:
+            query = query.filter(broker_id=bound_broker_id)
+        account = query.select_related("broker", "organization").first()
+        if account is None:
+            return None
+        state_org_id = state_payload.get("organization_id")
+        if (
+            state_org_id is not None
+            and account.organization_id is not None
+            and account.organization_id != state_org_id
+        ):
+            return None
+        if (
+            organization is not None
+            and account.organization_id is not None
+            and account.organization_id != organization.id
+        ):
+            return None
+        return account
+
+    def record_callback_failure(
+        failure_code: str,
+        *,
+        account: UserBrokerAccount | None = None,
+        broker: Broker | None = None,
+    ) -> None:
+        nonlocal callback_failure_audited
+        if callback_failure_audited:
+            return
+        audit_account = account or safe_bound_account()
+        audit_broker = broker or state_broker
+        detail = {"failure_code": failure_code}
+        if audit_broker is not None:
+            detail["broker_code"] = audit_broker.broker_code
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
+            user=user,
+            account=audit_account,
+            organization=(
+                audit_account.organization if audit_account is not None else organization
+            ),
+            detail=detail,
+            ip_address=ip_address,
+        )
+        callback_failure_audited = True
 
     if state:
         state_payload = cache.get(f"{STATE_CACHE_PREFIX}{state}")
-        if state_payload is None:
+        if not isinstance(state_payload, dict):
+            record_callback_failure("INVALID_BROKER_STATE")
             raise ValidationError(
                 message="Invalid or expired broker connection state.",
                 code="INVALID_BROKER_STATE",
             )
         if state_payload.get("user_id") != user.id:
+            record_callback_failure("BROKER_STATE_MISMATCH")
             raise PermissionDeniedError(
                 message="Broker connection state does not belong to the current user.",
                 code="BROKER_STATE_MISMATCH",
             )
-        state_broker = _resolve_callback_broker(state_payload)
+        try:
+            state_broker = _resolve_callback_broker(state_payload)
+        except NotFoundError:
+            record_callback_failure("BROKER_NOT_FOUND")
+            raise
         if (
             broker_code
             and broker_code.strip().upper() != state_broker.broker_code.upper()
         ):
+            record_callback_failure("BROKER_CODE_MISMATCH")
             raise ValidationError(
                 message="Broker connection state does not match the requested broker.",
                 code="BROKER_CODE_MISMATCH",
@@ -823,6 +897,7 @@ def complete_broker_callback(
             and state_organization_id is not None
             and organization.id != state_organization_id
         ):
+            record_callback_failure("BROKER_ORGANIZATION_MISMATCH")
             raise PermissionDeniedError(
                 message="Broker connection state does not match the active organization.",
                 code="BROKER_ORGANIZATION_MISMATCH",
@@ -846,6 +921,7 @@ def complete_broker_callback(
             ).first()
 
         if state_broker.broker_code.upper() == "ZERODHA" and reconnect_account_id is None:
+            record_callback_failure("INVALID_BROKER_STATE")
             raise ValidationError(
                 message="Invalid Zerodha connection state: missing broker account binding.",
                 code="INVALID_BROKER_STATE",
@@ -856,6 +932,7 @@ def complete_broker_callback(
                 id=reconnect_account_id, user=user, broker=state_broker
             ).first()
             if reconnect_target is None:
+                record_callback_failure("BROKER_ACCOUNT_NOT_FOUND")
                 raise NotFoundError(
                     message="Broker account bound to this connection state was not found.",
                     code="BROKER_ACCOUNT_NOT_FOUND",
@@ -865,6 +942,7 @@ def complete_broker_callback(
                 and reconnect_target.organization_id is not None
                 and reconnect_target.organization_id != organization.id
             ):
+                record_callback_failure("BROKER_ORGANIZATION_MISMATCH")
                 raise PermissionDeniedError(
                     message="Broker account does not belong to the active organization.",
                     code="BROKER_ORGANIZATION_MISMATCH",
@@ -873,6 +951,9 @@ def complete_broker_callback(
                 state_credential_version is not None
                 and reconnect_target.credential_version != state_credential_version
             ):
+                record_callback_failure(
+                    "BROKER_CREDENTIALS_CHANGED", account=reconnect_target
+                )
                 raise ValidationError(
                     message="Broker credentials were modified after login started. Please initiate connection again.",
                     code="BROKER_CREDENTIALS_CHANGED",
@@ -881,6 +962,9 @@ def complete_broker_callback(
                 state_broker.broker_code.upper() == "ZERODHA"
                 and not reconnect_target.has_credentials
             ):
+                record_callback_failure(
+                    "BROKER_CREDENTIALS_REQUIRED", account=reconnect_target
+                )
                 raise ValidationError(
                     message="Zerodha credentials are missing for this account.",
                     code="BROKER_CREDENTIALS_REQUIRED",
@@ -888,35 +972,44 @@ def complete_broker_callback(
 
         # State tokens are single-use: atomically claim before exchanging the token.
         if not _claim_single_use_state(state):
+            record_callback_failure("INVALID_BROKER_STATE")
             raise ValidationError(
                 message="Invalid or expired broker connection state.",
                 code="INVALID_BROKER_STATE",
             )
     elif not getattr(settings, "BROKER_ALLOW_STATELESS_CALLBACK", False):
+        record_callback_failure("MISSING_BROKER_STATE")
         raise ValidationError(
             message="A valid broker connection state is required.",
             code="MISSING_BROKER_STATE",
         )
 
     if not broker_code:
+        record_callback_failure("MISSING_BROKER_CODE")
         raise ValidationError(
             message="Either `state` or `broker_code` is required.",
             code="MISSING_BROKER_CODE",
         )
 
-    broker = (
-        state_broker
-        if state_broker is not None
-        else resolve_active_broker(
-            user, broker_code, organization=organization, include_inactive=False
+    try:
+        broker = (
+            state_broker
+            if state_broker is not None
+            else resolve_active_broker(
+                user, broker_code, organization=organization, include_inactive=False
+            )
         )
-    )
+    except Exception:
+        record_callback_failure("BROKER_NOT_FOUND", account=reconnect_target)
+        raise
     if broker is None:
+        record_callback_failure("BROKER_NOT_FOUND")
         raise NotFoundError(
             message=f"Active broker '{broker_code}' not found.",
             code="BROKER_NOT_FOUND",
         )
     if not broker.is_active:
+        record_callback_failure("BROKER_INACTIVE", account=reconnect_target, broker=broker)
         raise ValidationError(
             message=f"Broker '{broker.broker_name}' is not active.",
             code="BROKER_INACTIVE",
@@ -932,6 +1025,9 @@ def complete_broker_callback(
             and reconnect_target.organization_id is not None
             and reconnect_target.organization_id != organization.id
         ):
+            record_callback_failure(
+                "BROKER_ORGANIZATION_MISMATCH", broker=broker
+            )
             raise PermissionDeniedError(
                 message="Broker account does not belong to the active organization.",
                 code="BROKER_ORGANIZATION_MISMATCH",
@@ -959,14 +1055,18 @@ def complete_broker_callback(
             event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
             user=user,
             account=reconnect_target,
-            organization=organization,
+            organization=(
+                reconnect_target.organization
+                if reconnect_target is not None
+                else organization
+            ),
             detail={
                 "broker_code": broker.broker_code,
-                "error_type": "CallbackDeclined",
-                "callback_status": cb_status or cb_action or "error",
+                "failure_code": "BROKER_AUTHORIZATION_FAILED",
             },
             ip_address=ip_address,
         )
+        callback_failure_audited = True
         raise BrokerIntegrationError(
             message="Broker authorization was cancelled or declined by provider.",
             code="BROKER_AUTHORIZATION_FAILED",
@@ -976,25 +1076,34 @@ def complete_broker_callback(
     if broker.broker_code.upper() == "ZERODHA" and (
         reconnect_target is None or not reconnect_target.has_credentials
     ):
+        record_callback_failure(
+            "BROKER_CREDENTIALS_REQUIRED", account=reconnect_target, broker=broker
+        )
         raise ValidationError(
             message="Save your Kite Connect API Key and API Secret before connecting Zerodha.",
             code="BROKER_CREDENTIALS_REQUIRED",
         )
 
-    adapter = BrokerAdapterFactory.get_adapter_for_code(
-        broker.broker_code,
-        client_id=(
-            ""
-            if reconnect_target is None
-            or reconnect_target.broker_client_id.upper().startswith("PENDING-")
-            else reconnect_target.broker_client_id
-        ),
-        api_key=reconnect_target.get_api_key() if reconnect_target is not None else "",
-        api_secret=(
-            reconnect_target.get_api_secret() if reconnect_target is not None else ""
-        ),
-        configuration=broker.configuration,
-    )
+    try:
+        adapter = BrokerAdapterFactory.get_adapter_for_code(
+            broker.broker_code,
+            client_id=(
+                ""
+                if reconnect_target is None
+                or reconnect_target.broker_client_id.upper().startswith("PENDING-")
+                else reconnect_target.broker_client_id
+            ),
+            api_key=reconnect_target.get_api_key() if reconnect_target is not None else "",
+            api_secret=(
+                reconnect_target.get_api_secret() if reconnect_target is not None else ""
+            ),
+            configuration=broker.configuration,
+        )
+    except Exception:
+        record_callback_failure(
+            "BROKER_CONFIGURATION_ERROR", account=reconnect_target, broker=broker
+        )
+        raise
     try:
         auth_result = adapter.authenticate(
             user,
@@ -1010,30 +1119,17 @@ def complete_broker_callback(
             },
         )
     except BrokerIntegrationError as exc:
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
-            user=user,
+        record_callback_failure(
+            exc.code or "BROKER_AUTHENTICATION_FAILED",
             account=reconnect_target,
-            organization=organization,
-            detail={
-                "broker_code": broker.broker_code,
-                "error_type": type(exc).__name__,
-                "error_code": exc.code,
-            },
-            ip_address=ip_address,
+            broker=broker,
         )
         raise
     except Exception as exc:  # noqa: BLE001 - provider errors are normalized
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
-            user=user,
+        record_callback_failure(
+            "BROKER_AUTHENTICATION_FAILED",
             account=reconnect_target,
-            organization=organization,
-            detail={
-                "broker_code": broker.broker_code,
-                "error_type": type(exc).__name__,
-            },
-            ip_address=ip_address,
+            broker=broker,
         )
         raise BrokerIntegrationError(
             message="Broker authorization failed. Please try again.",
@@ -1048,17 +1144,10 @@ def complete_broker_callback(
         and auth_result.client_id.strip().upper()
         != reconnect_target.broker_client_id.strip().upper()
     ):
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
-            user=user,
+        record_callback_failure(
+            "BROKER_IDENTITY_MISMATCH",
             account=reconnect_target,
-            organization=organization,
-            detail={
-                "broker_code": broker.broker_code,
-                "error_type": "IdentityMismatch",
-                "error_code": "BROKER_IDENTITY_MISMATCH",
-            },
-            ip_address=ip_address,
+            broker=broker,
         )
         raise ValidationError(
             message="Authenticated broker user does not match the linked account.",
@@ -1230,6 +1319,341 @@ def complete_broker_callback(
         )
 
     account._was_reconnect = was_reconnect  # transient hint for API messaging
+    return account
+
+
+def connect_with_credentials(
+    *,
+    user,
+    broker_code: str,
+    access_token: str,
+    account_id: int | None = None,
+    account_alias: str = "",
+    broker_client_id: str = "",
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+    ip_address: str | None = None,
+) -> UserBrokerAccount:
+    """Verify and connect a CREDENTIALS-mode broker (e.g. DhanHQ) using user credentials."""
+    broker = resolve_active_broker(
+        user, broker_code, organization=organization, include_inactive=True
+    )
+    if broker is None:
+        raise NotFoundError(
+            message=f"Broker '{broker_code}' not found.",
+            code="BROKER_NOT_FOUND",
+        )
+    if not broker.is_active:
+        raise ValidationError(
+            message=f"Broker '{broker.broker_name}' is not active on this platform.",
+            code="BROKER_INACTIVE",
+        )
+    if broker.organization_id is not None and (
+        organization is None or broker.organization_id != organization.id
+    ):
+        raise PermissionDeniedError(
+            message="Broker is not available in the active organization.",
+            code="BROKER_ORGANIZATION_MISMATCH",
+        )
+    if broker.connection_mode != Broker.ConnectionMode.CREDENTIALS:
+        raise ValidationError(
+            message=f"Broker '{broker.broker_name}' uses OAuth redirect authorization.",
+            code="INVALID_CONNECTION_MODE",
+        )
+    if not BrokerAdapterFactory.is_registered(broker.broker_code):
+        raise ValidationError(
+            message=f"Adapter for broker '{broker.broker_code}' is not enabled yet.",
+            code="BROKER_ADAPTER_UNAVAILABLE",
+        )
+    adapter_cls = BrokerAdapterFactory.get_adapter_class(broker.broker_code)
+    if not adapter_cls.is_configured(broker.configuration):
+        valid, issues = (
+            adapter_cls.validate_configuration(broker.configuration)
+            if hasattr(adapter_cls, "validate_configuration")
+            else (False, [])
+        )
+        detail = (" " + " ".join(issues)) if not valid and issues else ""
+        raise BrokerConfigurationError(
+            message=f"{broker.broker_name} runtime configuration is invalid.{detail}",
+            code="BROKER_NOT_CONFIGURED",
+        )
+
+    cleaned_token = (access_token or "").strip()
+    if not cleaned_token or any(ch.isspace() for ch in cleaned_token):
+        raise ValidationError(
+            message="Access token must be non-empty and contain no whitespace.",
+            code="INVALID_BROKER_CREDENTIALS",
+        )
+
+    clean_client_id = (broker_client_id or "").strip()
+    clean_alias = (account_alias or "").strip()[:100]
+
+    reconnect_target: UserBrokerAccount | None = None
+    expected_client_id = ""
+    if account_id is not None:
+        reconnect_target = get_account_for_user(
+            user,
+            account_id,
+            organization=organization,
+            include_unscoped=include_unscoped,
+            standalone_only=standalone_only,
+        )
+        if reconnect_target.broker.broker_code.upper() != broker.broker_code.upper():
+            raise ValidationError(
+                message="Selected broker account does not match the requested broker.",
+                code="INVALID_BROKER_ACCOUNT",
+            )
+        if (
+            reconnect_target.broker_client_id
+            and not reconnect_target.broker_client_id.upper().startswith("PENDING-")
+        ):
+            expected_client_id = reconnect_target.broker_client_id.strip()
+            if not clean_client_id:
+                clean_client_id = expected_client_id
+
+    _ensure_account_allowed(
+        user=user,
+        broker=broker,
+        broker_client_id=clean_client_id,
+        reconnect_account=reconnect_target,
+    )
+
+    _log_event(
+        event_type=BrokerConnectionEvent.EventType.CONNECTION_INITIATED,
+        user=user,
+        account=reconnect_target,
+        organization=organization,
+        detail={
+            "broker_code": broker.broker_code,
+            "account_alias": clean_alias,
+            "broker_client_id_present": bool(clean_client_id),
+            "is_reconnect": bool(
+                reconnect_target is not None
+                and reconnect_target.last_authenticated_at is not None
+            ),
+            "connection_mode": Broker.ConnectionMode.CREDENTIALS,
+        },
+        ip_address=ip_address,
+    )
+
+    adapter = BrokerAdapterFactory.get_adapter_for_code(
+        broker.broker_code,
+        client_id=clean_client_id or expected_client_id,
+        configuration=broker.configuration,
+    )
+    try:
+        auth_result = adapter.authenticate(
+            user,
+            {
+                "client_id": clean_client_id,
+                "expected_client_id": expected_client_id,
+                "access_token": cleaned_token,
+            },
+        )
+    except BrokerIntegrationError as exc:
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
+            user=user,
+            account=reconnect_target,
+            organization=(
+                reconnect_target.organization
+                if reconnect_target is not None
+                else organization
+            ),
+            detail={
+                "broker_code": broker.broker_code,
+                "failure_code": exc.code or "BROKER_AUTHENTICATION_FAILED",
+            },
+            ip_address=ip_address,
+        )
+        raise
+    except Exception as exc:  # noqa: BLE001
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
+            user=user,
+            account=reconnect_target,
+            organization=(
+                reconnect_target.organization
+                if reconnect_target is not None
+                else organization
+            ),
+            detail={
+                "broker_code": broker.broker_code,
+                "failure_code": "BROKER_AUTHENTICATION_FAILED",
+            },
+            ip_address=ip_address,
+        )
+        raise BrokerIntegrationError(
+            message="Broker credential verification failed. Please check your Client ID and Access Token.",
+            code="BROKER_AUTHENTICATION_FAILED",
+        ) from exc
+
+    resolved_client_id = (
+        (auth_result.client_id or clean_client_id or expected_client_id).strip()
+        or f"{broker.broker_code}-{user.id}"
+    )
+    if (
+        reconnect_target is not None
+        and expected_client_id
+        and resolved_client_id.upper() != expected_client_id.upper()
+    ):
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
+            user=user,
+            account=reconnect_target,
+            organization=reconnect_target.organization,
+            detail={
+                "broker_code": broker.broker_code,
+                "failure_code": "BROKER_IDENTITY_MISMATCH",
+            },
+            ip_address=ip_address,
+        )
+        raise ValidationError(
+            message="Authenticated broker user does not match the linked account.",
+            code="BROKER_IDENTITY_MISMATCH",
+        )
+
+    token_ref = hashlib.sha256(
+        auth_result.access_token.encode("utf-8")
+    ).hexdigest()[:24]
+    was_reconnect = False
+
+    with transaction.atomic():
+        account = None
+        if reconnect_target is not None:
+            account = UserBrokerAccount.objects.select_for_update().get(
+                id=reconnect_target.id
+            )
+        if account is None:
+            account = (
+                UserBrokerAccount.objects.select_for_update()
+                .filter(
+                    user=user,
+                    broker=broker,
+                    broker_client_id=resolved_client_id,
+                )
+                .first()
+            )
+        if account is None or account.status == UserBrokerAccount.Status.DISCONNECTED:
+            limit = get_account_limit(user)
+            if not limit["can_connect"]:
+                raise ValidationError(
+                    message=(
+                        "Broker account limit reached. Disconnect an account or "
+                        "upgrade your plan to connect another broker."
+                    ),
+                    code="BROKER_ACCOUNT_LIMIT_REACHED",
+                )
+        if account is None:
+            fallback_org_ids = _user_organization_ids(user)
+            resolved_org_id = (
+                broker.organization_id
+                or (organization.id if organization is not None else None)
+                or (fallback_org_ids[0] if fallback_org_ids else None)
+            )
+            account = UserBrokerAccount(
+                user=user,
+                broker=broker,
+                organization_id=resolved_org_id,
+                broker_client_id=resolved_client_id,
+                status=UserBrokerAccount.Status.PENDING,
+            )
+            primary_qs = UserBrokerAccount.objects.filter(user=user).exclude(
+                status=UserBrokerAccount.Status.DISCONNECTED
+            )
+            if resolved_org_id is not None:
+                primary_qs = primary_qs.filter(
+                    Q(organization_id=resolved_org_id) | Q(organization__isnull=True)
+                )
+            account.is_primary = not primary_qs.exists()
+        else:
+            if (
+                not account.broker_client_id
+                or account.broker_client_id.upper().startswith("PENDING-")
+            ):
+                duplicate_exists = (
+                    UserBrokerAccount.objects.filter(
+                        user=user,
+                        broker=broker,
+                        broker_client_id=resolved_client_id,
+                    )
+                    .exclude(id=account.id)
+                    .exists()
+                )
+                if duplicate_exists:
+                    raise ValidationError(
+                        message=(
+                            f"Broker account {resolved_client_id} is already linked. "
+                            "Reconnect the existing account instead."
+                        ),
+                        code="DUPLICATE_BROKER_ACCOUNT",
+                    )
+                account.broker_client_id = resolved_client_id
+
+            was_reconnect = account.last_authenticated_at is not None
+            if (
+                account.status == UserBrokerAccount.Status.DISCONNECTED
+                and not UserBrokerAccount.objects.filter(user=user, is_primary=True)
+                .exclude(id=account.id)
+                .exclude(status=UserBrokerAccount.Status.DISCONNECTED)
+                .exists()
+            ):
+                account.is_primary = True
+
+        effective_alias = (clean_alias or account.account_alias or "").strip()[:100]
+        if not effective_alias:
+            effective_alias = f"{broker.broker_code}-{resolved_client_id}"[:100]
+
+        account.mark_connected(
+            access_token=auth_result.access_token,
+            refresh_token=auth_result.refresh_token,
+            expires_at=auth_result.expires_at,
+            account_alias=effective_alias,
+        )
+        account.sync_enabled = True
+        if auth_result.profile_metadata:
+            existing_meta = dict(account.metadata or {})
+            existing_meta["profile"] = auth_result.profile_metadata
+            account.metadata = existing_meta
+        account.save()
+
+        BrokerAuthSession.objects.create(
+            user_broker_account=account,
+            session_date=_now().date(),
+            authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+            token_reference=token_ref,
+            expires_at=auth_result.expires_at,
+        )
+
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.CALLBACK_SUCCEEDED,
+            user=user,
+            account=account,
+            organization=account.organization,
+            detail={
+                "broker_code": broker.broker_code,
+                "connection_mode": Broker.ConnectionMode.CREDENTIALS,
+            },
+            ip_address=ip_address,
+        )
+        _log_event(
+            event_type=(
+                BrokerConnectionEvent.EventType.ACCOUNT_RECONNECTED
+                if was_reconnect
+                else BrokerConnectionEvent.EventType.ACCOUNT_CONNECTED
+            ),
+            user=user,
+            account=account,
+            organization=account.organization,
+            detail={
+                "broker_code": broker.broker_code,
+                "account_alias": account.account_alias,
+            },
+            ip_address=ip_address,
+        )
+
+    account._was_reconnect = was_reconnect
     return account
 
 

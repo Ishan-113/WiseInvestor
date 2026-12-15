@@ -122,11 +122,11 @@ void main() {
               if (details.evaluate().length >= 2) {
                 final first = tester.getTopLeft(details.at(0));
                 final second = tester.getTopLeft(details.at(1));
-                if (viewport.key == 'desktop') {
+                if (viewport.value.mobile) {
+                  expect(second.dy, greaterThan(first.dy));
+                } else {
                   expect(second.dy, closeTo(first.dy, 0.5));
                   expect(second.dx, greaterThan(first.dx));
-                } else {
-                  expect(second.dy, greaterThan(first.dy));
                 }
               }
             }

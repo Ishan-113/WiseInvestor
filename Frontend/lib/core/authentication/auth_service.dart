@@ -19,6 +19,8 @@ class AuthService extends ChangeNotifier {
   AuthSession _session = const AuthSession.unauthenticated();
   int _generation = 0;
   Future<bool>? _refreshing;
+  bool _isRestoringSession = false;
+  String? _restoreErrorMessage;
 
   AuthSession get session => _session;
   bool get isAuthenticated => _session.isAuthenticated;
@@ -26,6 +28,8 @@ class AuthService extends ChangeNotifier {
   String? get accessToken => _session.accessToken;
   String? get refreshToken => _session.refreshToken;
   int get sessionGeneration => _generation;
+  bool get isRestoringSession => _isRestoringSession;
+  String? get restoreErrorMessage => _restoreErrorMessage;
 
   void setAuthApiService(AuthApiService apiService) {
     _authApiService = apiService;
@@ -34,6 +38,8 @@ class AuthService extends ChangeNotifier {
   void updateSession(AuthSession nextSession) {
     _generation++;
     _session = nextSession;
+    _isRestoringSession = false;
+    _restoreErrorMessage = null;
     notifyListeners();
   }
 
@@ -46,8 +52,14 @@ class AuthService extends ChangeNotifier {
       _authApiService ??
       (throw StateError('AuthApiService is not initialized.'));
 
+  static const Duration _startupValidationTimeout = Duration(seconds: 6);
+  static const String _unreachableRestoreMessage =
+      'Unable to reach WiseInvestor server to verify your saved session. Check that the backend is running, then retry or sign in again.';
+
   Future<void> restoreSession() async {
     final generation = ++_generation;
+    _isRestoringSession = true;
+    _restoreErrorMessage = null;
     try {
       final access = await _secureStorage.getAccessToken();
       final refresh = await _secureStorage.getRefreshToken();
@@ -68,39 +80,76 @@ class AuthService extends ChangeNotifier {
       await _validateRestoredSession(generation);
     } catch (_) {
       await _clearForGeneration(generation);
+    } finally {
+      if (generation == _generation && _isRestoringSession) {
+        _isRestoringSession = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> _validateRestoredSession(int generation) async {
     try {
-      final profile = await _api.fetchMe(allowAuthRetry: false);
+      final profile = await _api
+          .fetchMe(allowAuthRetry: false)
+          .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
         _applyProfile(profile);
+      } else if (generation == _generation) {
+        _markRestoreTransientFailure();
       }
       return;
     } on ApiException catch (error) {
       if (generation != _generation) return;
       // Transient failures leave the stored credentials available for retry.
-      if (!_isDefinitiveAuthFailure(error)) return;
-      if (!await refreshSessionToken()) return;
+      if (!_isDefinitiveAuthFailure(error)) {
+        _markRestoreTransientFailure();
+        return;
+      }
+      if (!await refreshSessionToken()) {
+        if (generation == _generation &&
+            _session.status == AuthStatus.restoring) {
+          _markRestoreTransientFailure();
+        }
+        return;
+      }
     } catch (_) {
-      // A network or decoding failure does not prove stored credentials invalid.
+      // A network, timeout, or decoding failure does not prove stored
+      // credentials invalid.
+      if (generation == _generation) {
+        _markRestoreTransientFailure();
+      }
       return;
     }
 
     if (generation != _generation) return;
     try {
-      final profile = await _api.fetchMe(allowAuthRetry: false);
+      final profile = await _api
+          .fetchMe(allowAuthRetry: false)
+          .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
         _applyProfile(profile);
+      } else if (generation == _generation) {
+        _markRestoreTransientFailure();
       }
     } on ApiException catch (error) {
       if (generation == _generation && _isDefinitiveAuthFailure(error)) {
         await _clearForGeneration(generation);
+      } else if (generation == _generation) {
+        _markRestoreTransientFailure();
       }
     } catch (_) {
       // Keep rotated credentials after a transient profile/network failure.
+      if (generation == _generation) {
+        _markRestoreTransientFailure();
+      }
     }
+  }
+
+  void _markRestoreTransientFailure() {
+    _isRestoringSession = false;
+    _restoreErrorMessage = _unreachableRestoreMessage;
+    notifyListeners();
   }
 
   Future<void> login({
@@ -262,6 +311,8 @@ class AuthService extends ChangeNotifier {
     final request = !_empty(refresh) && _authApiService != null
         ? _api.logout(refreshToken: refresh!)
         : Future<void>.value();
+    _isRestoringSession = false;
+    _restoreErrorMessage = null;
     _session = const AuthSession.unauthenticated();
     notifyListeners();
     try {
@@ -279,6 +330,8 @@ class AuthService extends ChangeNotifier {
 
   Future<void> clearSession() async {
     ++_generation;
+    _isRestoringSession = false;
+    _restoreErrorMessage = null;
     _session = const AuthSession.unauthenticated();
     notifyListeners();
     try {
@@ -386,6 +439,8 @@ class AuthService extends ChangeNotifier {
 
   void _applyProfile(Map<String, dynamic> profile) {
     final roles = _roles(profile);
+    _isRestoringSession = false;
+    _restoreErrorMessage = null;
     _session = _session.copyWith(
       status: AuthStatus.authenticated,
       role: roles.firstOrNull,
@@ -445,6 +500,8 @@ class AuthService extends ChangeNotifier {
       await _secureStorage.clearTokens();
     } finally {
       if (generation == _generation) {
+        _isRestoringSession = false;
+        _restoreErrorMessage = null;
         _session = const AuthSession.unauthenticated();
         notifyListeners();
       }

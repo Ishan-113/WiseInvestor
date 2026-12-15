@@ -229,7 +229,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   void _initRepositories() {
     final client = widget.apiClient;
-    int? orgIdProvider() => widget.organizationContext?.selectedOrganization?.id;
+    int? orgIdProvider() =>
+        widget.organizationContext?.selectedOrganization?.id;
 
     _repository =
         widget.repository ??
@@ -428,7 +429,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         _onOrganizationContextChanged,
       );
       widget.organizationContext?.addListener(_onOrganizationContextChanged);
-      _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+      _lastOrganizationId =
+          widget.organizationContext?.selectedOrganization?.id;
     }
     if (widget.profile != oldWidget.profile) {
       _localProfileDraft = null;
@@ -1026,8 +1028,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   Widget _buildBody(BuildContext context) {
     if (_isInitialLoading && _snapshot == null) {
-      return const Center(
-        child: AppLoadingIndicator(message: 'Loading investment dashboard...'),
+      return const AppDashboardSkeleton(
+        message: 'Loading investment dashboard...',
       );
     }
 
@@ -1062,8 +1064,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ? AppSpacing.s16
             : AppSpacing.s24;
         final verticalPadding = screenType == AppScreenType.mobile
-            ? AppSpacing.s12
-            : AppSpacing.s16;
+            ? AppSpacing.s8
+            : AppSpacing.s12;
 
         return RefreshIndicator(
           onRefresh: _refreshDashboard,
@@ -1091,8 +1093,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                           const SizedBox(height: AppSpacing.s8),
                           AppFeedbackBanner(
                             title: 'Backend Sync Notice',
-                            message: snapshot.errorMessage ??
-                                'Could not refresh dashboard figures. Check backend connectivity and retry.',
+                            message: snapshot.errorMessage ?? 'Could not refresh dashboard figures. Check backend connectivity and retry.',
                             variant: AppFeedbackVariant.warning,
                             action: AppButton(
                               text: 'Retry',
@@ -1190,58 +1191,94 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         children: [
           if (showDemoNotice) ...[
             const SizedBox(height: AppSpacing.s8),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.s12,
-                vertical: AppSpacing.s8,
-              ),
-              decoration: BoxDecoration(
-                color: palette.surfaceSubtle,
-                borderRadius: AppRadius.smallAll,
-                border: Border.all(color: palette.border),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 16,
-                    color: palette.textMuted,
+            Builder(
+              builder: (context) {
+                final isMobileBanner =
+                    AppBreakpoints.getScreenType(
+                      MediaQuery.sizeOf(context).width,
+                    ) ==
+                    AppScreenType.mobile;
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s12,
+                    vertical: AppSpacing.s4,
                   ),
-                  const SizedBox(width: AppSpacing.s8),
-                  Expanded(
-                    child: Text(
-                      snapshot.dataNotice,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: palette.textSecondary,
+                  decoration: BoxDecoration(
+                    color: palette.surfaceSubtle,
+                    borderRadius: AppRadius.smallAll,
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: palette.textMuted,
                       ),
-                    ),
+                      const SizedBox(width: AppSpacing.s8),
+                      Expanded(
+                        child: Text(
+                          snapshot.dataNotice,
+                          maxLines: isMobileBanner ? 1 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: palette.textSecondary),
+                        ),
+                      ),
+                      if (isMobileBanner)
+                        TextButton(
+                          onPressed: () {
+                            showDialog<void>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Demo Market Data'),
+                                content: Text(snapshot.dataNotice),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(dialogContext).pop(),
+                                    child: const Text('Close'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.s8,
+                            ),
+                            minimumSize: const Size(0, 28),
+                          ),
+                          child: const Text('Details'),
+                        ),
+                      IconButton(
+                        tooltip: 'Dismiss demo data notice',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          setState(() => _demoNoticeDismissed = true);
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                      ),
+                    ],
                   ),
-                  IconButton(
-                    tooltip: 'Dismiss demo data notice',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onPressed: () {
-                      setState(() => _demoNoticeDismissed = true);
-                    },
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ],
-          const SizedBox(height: AppSpacing.s12),
+          const SizedBox(height: AppDensity.sectionGap),
           // 1. Portfolio Overview
           PortfolioOverviewSection(
             summary: snapshot.summary,
             onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
           ),
-          const SizedBox(height: AppSpacing.s12),
+          const SizedBox(height: AppDensity.sectionGap),
           // Broker Connection Status Card
           BrokerStatusCard(
             brokerRepository: _brokerRepository,
@@ -1249,140 +1286,155 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             onOpenBrokers: () => _selectNav(_navAccount),
             onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
           ),
-          const SizedBox(height: AppSpacing.s12),
-          // Market overview & watchlist synced with the shared WatchlistRepository.
-          ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[
-              _watchlistRepository,
-              if (_marketRepository is Listenable)
-                _marketRepository as Listenable,
-            ]),
-            builder: (context, _) {
-              final useSharedWatchlist = _shouldUseSharedWatchlist(snapshot);
-              return MarketWatchlistSection(
-                marketIndices: snapshot.marketIndices,
-                watchlist: _buildUnifiedWatchlist(snapshot),
-                isWatchlistLoading:
-                    useSharedWatchlist && _watchlistRepository.isLoading,
-                watchlistErrorMessage: useSharedWatchlist
-                    ? _watchlistRepository.errorMessage
-                    : null,
-                onRetryWatchlist: useSharedWatchlist
-                    ? _watchlistRepository.load
-                    : null,
-                maxWatchlistItems: 4,
-                onViewAll: () => _selectNav(_navWatchlist),
-                onOpenMarkets: () => _selectNav(_navMarkets),
-                onSelectSymbol: _openInstrumentBySymbol,
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          // Latest Recommendations & Active Executions
+          const SizedBox(height: AppDensity.sectionGap),
+          // Desktop uses two balanced columns; mobile and tablet keep a single
+          // scrollable stack so the reading order stays predictable.
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  flex: 6,
-                  child: ListenableBuilder(
-                    listenable: _decisionRepository,
-                    builder: (context, _) {
-                      return RecommendationsPreviewSection(
-                        recommendations: _recommendations,
-                        decisionRepository: _decisionRepository,
-                        maxItems: 5,
-                        onSelectRecommendation: _openRecommendationDetail,
-                        onViewAll: () => _selectNav(_navSuggestions),
-                        clock: widget.clock,
-                      );
-                    },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildPositionsSection(snapshot),
+                      const SizedBox(height: AppDensity.sectionGap),
+                      _buildMarketWatchlistSection(snapshot),
+                      const SizedBox(height: AppDensity.sectionGap),
+                      _buildRecentActivitySection(snapshot),
+                    ],
                   ),
                 ),
                 const SizedBox(width: AppSpacing.s16),
                 Expanded(
-                  flex: 5,
-                  child: ListenableBuilder(
-                    listenable: _orderRepository,
-                    builder: (context, _) {
-                      return ActiveExecutionsSection(
-                        executions: _orderRepository.strategyExecutions,
-                        onViewMyTrades: () =>
-                            _openActivityOrders(ActivityWorkspaceTab.active),
-                      );
-                    },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildRecommendationsSection(),
+                      const SizedBox(height: AppDensity.sectionGap),
+                      _buildPortfolioPerformanceSection(snapshot),
+                      const SizedBox(height: AppDensity.sectionGap),
+                      _buildActiveExecutionsSection(),
+                    ],
                   ),
                 ),
               ],
             )
           else ...[
-            ListenableBuilder(
-              listenable: _decisionRepository,
-              builder: (context, _) {
-                return RecommendationsPreviewSection(
-                  recommendations: _recommendations,
-                  decisionRepository: _decisionRepository,
-                  maxItems: 5,
-                  onSelectRecommendation: _openRecommendationDetail,
-                  onViewAll: () => _selectNav(_navSuggestions),
-                  clock: widget.clock,
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.s16),
-            ListenableBuilder(
-              listenable: _orderRepository,
-              builder: (context, _) {
-                return ActiveExecutionsSection(
-                  executions: _orderRepository.strategyExecutions,
-                  onViewMyTrades: () =>
-                      _openActivityOrders(ActivityWorkspaceTab.active),
-                );
-              },
-            ),
+            _buildPositionsSection(snapshot),
+            const SizedBox(height: AppDensity.sectionGap),
+            _buildRecommendationsSection(),
+            const SizedBox(height: AppDensity.sectionGap),
+            _buildMarketWatchlistSection(snapshot),
+            const SizedBox(height: AppDensity.sectionGap),
+            _buildPortfolioPerformanceSection(snapshot),
+            const SizedBox(height: AppDensity.sectionGap),
+            _buildActiveExecutionsSection(),
+            const SizedBox(height: AppDensity.sectionGap),
+            _buildRecentActivitySection(snapshot),
           ],
-          const SizedBox(height: AppSpacing.s12),
-          ListenableBuilder(
-            listenable: _brokerRepository,
-            builder: (context, _) {
-              return MyPositionsSection(
-                positions: snapshot.positions,
-                connectedBrokerCount: _brokerRepository.usableAccounts.length,
-                onOpenBrokers: () => _selectNav(_navAccount),
-                onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          PortfolioPerformanceSection(
-            performanceByTimeframe: snapshot.performanceByTimeframe,
-          ),
-          const SizedBox(height: AppSpacing.s12),
-          // Recent Activity
-          ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[
-              _decisionRepository,
-              _orderRepository,
-            ]),
-            builder: (context, _) {
-              return RecentActivitySection(
-                activities: _buildMergedRecentActivity(snapshot),
-                isLoading: _isRefreshing,
-                maxItems: 5,
-                onViewAll: () => _selectNav(_navMyTrades),
-              );
-            },
-          ),
         ],
       ),
     };
   }
+
+  Widget _buildMarketWatchlistSection(UserDashboardSnapshot snapshot) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[
+        _watchlistRepository,
+        if (_marketRepository is Listenable) _marketRepository as Listenable,
+      ]),
+      builder: (context, _) {
+        final useSharedWatchlist = _shouldUseSharedWatchlist(snapshot);
+        return MarketWatchlistSection(
+          marketIndices: snapshot.marketIndices,
+          watchlist: _buildUnifiedWatchlist(snapshot),
+          isWatchlistLoading:
+              useSharedWatchlist && _watchlistRepository.isLoading,
+          watchlistErrorMessage: useSharedWatchlist
+              ? _watchlistRepository.errorMessage
+              : null,
+          onRetryWatchlist: useSharedWatchlist
+              ? _watchlistRepository.load
+              : null,
+          maxWatchlistItems: 4,
+          onViewAll: () => _selectNav(_navWatchlist),
+          onOpenMarkets: () => _selectNav(_navMarkets),
+          onSelectSymbol: _openInstrumentBySymbol,
+        );
+      },
+    );
+  }
+
+  Widget _buildRecommendationsSection() {
+    return ListenableBuilder(
+      listenable: _decisionRepository,
+      builder: (context, _) {
+        return RecommendationsPreviewSection(
+          recommendations: _recommendations,
+          decisionRepository: _decisionRepository,
+          maxItems: 5,
+          onSelectRecommendation: _openRecommendationDetail,
+          onViewAll: () => _selectNav(_navSuggestions),
+          clock: widget.clock,
+        );
+      },
+    );
+  }
+
+  Widget _buildActiveExecutionsSection() {
+    return ListenableBuilder(
+      listenable: _orderRepository,
+      builder: (context, _) {
+        return ActiveExecutionsSection(
+          executions: _orderRepository.strategyExecutions,
+          onViewMyTrades: () =>
+              _openActivityOrders(ActivityWorkspaceTab.active),
+        );
+      },
+    );
+  }
+
+  Widget _buildPositionsSection(UserDashboardSnapshot snapshot) {
+    return ListenableBuilder(
+      listenable: _brokerRepository,
+      builder: (context, _) {
+        return MyPositionsSection(
+          positions: snapshot.positions,
+          connectedBrokerCount: _brokerRepository.usableAccounts.length,
+          onOpenBrokers: () => _selectNav(_navAccount),
+          onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+        );
+      },
+    );
+  }
+
+  Widget _buildPortfolioPerformanceSection(UserDashboardSnapshot snapshot) {
+    return PortfolioPerformanceSection(
+      performanceByTimeframe: snapshot.performanceByTimeframe,
+    );
+  }
+
+  Widget _buildRecentActivitySection(UserDashboardSnapshot snapshot) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[
+        _decisionRepository,
+        _orderRepository,
+      ]),
+      builder: (context, _) {
+        return RecentActivitySection(
+          activities: _buildMergedRecentActivity(snapshot),
+          isLoading: _isRefreshing,
+          maxItems: 5,
+          onViewAll: () => _selectNav(_navMyTrades),
+        );
+      },
+    );
+  }
 }
 
 class _AllocationHoldingsTable extends StatelessWidget {
-  const _AllocationHoldingsTable({
-    required this.allocations,
-  });
+  const _AllocationHoldingsTable({required this.allocations});
 
   final List<AssetAllocationItem> allocations;
 

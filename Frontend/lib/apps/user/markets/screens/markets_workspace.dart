@@ -34,8 +34,8 @@ enum _CategoryFilter {
   final String label;
 }
 
-/// Read-only Markets & Discovery workspace: Market Indices, Top Gainers &
-/// Losers, Stocks & Instruments, Search, and drill-down Market Details & Charts.
+/// Read-only Markets & Discovery workspace: compact Market Indices strip,
+/// merged filter/search toolbar, and sticky-header Instrument Table.
 ///
 /// Manual order placement is intentionally excluded because WiseInvestor is a
 /// researcher-driven suggestion & execution platform.
@@ -233,55 +233,63 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
         : (overview.providerLabel != null
               ? 'Feed: ${overview.providerLabel}'
               : overview.status.label);
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final tableMaxBodyHeight = (viewportHeight - 310).clamp(280.0, 580.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 1. Compact Market Indices Strip
         AppCard(
-          header: AppSectionHeader(
-            title: 'Market Indices & Status',
-            trailing: Wrap(
-              spacing: AppSpacing.s8,
-              runSpacing: AppSpacing.s4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                AppStatusBadge(
-                  label: sourceBadgeLabel,
-                  variant: overview.isSimulated
-                      ? AppStatusVariant.neutral
-                      : AppStatusVariant.info,
-                  icon: const Icon(Icons.schedule_outlined),
-                ),
-                AppIconButton(
-                  icon: _isRefreshing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                  variant: AppIconButtonVariant.outlined,
-                  size: AppButtonSize.small,
-                  tooltip: overview.isSimulated
-                      ? 'Refresh simulated quotes'
-                      : 'Refresh market overview',
-                  semanticsLabel: overview.isSimulated
-                      ? 'Refresh simulated quotes'
-                      : 'Refresh market overview',
-                  enabled: !_isRefreshing,
-                  onPressed: _refreshOverview,
-                ),
-              ],
-            ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: AppSpacing.s8,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Market Indices & Status',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  AppStatusBadge(
+                    label: sourceBadgeLabel,
+                    variant: overview.isSimulated
+                        ? AppStatusVariant.neutral
+                        : AppStatusVariant.info,
+                    icon: const Icon(Icons.schedule_outlined),
+                  ),
+                  const SizedBox(width: AppSpacing.s8),
+                  AppIconButton(
+                    icon: const Icon(Icons.refresh_rounded),
+                    variant: AppIconButtonVariant.outlined,
+                    size: AppButtonSize.small,
+                    tooltip: overview.isSimulated
+                        ? 'Refresh simulated quotes'
+                        : 'Refresh market overview',
+                    semanticsLabel: overview.isSimulated
+                        ? 'Refresh simulated quotes'
+                        : 'Refresh market overview',
+                    enabled: !_isRefreshing,
+                    onPressed: _refreshOverview,
+                  ),
+                ],
+              ),
               if (_isRefreshing) ...[
-                const LinearProgressIndicator(),
-                const SizedBox(height: AppSpacing.s12),
+                const SizedBox(height: AppSpacing.s8),
+                const LinearProgressIndicator(minHeight: 2),
               ],
               if (_refreshError != null) ...[
+                const SizedBox(height: AppSpacing.s8),
                 AppFeedbackBanner(
                   title: 'Refresh Unavailable',
                   message: _refreshError!,
@@ -293,103 +301,170 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
                     onPressed: _refreshOverview,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.s12),
               ],
-              if (overview.indices.isEmpty && !_isRefreshing)
-                const AppEmptyState(
-                  icon: Icon(Icons.show_chart_rounded),
-                  title: 'No Market Indices Available',
-                  description: 'Benchmark index quotes are not yet available from the backend.',
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
+              const SizedBox(height: AppSpacing.s8),
+              if (overview.indices.isEmpty && _isRefreshing)
+                const Row(
+                  children: [
+                    Expanded(child: AppSkeleton(height: 36)),
+                    SizedBox(width: AppSpacing.s8),
+                    Expanded(child: AppSkeleton(height: 36)),
+                    SizedBox(width: AppSpacing.s8),
+                    Expanded(child: AppSkeleton(height: 36)),
+                  ],
+                )
+              else if (overview.indices.isEmpty)
+                Text(
+                  'Benchmark index quotes are not yet available from the backend.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.textSecondary,
+                  ),
                 )
               else
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 680 ? 3 : 1;
-                    const spacing = AppSpacing.s12;
-                    final itemWidth =
-                        (constraints.maxWidth - spacing * (columns - 1)) /
-                        columns;
-
-                    return Wrap(
-                      spacing: spacing,
-                      runSpacing: spacing,
-                      children: [
-                        for (final indexQuote in overview.indices)
-                          SizedBox(
-                            width: itemWidth,
-                            child: _IndexCard(
-                              quote: indexQuote,
+                    if (constraints.maxWidth >= 660) {
+                      return Row(
+                        children: [
+                          for (var i = 0; i < overview.indices.length; i++) ...[
+                            if (i > 0) const SizedBox(width: AppSpacing.s8),
+                            Expanded(
+                              child: _IndexStripTile(
+                                quote: overview.indices[i],
+                                onTap: () {
+                                  final inst = widget.marketRepository
+                                      .findBySymbol(overview.indices[i].symbol);
+                                  if (inst != null) {
+                                    widget.onOpenInstrument(inst);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    }
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < overview.indices.length; i++) ...[
+                            if (i > 0) const SizedBox(width: AppSpacing.s8),
+                            _IndexStripTile(
+                              quote: overview.indices[i],
+                              compact: true,
                               onTap: () {
                                 final inst = widget.marketRepository
-                                    .findBySymbol(indexQuote.symbol);
+                                    .findBySymbol(overview.indices[i].symbol);
                                 if (inst != null) {
                                   widget.onOpenInstrument(inst);
                                 }
                               },
                             ),
-                          ),
-                      ],
+                          ],
+                        ],
+                      ),
                     );
                   },
                 ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s16),
+        const SizedBox(height: AppSpacing.s8),
+        // 2. Compact Toolbar + Sticky-Header Instrument Table
         AppCard(
-          header: const AppSectionHeader(
-            title: 'Stocks, Instruments & Movers',
-          ),
+          padding: const EdgeInsets.all(AppSpacing.s12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppSearchTextField(
-                controller: _searchController,
-                hintText: 'Search symbol, company, or underlying (e.g. RELIANCE, NIFTY)',
-                semanticsLabel: 'Search market instruments',
-                onChanged: _onSearchChanged,
-                onCleared: () {
-                  _searchDebounce?.cancel();
-                  setState(() {
-                    _searchQuery = '';
-                    _isSearchingRemote = false;
-                  });
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final searchField = AppSearchTextField(
+                    controller: _searchController,
+                    hintText: 'Search symbol, company, or underlying...',
+                    semanticsLabel: 'Search market instruments',
+                    onChanged: _onSearchChanged,
+                    onCleared: () {
+                      _searchDebounce?.cancel();
+                      setState(() {
+                        _searchQuery = '';
+                        _isSearchingRemote = false;
+                      });
+                    },
+                  );
+                  final categoryPills = Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s4,
+                    children: [
+                      for (final cat in _CategoryFilter.values)
+                        _FilterPill(
+                          label: cat.label,
+                          selected: _categoryFilter == cat,
+                          semanticsLabel: 'Filter market category ${cat.label}',
+                          onTap: () => setState(() => _categoryFilter = cat),
+                        ),
+                    ],
+                  );
+                  final discoveryPills = Wrap(
+                    spacing: AppSpacing.s8,
+                    runSpacing: AppSpacing.s4,
+                    children: [
+                      for (final tab in _MarketDiscoveryTab.values)
+                        _FilterPill(
+                          label: tab.label,
+                          selected: _discoveryTab == tab,
+                          semanticsLabel: 'Show ${tab.label}',
+                          onTap: () => setState(() => _discoveryTab = tab),
+                        ),
+                    ],
+                  );
+
+                  if (constraints.maxWidth >= 860) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(child: searchField),
+                            const SizedBox(width: AppSpacing.s12),
+                            categoryPills,
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.s8),
+                        Row(
+                          children: [
+                            Expanded(child: discoveryPills),
+                            Text(
+                              '${filtered.length} instruments',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: palette.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      searchField,
+                      const SizedBox(height: AppSpacing.s8),
+                      categoryPills,
+                      const SizedBox(height: AppSpacing.s8),
+                      discoveryPills,
+                    ],
+                  );
                 },
               ),
               if (_isSearchingRemote) ...[
                 const SizedBox(height: AppSpacing.s8),
-                const LinearProgressIndicator(),
+                const LinearProgressIndicator(minHeight: 2),
               ],
               const SizedBox(height: AppSpacing.s12),
-              Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: AppSpacing.s8,
-                children: [
-                  for (final cat in _CategoryFilter.values)
-                    _FilterPill(
-                      label: cat.label,
-                      selected: _categoryFilter == cat,
-                      semanticsLabel: 'Filter market category ${cat.label}',
-                      onTap: () => setState(() => _categoryFilter = cat),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s8),
-              Wrap(
-                spacing: AppSpacing.s8,
-                runSpacing: AppSpacing.s8,
-                children: [
-                  for (final tab in _MarketDiscoveryTab.values)
-                    _FilterPill(
-                      label: tab.label,
-                      selected: _discoveryTab == tab,
-                      semanticsLabel: 'Show ${tab.label}',
-                      onTap: () => setState(() => _discoveryTab = tab),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s16),
               ListenableBuilder(
                 listenable: widget.watchlistRepository,
                 builder: (context, _) {
@@ -405,9 +480,14 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
                           variant: AppFeedbackVariant.warning,
                           onDismiss: widget.watchlistRepository.clearError,
                         ),
-                        const SizedBox(height: AppSpacing.s12),
+                        const SizedBox(height: AppSpacing.s8),
                       ],
-                      if (filtered.isEmpty)
+                      if (filtered.isEmpty && _isRefreshing)
+                        const AppTableSkeleton(
+                          rows: 6,
+                          message: 'Loading market instruments...',
+                        )
+                      else if (filtered.isEmpty)
                         AppEmptyState(
                           icon: const Icon(Icons.search_off_rounded),
                           title: 'No Instruments Found',
@@ -433,22 +513,78 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
                           ),
                         )
                       else
-                        ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, _) => const AppDivider(),
-                          itemBuilder: (context, index) {
-                            final inst = filtered[index];
-                            final isWatched = widget.watchlistRepository
-                                .isWatched(inst.tradingSymbol);
-                            return _InstrumentRow(
-                              instrument: inst,
-                              isWatched: isWatched,
-                              palette: palette,
-                              onTap: () => widget.onOpenInstrument(inst),
-                              onToggleWatchlist: () =>
-                                  _toggleWatchlist(inst.tradingSymbol),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final showTableHeader = constraints.maxWidth >= 680;
+                            return Material(
+                              color: palette.surface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: AppRadius.mediumAll,
+                                side: BorderSide(color: palette.border),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (showTableHeader)
+                                    const AppTableHeaderBar(
+                                      columns: <AppDataColumn>[
+                                        AppDataColumn(
+                                          label: 'Instrument',
+                                          flex: 4,
+                                        ),
+                                        AppDataColumn(
+                                          label: 'Type',
+                                          width: 100,
+                                        ),
+                                        AppDataColumn(
+                                          label: 'LTP',
+                                          numeric: true,
+                                          width: 100,
+                                        ),
+                                        AppDataColumn(
+                                          label: '1D Change',
+                                          numeric: true,
+                                          width: 152,
+                                        ),
+                                        AppDataColumn(
+                                          label: 'Actions',
+                                          numeric: true,
+                                          width: 160,
+                                        ),
+                                      ],
+                                    ),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: tableMaxBodyHeight,
+                                    ),
+                                    child: ListView.separated(
+                                      shrinkWrap: true,
+                                      itemCount: filtered.length,
+                                      separatorBuilder: (_, _) =>
+                                          const AppDivider(),
+                                      itemBuilder: (context, index) {
+                                        final inst = filtered[index];
+                                        final isWatched = widget
+                                            .watchlistRepository
+                                            .isWatched(inst.tradingSymbol);
+                                        return _InstrumentRow(
+                                          instrument: inst,
+                                          isWatched: isWatched,
+                                          showTableColumns: showTableHeader,
+                                          palette: palette,
+                                          onTap: () =>
+                                              widget.onOpenInstrument(inst),
+                                          onToggleWatchlist: () =>
+                                              _toggleWatchlist(
+                                                inst.tradingSymbol,
+                                              ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
                             );
                           },
                         ),
@@ -464,72 +600,96 @@ class _MarketsWorkspaceState extends State<MarketsWorkspace> {
   }
 }
 
-class _IndexCard extends StatelessWidget {
-  const _IndexCard({required this.quote, required this.onTap});
+class _IndexStripTile extends StatelessWidget {
+  const _IndexStripTile({
+    required this.quote,
+    required this.onTap,
+    this.compact = false,
+  });
 
   final MarketIndexQuote quote;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
-
     final val = InrFormatter.format(quote.lastValue, includeSymbol: false);
-    final changeText =
-        '${InrFormatter.format(quote.changeAmount, includeSymbol: false, signed: true)} '
-        '(${InrFormatter.formatPercent(quote.changePercent)})';
 
     return Material(
       color: palette.surfaceSubtle,
       shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.mediumAll,
+        borderRadius: AppRadius.smallAll,
         side: BorderSide(color: palette.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.s12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.s12,
+            vertical: AppSpacing.s8,
+          ),
+          child: Row(
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      quote.symbol,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
+              if (compact)
+                Text(
+                  quote.symbol,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                )
+              else
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    quote.symbol,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Text(
-                    quote.exchangeCode,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s4),
-              Text(
-                val,
-                style: AppTypography.financialNumber(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
                 ),
-              ),
-              const SizedBox(height: 2),
-              AppGainLossIndicator(
-                text: changeText,
-                direction: quote.isPositive
-                    ? AppGainLossDirection.positive
-                    : AppGainLossDirection.negative,
-                fontSize: 12,
+              SizedBox(width: compact ? AppSpacing.s12 : AppSpacing.s8),
+              Flexible(
+                flex: compact ? 0 : 3,
+                fit: FlexFit.loose,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          val,
+                          style: AppTypography.financialNumber(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s8),
+                        AppGainLossIndicator(
+                          text: InrFormatter.formatPercent(quote.changePercent),
+                          direction: quote.isPositive
+                              ? AppGainLossDirection.positive
+                              : AppGainLossDirection.negative,
+                          fontSize: 11.5,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -543,6 +703,7 @@ class _InstrumentRow extends StatelessWidget {
   const _InstrumentRow({
     required this.instrument,
     required this.isWatched,
+    required this.showTableColumns,
     required this.palette,
     required this.onTap,
     required this.onToggleWatchlist,
@@ -550,6 +711,7 @@ class _InstrumentRow extends StatelessWidget {
 
   final MarketInstrument instrument;
   final bool isWatched;
+  final bool showTableColumns;
   final AppColorPalette palette;
   final VoidCallback onTap;
   final VoidCallback onToggleWatchlist;
@@ -560,142 +722,239 @@ class _InstrumentRow extends StatelessWidget {
     final changeText =
         '${InrFormatter.format(instrument.changeAmount, signed: true)} (${InrFormatter.formatPercent(instrument.changePercent)})';
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.smallAll,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isCompact = constraints.maxWidth < 520;
-            final infoBlock = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: AppSpacing.s8,
-                  runSpacing: AppSpacing.s4,
+    final actionRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          padding: EdgeInsets.zero,
+          icon: Icon(
+            isWatched ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+            size: 18,
+            color: isWatched ? palette.interactivePrimary : palette.textSecondary,
+          ),
+          tooltip: isWatched ? 'Remove from watchlist' : 'Add to watchlist',
+          onPressed: onToggleWatchlist,
+        ),
+        const SizedBox(width: AppSpacing.s4),
+        AppButton(
+          text: 'Details',
+          variant: AppButtonVariant.outlined,
+          size: AppButtonSize.small,
+          onPressed: onTap,
+        ),
+      ],
+    );
+
+    if (!showTableColumns) {
+      return InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: AppTableDensity.rowMinHeight,
+          ),
+          padding: AppTableDensity.cellPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: AppSpacing.s4,
+                          runSpacing: AppSpacing.s4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              instrument.tradingSymbol,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            AppStatusBadge(
+                              label: instrument.exchangeCode,
+                              variant: AppStatusVariant.neutral,
+                            ),
+                            AppStatusBadge(
+                              label: instrument.instrumentType,
+                              variant: AppStatusVariant.info,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          instrument.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.s8,
+                  runSpacing: AppSpacing.s8,
                   children: [
-                    Text(
-                      instrument.tradingSymbol,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          instrument.hasQuote
+                              ? InrFormatter.format(instrument.lastPrice)
+                              : InrFormatter.formatOrUnavailable(null),
+                          style: AppTypography.financialNumber(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        if (instrument.hasQuote)
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: AppGainLossIndicator(
+                              text: changeText,
+                              direction: instrument.isPositive
+                                  ? AppGainLossDirection.positive
+                                  : AppGainLossDirection.negative,
+                              fontSize: 11.5,
+                            ),
+                          )
+                        else
+                          Text(
+                            'Quote unavailable',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
-                    AppStatusBadge(
-                      label: instrument.exchangeCode,
-                      variant: AppStatusVariant.neutral,
-                    ),
-                    AppStatusBadge(
-                      label: instrument.instrumentType,
-                      variant: AppStatusVariant.info,
-                    ),
+                    actionRow,
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  instrument.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            );
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
-            final quoteBlock = Column(
-              crossAxisAlignment: isCompact
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.end,
-              children: [
-                Text(
-                  instrument.hasQuote
-                      ? InrFormatter.format(instrument.lastPrice)
-                      : InrFormatter.formatOrUnavailable(null),
-                  style: AppTypography.financialNumber(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                if (instrument.hasQuote)
-                  AppGainLossIndicator(
-                    text: changeText,
-                    direction: instrument.isPositive
-                        ? AppGainLossDirection.positive
-                        : AppGainLossDirection.negative,
-                    fontSize: 11.5,
-                  )
-                else
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(
+          minHeight: AppTableDensity.rowMinHeight,
+        ),
+        padding: AppTableDensity.cellPadding,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              flex: 4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    'Quote unavailable',
+                    instrument.tradingSymbol,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: palette.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    instrument.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: palette.textSecondary,
                     ),
                   ),
-              ],
-            );
-
-            final actionRow = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: Icon(
-                    isWatched
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    color: isWatched
-                        ? palette.interactivePrimary
-                        : palette.textSecondary,
-                  ),
-                  tooltip: isWatched
-                      ? 'Remove from watchlist'
-                      : 'Add to watchlist',
-                  onPressed: onToggleWatchlist,
-                ),
-                AppButton(
-                  text: 'Details',
-                  variant: AppButtonVariant.outlined,
-                  size: AppButtonSize.small,
-                  onPressed: onTap,
-                ),
-              ],
-            );
-
-            if (isCompact) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+              ),
+            ),
+            const SizedBox(width: AppTableDensity.columnGap),
+            SizedBox(
+              width: 100,
+              child: Wrap(
+                spacing: AppSpacing.s4,
+                runSpacing: AppSpacing.s4,
                 children: [
-                  infoBlock,
-                  const SizedBox(height: AppSpacing.s8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.s8,
-                      runSpacing: AppSpacing.s8,
-                      children: [quoteBlock, actionRow],
-                    ),
+                  AppStatusBadge(
+                    label: instrument.exchangeCode,
+                    variant: AppStatusVariant.neutral,
+                  ),
+                  AppStatusBadge(
+                    label: instrument.instrumentType,
+                    variant: AppStatusVariant.info,
                   ),
                 ],
-              );
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(child: infoBlock),
-                const SizedBox(width: AppSpacing.s8),
-                quoteBlock,
-                const SizedBox(width: AppSpacing.s8),
-                actionRow,
-              ],
-            );
-          },
+              ),
+            ),
+            const SizedBox(width: AppTableDensity.columnGap),
+            SizedBox(
+              width: 100,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  instrument.hasQuote
+                      ? InrFormatter.format(instrument.lastPrice)
+                      : InrFormatter.formatOrUnavailable(null),
+                  style: AppTypography.financialNumber(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppTableDensity.columnGap),
+            SizedBox(
+              width: 152,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: instrument.hasQuote
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: AppGainLossIndicator(
+                          text: changeText,
+                          direction: instrument.isPositive
+                              ? AppGainLossDirection.positive
+                              : AppGainLossDirection.negative,
+                          fontSize: 11.5,
+                        ),
+                      )
+                    : Text(
+                        'Quote unavailable',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: AppTableDensity.columnGap),
+            SizedBox(width: 160, child: actionRow),
+          ],
         ),
       ),
     );
@@ -738,12 +997,12 @@ class _FilterPill extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s12,
-              vertical: AppSpacing.s8,
+              horizontal: AppSpacing.s8,
+              vertical: AppSpacing.s4,
             ),
             child: Text(
               label,
-              style: theme.textTheme.labelMedium?.copyWith(
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: selected
                     ? palette.onInteractiveContainer
                     : palette.textSecondary,

@@ -7,6 +7,7 @@ from apps.brokers.views import (
     BrokerCallbackRelayView,
     BrokerCallbackView,
     BrokerConnectView,
+    BrokerCredentialsConnectView,
     BrokerListView,
     UserBrokerAccountDetailView,
     UserBrokerAccountEventsView,
@@ -23,6 +24,11 @@ app_name = "brokers"
 urlpatterns = [
     path("", BrokerListView.as_view(), name="broker-list"),
     path("connect/", BrokerConnectView.as_view(), name="broker-connect"),
+    path(
+        "credentials/connect/",
+        BrokerCredentialsConnectView.as_view(),
+        name="broker-credentials-connect",
+    ),
     path("callback/", BrokerCallbackView.as_view(), name="broker-callback"),
     path(
         "callback/relay/",

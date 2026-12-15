@@ -21,6 +21,7 @@ class AppCard extends StatelessWidget {
     this.backgroundColor,
     this.borderColor,
     this.borderRadius,
+    this.showHeaderDivider = false,
   });
 
   /// Main content widget.
@@ -56,6 +57,12 @@ class AppCard extends StatelessWidget {
   /// Optional corner radius override.
   final BorderRadiusGeometry? borderRadius;
 
+  /// Whether to draw a divider below the header.
+  ///
+  /// Off by default so card headers read as a single compact toolbar rather
+  /// than a separate section separated by rules.
+  final bool showHeaderDivider;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -76,15 +83,17 @@ class AppCard extends StatelessWidget {
         children: [
           if (header != null) ...[
             header!,
-            const SizedBox(height: AppSpacing.s12),
-            Divider(color: palette.border, height: 1),
-            const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: AppDensity.headerGap),
+            if (showHeaderDivider) ...[
+              Divider(color: palette.border, height: 1),
+              const SizedBox(height: AppDensity.headerGap),
+            ],
           ],
           child,
           if (footer != null) ...[
-            const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: AppDensity.headerGap),
             Divider(color: palette.border, height: 1),
-            const SizedBox(height: AppSpacing.s12),
+            const SizedBox(height: AppDensity.headerGap),
             footer!,
           ],
         ],

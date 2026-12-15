@@ -35,7 +35,6 @@ class MyPositionsSection extends StatelessWidget {
     return AppCard(
       header: AppSectionHeader(
         title: 'My Positions',
-        subtitle: 'Synced positions across connected broker accounts',
         trailing: onOpenPortfolio == null
             ? null
             : AppButton(
@@ -64,70 +63,103 @@ class MyPositionsSection extends StatelessWidget {
                     )
                   : null,
             )
-          : ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => const AppDivider(),
-              itemBuilder: (context, index) {
-                final pos = visible[index];
-                final pnl = pos.totalPnl;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+          : Container(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: AppRadius.mediumAll,
+                border: Border.all(color: palette.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const AppTableHeaderBar(
+                    columns: <AppDataColumn>[
+                      AppDataColumn(label: 'Position', flex: 3),
+                      AppDataColumn(label: 'Net P&L', numeric: true, flex: 1),
+                    ],
+                  ),
+                  ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) => const AppDivider(),
+                    itemBuilder: (context, index) {
+                      final pos = visible[index];
+                      final pnl = pos.totalPnl;
+                      return Container(
+                        constraints: const BoxConstraints(
+                          minHeight: AppTableDensity.rowMinHeight,
+                        ),
+                        padding: AppTableDensity.cellPadding,
+                        child: Row(
                           children: [
-                            Wrap(
-                              spacing: AppSpacing.s8,
-                              runSpacing: AppSpacing.s4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  pos.tradingSymbol,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: palette.textPrimary,
-                                    fontWeight: FontWeight.w600,
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Wrap(
+                                    spacing: AppSpacing.s8,
+                                    runSpacing: AppSpacing.s4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        pos.tradingSymbol,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      AppStatusBadge(
+                                        label: pos.productType,
+                                        variant: AppStatusVariant.neutral,
+                                      ),
+                                      if (pos.brokerCode != null)
+                                        AppStatusBadge(
+                                          label: pos.brokerCode!,
+                                          variant: AppStatusVariant.info,
+                                        ),
+                                    ],
                                   ),
-                                ),
-                                AppStatusBadge(
-                                  label: pos.productType,
-                                  variant: AppStatusVariant.neutral,
-                                ),
-                                if (pos.brokerCode != null)
-                                  AppStatusBadge(
-                                    label: pos.brokerCode!,
-                                    variant: AppStatusVariant.info,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Net Qty: ${pos.netQuantity} • Avg ${InrFormatter.format(pos.averagePrice)} • LTP ${InrFormatter.format(pos.lastMarketPrice)}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: palette.textSecondary,
+                                    ),
                                   ),
-                              ],
+                                ],
+                              ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Net Qty: ${pos.netQuantity} • Avg ${InrFormatter.format(pos.averagePrice)} • LTP ${InrFormatter.format(pos.lastMarketPrice)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: palette.textSecondary,
+                            const SizedBox(width: AppTableDensity.columnGap),
+                            Expanded(
+                              flex: 1,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  InrFormatter.format(pnl, signed: true),
+                                  style: AppTypography.financialNumber(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: pnl >= 0
+                                        ? semantic.positive
+                                        : semantic.negative,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.s12),
-                      Text(
-                        InrFormatter.format(pnl, signed: true),
-                        style: AppTypography.financialNumber(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: pnl >= 0
-                              ? semantic.positive
-                              : semantic.negative,
-                        ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
+                ],
+              ),
             ),
     );
   }

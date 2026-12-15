@@ -322,12 +322,18 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
           ),
           const SizedBox(height: AppSpacing.s16),
           if (_isLoading && _snapshot == null)
-            AppCard(
-              child: AppLoadingIndicator(
-                message: isSimulated
-                    ? 'Loading simulated broker holdings, positions, and funds...'
-                    : 'Loading broker holdings, positions, and funds...',
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppCardSkeleton(
+                  height: 96,
+                  message: isSimulated
+                      ? 'Loading simulated broker holdings, positions, and funds...'
+                      : 'Loading broker holdings, positions, and funds...',
+                ),
+                const SizedBox(height: AppSpacing.s16),
+                const AppTableSkeleton(rows: 4),
+              ],
             )
           else if (_errorMessage != null && _snapshot == null)
             AppCard(

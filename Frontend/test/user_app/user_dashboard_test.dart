@@ -168,7 +168,7 @@ void main() {
 
       // 1. Portfolio Overview
       expect(find.text('Portfolio Overview'), findsOneWidget);
-      expect(find.text('PORTFOLIO VALUE'), findsOneWidget);
+      expect(find.text('CURRENT PORTFOLIO VALUE'), findsOneWidget);
       expect(find.text('₹12,65,000.00'), findsWidgets);
       expect(find.text('Available Funds'), findsOneWidget);
       expect(find.text('₹2,45,000.00'), findsOneWidget);

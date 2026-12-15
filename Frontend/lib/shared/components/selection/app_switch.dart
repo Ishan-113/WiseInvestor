@@ -62,6 +62,7 @@ class AppSwitch extends StatelessWidget {
       value: value,
       onChanged: _isInteractive ? (v) => onChanged?.call(v) : null,
       activeTrackColor: colorScheme.primary,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
 
     Widget content = Row(
@@ -111,7 +112,7 @@ class AppSwitch extends StatelessWidget {
                 : AppSpacing.s8;
             return Padding(
               padding: EdgeInsets.symmetric(
-                vertical: AppSpacing.s8,
+                vertical: AppSpacing.s4,
                 horizontal: horizontalPadding,
               ),
               child: content,

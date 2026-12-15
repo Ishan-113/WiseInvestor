@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
+import '../../../../shared/themes/app_semantic_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/app_typography.dart';
 import '../../dashboard/utils/inr_formatter.dart';
@@ -59,6 +60,7 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   _WatchlistSort _sort = _WatchlistSort.custom;
+  final Set<String> _removingSymbols = <String>{};
 
   @override
   void dispose() {
@@ -75,10 +77,41 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
   }
 
   Future<void> _removeWatchlistSafe(String symbol) async {
+    final normalized = symbol.trim().toUpperCase();
+    if (_removingSymbols.contains(normalized)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove from Watchlist?'),
+        content: Text('Remove $normalized from your watchlist?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        _removingSymbols.contains(normalized)) {
+      return;
+    }
+
+    setState(() => _removingSymbols.add(normalized));
     try {
-      await widget.watchlistRepository.removeInstrument(symbol);
+      await widget.watchlistRepository.removeInstrument(normalized);
     } catch (_) {
-      // Errors are surfaced via watchlistRepository.errorMessage.
+      // The repository exposes an actionable error in errorMessage.
+    } finally {
+      if (mounted) {
+        setState(() => _removingSymbols.remove(normalized));
+      }
     }
   }
 
@@ -359,9 +392,9 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                   ],
                   if (errorMsg != null) ...[
                     AppFeedbackBanner(
-                      title: 'Watchlist Notice',
+                      title: 'Watchlist Error',
                       message: errorMsg,
-                      variant: AppFeedbackVariant.warning,
+                      variant: AppFeedbackVariant.error,
                       onDismiss: widget.watchlistRepository.clearError,
                     ),
                     const SizedBox(height: AppSpacing.s12),
@@ -389,11 +422,10 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                   const SizedBox(height: AppSpacing.s16),
                   if (entries.isEmpty && widget.watchlistRepository.isLoading)
                     const Padding(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
-                      child: Center(
-                        child: AppLoadingIndicator(
-                          message: 'Loading watchlist...',
-                        ),
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.s8),
+                      child: AppTableSkeleton(
+                        rows: 5,
+                        message: 'Loading watchlist...',
                       ),
                     )
                   else if (entries.isEmpty && errorMsg != null)
@@ -428,31 +460,78 @@ class _WatchlistWorkspaceState extends State<WatchlistWorkspace> {
                       ),
                     )
                   else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const AppDivider(),
-                      itemBuilder: (context, index) {
-                        final inst = filtered[index];
-                        final related =
-                            widget.recommendationRepository?.forInstrument(
-                              inst.tradingSymbol,
-                            ) ??
-                            const <WiseRecommendation>[];
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isCompact = constraints.maxWidth < 640;
+                        final listView = ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => const AppDivider(),
+                          itemBuilder: (context, index) {
+                            final inst = filtered[index];
+                            final related =
+                                widget.recommendationRepository?.forInstrument(
+                                  inst.tradingSymbol,
+                                ) ??
+                                const <WiseRecommendation>[];
 
-                        return _WatchlistDetailRow(
-                          instrument: inst,
-                          relatedSuggestions: related,
-                          decisionRepository: widget.decisionRepository,
-                          now: now,
-                          palette: palette,
-                          supportsRemove:
-                              widget.watchlistRepository.supportsRemove,
-                          onOpenDetail: () => widget.onOpenInstrument(inst),
-                          onRemove: () =>
-                              _removeWatchlistSafe(inst.tradingSymbol),
-                          onSelectSuggestion: widget.onSelectRecommendation,
+                            return _WatchlistDetailRow(
+                              instrument: inst,
+                              relatedSuggestions: related,
+                              decisionRepository: widget.decisionRepository,
+                              now: now,
+                              palette: palette,
+                              isCompact: isCompact,
+                              supportsRemove:
+                                  widget.watchlistRepository.supportsRemove,
+                              isRemoving: _removingSymbols.contains(
+                                inst.tradingSymbol,
+                              ),
+                              onOpenDetail: () => widget.onOpenInstrument(inst),
+                              onRemove: () =>
+                                  _removeWatchlistSafe(inst.tradingSymbol),
+                              onSelectSuggestion: widget.onSelectRecommendation,
+                            );
+                          },
+                        );
+
+                        if (isCompact) {
+                          return listView;
+                        }
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: palette.surface,
+                            borderRadius: AppRadius.mediumAll,
+                            border: Border.all(color: palette.border),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const AppTableHeaderBar(
+                                columns: <AppDataColumn>[
+                                  AppDataColumn(
+                                    label: 'Instrument & Ideas',
+                                    flex: 5,
+                                  ),
+                                  AppDataColumn(
+                                    label: 'LTP / 1D',
+                                    numeric: true,
+                                    width: 172,
+                                  ),
+                                  AppDataColumn(
+                                    label: 'Actions',
+                                    numeric: true,
+                                    width: 152,
+                                  ),
+                                ],
+                              ),
+                              listView,
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -473,7 +552,9 @@ class _WatchlistDetailRow extends StatelessWidget {
     required this.decisionRepository,
     required this.now,
     required this.palette,
+    required this.isCompact,
     required this.supportsRemove,
+    required this.isRemoving,
     required this.onOpenDetail,
     required this.onRemove,
     this.onSelectSuggestion,
@@ -484,7 +565,9 @@ class _WatchlistDetailRow extends StatelessWidget {
   final SuggestionDecisionRepository? decisionRepository;
   final DateTime now;
   final AppColorPalette palette;
+  final bool isCompact;
   final bool supportsRemove;
+  final bool isRemoving;
   final VoidCallback onOpenDetail;
   final VoidCallback onRemove;
   final ValueChanged<WiseRecommendation>? onSelectSuggestion;
@@ -521,12 +604,16 @@ class _WatchlistDetailRow extends StatelessWidget {
 
     return InkWell(
       onTap: onOpenDetail,
-      borderRadius: AppRadius.smallAll,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isCompact = constraints.maxWidth < 560;
+      borderRadius: isCompact ? AppRadius.smallAll : BorderRadius.zero,
+      child: Container(
+        constraints: const BoxConstraints(
+          minHeight: AppTableDensity.rowMinHeight,
+        ),
+        padding: isCompact
+            ? const EdgeInsets.symmetric(vertical: AppSpacing.s12)
+            : AppTableDensity.cellPadding,
+        child: Builder(
+          builder: (context) {
             final infoBlock = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -560,6 +647,7 @@ class _WatchlistDetailRow extends StatelessWidget {
                   Wrap(
                     spacing: AppSpacing.s8,
                     runSpacing: AppSpacing.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: relatedSuggestions
                         .map((rec) {
                           final state = decisionRepository?.resolveState(
@@ -567,14 +655,55 @@ class _WatchlistDetailRow extends StatelessWidget {
                             now,
                           );
                           final statusLabel = state?.label ?? rec.status.label;
+                          final variant = _suggestionBadgeVariant(rec, state);
+                          final semantic = theme.extension<AppSemanticColors>();
+                          final tint = switch (variant) {
+                            AppStatusVariant.neutral =>
+                              semantic?.neutral ?? const Color(0xFF64748B),
+                            AppStatusVariant.success =>
+                              semantic?.positive ?? const Color(0xFF16A34A),
+                            AppStatusVariant.warning =>
+                              semantic?.warning ?? const Color(0xFFD97706),
+                            AppStatusVariant.danger =>
+                              semantic?.negative ?? const Color(0xFFDC2626),
+                            AppStatusVariant.info =>
+                              semantic?.info ?? const Color(0xFF0284C7),
+                          };
+                          final tintBackground = switch (variant) {
+                            AppStatusVariant.neutral =>
+                              semantic?.neutralSubtle ??
+                                  const Color(0xFFF1F5F9),
+                            AppStatusVariant.success =>
+                              semantic?.positiveSubtle ??
+                                  const Color(0xFFDCFCE7),
+                            AppStatusVariant.warning =>
+                              semantic?.warningSubtle ??
+                                  const Color(0xFFFEF3C7),
+                            AppStatusVariant.danger =>
+                              semantic?.negativeSubtle ??
+                                  const Color(0xFFFEE2E2),
+                            AppStatusVariant.info =>
+                              semantic?.infoSubtle ?? const Color(0xFFE0F2FE),
+                          };
                           return ActionChip(
-                            avatar: const Icon(
+                            avatar: Icon(
                               Icons.lightbulb_outline_rounded,
                               size: 16,
+                              color: tint,
                             ),
                             label: Text(
                               '${rec.recommendationCode} • ${rec.directionSummary} • $statusLabel',
                             ),
+                            labelStyle: theme.textTheme.labelSmall?.copyWith(
+                              color: tint,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            backgroundColor: tintBackground,
+                            side: BorderSide(
+                              color: tint.withValues(alpha: 0.25),
+                            ),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                             onPressed: onSelectSuggestion != null
                                 ? () => onSelectSuggestion!(rec)
                                 : onOpenDetail,
@@ -592,28 +721,6 @@ class _WatchlistDetailRow extends StatelessWidget {
                         variant: AppStatusVariant.neutral,
                       ),
                     ],
-                  ),
-                ],
-                if (relatedSuggestions.isNotEmpty &&
-                    decisionRepository != null) ...[
-                  // Keep state variant badge visible for quick scanning
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: AppSpacing.s8,
-                    runSpacing: AppSpacing.s4,
-                    children: relatedSuggestions
-                        .map((rec) {
-                          final state = decisionRepository?.resolveState(
-                            rec,
-                            now,
-                          );
-                          return AppStatusBadge(
-                            label:
-                                '${rec.recommendationCode}: ${state?.label ?? rec.status.label}',
-                            variant: _suggestionBadgeVariant(rec, state),
-                          );
-                        })
-                        .toList(growable: false),
                   ),
                 ],
               ],
@@ -636,12 +743,18 @@ class _WatchlistDetailRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 if (instrument.hasQuote)
-                  AppGainLossIndicator(
-                    text: movementText,
-                    direction: instrument.isPositive
-                        ? AppGainLossDirection.positive
-                        : AppGainLossDirection.negative,
-                    fontSize: 12,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: isCompact
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight,
+                    child: AppGainLossIndicator(
+                      text: movementText,
+                      direction: instrument.isPositive
+                          ? AppGainLossDirection.positive
+                          : AppGainLossDirection.negative,
+                      fontSize: 12,
+                    ),
                   )
                 else
                   Text(
@@ -656,6 +769,7 @@ class _WatchlistDetailRow extends StatelessWidget {
             final actions = Wrap(
               spacing: AppSpacing.s8,
               runSpacing: AppSpacing.s4,
+              alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 AppButton(
@@ -665,16 +779,20 @@ class _WatchlistDetailRow extends StatelessWidget {
                   onPressed: onOpenDetail,
                 ),
                 IconButton(
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    color: supportsRemove
-                        ? palette.textSecondary
-                        : palette.textMuted,
-                  ),
-                  tooltip: supportsRemove
-                      ? 'Remove ${instrument.tradingSymbol} from watchlist'
-                      : 'Watchlist removal is not yet supported by the backend API',
-                  onPressed: onRemove,
+                  icon: isRemoving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          Icons.delete_outline_rounded,
+                          color: supportsRemove
+                              ? palette.textSecondary
+                              : palette.textMuted,
+                        ),
+                  tooltip: 'Remove ${instrument.tradingSymbol} from watchlist',
+                  onPressed: supportsRemove && !isRemoving ? onRemove : null,
                 ),
               ],
             );
@@ -702,11 +820,23 @@ class _WatchlistDetailRow extends StatelessWidget {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(child: infoBlock),
-                const SizedBox(width: AppSpacing.s16),
-                quoteBlock,
-                const SizedBox(width: AppSpacing.s16),
-                actions,
+                Expanded(flex: 5, child: infoBlock),
+                const SizedBox(width: AppTableDensity.columnGap),
+                SizedBox(
+                  width: 172,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: quoteBlock,
+                  ),
+                ),
+                const SizedBox(width: AppTableDensity.columnGap),
+                SizedBox(
+                  width: 152,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actions,
+                  ),
+                ),
               ],
             );
           },

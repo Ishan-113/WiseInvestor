@@ -93,7 +93,12 @@ class BrokerConnectionTests(TestCase):
         self.assertFalse(rows["ZERODHA"]["is_configured"])
         self.assertFalse(rows["ZERODHA"]["is_available_for_connection"])
         self.assertFalse(rows["ZERODHA"]["supports_orders"])
-        for planned in ("UPSTOX", "ANGELONE", "DHAN"):
+        self.assertIn("DHAN", rows)
+        self.assertTrue(rows["DHAN"]["adapter_ready"])
+        self.assertTrue(rows["DHAN"]["is_configured"])
+        self.assertTrue(rows["DHAN"]["is_available_for_connection"])
+        self.assertFalse(rows["DHAN"]["supports_orders"])
+        for planned in ("UPSTOX", "ANGELONE"):
             self.assertIn(planned, rows)
             self.assertFalse(rows[planned]["adapter_ready"])
             self.assertFalse(rows[planned]["is_available_for_connection"])

@@ -88,7 +88,7 @@ class Command(BaseCommand):
         ).first()
         future_active = list(
             Broker.objects.filter(
-                broker_code__in=["ANGELONE", "UPSTOX", "DHAN"], is_active=True
+                broker_code__in=["ANGELONE", "UPSTOX"], is_active=True
             ).values_list("broker_code", flat=True)
         )
 

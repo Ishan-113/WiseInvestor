@@ -7,9 +7,7 @@ import 'watchlist_repository.dart';
 /// - `GET market/watchlists/`
 /// - `POST market/watchlists/`
 /// - `POST market/watchlists/<id>/instruments/`
-///
-/// Note: Backend does not currently expose a `DELETE` endpoint to remove
-/// instruments from a watchlist (`supportsRemove == false`).
+/// - `DELETE market/watchlists/<id>/instruments/<instrument-id>/`
 class ApiWatchlistRepository extends WatchlistRepository {
   ApiWatchlistRepository({
     required this._apiClient,
@@ -43,7 +41,7 @@ class ApiWatchlistRepository extends WatchlistRepository {
   bool get isSimulatedMode => false;
 
   @override
-  bool get supportsRemove => false;
+  bool get supportsRemove => true;
 
   @override
   String? get errorMessage => _errorMessage;
@@ -187,9 +185,37 @@ class ApiWatchlistRepository extends WatchlistRepository {
 
   @override
   Future<void> removeInstrument(String tradingSymbol) async {
-    _errorMessage = 'Removing instruments from a watchlist is not yet supported by the backend API.';
+    final normalized = tradingSymbol.trim().toUpperCase();
+    final instrumentId = _symbolToInstrumentId[normalized];
+    final watchlistId = _activeWatchlistId;
+    if (normalized.isEmpty ||
+        instrumentId == null ||
+        watchlistId == null ||
+        !isWatched(normalized)) {
+      throw StateError('The selected instrument is no longer in this watchlist.');
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
-    throw UnsupportedError(_errorMessage!);
+
+    try {
+      await _apiClient.delete(
+        'market/watchlists/$watchlistId/instruments/$instrumentId/',
+      );
+      _entries.removeWhere((entry) => entry.tradingSymbol == normalized);
+      _symbolToInstrumentId.remove(normalized);
+      _isLoading = false;
+      notifyListeners();
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to remove $normalized from watchlist. Please try again.',
+      );
+      _isLoading = false;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   @override

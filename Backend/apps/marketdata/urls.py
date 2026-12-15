@@ -22,5 +22,10 @@ urlpatterns = [
         WatchlistInstrumentView.as_view(),
         name="watchlist-add-instrument",
     ),
+    path(
+        "watchlists/<int:watchlist_id>/instruments/<int:instrument_id>/",
+        WatchlistInstrumentView.as_view(),
+        name="watchlist-remove-instrument",
+    ),
     path("alerts/", PriceAlertListCreateView.as_view(), name="price-alert-list"),
 ]

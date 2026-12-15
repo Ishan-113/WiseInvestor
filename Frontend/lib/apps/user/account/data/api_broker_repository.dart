@@ -340,6 +340,64 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<ConnectedBrokerAccount> connectWithCredentials({
+    required String brokerCode,
+    required String accessToken,
+    String? accountId,
+    String accountAlias = '',
+    String brokerClientId = '',
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    final currentOrgId = activeOrganizationId;
+    if (_lastOrganizationId != currentOrgId) {
+      _brokers.clear();
+      _accounts.clear();
+      _accountLimits = null;
+      _hasLoaded = false;
+      _lastOrganizationId = currentOrgId;
+    }
+    notifyListeners();
+
+    try {
+      final body = <String, dynamic>{
+        'broker_code': brokerCode.trim().toUpperCase(),
+        'access_token': accessToken.trim(),
+      };
+      final cleanAccountId = accountId?.trim() ?? '';
+      if (cleanAccountId.isNotEmpty) {
+        body['account_id'] = int.tryParse(cleanAccountId) ?? cleanAccountId;
+      }
+      if (accountAlias.trim().isNotEmpty) {
+        body['account_alias'] = accountAlias.trim();
+      }
+      if (brokerClientId.trim().isNotEmpty) {
+        body['broker_client_id'] = brokerClientId.trim();
+      }
+
+      final raw = await _apiClient.post(
+        'brokers/credentials/connect/',
+        body: body,
+        headers: _organizationHeaders,
+      );
+      final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
+      _upsertAccount(mapped);
+      _hasLoaded = true;
+      await _loadLimits();
+      return mapped;
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to connect broker with the supplied credentials.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
   Future<BrokerAuthInitiation> initiateReconnect(String accountId) async {
     _isLoading = true;
     _errorMessage = null;
@@ -738,7 +796,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       'MOCK' => 'Backend mock broker adapter for integration validation',
       'UPSTOX' => 'Upstox broker integration slot',
       'ANGELONE' || 'ANGEL_ONE' => 'Angel One SmartAPI broker slot',
-      'DHAN' => 'Dhan broker integration slot',
+      'DHAN' =>
+        'Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)',
       _ => 'Backend broker integration',
     };
     final tagline = ApiParsing.nonEmptyString(

@@ -43,67 +43,39 @@ class MarketWatchlistSection extends StatelessWidget {
         : watchlist.take(maxWatchlistItems!).toList(growable: false);
 
     return AppCard(
-      header: LayoutBuilder(
-        builder: (context, constraints) {
-          final actions = Wrap(
-            spacing: AppSpacing.s4,
-            runSpacing: AppSpacing.s4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (onOpenMarkets != null)
-                TextButton(
-                  onPressed: onOpenMarkets,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s4,
-                    ),
+      header: AppSectionHeader(
+        title: 'Market Snapshot & Watchlist',
+        trailing: Wrap(
+          spacing: AppSpacing.s4,
+          runSpacing: AppSpacing.s4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (onOpenMarkets != null)
+              TextButton(
+                onPressed: onOpenMarkets,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s4,
                   ),
-                  child: const Text('Market'),
                 ),
-              if (onViewAll != null)
-                TextButton(
-                  onPressed: onViewAll,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s4,
-                    ),
+                child: const Text('Market'),
+              ),
+            if (onViewAll != null)
+              TextButton(
+                onPressed: onViewAll,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s4,
                   ),
-                  child: const Text('View all'),
                 ),
-            ],
-          );
-          final title = Text(
-            'Market Snapshot & Watchlist',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          );
-
-          if (constraints.maxWidth < 1000) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                title,
-                const SizedBox(height: AppSpacing.s4),
-                actions,
-              ],
-            );
-          }
-
-          return Row(
-            children: [
-              Expanded(child: title),
-              actions,
-            ],
-          );
-        },
+                child: const Text('View all'),
+              ),
+          ],
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -112,7 +84,7 @@ class MarketWatchlistSection extends StatelessWidget {
           if (marketIndices.isNotEmpty) ...[
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 500 ? 3 : 1;
+                final columns = constraints.maxWidth >= 420 ? 3 : 1;
                 const spacing = AppSpacing.s8;
                 final itemWidth =
                     (constraints.maxWidth - spacing * (columns - 1)) / columns;
@@ -181,9 +153,11 @@ class MarketWatchlistSection extends StatelessWidget {
           ],
           if (visibleWatchlist.isEmpty && isWatchlistLoading)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.s24),
-              child: Center(
-                child: AppLoadingIndicator(message: 'Loading watchlist...'),
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.s8),
+              child: AppTableSkeleton(
+                rows: 4,
+                showHeader: false,
+                message: 'Loading watchlist...',
               ),
             )
           else if (visibleWatchlist.isEmpty && watchlistErrorMessage != null)
@@ -308,8 +282,9 @@ class _WatchlistRow extends StatelessWidget {
     final movementText =
         '${InrFormatter.format(item.dayChangeAmount, signed: true)} (${InrFormatter.formatPercent(item.dayChangePercent)})';
 
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: AppTableDensity.rowMinHeight),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

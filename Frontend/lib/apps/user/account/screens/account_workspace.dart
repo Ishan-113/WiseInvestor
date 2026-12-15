@@ -88,9 +88,7 @@ class AccountWorkspace extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AppSectionHeader(
-              title: 'Account & Settings',
-            ),
+            const AppSectionHeader(title: 'Account & Settings'),
             const SizedBox(height: AppSpacing.s12),
             if (isWide)
               Row(
@@ -103,10 +101,10 @@ class AccountWorkspace extends StatelessWidget {
                       children: [
                         profileSection,
                         if (notificationPrefs != null) ...[
-                          const SizedBox(height: AppSpacing.s24),
+                          const SizedBox(height: AppSpacing.s16),
                           notificationPrefs,
                         ],
-                        const SizedBox(height: AppSpacing.s24),
+                        const SizedBox(height: AppSpacing.s16),
                         subscriptionSection,
                       ],
                     ),
@@ -118,7 +116,7 @@ class AccountWorkspace extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         preferencesSection,
-                        const SizedBox(height: AppSpacing.s24),
+                        const SizedBox(height: AppSpacing.s16),
                         securitySection,
                       ],
                     ),
@@ -127,20 +125,20 @@ class AccountWorkspace extends StatelessWidget {
               )
             else ...[
               profileSection,
-              const SizedBox(height: AppSpacing.s24),
+              const SizedBox(height: AppSpacing.s16),
               preferencesSection,
               if (notificationPrefs != null) ...[
-                const SizedBox(height: AppSpacing.s24),
+                const SizedBox(height: AppSpacing.s16),
                 notificationPrefs,
               ],
-              const SizedBox(height: AppSpacing.s24),
+              const SizedBox(height: AppSpacing.s16),
               subscriptionSection,
-              const SizedBox(height: AppSpacing.s24),
+              const SizedBox(height: AppSpacing.s16),
               securitySection,
             ],
-            const SizedBox(height: AppSpacing.s32),
-            const AppDivider(),
             const SizedBox(height: AppSpacing.s24),
+            const AppDivider(),
+            const SizedBox(height: AppSpacing.s16),
             ListenableBuilder(
               listenable: brokerRepository,
               builder: (context, _) {

@@ -76,7 +76,6 @@ class _AssetAllocationSectionState extends State<AssetAllocationSection> {
     return AppCard(
       header: AppSectionHeader(
         title: 'Asset Allocation',
-        subtitle: 'Portfolio distribution by asset class',
         trailing: widget.onViewDetails == null
             ? null
             : AppButton(

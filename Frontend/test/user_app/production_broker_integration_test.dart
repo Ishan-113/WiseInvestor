@@ -2162,6 +2162,279 @@ void main() {
         expect(repo.accounts.single.isUsableForOrders, isFalse);
       },
     );
+
+    testWidgets(
+      'DhanHQ CREDENTIALS flow validates fields, connects via credentials endpoint, syncs, and reconnects without leaking tokens',
+      (WidgetTester tester) async {
+        final accountsPayload = <Map<String, dynamic>>[];
+        final connectRequests = <Map<String, dynamic>>[];
+        final orgHeaders = <String?>[];
+        var syncCount = 0;
+
+        final dhanCatalog = <String, dynamic>{
+          'id': 5,
+          'broker_code': 'DHAN',
+          'broker_name': 'DhanHQ API',
+          'tagline':
+              'Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)',
+          'description':
+              'DhanHQ v2 integration using per-user Dhan Client ID and 24-hour Access Token.',
+          'docs_url': 'https://dhanhq.co/docs/v2/',
+          'connection_mode': 'CREDENTIALS',
+          'connection_mode_label': 'Credential exchange',
+          'supported_exchanges': <String>['NSE', 'BSE', 'NFO'],
+          'supported_products': <String>['CNC', 'MIS', 'NRML'],
+          'setup_fields': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'key': 'account_alias',
+              'label': 'Account Alias',
+              'field_type': 'text',
+              'is_sensitive': false,
+              'required': false,
+              'placeholder': 'e.g. Dhan Primary',
+            },
+            <String, dynamic>{
+              'key': 'broker_client_id',
+              'label': 'Dhan Client ID',
+              'field_type': 'text',
+              'is_sensitive': false,
+              'required': true,
+              'placeholder': 'e.g. 1000000001',
+            },
+            <String, dynamic>{
+              'key': 'access_token',
+              'label': 'Dhan Access Token (24h)',
+              'field_type': 'password',
+              'is_sensitive': true,
+              'required': true,
+              'placeholder': 'Paste JWT access token',
+            },
+          ],
+          'is_active': true,
+          'is_public': true,
+          'adapter_ready': true,
+          'is_configured': true,
+          'is_available_for_connection': true,
+          'supports_orders': false,
+          'supports_quotes': false,
+          'supports_websocket': false,
+          'supports_funds': true,
+          'supports_holdings': true,
+          'supports_positions': true,
+        };
+
+        final apiClient = _mockApiClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/brokers/')) {
+            return _json(<Map<String, dynamic>>[dhanCatalog]);
+          }
+          if (path.endsWith('/brokers/accounts/')) {
+            return _json(accountsPayload);
+          }
+          if (path.endsWith('/brokers/limits/')) {
+            return _json(<String, dynamic>{
+              'max_accounts': 5,
+              'used_accounts': accountsPayload.length,
+              'remaining_accounts': 5 - accountsPayload.length,
+              'can_connect': true,
+              'source': 'DEFAULT',
+            });
+          }
+          if (path.endsWith('/brokers/credentials/connect/') &&
+              request.method == 'POST') {
+            orgHeaders.add(request.headers['X-Organization-ID']);
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            connectRequests.add(body);
+            final isReconnect = body['account_id'] != null;
+            final account = <String, dynamic>{
+              'id': 91,
+              'broker': dhanCatalog,
+              'broker_client_id': body['broker_client_id'] ?? '1000000001',
+              'account_alias': body['account_alias'] ?? 'Dhan Desk',
+              'status': 'CONNECTED',
+              'is_connected': true,
+              'is_usable': true,
+              'is_primary': true,
+              'sync_enabled': true,
+              'last_sync_status': 'NEVER',
+              'last_authenticated_at': '2026-12-15T10:00:00Z',
+              'last_sync_at': '2026-12-15T10:00:00Z',
+              'token_expiry': '2026-12-16T10:00:00Z',
+              'capabilities': <String, dynamic>{
+                'orders': false,
+                'funds': true,
+                'holdings': true,
+                'positions': true,
+              },
+              'profile': <String, dynamic>{
+                'user_id': body['broker_client_id'] ?? '1000000001',
+                'user_name': 'Dhan 1000000001',
+                'broker': 'DHAN',
+                'exchanges': <String>['NSE', 'BSE', 'NFO'],
+              },
+            };
+            if (isReconnect) {
+              accountsPayload[0] = account;
+            } else {
+              accountsPayload
+                ..clear()
+                ..add(account);
+            }
+            return _json(account);
+          }
+          if (path.endsWith('/brokers/accounts/91/sync/') &&
+              request.method == 'POST') {
+            syncCount++;
+            accountsPayload[0]['last_sync_status'] = 'OK';
+            return _json(<String, dynamic>{
+              'account_id': 91,
+              'broker_code': 'DHAN',
+              'broker_name': 'DhanHQ API',
+              'client_id': '1000000001',
+              'funds': <String, dynamic>{
+                'available_cash': '125000.50',
+                'utilized_margin': '25000.00',
+                'total_balance': '150000.00',
+              },
+              'holdings_count': 2,
+              'positions_count': 1,
+              'synced_at': '2026-12-15T10:05:00Z',
+            });
+          }
+          return _json(<String, dynamic>{}, statusCode: 404);
+        });
+
+        final repo = ApiBrokerConnectionRepository(
+          apiClient: apiClient,
+          organizationId: 42,
+        );
+        addTearDown(repo.dispose);
+        await repo.refresh();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: BrokerConnectionsSection(brokerRepository: repo),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('DhanHQ API'), findsOneWidget);
+        expect(find.text('Credential exchange'), findsOneWidget);
+
+        // Tap Connect in Available Brokers -> opens _BackendCredentialsDialog
+        await tester.ensureVisible(find.text('Connect').last);
+        await tester.tap(find.text('Connect').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Connect DhanHQ API'), findsOneWidget);
+        expect(find.text('How to connect DhanHQ (Read-Only)'), findsOneWidget);
+        expect(find.text('Continue to Broker Login'), findsNothing);
+
+        // Required field validation
+        await tester.tap(find.text('Verify & Connect'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dhan Client ID is required.'), findsOneWidget);
+        expect(
+          find.text('Dhan Access Token (24h) is required.'),
+          findsOneWidget,
+        );
+
+        final clientField = find.ancestor(
+          of: find.text('Dhan Client ID'),
+          matching: find.byType(AppTextField),
+        );
+        final tokenField = find.ancestor(
+          of: find.text('Dhan Access Token (24h)'),
+          matching: find.byType(AppPasswordTextField),
+        );
+        final tokenEditable = find.descendant(
+          of: tokenField,
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(tokenEditable).obscureText, isTrue);
+
+        // Whitespace rejection in token
+        await tester.enterText(
+          find.descendant(of: clientField, matching: find.byType(TextFormField)),
+          '1000000001',
+        );
+        await tester.enterText(
+          find.descendant(of: tokenField, matching: find.byType(TextFormField)),
+          'bad token with spaces',
+        );
+        await tester.tap(find.text('Verify & Connect'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Dhan Access Token (24h) must not contain whitespace.'),
+          findsOneWidget,
+        );
+
+        // Valid submit connects via credentials/connect/
+        const jwtSecret = 'eyJhbGciOiJIUzI1NiJ9.dhan-widget-secret';
+        await tester.enterText(
+          find.descendant(of: tokenField, matching: find.byType(TextFormField)),
+          jwtSecret,
+        );
+        await tester.tap(find.text('Verify & Connect'));
+        await tester.pumpAndSettle();
+
+        expect(connectRequests, hasLength(1));
+        expect(connectRequests.single['broker_code'], 'DHAN');
+        expect(connectRequests.single['broker_client_id'], '1000000001');
+        expect(connectRequests.single['access_token'], jwtSecret);
+        expect(orgHeaders.single, '42');
+        expect(find.textContaining(jwtSecret), findsNothing);
+        expect(find.textContaining('Client ID: 1000000001'), findsOneWidget);
+        expect(find.text('Read-Only'), findsWidgets);
+
+        // Sync Now works for connected Dhan account
+        await tester.ensureVisible(find.text('Sync Now'));
+        await tester.tap(find.text('Sync Now'));
+        await tester.pumpAndSettle();
+        expect(syncCount, 1);
+        expect(
+          find.textContaining('2 holding(s), 1 position(s)'),
+          findsOneWidget,
+        );
+
+        // Simulated backend expiry -> Reconnect uses _BackendCredentialsDialog with account_id
+        accountsPayload[0]['status'] = 'RECONNECT_REQUIRED';
+        accountsPayload[0]['is_connected'] = false;
+        await repo.refresh();
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Reconnect'));
+        await tester.tap(find.text('Reconnect'));
+        await tester.pumpAndSettle();
+        expect(find.text('Reconnect DhanHQ API'), findsOneWidget);
+
+        final reconnectTokenField = find.ancestor(
+          of: find.text('Dhan Access Token (24h)'),
+          matching: find.byType(AppPasswordTextField),
+        );
+        await tester.enterText(
+          find.descendant(
+            of: reconnectTokenField,
+            matching: find.byType(TextFormField),
+          ),
+          'eyJhbGciOiJIUzI1NiJ9.dhan-refreshed-jwt',
+        );
+        await tester.tap(find.text('Verify & Reconnect'));
+        await tester.pumpAndSettle();
+
+        expect(connectRequests, hasLength(2));
+        expect(connectRequests.last['account_id'], 91);
+        expect(
+          find.textContaining('reconnected via backend verification'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
 

@@ -390,6 +390,13 @@ ZERODHA_LOGIN_URL = env(
 ZERODHA_TIMEOUT_SECONDS = env.float("ZERODHA_TIMEOUT_SECONDS", default=10.0)
 ZERODHA_RATE_LIMIT_RPS = env.int("ZERODHA_RATE_LIMIT_RPS", default=10)
 
+DHAN_API_BASE_URL = (
+    env("DHAN_API_BASE_URL", default="https://api.dhan.co").strip().rstrip("/")
+)
+DHAN_LOGIN_URL = env("DHAN_LOGIN_URL", default="https://auth.dhan.co").strip()
+DHAN_TIMEOUT_SECONDS = env.float("DHAN_TIMEOUT_SECONDS", default=10.0)
+DHAN_RATE_LIMIT_RPS = env.int("DHAN_RATE_LIMIT_RPS", default=10)
+
 # ------------------------------------------------------------------------------
 # Celery Configuration
 # ------------------------------------------------------------------------------

@@ -33,7 +33,7 @@ class AppSectionHeader extends StatelessWidget {
 
     final titleWidget = Text(
       title,
-      style: theme.textTheme.titleLarge?.copyWith(
+      style: theme.textTheme.titleMedium?.copyWith(
         fontWeight: FontWeight.w600,
         color: palette.textPrimary,
       ),
@@ -43,6 +43,8 @@ class AppSectionHeader extends StatelessWidget {
     if (subtitle != null && subtitle!.isNotEmpty) {
       subWidget = Text(
         subtitle!,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
           color: palette.textSecondary,
         ),
@@ -54,7 +56,10 @@ class AppSectionHeader extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         titleWidget,
-        if (subWidget != null) ...[const SizedBox(height: 2.0), subWidget],
+        if (subWidget != null) ...[
+          const SizedBox(height: AppSpacing.s2),
+          subWidget,
+        ],
       ],
     );
 
@@ -65,7 +70,7 @@ class AppSectionHeader extends StatelessWidget {
           : LayoutBuilder(
               builder: (context, constraints) {
                 final isNarrow =
-                    constraints.hasBoundedWidth && constraints.maxWidth < 500;
+                    constraints.hasBoundedWidth && constraints.maxWidth < 440;
                 if (isNarrow) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

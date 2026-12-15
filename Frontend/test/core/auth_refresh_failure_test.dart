@@ -410,6 +410,50 @@ void main() {
       expect(service.session.role, 'USER');
       expect(storage[accessKey], 'rotated-access');
       expect(storage[refreshKey], 'rotated-refresh');
+      expect(service.restoreErrorMessage, isNull);
+      expect(service.isRestoringSession, isFalse);
     });
+
+    test(
+      'transient failure exposes restoreErrorMessage and clears it on retry',
+      () async {
+        final storage = initialTokens();
+        var shouldFail = true;
+        final service = buildService(
+          storage: storage,
+          authenticatedSession: false,
+          handler: (_) async {
+            if (shouldFail) {
+              throw const SocketException('Connection refused');
+            }
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'id': 7,
+                  'email': 'restored@example.com',
+                  'roles': ['USER'],
+                },
+              }),
+              200,
+            );
+          },
+        );
+
+        await service.restoreSession();
+
+        expect(service.isAuthenticated, isFalse);
+        expect(service.session.status, AuthStatus.restoring);
+        expect(service.isRestoringSession, isFalse);
+        expect(service.restoreErrorMessage, isNotNull);
+
+        shouldFail = false;
+        await service.restoreSession();
+
+        expect(service.isAuthenticated, isTrue);
+        expect(service.restoreErrorMessage, isNull);
+        expect(service.isRestoringSession, isFalse);
+      },
+    );
   });
 }

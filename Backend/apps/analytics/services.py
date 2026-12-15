@@ -15,6 +15,7 @@ from apps.instruments.models import BrokerInstrument, Exchange, Instrument
 from apps.marketdata.models import MarketQuote
 from apps.orders.models import BrokerOrderFill
 from apps.portfolio.models import Holding, PortfolioSnapshot, Position, StrategyPnL
+from common.exceptions import ValidationError
 from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
 from integrations.marketdata.mock import get_market_data_provider
@@ -179,6 +180,29 @@ def sync_broker_account_portfolio(
     positions_breakdown: dict | None = None,
 ) -> dict:
     """Sync positions & holdings from a connected broker account into WiseInvestor DB."""
+    if holdings_data is not None and not isinstance(holdings_data, list):
+        raise ValidationError(
+            message="Malformed holdings data from broker.",
+            code="BROKER_SYNC_MALFORMED",
+        )
+    if positions_breakdown is not None and not isinstance(positions_breakdown, dict):
+        raise ValidationError(
+            message="Malformed positions data from broker.",
+            code="BROKER_SYNC_MALFORMED",
+        )
+    net_raw = positions_breakdown.get("net") if positions_breakdown is not None else None
+    if net_raw is not None and not isinstance(net_raw, list):
+        raise ValidationError(
+            message="Malformed positions net breakdown from broker.",
+            code="BROKER_SYNC_MALFORMED",
+        )
+    day_raw = positions_breakdown.get("day") if positions_breakdown is not None else None
+    if day_raw is not None and not isinstance(day_raw, list):
+        raise ValidationError(
+            message="Malformed positions day breakdown from broker.",
+            code="BROKER_SYNC_MALFORMED",
+        )
+
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     now = datetime.now(timezone.utc)
     if positions_breakdown is None:
@@ -199,6 +223,9 @@ def sync_broker_account_portfolio(
             funds = None
 
     with transaction.atomic():
+        synced_position_keys = set()
+        synced_holding_inst_ids = set()
+
         for pos in net_positions:
             exch, _ = Exchange.objects.get_or_create(
                 exchange_code=pos.exchange,
@@ -241,6 +268,7 @@ def sync_broker_account_portfolio(
                     "last_synced_at": now,
                 },
             )
+            synced_position_keys.add((inst.id, pos.product_type))
 
         for hold in holdings_data:
             exch, _ = Exchange.objects.get_or_create(
@@ -291,6 +319,16 @@ def sync_broker_account_portfolio(
                     "last_synced_at": now,
                 },
             )
+            synced_holding_inst_ids.add(inst.id)
+
+        # Reconcile stale records for this account (complete provider snapshot reconciliation)
+        for p in Position.objects.filter(user_broker_account=account):
+            if (p.instrument_id, p.product_type) not in synced_position_keys:
+                p.delete()
+
+        for h in Holding.objects.filter(user_broker_account=account):
+            if h.instrument_id not in synced_holding_inst_ids:
+                h.delete()
 
         metadata = dict(account.metadata or {})
         if profile is not None:

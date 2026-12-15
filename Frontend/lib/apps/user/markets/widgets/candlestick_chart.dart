@@ -372,10 +372,9 @@ class _TogglePill extends StatelessWidget {
           child: Container(
             constraints: const BoxConstraints(minWidth: 36, minHeight: 34),
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s8,
-              vertical: AppSpacing.s4,
+              horizontal: AppSpacing.s12,
+              vertical: AppSpacing.s8,
             ),
-            alignment: Alignment.center,
             child: Text(
               label,
               style: theme.textTheme.labelMedium?.copyWith(

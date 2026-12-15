@@ -189,6 +189,9 @@ class BrokerProviderInfo {
   final String availabilityNote;
   final bool isSimulated;
 
+  bool get isCredentialsMode =>
+      connectionMode.trim().toUpperCase() == 'CREDENTIALS';
+
   bool get isAvailableForConnection => isSimulated
       ? isEnabledForDemo
       : isActive && isBackendAdapterReady && isConfigured;
@@ -642,6 +645,18 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
   }) {
     throw UnsupportedError(
       'Backend OAuth initiation is not implemented in this repository.',
+    );
+  }
+
+  Future<ConnectedBrokerAccount> connectWithCredentials({
+    required String brokerCode,
+    required String accessToken,
+    String? accountId,
+    String accountAlias = '',
+    String brokerClientId = '',
+  }) {
+    throw UnsupportedError(
+      'Direct credential broker connection is not implemented in this repository.',
     );
   }
 

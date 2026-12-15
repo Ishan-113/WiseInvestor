@@ -177,13 +177,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ),
                         const SizedBox(height: AppSpacing.s16),
                         if (repo.isLoading && !repo.hasLoaded)
-                          const Padding(
-                            padding: EdgeInsets.all(AppSpacing.s24),
-                            child: Center(
-                              child: AppLoadingIndicator(
-                                message: 'Loading notifications...',
-                              ),
-                            ),
+                          const AppTableSkeleton(
+                            rows: 5,
+                            showHeader: false,
+                            message: 'Loading notifications...',
                           )
                         else if (items.isEmpty)
                           AppCard(

@@ -136,7 +136,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       setState(() {
         _successMessage = null;
         _lastFailedProvider = null;
-        _localErrorMessage = provider.isActive &&
+        _localErrorMessage =
+            provider.isActive &&
                 provider.isBackendAdapterReady &&
                 !provider.isConfigured
             ? '${provider.brokerName} requires server-side configuration (${provider.availabilityNote}). Configure the backend environment before connecting.'
@@ -155,6 +156,34 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                 widget.brokerRepository.accounts.any((a) => a.isZerodha)),
         isReconnect: isReconnect,
       );
+      return;
+    }
+
+    if (provider.isCredentialsMode) {
+      final connected = await showDialog<ConnectedBrokerAccount>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => _BackendCredentialsDialog(
+          provider: provider,
+          brokerRepository: widget.brokerRepository,
+          initialAlias: initialAlias ?? _suggestedAlias(),
+          initialClientId: initialClientId ?? '',
+          reconnectAccountId: reconnectAccountId,
+          isReconnect: isReconnect,
+          onConnectionFailed: () => _lastFailedProvider = provider,
+        ),
+      );
+
+      if (connected != null && mounted) {
+        setState(() {
+          _localErrorMessage = null;
+          _lastFailedProvider = null;
+          _successMessage = isReconnect
+              ? '${connected.displayLabel} reconnected via backend verification.'
+              : '${connected.displayLabel} connected via backend verification.';
+        });
+        widget.onAccountConnected?.call(connected);
+      }
       return;
     }
 
@@ -214,12 +243,16 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     });
 
     if (!widget.brokerRepository.isSimulatedMode) {
+      final upperCode = account.brokerCode.toUpperCase();
       final provider = widget.brokerRepository.availableBrokers.firstWhere(
-        (b) => b.brokerCode.toUpperCase() == account.brokerCode.toUpperCase(),
+        (b) => b.brokerCode.toUpperCase() == upperCode,
         orElse: () => BrokerProviderInfo(
           brokerCode: account.brokerCode,
           brokerName: account.brokerName,
-          tagline: 'Backend OAuth authorization',
+          tagline: upperCode == 'DHAN'
+              ? 'Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)'
+              : 'Backend OAuth authorization',
+          connectionMode: upperCode == 'DHAN' ? 'CREDENTIALS' : 'OAUTH',
           isActive: true,
           isBackendAdapterReady: true,
         ),
@@ -372,9 +405,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       } else if (isPrimary == true) {
         change = 'is now the primary account';
       } else if (syncEnabled != null) {
-        change = syncEnabled
-            ? 'auto-sync enabled'
-            : 'auto-sync disabled';
+        change = syncEnabled ? 'auto-sync enabled' : 'auto-sync disabled';
       } else {
         change = 'settings updated';
       }
@@ -475,10 +506,9 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
           children: [
             if (repo.isLoading) ...[
               const SizedBox(height: AppSpacing.s16),
-              const AppCard(
-                child: AppLoadingIndicator(
-                  message: 'Updating broker connection state...',
-                ),
+              const AppCardSkeleton(
+                height: 64,
+                message: 'Updating broker connection state...',
               ),
             ],
             if (activeError != null && activeError.isNotEmpty) ...[
@@ -528,9 +558,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
             AppCard(
               header: AppSectionHeader(
                 title: 'Connected Broker Accounts (${accounts.length})',
-                subtitle: limitSummary == null
-                    ? 'Select and manage multiple linked trading accounts independently'
-                    : 'Select and manage multiple linked trading accounts independently • $limitSummary',
+                subtitle: limitSummary,
                 trailing: Wrap(
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
@@ -586,7 +614,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: accounts.length,
                       separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.s12),
+                          const SizedBox(height: AppDensity.rowGap),
                       itemBuilder: (context, index) {
                         final account = accounts[index];
                         return _ConnectedAccountCard(
@@ -595,15 +623,17 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                           formattedAuthTime: _formatDateTime(
                             account.lastAuthenticatedAt,
                           ),
-                          formattedSyncTime: _formatDateTime(account.lastSyncAt),
+                          formattedSyncTime: _formatDateTime(
+                            account.lastSyncAt,
+                          ),
                           formattedExpiryTime: account.tokenExpiry == null
                               ? null
                               : _formatDateTime(account.tokenExpiry!),
-                          isExpiringSoon: account.tokenExpiry != null &&
+                          isExpiringSoon:
+                              account.tokenExpiry != null &&
                               account.status == BrokerAccountStatus.connected &&
                               account.tokenExpiry!.isAfter(DateTime.now()) &&
-                              account.tokenExpiry!
-                                      .difference(DateTime.now()) <=
+                              account.tokenExpiry!.difference(DateTime.now()) <=
                                   const Duration(hours: 2),
                           isBusy: repo.isLoading,
                           onCompleteSetup: !isSimulated && account.isZerodha
@@ -630,8 +660,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                 )
                               : null,
                           onToggleSync:
-                              account.status !=
-                                      BrokerAccountStatus.disconnected
+                              account.status != BrokerAccountStatus.disconnected
                               ? () => _updateAccountSettings(
                                   account,
                                   syncEnabled: !account.syncEnabled,
@@ -662,7 +691,6 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
             AppCard(
               header: const AppSectionHeader(
                 title: 'Available Brokers',
-                subtitle: 'Zerodha Kite Connect is the primary target broker; additional brokers plug into the same backend adapter boundary',
                 trailing: AppStatusBadge(
                   label: 'Multi-Broker Ready',
                   variant: AppStatusVariant.info,
@@ -826,7 +854,7 @@ class _ConnectedAccountCard extends StatelessWidget {
       if (onCompleteSetup != null)
         const PopupMenuItem<String>(
           value: 'setup',
-          child: Text('Manage Zerodha Setup'),
+          child: Text('Manage /Zerodha Setup'),
         ),
       if (onRename != null)
         const PopupMenuItem<String>(
@@ -858,7 +886,7 @@ class _ConnectedAccountCard extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.s16),
+      padding: AppSpacing.cardPadding,
       decoration: BoxDecoration(
         color: palette.surfaceSubtle,
         borderRadius: AppRadius.mediumAll,
@@ -1032,7 +1060,7 @@ class _ConnectedAccountCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 details,
-                const SizedBox(height: AppSpacing.s12),
+                const SizedBox(height: AppDensity.rowGap),
                 actions,
               ],
             );
@@ -1093,7 +1121,7 @@ class _BrokerProviderRow extends StatelessWidget {
         : provider.supportedExchanges.join(' • ');
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isCompact = constraints.maxWidth < 560;
@@ -1224,6 +1252,287 @@ class _BrokerProviderRow extends StatelessWidget {
   }
 }
 
+class _BackendCredentialsDialog extends StatefulWidget {
+  const _BackendCredentialsDialog({
+    required this.provider,
+    required this.brokerRepository,
+    required this.initialAlias,
+    required this.initialClientId,
+    this.reconnectAccountId,
+    required this.isReconnect,
+    required this.onConnectionFailed,
+  });
+
+  final BrokerProviderInfo provider;
+  final BrokerConnectionRepository brokerRepository;
+  final String initialAlias;
+  final String initialClientId;
+  final String? reconnectAccountId;
+  final bool isReconnect;
+  final VoidCallback onConnectionFailed;
+
+  @override
+  State<_BackendCredentialsDialog> createState() =>
+      _BackendCredentialsDialogState();
+}
+
+class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
+  late final List<BrokerSetupField> _setupFields;
+  late final Map<String, TextEditingController> _fieldControllers;
+  final Map<String, String?> _fieldErrors = <String, String?>{};
+  bool _isWorking = false;
+  String? _dialogError;
+
+  static const List<BrokerSetupField> _defaultCredentialFields =
+      <BrokerSetupField>[
+        BrokerSetupField(
+          key: 'account_alias',
+          label: 'Account Alias',
+          required: false,
+          hintText: 'e.g. Dhan Primary',
+          helpText: 'Friendly label shown in your WiseInvestor account list.',
+        ),
+        BrokerSetupField(
+          key: 'broker_client_id',
+          label: 'Broker Client ID',
+          required: true,
+          hintText: 'e.g. 1000000001',
+        ),
+        BrokerSetupField(
+          key: 'access_token',
+          label: 'Access Token (24h)',
+          fieldType: 'password',
+          isSensitive: true,
+          required: true,
+          hintText: 'Paste JWT access token',
+        ),
+      ];
+
+  @override
+  void initState() {
+    super.initState();
+    _setupFields = widget.provider.setupFields.isNotEmpty
+        ? widget.provider.setupFields
+        : _defaultCredentialFields;
+    _fieldControllers = <String, TextEditingController>{};
+    for (final field in _setupFields) {
+      final initial = switch (field.key) {
+        'account_alias' =>
+          widget.initialAlias.isNotEmpty
+              ? widget.initialAlias
+              : field.defaultValue,
+        'broker_client_id' =>
+          widget.initialClientId.isNotEmpty
+              ? widget.initialClientId
+              : field.defaultValue,
+        _ => field.isSensitive ? '' : field.defaultValue,
+      };
+      _fieldControllers[field.key] = TextEditingController(text: initial);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final field in _setupFields) {
+      if (field.isSensitive) {
+        _fieldControllers[field.key]?.clear();
+      }
+      _fieldControllers[field.key]?.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isWorking) return;
+    final errors = <String, String?>{};
+    for (final field in _setupFields) {
+      final val = (_fieldControllers[field.key]?.text ?? '').trim();
+      if (field.required && val.isEmpty) {
+        errors[field.key] = '${field.label} is required.';
+      } else if (field.key == 'access_token' &&
+          val.isNotEmpty &&
+          RegExp(r'\s').hasMatch(val)) {
+        errors[field.key] = '${field.label} must not contain whitespace.';
+      } else if (field.key == 'broker_client_id' &&
+          val.isNotEmpty &&
+          RegExp(r'\s').hasMatch(val)) {
+        errors[field.key] = '${field.label} must not contain whitespace.';
+      }
+    }
+    if (errors.isNotEmpty) {
+      setState(() {
+        _fieldErrors
+          ..clear()
+          ..addAll(errors);
+        _dialogError = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isWorking = true;
+      _dialogError = null;
+      _fieldErrors.clear();
+    });
+
+    final aliasText = (_fieldControllers['account_alias']?.text ?? '').trim();
+    final clientIdText =
+        (_fieldControllers['broker_client_id']?.text ?? '').trim();
+    final tokenText = (_fieldControllers['access_token']?.text ?? '').trim();
+
+    try {
+      final account = await widget.brokerRepository.connectWithCredentials(
+        brokerCode: widget.provider.brokerCode,
+        accessToken: tokenText,
+        accountId: widget.reconnectAccountId,
+        accountAlias: aliasText,
+        brokerClientId: clientIdText,
+      );
+      _fieldControllers['access_token']?.clear();
+      if (mounted) {
+        Navigator.of(context).pop(account);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      widget.onConnectionFailed();
+      setState(() {
+        _isWorking = false;
+        _dialogError = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to verify broker credentials.',
+        );
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
+      260.0,
+      480.0,
+    );
+    final isDhan = widget.provider.brokerCode.trim().toUpperCase() == 'DHAN';
+    final title = widget.isReconnect
+        ? 'Reconnect ${widget.provider.brokerName}'
+        : 'Connect ${widget.provider.brokerName}';
+    final instructions = isDhan
+        ? '1. Log in to web.dhan.co -> My Profile -> DhanHQ Trading APIs.\n'
+              '2. Copy your Dhan Client ID and generate a 24-hour Access Token.\n'
+              '3. WiseInvestor verifies your profile live and encrypts your token server-side'
+              '${widget.provider.supportsOrders ? '.' : ' (Read-only portfolio sync).'}'
+        : 'Credentials are verified live by the WiseInvestor backend and encrypted at rest. Tokens never remain in plain text on the client.';
+
+    return AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: dialogWidth,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppFeedbackBanner(
+                title: isDhan
+                    ? 'How to connect DhanHQ (Read-Only)'
+                    : 'Direct Credential Verification',
+                message: instructions,
+                variant: AppFeedbackVariant.info,
+              ),
+              if (_dialogError != null) ...[
+                const SizedBox(height: AppSpacing.s12),
+                AppFeedbackBanner(
+                  title: 'Verification Failed',
+                  message: _dialogError!,
+                  variant: AppFeedbackVariant.error,
+                ),
+              ],
+              for (final field in _setupFields) ...[
+                const SizedBox(height: AppSpacing.s12),
+                if (field.isSensitive ||
+                    field.fieldType.trim().toLowerCase() == 'password')
+                  AppPasswordTextField(
+                    controller: _fieldControllers[field.key],
+                    label: field.label,
+                    isRequired: field.required,
+                    isOptional: !field.required,
+                    hintText: field.hintText.isNotEmpty
+                        ? field.hintText
+                        : 'Enter ${field.label}',
+                    helperText: field.helpText.isNotEmpty
+                        ? field.helpText
+                        : null,
+                    errorText: _fieldErrors[field.key],
+                    enabled: !_isWorking,
+                    onChanged: (_) {
+                      if (_fieldErrors[field.key] != null ||
+                          _dialogError != null) {
+                        setState(() {
+                          _fieldErrors[field.key] = null;
+                          _dialogError = null;
+                        });
+                      }
+                    },
+                  )
+                else
+                  AppTextField(
+                    controller: _fieldControllers[field.key],
+                    label: field.label,
+                    isRequired: field.required,
+                    isOptional: !field.required,
+                    hintText: field.hintText.isNotEmpty
+                        ? field.hintText
+                        : null,
+                    helperText: field.helpText.isNotEmpty
+                        ? field.helpText
+                        : null,
+                    errorText: _fieldErrors[field.key],
+                    enabled:
+                        !_isWorking &&
+                        !(widget.isReconnect &&
+                            field.key == 'broker_client_id' &&
+                            widget.initialClientId.trim().isNotEmpty),
+                    onChanged: (_) {
+                      if (_fieldErrors[field.key] != null ||
+                          _dialogError != null) {
+                        setState(() {
+                          _fieldErrors[field.key] = null;
+                          _dialogError = null;
+                        });
+                      }
+                    },
+                  ),
+              ],
+              if (widget.provider.docsUrl.trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'Docs: ${widget.provider.docsUrl}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        AppButton(
+          text: 'Cancel',
+          variant: AppButtonVariant.text,
+          enabled: !_isWorking,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        AppButton(
+          text: widget.isReconnect
+              ? 'Verify & Reconnect'
+              : 'Verify & Connect',
+          isLoading: _isWorking,
+          enabled: !_isWorking,
+          onPressed: _submit,
+        ),
+      ],
+    );
+  }
+}
+
 class _BackendOAuthDialog extends StatefulWidget {
   const _BackendOAuthDialog({
     required this.provider,
@@ -1277,12 +1586,14 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
     _fieldControllers = <String, TextEditingController>{};
     for (final field in _setupFields) {
       final initial = switch (field.key) {
-        'account_alias' => widget.initialAlias.isNotEmpty
-            ? widget.initialAlias
-            : field.defaultValue,
-        'broker_client_id' => widget.initialClientId.isNotEmpty
-            ? widget.initialClientId
-            : field.defaultValue,
+        'account_alias' =>
+          widget.initialAlias.isNotEmpty
+              ? widget.initialAlias
+              : field.defaultValue,
+        'broker_client_id' =>
+          widget.initialClientId.isNotEmpty
+              ? widget.initialClientId
+              : field.defaultValue,
         _ => field.defaultValue,
       };
       _fieldControllers[field.key] = TextEditingController(text: initial);
@@ -1500,14 +1811,16 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
                   label: field.label,
                   isRequired: field.required,
                   isOptional: !field.required,
-                  obscureText: field.isSensitive ||
+                  obscureText:
+                      field.isSensitive ||
                       field.fieldType.trim().toLowerCase() == 'password',
                   hintText: field.hintText.isNotEmpty ? field.hintText : null,
                   helperText: field.helpText.isNotEmpty ? field.helpText : null,
                   errorText: _fieldErrors[field.key],
                   enabled: !_isWorking && init == null,
                   onChanged: (_) {
-                    if (_fieldErrors[field.key] != null || _dialogError != null) {
+                    if (_fieldErrors[field.key] != null ||
+                        _dialogError != null) {
                       setState(() {
                         _fieldErrors[field.key] = null;
                         _dialogError = null;
@@ -1805,7 +2118,9 @@ class _BrokerActivityDialogState extends State<_BrokerActivityDialog> {
           future: _eventsFuture,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoadingIndicator(
+              return const AppTableSkeleton(
+                rows: 4,
+                showHeader: false,
                 message: 'Loading broker account activity...',
               );
             }
@@ -1837,8 +2152,7 @@ class _BrokerActivityDialogState extends State<_BrokerActivityDialog> {
               return const AppEmptyState(
                 icon: Icon(Icons.history_rounded),
                 title: 'No Account Activity Yet',
-                description:
-                    'Connection, sync, and settings changes will appear here after the backend records them.',
+                description: 'Connection, sync, and settings changes will appear here after the backend records them.',
               );
             }
 
@@ -1856,9 +2170,7 @@ class _BrokerActivityDialogState extends State<_BrokerActivityDialog> {
                   padding: const EdgeInsets.all(AppSpacing.s12),
                   decoration: BoxDecoration(
                     borderRadius: AppRadius.mediumAll,
-                    border: Border.all(
-                      color: theme.colorScheme.outlineVariant,
-                    ),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1890,10 +2202,7 @@ class _BrokerActivityDialogState extends State<_BrokerActivityDialog> {
                       ],
                       if (detailText.isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.s4),
-                        Text(
-                          detailText,
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        Text(detailText, style: theme.textTheme.bodySmall),
                       ],
                     ],
                   ),

@@ -21,6 +21,7 @@ import 'package:wise_investor/apps/user/dashboard/data/api_user_dashboard_reposi
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/core/network/api_client.dart';
+import 'package:wise_investor/core/network/api_exception.dart';
 
 import '../support/fake_auth_service.dart';
 
@@ -392,6 +393,7 @@ void main() {
     test(
       'parses indices, instruments, quotes, candles, and watchlist operations',
       () async {
+        var failNextRemoval = true;
         final watchlistItems = <Map<String, dynamic>>[
           <String, dynamic>{
             'id': 1,
@@ -492,6 +494,26 @@ void main() {
             expect(watchlistItems.length, 2);
             return _jsonResponse(<String, dynamic>{'id': 2}, statusCode: 201);
           }
+          if (request.url.path.endsWith(
+                '/market/watchlists/5/instruments/11/',
+              ) &&
+              request.method == 'DELETE') {
+            if (failNextRemoval) {
+              failNextRemoval = false;
+              return _jsonResponse(
+                <String, dynamic>{
+                  'success': false,
+                  'error': <String, dynamic>{
+                    'code': 'INTERNAL_ERROR',
+                    'message': 'Removal failed.',
+                  },
+                },
+                statusCode: 500,
+              );
+            }
+            watchlistItems.removeWhere((item) => item['instrument'] == 11);
+            return _jsonResponse(<String, dynamic>{'removed': true});
+          }
           return _jsonResponse(<String, dynamic>{}, statusCode: 404);
         });
 
@@ -526,7 +548,7 @@ void main() {
         addTearDown(watchlistRepo.dispose);
 
         await watchlistRepo.load();
-        expect(watchlistRepo.supportsRemove, isFalse);
+        expect(watchlistRepo.supportsRemove, isTrue);
         expect(watchlistRepo.isWatched('RELIANCE'), isTrue);
 
         await watchlistRepo.addInstrument('TCS');
@@ -538,8 +560,16 @@ void main() {
         expect(watchlistRepo.isWatched('TCS'), isTrue);
         await expectLater(
           () => watchlistRepo.removeInstrument('TCS'),
-          throwsUnsupportedError,
+          throwsA(isA<ApiException>()),
         );
+        expect(watchlistRepo.isWatched('TCS'), isTrue);
+        expect(watchlistRepo.entries, hasLength(2));
+        expect(watchlistRepo.errorMessage, contains('Removal failed'));
+
+        await watchlistRepo.removeInstrument('TCS');
+        expect(watchlistRepo.isWatched('TCS'), isFalse);
+        expect(watchlistRepo.isWatched('RELIANCE'), isTrue);
+        expect(watchlistItems, hasLength(1));
       },
     );
   });

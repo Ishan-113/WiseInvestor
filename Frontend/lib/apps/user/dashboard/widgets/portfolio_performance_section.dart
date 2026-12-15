@@ -102,8 +102,6 @@ class _PortfolioPerformanceSectionState
     return AppCard(
       header: AppSectionHeader(
         title: 'Portfolio Performance',
-        subtitle:
-            '${_selectedTimeframe.description} historical performance trend',
         trailing: points.isEmpty
             ? const AppStatusBadge(
                 label: 'Unavailable',
@@ -291,7 +289,6 @@ class _TimeframeChip extends StatelessWidget {
               horizontal: AppSpacing.s12,
               vertical: AppSpacing.s8,
             ),
-            alignment: Alignment.center,
             child: Text(
               timeframe.label,
               style: theme.textTheme.labelMedium?.copyWith(

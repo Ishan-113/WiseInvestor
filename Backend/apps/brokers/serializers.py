@@ -146,6 +146,54 @@ class ZerodhaCredentialsSerializer(serializers.Serializer):
         return self._validate_credential_value(value, field_label="API Secret")
 
 
+class BrokerCredentialsConnectSerializer(serializers.Serializer):
+    broker_code = serializers.CharField(max_length=32, default="DHAN")
+    account_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    account_alias = serializers.CharField(
+        max_length=100, required=False, allow_blank=True, default=""
+    )
+    broker_client_id = serializers.CharField(
+        max_length=100,
+        trim_whitespace=True,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    access_token = serializers.CharField(
+        max_length=4096,
+        write_only=True,
+        trim_whitespace=True,
+        required=True,
+        allow_blank=False,
+    )
+
+    def validate_broker_client_id(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        if any(ch.isspace() for ch in cleaned):
+            raise serializers.ValidationError(
+                "Broker Client ID must not contain whitespace."
+            )
+        return cleaned
+
+    def validate_access_token(self, value: str) -> str:
+        cleaned = (value or "").strip()
+        lowered = cleaned.lower()
+        if not cleaned or any(ch.isspace() for ch in cleaned):
+            raise serializers.ValidationError(
+                "Access token must be non-empty and contain no whitespace."
+            )
+        if (
+            lowered.startswith("replace-with-")
+            or lowered.startswith("your-")
+            or "<" in cleaned
+            or ">" in cleaned
+        ):
+            raise serializers.ValidationError("Enter a valid broker access token.")
+        return cleaned
+
+
 class BrokerCallbackSerializer(serializers.Serializer):
     state = serializers.CharField(required=False, allow_blank=True, default="")
     broker_code = serializers.CharField(required=False, allow_blank=True, default="")

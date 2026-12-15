@@ -108,10 +108,9 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
     final colorScheme = theme.colorScheme;
 
     return AppResponsiveLayout(
-      mobileBuilder: (_) => _signInContent(context, colorScheme, orgContext, 520),
-      tabletBuilder: (_) => _signInContent(context, colorScheme, orgContext, 640),
-      desktopBuilder: (_) =>
-          _signInContent(context, colorScheme, orgContext, 720),
+      mobileBuilder: (_) => _signInContent(context, colorScheme, orgContext, 520, isDesktop: false),
+      tabletBuilder: (_) => _signInContent(context, colorScheme, orgContext, 640, isDesktop: false),
+      desktopBuilder: (_) => _signInContent(context, colorScheme, orgContext, 1140, isDesktop: true),
     );
   }
 
@@ -119,112 +118,119 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
     BuildContext context,
     ColorScheme colorScheme,
     OrganizationContextController? orgContext,
-    double maxWidth,
-  ) {
+    double maxWidth, {
+    required bool isDesktop,
+  }) {
     final theme = Theme.of(context);
+
+    final authCard = AppCard(
+      header: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: colorScheme.primaryContainer,
+            foregroundColor: colorScheme.onPrimaryContainer,
+            child: const Icon(Icons.trending_up_outlined),
+          ),
+          const SizedBox(width: AppSpacing.s12),
+          Expanded(
+            child: Text(
+              'User secure access',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colorScheme.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Sign in to your account',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          Text(
+            'Access your portfolio, research and recommendations with your WiseInvestor account.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s24),
+          AuthLoginForm(
+            initialEmail: widget.initialEmail,
+            headerContent: orgContext == null
+                ? null
+                : OrganizationSelectorField(controller: orgContext),
+            onSubmit: (email, password) async {
+              await widget.authService.login(
+                email: email,
+                password: password,
+                organizationSlug: orgContext?.selectedSlug,
+              );
+              orgContext?.syncFromAuthenticatedSession(
+                widget.authService.session,
+              );
+            },
+            onForgotPassword: () => Navigator.of(context).pushNamed(
+              UserRoutes.passwordRecovery,
+              arguments: widget.initialEmail,
+            ),
+            onOtpLogin: () => Navigator.of(context).pushNamed(
+              UserRoutes.loginOtp,
+              arguments: widget.initialEmail,
+            ),
+            onRegister: () => Navigator.of(
+              context,
+            ).pushNamed(UserRoutes.register),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          Align(
+            alignment: Alignment.center,
+            child: TextButton.icon(
+              onPressed: () {
+                if (widget.informationRepository != null ||
+                    orgContext != null) {
+                  setState(() => _selectedTab = 1);
+                } else {
+                  Navigator.of(
+                    context,
+                  ).pushNamed(UserRoutes.informationHub);
+                }
+              },
+              icon: const Icon(Icons.info_outline_rounded),
+              label: const Text('Browse public information'),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth - AppSpacing.s48;
+        final formWidth = isDesktop ? 520.0 : maxWidth;
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.s16),
+          padding: const EdgeInsets.all(AppSpacing.s24),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: (constraints.maxHeight - AppSpacing.s32)
+              minHeight: (constraints.maxHeight - AppSpacing.s48)
                   .clamp(0.0, double.infinity)
                   .toDouble(),
             ),
             child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: AppCard(
-                  header: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: colorScheme.primaryContainer,
-                        foregroundColor: colorScheme.onPrimaryContainer,
-                        child: const Icon(Icons.trending_up_outlined),
-                      ),
-                      const SizedBox(width: AppSpacing.s12),
-                      Expanded(
-                        child: Text(
-                          'User secure access',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          'Sign in to your account',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s8),
-                      Text(
-                        'Access your portfolio, research and recommendations with your WiseInvestor account.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.s24),
-                      AuthLoginForm(
-                        initialEmail: widget.initialEmail,
-                        headerContent: orgContext == null
-                            ? null
-                            : OrganizationSelectorField(controller: orgContext),
-                        onSubmit: (email, password) async {
-                          await widget.authService.login(
-                            email: email,
-                            password: password,
-                            organizationSlug: orgContext?.selectedSlug,
-                          );
-                          orgContext?.syncFromAuthenticatedSession(
-                            widget.authService.session,
-                          );
-                        },
-                        onForgotPassword: () => Navigator.of(context).pushNamed(
-                          UserRoutes.passwordRecovery,
-                          arguments: widget.initialEmail,
-                        ),
-                        onOtpLogin: () => Navigator.of(context).pushNamed(
-                          UserRoutes.loginOtp,
-                          arguments: widget.initialEmail,
-                        ),
-                        onRegister: () => Navigator.of(
-                          context,
-                        ).pushNamed(UserRoutes.register),
-                      ),
-                      const SizedBox(height: AppSpacing.s16),
-                      Align(
-                        alignment: Alignment.center,
-                        child: TextButton.icon(
-                          onPressed: () {
-                            if (widget.informationRepository != null ||
-                                orgContext != null) {
-                              setState(() => _selectedTab = 1);
-                            } else {
-                              Navigator.of(
-                                context,
-                              ).pushNamed(UserRoutes.informationHub);
-                            }
-                          },
-                          icon: const Icon(Icons.info_outline_rounded),
-                          label: const Text('Browse public information'),
-                        ),
-                      ),
-                    ],
-                  ),
+                constraints: BoxConstraints(
+                  maxWidth: formWidth.clamp(0.0, availableWidth),
                 ),
+                child: authCard,
               ),
             ),
           ),

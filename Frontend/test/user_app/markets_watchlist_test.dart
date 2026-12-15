@@ -266,6 +266,8 @@ void main() {
         await tester.ensureVisible(removeInfy);
         await tester.tap(removeInfy);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove').last);
+        await tester.pumpAndSettle();
         expect(find.text('My Watchlist (4)'), findsOneWidget);
         expect(find.text('Infosys Ltd.'), findsNothing);
 
