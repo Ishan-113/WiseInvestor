@@ -2331,7 +2331,13 @@ void main() {
         await tester.tap(find.text('Connect').last);
         await tester.pumpAndSettle();
 
-        expect(find.text('Connect DhanHQ API'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Connect DhanHQ API'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('How to connect DhanHQ (Read-Only)'), findsOneWidget);
         expect(find.text('Continue to Broker Login'), findsNothing);
 

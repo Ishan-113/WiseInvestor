@@ -21,6 +21,7 @@ env = environ.Env(
     JWT_REFRESH_TOKEN_LIFETIME_DAYS=(int, 7),
     EMAIL_PORT=(int, 587),
     EMAIL_USE_TLS=(bool, True),
+    EMAIL_USE_SSL=(bool, False),
     EMAIL_TIMEOUT=(int, 15),
     OTP_LENGTH=(int, 6),
     OTP_EXPIRY_SECONDS=(int, 300),
@@ -332,21 +333,26 @@ SPECTACULAR_SETTINGS = {
 # ------------------------------------------------------------------------------
 EMAIL_BACKEND = env(
     "EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend"
-)
-EMAIL_HOST = env("EMAIL_HOST", default="smtp.gmail.com")
+).strip()
+EMAIL_HOST = env("EMAIL_HOST", default="smtp.gmail.com").strip()
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="").strip()
 _raw_email_password = env("EMAIL_HOST_PASSWORD", default="")
 # Google App Passwords are displayed in 4-char space-separated groups; strip spaces for Gmail SMTP.
 EMAIL_HOST_PASSWORD = (
-    _raw_email_password.replace(" ", "")
+    _raw_email_password.strip().replace(" ", "")
     if EMAIL_HOST == "smtp.gmail.com"
     else _raw_email_password
 )
-DEFAULT_FROM_EMAIL = env(
-    "DEFAULT_FROM_EMAIL",
-    default=EMAIL_HOST_USER or "WiseInvestor <noreply@wiseinvestor.in>",
+DEFAULT_FROM_EMAIL = (
+    env(
+        "DEFAULT_FROM_EMAIL",
+        default=EMAIL_HOST_USER or "WiseInvestor <noreply@wiseinvestor.in>",
+    ).strip()
+    or EMAIL_HOST_USER
+    or "WiseInvestor <noreply@wiseinvestor.in>"
 )
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 
