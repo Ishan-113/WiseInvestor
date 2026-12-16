@@ -164,8 +164,8 @@ class DhanBrokerTests(TestCase):
         self.assertTrue(caps.funds)
         self.assertTrue(caps.holdings)
         self.assertTrue(caps.positions)
-        self.assertFalse(caps.orders)
-        self.assertFalse(caps.quotes)
+        self.assertTrue(caps.orders)
+        self.assertTrue(caps.quotes)
         self.assertFalse(caps.websocket)
 
         res = self.client.get(reverse("brokers:broker-list"))
@@ -178,7 +178,7 @@ class DhanBrokerTests(TestCase):
         self.assertTrue(dhan["adapter_ready"])
         self.assertTrue(dhan["is_configured"])
         self.assertTrue(dhan["is_available_for_connection"])
-        self.assertFalse(dhan["supports_orders"])
+        self.assertTrue(dhan["supports_orders"])
         self.assertTrue(dhan["supports_funds"])
         self.assertTrue(dhan["supports_holdings"])
         self.assertTrue(dhan["supports_positions"])
@@ -221,7 +221,7 @@ class DhanBrokerTests(TestCase):
         self.assertEqual(data["account_alias"], "Dhan Equity")
         self.assertTrue(data["is_primary"])
         self.assertTrue(data["is_usable"])
-        self.assertFalse(data["capabilities"]["orders"])
+        self.assertTrue(data["capabilities"]["orders"])
         self.assertNotIn("access_token_encrypted", data)
         self.assertNotIn("access_token", data)
         self.assertNotIn(secret_token, str(res.data))
@@ -511,7 +511,7 @@ class DhanBrokerTests(TestCase):
         self.assertEqual(sync_res.status_code, status.HTTP_200_OK, sync_res.data)
         sync_data = sync_res.data["data"]
         self.assertEqual(sync_data["broker_code"], "DHAN")
-        self.assertTrue(sync_data["read_only"])
+        self.assertFalse(sync_data["read_only"])
         self.assertEqual(sync_data["holdings_count"], 1)
         self.assertEqual(sync_data["net_positions_count"], 1)
         self.assertEqual(sync_data["day_positions_count"], 1)
@@ -554,10 +554,10 @@ class DhanBrokerTests(TestCase):
         account.refresh_from_db()
         self.assertEqual(account.status, UserBrokerAccount.Status.RECONNECT_REQUIRED)
 
-    def test_read_only_boundary_blocks_all_order_and_trading_operations(self):
+    def test_full_trading_and_quote_operations(self):
         connect_res, _ = self._connect_dhan(
             client_id="1000004444",
-            access_token="dhan-ro-token",
+            access_token="dhan-trade-token",
         )
         acct_obj = UserBrokerAccount.objects.get(id=connect_res.data["data"]["id"])
         adapter = BrokerAdapterFactory.get_adapter_for_account(acct_obj)
@@ -570,120 +570,72 @@ class DhanBrokerTests(TestCase):
             product_type="CNC",
             quantity=1,
         )
-        with patch("requests.Session.request") as mock_req:
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.place_order(order_req)
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.modify_order("ORD1", {})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.cancel_order("ORD1")
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_order_book()
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_trade_book()
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.convert_position({})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.authorize_holdings({})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_quotes([{"exchange": "NSE", "trading_symbol": "SBIN"}])
-            mock_req.assert_not_called()
 
-        nse, _ = Exchange.objects.get_or_create(
-            exchange_code="NSE", defaults={"exchange_name": "National Stock Exchange"}
-        )
-        sbin, _ = Instrument.objects.get_or_create(
-            exchange=nse,
-            trading_symbol="SBIN",
-            defaults={"underlying_symbol": "SBIN"},
-        )
-        admin = User.objects.create_user(
-            email="ra-dhan-test@wiseinvestor.in",
-            password="StrongPassword!123",
-            is_verified=True,
-            is_active=True,
-        )
-        rec = Recommendation.objects.create(
-            recommendation_code="REC-DHAN-RO-1",
-            title="SBIN Dhan Read-only Boundary",
-            category=Recommendation.Category.EQUITY,
-            underlying_symbol="SBIN",
-            exchange=nse,
-            created_by=admin,
-            status=Recommendation.Status.PUBLISHED,
-            visibility=Recommendation.Visibility.FREE,
-        )
-        rec_leg = RecommendationLeg.objects.create(
-            recommendation=rec,
-            leg_number=1,
-            instrument=sbin,
-            transaction_type="BUY",
-            product_type="CNC",
-            quantity_type="UNITS",
-            recommended_quantity=1,
-        )
+        mock_resp_place = MagicMock()
+        mock_resp_place.status_code = 200
+        mock_resp_place.json.return_value = {
+            "orderId": "DHANORD-1",
+            "orderStatus": "SUCCESS"
+        }
 
-        with patch("requests.Session.request") as mock_req:
-            exec_res = self.client.post(
-                reverse("recommendations:recommendation-execute", args=[rec.id]),
-                {
-                    "execution_mode": "ASSISTED",
-                    "user_broker_account_id": acct_obj.id,
-                    "lots": 1,
-                },
-                format="json",
-            )
-            mock_req.assert_not_called()
-        self.assertEqual(exec_res.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(
-            exec_res.data["error"]["code"], "BROKER_TRADING_NOT_SUPPORTED"
-        )
+        mock_resp_modify = MagicMock()
+        mock_resp_modify.status_code = 200
+        mock_resp_modify.json.return_value = {
+            "orderId": "DHANORD-1",
+            "orderStatus": "SUCCESS"
+        }
 
-        exe = TradeExecution.objects.create(
-            execution_code="EXE-DHAN-GUARD-1",
-            user=self.user,
-            recommendation=rec,
-            user_broker_account=acct_obj,
-            execution_mode=TradeExecution.ExecutionMode.ASSISTED,
-            total_lots=1,
-            execution_status=TradeExecution.ExecutionStatus.PENDING,
-            idempotency_key="guard-idem-dhan-1",
-        )
-        leg = TradeExecutionLeg.objects.create(
-            trade_execution=exe,
-            recommendation_leg=rec_leg,
-            leg_number=1,
-            instrument=sbin,
-            transaction_type="BUY",
-            requested_quantity=1,
-            order_type="MARKET",
-            product_type="CNC",
-        )
-        bo = BrokerOrder.objects.create(
-            trade_execution_leg=leg,
-            user_broker_account=acct_obj,
-            broker_order_id="DHAN-GUARD-ORD-1",
-            trading_symbol="SBIN",
-            transaction_type="BUY",
-            order_type="MARKET",
-            product_type="CNC",
-            quantity=1,
-            pending_quantity=1,
-            order_status=BrokerOrder.OrderStatus.OPEN,
-        )
-        with patch("requests.Session.request") as mock_req:
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                process_assisted_execution_orders(execution_id=exe.id)
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                reconcile_execution(execution=exe)
-            cancel_res = self.client.post(
-                reverse("orders:order-cancel", args=[bo.id])
-            )
-            mock_req.assert_not_called()
-        self.assertEqual(cancel_res.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(
-            cancel_res.data["error"]["code"], "BROKER_TRADING_NOT_SUPPORTED"
-        )
+        mock_resp_cancel = MagicMock()
+        mock_resp_cancel.status_code = 200
+        mock_resp_cancel.json.return_value = {
+            "orderId": "DHANORD-1",
+            "orderStatus": "CANCELLED"
+        }
+
+        mock_resp_orders = MagicMock()
+        mock_resp_orders.status_code = 200
+        mock_resp_orders.json.return_value = {
+            "data": [{"orderId": "DHANORD-1", "tradingSymbol": "SBIN", "orderStatus": "SUCCESS", "quantity": 1}]
+        }
+
+        mock_resp_trades = MagicMock()
+        mock_resp_trades.status_code = 200
+        mock_resp_trades.json.return_value = {
+            "data": [{"orderId": "DHANORD-1", "tradeId": "TRD-1", "tradingSymbol": "SBIN", "tradedQty": 1, "tradedPrice": 500.0}]
+        }
+
+        mock_resp_quote = MagicMock()
+        mock_resp_quote.status_code = 200
+        mock_resp_quote.json.return_value = {
+            "data": [{"tradingSymbol": "SBIN", "exchange": "NSE", "lastPrice": 500.0}]
+        }
+
+        with patch("requests.Session.request", side_effect=[
+            mock_resp_place,
+            mock_resp_modify,
+            mock_resp_cancel,
+            mock_resp_orders,
+            mock_resp_trades,
+            mock_resp_quote,
+        ]):
+            order_resp = adapter.place_order(order_req)
+            self.assertEqual(order_resp.broker_order_id, "DHANORD-1")
+
+            mod_resp = adapter.modify_order("DHANORD-1", {"quantity": 2})
+            self.assertEqual(mod_resp.broker_order_id, "DHANORD-1")
+
+            cancel_resp = adapter.cancel_order("DHANORD-1")
+            self.assertEqual(cancel_resp.order_status, "CANCELLED")
+
+            orders = adapter.get_order_book()
+            self.assertEqual(len(orders), 1)
+
+            trades = adapter.get_trade_book()
+            self.assertEqual(len(trades), 1)
+
+            quotes = adapter.get_quotes([{"exchange": "NSE", "trading_symbol": "SBIN"}])
+            self.assertIn("SBIN", quotes)
+            self.assertEqual(quotes["SBIN"].last_price, Decimal("500.0"))
 
     def test_dhan_enforces_account_limits_and_tenant_isolation(self):
         plan = SubscriptionPlan.objects.create(

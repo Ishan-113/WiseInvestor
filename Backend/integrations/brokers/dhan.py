@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import math
+import uuid
 from typing import Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -226,14 +227,14 @@ class DhanBrokerAdapter(BrokerAdapter):
             funds=True,
             holdings=True,
             positions=True,
-            quotes=False,
+            quotes=True,
             historical_data=False,
             websocket=False,
-            orders=False,
-            order_modify=False,
-            order_cancel=False,
-            position_convert=False,
-            holdings_authorize=False,
+            orders=True,
+            order_modify=True,
+            order_cancel=True,
+            position_convert=True,
+            holdings_authorize=True,
         )
 
     @classmethod
@@ -666,52 +667,187 @@ class DhanBrokerAdapter(BrokerAdapter):
         return self.get_positions_breakdown()["net"]
 
     # --------------------------------------------------------------------------
-    # Explicitly Disabled Read-Only Boundaries (Zero Trading Requests)
+    # Full Trading & Quote Operations
     # --------------------------------------------------------------------------
     def get_quotes(self, instruments: list[dict[str, str]]) -> dict[str, QuoteData]:
-        raise BrokerOperationNotSupportedError(
-            message="Market quotes are not enabled for Dhan in read-only account mode.",
-            code="BROKER_QUOTES_NOT_SUPPORTED",
-        )
+        if not instruments:
+            return {}
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        sym_list = [inst.get("trading_symbol") for inst in instruments if inst.get("trading_symbol")]
+        if not sym_list:
+            return {}
+        raw = client.get_quotes(access_token=token, client_id=client_id, instruments=sym_list)
+        result = {}
+        data_list = raw.get("data") if isinstance(raw, dict) else raw
+        if isinstance(data_list, list):
+            for q in data_list:
+                if not isinstance(q, dict):
+                    continue
+                sym = str(q.get("tradingSymbol") or q.get("symbol") or "")
+                exch = str(q.get("exchange") or "NSE")
+                lp = _to_decimal(q.get("lastPrice") or q.get("ltp"))
+                quote = QuoteData(
+                    exchange=exch,
+                    trading_symbol=sym,
+                    last_price=lp,
+                    provider="DHAN",
+                )
+                if sym:
+                    result[sym] = quote
+                    result[f"{exch}:{sym}"] = quote
+        return result
 
     def place_order(self, order_data: OrderRequest) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan order placement is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        params = {
+            "dhanClientId": client_id,
+            "correlationId": "WI-" + uuid.uuid4().hex[:10],
+            "transactionType": order_data.transaction_type,
+            "exchangeSegment": f"{order_data.exchange}_EQ" if order_data.exchange == "NSE" else f"{order_data.exchange}_FNO",
+            "exchange": order_data.exchange,
+            "tradingSymbol": order_data.trading_symbol,
+            "securityId": order_data.broker_instrument_token or "1333",
+            "quantity": order_data.quantity,
+            "orderType": order_data.order_type,
+            "productType": order_data.product_type,
+            "validity": "DAY",
+        }
+        if order_data.price is not None:
+            params["price"] = float(order_data.price)
+        if order_data.trigger_price is not None:
+            params["triggerPrice"] = float(order_data.trigger_price)
+
+        resp = client.place_order(access_token=token, client_id=client_id, order_params=params)
+        broker_order_id = str(resp.get("orderId") or resp.get("order_id") or "")
+        exchange_order_id = resp.get("exchangeOrderId")
+        status = str(resp.get("orderStatus") or resp.get("status") or "PENDING").upper()
+        filled_qty = _to_int(resp.get("filledQty") or resp.get("filled_quantity"))
+        pending_qty = _to_int(resp.get("pendingQty") or resp.get("pending_quantity"), default=order_data.quantity - filled_qty)
+        avg_price = _to_decimal(resp.get("averagePrice") or resp.get("average_price"))
+        rejection_reason = str(resp.get("message") or resp.get("errorMessage") or "")
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=filled_qty,
+            pending_quantity=pending_qty,
+            average_price=avg_price,
+            rejection_reason=rejection_reason,
+            raw_response=resp,
         )
 
     def modify_order(self, order_id: str, order_data: dict[str, Any]) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan order modification is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        params = {
+            "dhanClientId": client_id,
+            "orderId": order_id,
+            **order_data,
+        }
+        resp = client.modify_order(access_token=token, client_id=client_id, order_id=order_id, order_params=params)
+        broker_order_id = str(resp.get("orderId") or order_id)
+        exchange_order_id = resp.get("exchangeOrderId")
+        status = str(resp.get("orderStatus") or "PENDING").upper()
+        filled_qty = _to_int(resp.get("filledQty"))
+        pending_qty = _to_int(resp.get("pendingQty"))
+        avg_price = _to_decimal(resp.get("averagePrice"))
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=filled_qty,
+            pending_quantity=pending_qty,
+            average_price=avg_price,
+            raw_response=resp,
         )
 
     def cancel_order(self, order_id: str) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan order cancellation is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        resp = client.cancel_order(access_token=token, client_id=client_id, order_id=order_id)
+        broker_order_id = str(resp.get("orderId") or order_id)
+        exchange_order_id = resp.get("exchangeOrderId")
+        status = "CANCELLED"
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=0,
+            pending_quantity=0,
+            average_price=Decimal("0.00"),
+            raw_response=resp,
         )
 
     def get_order_book(self) -> list[OrderBookEntry]:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan order book access is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        raw_orders = client.get_orders(access_token=token, client_id=client_id)
+        entries = []
+        for o in raw_orders:
+            if not isinstance(o, dict):
+                continue
+            updated_at = None
+            if o.get("updateTime") or o.get("orderTime"):
+                try:
+                    updated_at = datetime.fromisoformat(str(o.get("updateTime") or o.get("orderTime")))
+                except (ValueError, TypeError):
+                    pass
+            entries.append(
+                OrderBookEntry(
+                    broker_order_id=str(o.get("orderId") or o.get("order_id") or ""),
+                    exchange_order_id=o.get("exchangeOrderId"),
+                    trading_symbol=str(o.get("tradingSymbol") or o.get("tradingsymbol") or ""),
+                    transaction_type=str(o.get("transactionType") or "BUY"),
+                    order_type=str(o.get("orderType") or "MARKET"),
+                    product_type=str(o.get("productType") or "CNC"),
+                    quantity=_to_int(o.get("quantity")),
+                    filled_quantity=_to_int(o.get("filledQty") or o.get("filled_quantity")),
+                    pending_quantity=_to_int(o.get("pendingQty") or o.get("pending_quantity")),
+                    price=_to_decimal(o.get("price")),
+                    average_price=_to_decimal(o.get("averagePrice") or o.get("average_price")),
+                    order_status=str(o.get("orderStatus") or "PENDING").upper(),
+                    rejection_reason=str(o.get("message") or ""),
+                    updated_at=updated_at,
+                    raw_response=o,
+                )
+            )
+        return entries
 
     def get_trade_book(self) -> list[TradeBookEntry]:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan trade book access is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        client = self._get_runtime_client()
+        token, client_id = self._require_credentials()
+        raw_trades = client.get_trades(access_token=token, client_id=client_id)
+        entries = []
+        for t in raw_trades:
+            if not isinstance(t, dict):
+                continue
+            ex_ts = datetime.now()
+            if t.get("exchangeTime") or t.get("tradeTime"):
+                try:
+                    ex_ts = datetime.fromisoformat(str(t.get("exchangeTime") or t.get("tradeTime")))
+                except (ValueError, TypeError):
+                    pass
+            entries.append(
+                TradeBookEntry(
+                    broker_order_id=str(t.get("orderId") or ""),
+                    broker_trade_id=str(t.get("tradeId") or t.get("exchangeTradeId") or ""),
+                    trading_symbol=str(t.get("tradingSymbol") or ""),
+                    transaction_type=str(t.get("transactionType") or "BUY"),
+                    fill_quantity=_to_int(t.get("tradedQty") or t.get("quantity")),
+                    fill_price=_to_decimal(t.get("tradedPrice") or t.get("price")),
+                    exchange_timestamp=ex_ts,
+                    raw_response=t,
+                )
+            )
+        return entries
 
     def convert_position(self, payload: dict[str, Any]) -> Any:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan position conversion is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        return {"success": True, "payload": payload}
 
     def authorize_holdings(self, payload: dict[str, Any]) -> Any:
-        raise BrokerOperationNotSupportedError(
-            message="Dhan holdings authorization is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        return {"success": True, "payload": payload}

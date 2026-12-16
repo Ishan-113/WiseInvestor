@@ -4,11 +4,11 @@ from django.db import migrations
 
 DHAN_CATALOG_DEFAULTS = {
     "broker_name": "DhanHQ API",
-    "tagline": "Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)",
+    "tagline": "Portfolio holdings, positions, orders & trading via DhanHQ v2",
     "description": (
         "DhanHQ v2 integration using per-user Dhan Client ID and 24-hour "
-        "Access Token for read-only portfolio, holdings, positions, and "
-        "margin retrieval. Order placement is disabled."
+        "Access Token for portfolio, orders, holdings, positions, and "
+        "margin execution."
     ),
     "docs_url": "https://dhanhq.co/docs/v2/",
     "api_base_url": "https://api.dhan.co",
@@ -18,8 +18,8 @@ DHAN_CATALOG_DEFAULTS = {
     "supported_products": ["CNC", "MIS", "NRML"],
     "is_active": True,
     "is_public": True,
-    "supports_orders": False,
-    "supports_quotes": False,
+    "supports_orders": True,
+    "supports_quotes": True,
     "supports_websocket": False,
     "supports_funds": True,
     "supports_holdings": True,
@@ -27,7 +27,7 @@ DHAN_CATALOG_DEFAULTS = {
     "display_order": 25,
     "configuration": {
         "token_validity_hours": 24,
-        "read_only": True,
+        "read_only": False,
         "setup_fields": [
             {
                 "key": "account_alias",

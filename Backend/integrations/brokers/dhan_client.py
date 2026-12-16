@@ -176,6 +176,7 @@ class DhanApiClient:
         access_token: str,
         client_id: str = "",
         params: dict[str, Any] | None = None,
+        json_data: dict[str, Any] | None = None,
         is_auth_validation: bool = False,
     ) -> Any:
         cleaned_token = (access_token or "").strip()
@@ -204,6 +205,7 @@ class DhanApiClient:
                 url=url,
                 headers=headers,
                 params=params,
+                json=json_data,
                 timeout=self.timeout,
             )
         except requests.Timeout:
@@ -357,3 +359,104 @@ class DhanApiClient:
             )
 
         return payload
+
+    def place_order(
+        self, *, access_token: str, client_id: str, order_params: dict[str, Any]
+    ) -> dict[str, Any]:
+        data = self._request(
+            "POST",
+            "/orders",
+            access_token=access_token,
+            client_id=client_id,
+            json_data=order_params,
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Dhan place order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def modify_order(
+        self,
+        *,
+        access_token: str,
+        client_id: str,
+        order_id: str,
+        order_params: dict[str, Any],
+    ) -> dict[str, Any]:
+        data = self._request(
+            "PUT",
+            f"/orders/{order_id}",
+            access_token=access_token,
+            client_id=client_id,
+            json_data=order_params,
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Dhan modify order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def cancel_order(
+        self, *, access_token: str, client_id: str, order_id: str
+    ) -> dict[str, Any]:
+        data = self._request(
+            "DELETE",
+            f"/orders/{order_id}",
+            access_token=access_token,
+            client_id=client_id,
+            json_data={"dhanClientId": client_id},
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Dhan cancel order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def get_orders(self, *, access_token: str, client_id: str) -> list[dict[str, Any]]:
+        data = self._request("GET", "/orders", access_token=access_token, client_id=client_id)
+        if data is None:
+            return []
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            data = data["data"]
+        if not isinstance(data, list):
+            raise BrokerIntegrationError(
+                message="Dhan orders response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return [item for item in data if isinstance(item, dict)]
+
+    def get_trades(self, *, access_token: str, client_id: str) -> list[dict[str, Any]]:
+        data = self._request("GET", "/trades", access_token=access_token, client_id=client_id)
+        if data is None:
+            return []
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            data = data["data"]
+        if not isinstance(data, list):
+            raise BrokerIntegrationError(
+                message="Dhan trades response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return [item for item in data if isinstance(item, dict)]
+
+    def get_quotes(
+        self, *, access_token: str, client_id: str, instruments: list[str]
+    ) -> dict[str, Any]:
+        if not instruments:
+            return {}
+        data = self._request(
+            "POST",
+            "/marketfeed/ltp",
+            access_token=access_token,
+            client_id=client_id,
+            json_data={"instruments": instruments},
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Dhan quotes response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
