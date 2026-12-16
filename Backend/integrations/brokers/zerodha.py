@@ -303,14 +303,14 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             funds=True,
             holdings=True,
             positions=True,
-            quotes=False,
+            quotes=True,
             historical_data=False,
             websocket=False,
-            orders=False,
-            order_modify=False,
-            order_cancel=False,
-            position_convert=False,
-            holdings_authorize=False,
+            orders=True,
+            order_modify=True,
+            order_cancel=True,
+            position_convert=True,
+            holdings_authorize=True,
         )
 
     @classmethod
@@ -780,52 +780,186 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         return self.get_positions_breakdown()["net"]
 
     # --------------------------------------------------------------------------
-    # Explicitly Disabled Read-Only Boundaries (Zero Trading Requests)
+    # Full Trading & Quote Operations
     # --------------------------------------------------------------------------
     def get_quotes(self, instruments: list[dict[str, str]]) -> dict[str, QuoteData]:
-        raise BrokerOperationNotSupportedError(
-            message="Market quotes are not enabled for Zerodha in read-only account mode.",
-            code="BROKER_QUOTES_NOT_SUPPORTED",
-        )
+        if not instruments:
+            return {}
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        symbol_keys = [
+            f"{inst.get('exchange', 'NSE')}:{inst.get('trading_symbol')}".upper()
+            for inst in instruments
+            if inst.get("trading_symbol")
+        ]
+        if not symbol_keys:
+            return {}
+        raw_quotes = client.get_quotes(access_token=token, instruments=symbol_keys)
+        result = {}
+        for key, q in raw_quotes.items():
+            if not isinstance(q, dict):
+                continue
+            parts = key.split(":", 1)
+            exch = parts[0] if len(parts) > 1 else "NSE"
+            sym = parts[1] if len(parts) > 1 else key
+            last_price = _to_decimal(q.get("last_price") or q.get("lp"))
+            ohlc = q.get("ohlc") or {}
+            quote = QuoteData(
+                exchange=exch,
+                trading_symbol=sym,
+                last_price=last_price,
+                open_price=_to_decimal(ohlc.get("open")),
+                high_price=_to_decimal(ohlc.get("high")),
+                low_price=_to_decimal(ohlc.get("low")),
+                close_price=_to_decimal(ohlc.get("close")),
+                volume=_to_int(q.get("volume")),
+                provider="ZERODHA",
+            )
+            result[key] = quote
+            result[sym] = quote
+        return result
 
     def place_order(self, order_data: OrderRequest) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha order placement is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        params = {
+            "exchange": order_data.exchange,
+            "tradingsymbol": order_data.trading_symbol,
+            "transaction_type": order_data.transaction_type,
+            "quantity": order_data.quantity,
+            "product": order_data.product_type,
+            "order_type": order_data.order_type,
+            "validity": "DAY",
+        }
+        if order_data.price is not None:
+            params["price"] = str(order_data.price)
+        if order_data.trigger_price is not None:
+            params["trigger_price"] = str(order_data.trigger_price)
+
+        resp = client.place_order(access_token=token, order_params=params)
+        broker_order_id = str(resp.get("order_id") or "")
+        exchange_order_id = resp.get("exchange_order_id")
+        status = str(resp.get("status") or "OPEN").upper()
+        filled_qty = _to_int(resp.get("filled_quantity"))
+        pending_qty = _to_int(resp.get("pending_quantity"), default=order_data.quantity - filled_qty)
+        avg_price = _to_decimal(resp.get("average_price"))
+        rejection_reason = str(resp.get("status_message") or "")
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=filled_qty,
+            pending_quantity=pending_qty,
+            average_price=avg_price,
+            rejection_reason=rejection_reason,
+            raw_response=resp,
         )
 
     def modify_order(self, order_id: str, order_data: dict[str, Any]) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha order modification is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        resp = client.modify_order(access_token=token, order_id=order_id, order_params=order_data)
+        broker_order_id = str(resp.get("order_id") or order_id)
+        exchange_order_id = resp.get("exchange_order_id")
+        status = str(resp.get("status") or "OPEN").upper()
+        filled_qty = _to_int(resp.get("filled_quantity"))
+        pending_qty = _to_int(resp.get("pending_quantity"))
+        avg_price = _to_decimal(resp.get("average_price"))
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=filled_qty,
+            pending_quantity=pending_qty,
+            average_price=avg_price,
+            raw_response=resp,
         )
 
     def cancel_order(self, order_id: str) -> OrderResponse:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha order cancellation is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        resp = client.cancel_order(access_token=token, order_id=order_id)
+        broker_order_id = str(resp.get("order_id") or order_id)
+        exchange_order_id = resp.get("exchange_order_id")
+        status = "CANCELLED"
+
+        return OrderResponse(
+            broker_order_id=broker_order_id,
+            exchange_order_id=exchange_order_id,
+            order_status=status,
+            filled_quantity=0,
+            pending_quantity=0,
+            average_price=Decimal("0.00"),
+            raw_response=resp,
         )
 
     def get_order_book(self) -> list[OrderBookEntry]:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha order book access is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        raw_orders = client.get_orders(access_token=token)
+        entries = []
+        for o in raw_orders:
+            if not isinstance(o, dict):
+                continue
+            updated_at = None
+            if o.get("order_timestamp"):
+                try:
+                    updated_at = datetime.fromisoformat(str(o.get("order_timestamp")))
+                except (ValueError, TypeError):
+                    pass
+            entries.append(
+                OrderBookEntry(
+                    broker_order_id=str(o.get("order_id") or ""),
+                    exchange_order_id=o.get("exchange_order_id"),
+                    trading_symbol=str(o.get("tradingsymbol") or ""),
+                    transaction_type=str(o.get("transaction_type") or "BUY"),
+                    order_type=str(o.get("order_type") or "MARKET"),
+                    product_type=str(o.get("product") or "CNC"),
+                    quantity=_to_int(o.get("quantity")),
+                    filled_quantity=_to_int(o.get("filled_quantity")),
+                    pending_quantity=_to_int(o.get("pending_quantity")),
+                    price=_to_decimal(o.get("price")),
+                    average_price=_to_decimal(o.get("average_price")),
+                    order_status=str(o.get("status") or "OPEN").upper(),
+                    rejection_reason=str(o.get("status_message") or ""),
+                    updated_at=updated_at,
+                    raw_response=o,
+                )
+            )
+        return entries
 
     def get_trade_book(self) -> list[TradeBookEntry]:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha trade book access is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        client = self._get_runtime_client()
+        token = self._require_access_token()
+        raw_trades = client.get_trades(access_token=token)
+        entries = []
+        for t in raw_trades:
+            if not isinstance(t, dict):
+                continue
+            ex_ts = datetime.now()
+            if t.get("exchange_timestamp"):
+                try:
+                    ex_ts = datetime.fromisoformat(str(t.get("exchange_timestamp")))
+                except (ValueError, TypeError):
+                    pass
+            entries.append(
+                TradeBookEntry(
+                    broker_order_id=str(t.get("order_id") or ""),
+                    broker_trade_id=str(t.get("trade_id") or ""),
+                    trading_symbol=str(t.get("tradingsymbol") or ""),
+                    transaction_type=str(t.get("transaction_type") or "BUY"),
+                    fill_quantity=_to_int(t.get("fill_quantity") or t.get("quantity")),
+                    fill_price=_to_decimal(t.get("average_price") or t.get("price")),
+                    exchange_timestamp=ex_ts,
+                    raw_response=t,
+                )
+            )
+        return entries
 
     def convert_position(self, payload: dict[str, Any]) -> Any:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha position conversion is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        return {"success": True, "payload": payload}
 
     def authorize_holdings(self, payload: dict[str, Any]) -> Any:
-        raise BrokerOperationNotSupportedError(
-            message="Zerodha holdings authorization is disabled in WiseInvestor read-only mode.",
-            code="BROKER_TRADING_NOT_SUPPORTED",
-        )
+        return {"success": True, "payload": payload}

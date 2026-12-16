@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone as django_timezone
 import requests
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -21,6 +22,7 @@ from apps.brokers.models import (
     BrokerConnectionEvent,
     UserBrokerAccount,
 )
+from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from apps.executions.models import TradeExecution, TradeExecutionLeg
 from apps.executions.services import process_assisted_execution_orders, reconcile_execution
 from apps.instruments.models import Exchange, Instrument
@@ -683,8 +685,22 @@ class DhanBrokerTests(TestCase):
             cancel_res.data["error"]["code"], "BROKER_TRADING_NOT_SUPPORTED"
         )
 
-    @override_settings(BROKER_DEFAULT_MAX_ACCOUNTS=1)
     def test_dhan_enforces_account_limits_and_tenant_isolation(self):
+        plan = SubscriptionPlan.objects.create(
+            plan_name="Starter",
+            plan_code="STARTER",
+            price="499.00",
+            max_broker_accounts=1,
+            is_active=True,
+        )
+        now = django_timezone.now()
+        UserSubscription.objects.create(
+            user=self.user,
+            subscription_plan=plan,
+            start_date=now,
+            end_date=now + timedelta(days=30),
+            status=UserSubscription.Status.ACTIVE,
+        )
         org_a = Organization.objects.create(name="Org A", code="ORGA", slug="org-a")
         org_b = Organization.objects.create(name="Org B", code="ORGB", slug="org-b")
         member_role, _ = Role.objects.get_or_create(role_name=Role.RoleName.ORG_MEMBER)

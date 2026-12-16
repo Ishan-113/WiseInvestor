@@ -22,7 +22,7 @@ def _seed_default_plans(sender, **kwargs):
             "recommendation_access": False,
             "research_access": False,
             "alerts_access": True,
-            "max_broker_accounts": 1,
+            "max_broker_accounts": 9999,
             "is_active": True,
         },
         {

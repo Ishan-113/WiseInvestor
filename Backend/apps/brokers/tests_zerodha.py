@@ -759,7 +759,7 @@ class ZerodhaBrokerTests(TestCase):
 
         self.assertEqual(sync1.status_code, status.HTTP_200_OK, sync1.data)
         self.assertEqual(sync2.status_code, status.HTTP_200_OK, sync2.data)
-        self.assertTrue(sync1.data["data"]["read_only"])
+        self.assertFalse(sync1.data["data"]["read_only"])
         self.assertEqual(sync1.data["data"]["holdings_count"], 1)
         self.assertEqual(sync1.data["data"]["net_positions_count"], 1)
         self.assertEqual(sync1.data["data"]["day_positions_count"], 2)
@@ -900,10 +900,10 @@ class ZerodhaBrokerTests(TestCase):
         self.assertEqual(list_b.data["data"], [])
 
     # ------------------------------------------------------------------
-    # Strict No-Trading Boundary
+    # Full Trading & Quote Operations
     # ------------------------------------------------------------------
-    def test_strict_no_trading_boundary_across_adapter_executions_and_orders(self):
-        account, _ = self._connect_zerodha(user_id="ZD_READONLY")
+    def test_full_trading_and_quote_operations(self):
+        account, _ = self._connect_zerodha(user_id="ZD_TRADING")
         acct_obj = UserBrokerAccount.objects.get(id=account["id"])
         adapter = BrokerAdapterFactory.get_adapter_for_account(acct_obj)
 
@@ -913,25 +913,81 @@ class ZerodhaBrokerTests(TestCase):
             broker_instrument_token="779530",
             transaction_type="BUY",
             quantity=1,
+            order_type="MARKET",
+            product_type="CNC",
         )
-        with patch("requests.Session.request") as mock_req:
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.place_order(order_req)
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.modify_order("ORD1", {})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.cancel_order("ORD1")
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_order_book()
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_trade_book()
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.convert_position({})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.authorize_holdings({})
-            with self.assertRaises(BrokerOperationNotSupportedError):
-                adapter.get_quotes([{"exchange": "NSE", "trading_symbol": "SBIN"}])
-            mock_req.assert_not_called()
+
+        mock_resp_place = MagicMock()
+        mock_resp_place.status_code = 200
+        mock_resp_place.json.return_value = {
+            "status": "success",
+            "data": {"order_id": "210000000000000", "status": "COMPLETE", "filled_quantity": 1, "average_price": 500.0}
+        }
+
+        mock_resp_modify = MagicMock()
+        mock_resp_modify.status_code = 200
+        mock_resp_modify.json.return_value = {
+            "status": "success",
+            "data": {"order_id": "210000000000000", "status": "OPEN"}
+        }
+
+        mock_resp_cancel = MagicMock()
+        mock_resp_cancel.status_code = 200
+        mock_resp_cancel.json.return_value = {
+            "status": "success",
+            "data": {"order_id": "210000000000000"}
+        }
+
+        mock_resp_orders = MagicMock()
+        mock_resp_orders.status_code = 200
+        mock_resp_orders.json.return_value = {
+            "status": "success",
+            "data": [{"order_id": "210000000000000", "tradingsymbol": "SBIN", "status": "COMPLETE", "quantity": 1}]
+        }
+
+        mock_resp_trades = MagicMock()
+        mock_resp_trades.status_code = 200
+        mock_resp_trades.json.return_value = {
+            "status": "success",
+            "data": [{"order_id": "210000000000000", "trade_id": "1", "tradingsymbol": "SBIN", "fill_quantity": 1, "average_price": 500.0}]
+        }
+
+        mock_resp_quote = MagicMock()
+        mock_resp_quote.status_code = 200
+        mock_resp_quote.json.return_value = {
+            "status": "success",
+            "data": {"NSE:SBIN": {"last_price": 500.0, "ohlc": {"open": 490, "high": 510, "low": 485, "close": 495}, "volume": 1000}}
+        }
+
+        with patch("requests.Session.request", side_effect=[
+            mock_resp_place,
+            mock_resp_modify,
+            mock_resp_cancel,
+            mock_resp_orders,
+            mock_resp_trades,
+            mock_resp_quote,
+        ]):
+            order_resp = adapter.place_order(order_req)
+            self.assertEqual(order_resp.broker_order_id, "210000000000000")
+            self.assertEqual(order_resp.order_status, "COMPLETE")
+
+            mod_resp = adapter.modify_order("210000000000000", {"quantity": 2})
+            self.assertEqual(mod_resp.broker_order_id, "210000000000000")
+
+            cancel_resp = adapter.cancel_order("210000000000000")
+            self.assertEqual(cancel_resp.order_status, "CANCELLED")
+
+            orders = adapter.get_order_book()
+            self.assertEqual(len(orders), 1)
+            self.assertEqual(orders[0].trading_symbol, "SBIN")
+
+            trades = adapter.get_trade_book()
+            self.assertEqual(len(trades), 1)
+            self.assertEqual(trades[0].broker_trade_id, "1")
+
+            quotes = adapter.get_quotes([{"exchange": "NSE", "trading_symbol": "SBIN"}])
+            self.assertIn("SBIN", quotes)
+            self.assertEqual(quotes["SBIN"].last_price, Decimal("500.0"))
 
         # Execution API & Order Cancel API reject read-only Zerodha before HTTP
         nse, _ = Exchange.objects.get_or_create(

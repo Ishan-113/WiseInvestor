@@ -617,47 +617,61 @@ class BrokerConnectionTests(TestCase):
         self.assertEqual(created["organization_id"], tenant.id)
 
     def test_reconnect_endpoint_reuses_account_and_enforces_limit_after_disconnect(self):
-        with override_settings(BROKER_DEFAULT_MAX_ACCOUNTS=1):
-            first = self._connect(account_alias="Account One", broker_client_id="LIM-1")
-            account_id = first["id"]
+        plan = SubscriptionPlan.objects.create(
+            plan_name="Starter",
+            plan_code="STARTER",
+            price="499.00",
+            max_broker_accounts=1,
+            is_active=True,
+        )
+        now = timezone.now()
+        UserSubscription.objects.create(
+            user=self.user,
+            subscription_plan=plan,
+            start_date=now,
+            end_date=now + timedelta(days=30),
+            status=UserSubscription.Status.ACTIVE,
+        )
+        first = self._connect(account_alias="Account One", broker_client_id="LIM-1")
+        account_id = first["id"]
 
-            # Reconnecting an already-active/expired account via reconnect endpoint succeeds at quota=1.
-            account_obj = UserBrokerAccount.objects.get(id=account_id)
-            account_obj.token_expiry = timezone.now() - timedelta(minutes=5)
-            account_obj.save(update_fields=["token_expiry"])
+        # Reconnecting an already-active/expired account via reconnect endpoint succeeds at quota=1.
+        account_obj = UserBrokerAccount.objects.get(id=account_id)
+        account_obj.token_expiry = timezone.now() - timedelta(minutes=5)
+        account_obj.save(update_fields=["token_expiry"])
 
-            reconnect_start = self.client.post(
-                reverse("brokers:account-reconnect", args=[account_id])
-            )
-            self.assertEqual(reconnect_start.status_code, status.HTTP_200_OK)
-            reconnect_cb = self.client.get(
-                reverse("brokers:broker-callback"),
-                {
-                    "state": reconnect_start.data["data"]["state"],
-                    "request_token": "reauth-token",
-                },
-            )
-            self.assertEqual(reconnect_cb.status_code, status.HTTP_200_OK)
-            self.assertEqual(reconnect_cb.data["data"]["id"], account_id)
-            self.assertEqual(
-                reconnect_cb.data["data"]["status"],
-                UserBrokerAccount.Status.CONNECTED,
-            )
+        reconnect_start = self.client.post(
+            reverse("brokers:account-reconnect", args=[account_id])
+        )
+        self.assertEqual(reconnect_start.status_code, status.HTTP_200_OK)
+        reconnect_cb = self.client.get(
+            reverse("brokers:broker-callback"),
+            {
+                "state": reconnect_start.data["data"]["state"],
+                "request_token": "reauth-token",
+            },
+        )
+        self.assertEqual(reconnect_cb.status_code, status.HTTP_200_OK)
+        self.assertEqual(reconnect_cb.data["data"]["id"], account_id)
+        self.assertEqual(
+            reconnect_cb.data["data"]["status"],
+            UserBrokerAccount.Status.CONNECTED,
+        )
 
-            # Disconnecting frees the slot cleanly; filling the slot with LIM-2 blocks reconnecting DISCONNECTED LIM-1.
-            disc = self.client.delete(reverse("brokers:account-detail", args=[account_id]))
-            self.assertEqual(disc.status_code, status.HTTP_200_OK)
-            second = self._connect(account_alias="Account Two", broker_client_id="LIM-2")
-            self.assertEqual(second["broker_client_id"], "LIM-2")
+        # Disconnecting frees the slot cleanly; filling the slot with LIM-2 blocks reconnecting DISCONNECTED LIM-1.
+        disc = self.client.delete(reverse("brokers:account-detail", args=[account_id]))
+        self.assertEqual(disc.status_code, status.HTTP_200_OK)
+        second = self._connect(account_alias="Account Two", broker_client_id="LIM-2")
+        self.assertEqual(second["broker_client_id"], "LIM-2")
 
-            blocked_reconnect = self.client.post(
-                reverse("brokers:account-reconnect", args=[account_id])
-            )
-            self.assertEqual(blocked_reconnect.status_code, status.HTTP_400_BAD_REQUEST)
-            self.assertEqual(
-                blocked_reconnect.data["error"]["code"],
-                "BROKER_ACCOUNT_LIMIT_REACHED",
-            )
+        blocked_reconnect = self.client.post(
+            reverse("brokers:account-reconnect", args=[account_id])
+        )
+        self.assertEqual(blocked_reconnect.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            blocked_reconnect.data["error"]["code"],
+            "BROKER_ACCOUNT_LIMIT_REACHED",
+        )
 
     def test_portfolio_sync_respects_sync_enabled_and_expired_status(self):
         acct_enabled = self._connect(account_alias="Sync On", broker_client_id="SYNC-ON")

@@ -174,12 +174,15 @@ def get_account_limit(user, *, organization=None) -> dict[str, Any]:
     )
 
     if active_subscription is not None:
-        max_accounts = max(0, active_subscription.subscription_plan.max_broker_accounts)
         plan_code = active_subscription.subscription_plan.plan_code
+        if plan_code == "FREE":
+            max_accounts = 9999
+        else:
+            max_accounts = max(0, active_subscription.subscription_plan.max_broker_accounts)
         source = "SUBSCRIPTION"
     else:
         max_accounts = max(
-            0, int(getattr(settings, "BROKER_DEFAULT_MAX_ACCOUNTS", 1))
+            9999, int(getattr(settings, "BROKER_DEFAULT_MAX_ACCOUNTS", 9999))
         )
         plan_code = None
         source = "DEFAULT"

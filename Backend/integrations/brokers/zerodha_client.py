@@ -242,9 +242,15 @@ class ZerodhaKiteClient:
             scrub_values.append(access_token)
         for source in (params, data):
             if source:
-                scrub_values.extend(
-                    str(value) for value in source.values() if value is not None
-                )
+                if isinstance(source, dict):
+                    scrub_values.extend(
+                        str(value) for value in source.values() if value is not None
+                    )
+                elif isinstance(source, (list, tuple)):
+                    for item in source:
+                        if isinstance(item, (list, tuple)) and len(item) == 2:
+                            if item[1] is not None:
+                                scrub_values.append(str(item[1]))
 
         self._rate_limiter.acquire(api_key=self.api_key, bucket="default")
 
@@ -364,3 +370,89 @@ class ZerodhaKiteClient:
             )
 
         return payload["data"]
+
+    def place_order(
+        self, *, access_token: str, order_params: dict[str, Any], variety: str = "regular"
+    ) -> dict[str, Any]:
+        data = self._request(
+            "POST",
+            f"/orders/{variety}",
+            data=order_params,
+            access_token=access_token,
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha place order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def modify_order(
+        self,
+        *,
+        access_token: str,
+        order_id: str,
+        order_params: dict[str, Any],
+        variety: str = "regular",
+    ) -> dict[str, Any]:
+        data = self._request(
+            "PUT",
+            f"/orders/{variety}/{order_id}",
+            data=order_params,
+            access_token=access_token,
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha modify order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def cancel_order(
+        self, *, access_token: str, order_id: str, variety: str = "regular"
+    ) -> dict[str, Any]:
+        data = self._request(
+            "DELETE",
+            f"/orders/{variety}/{order_id}",
+            access_token=access_token,
+        )
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha cancel order response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
+
+    def get_orders(self, *, access_token: str) -> list[dict[str, Any]]:
+        data = self._request("GET", "/orders", access_token=access_token)
+        if data is None:
+            return []
+        if not isinstance(data, list):
+            raise BrokerIntegrationError(
+                message="Zerodha orders response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return [item for item in data if isinstance(item, dict)]
+
+    def get_trades(self, *, access_token: str) -> list[dict[str, Any]]:
+        data = self._request("GET", "/trades", access_token=access_token)
+        if data is None:
+            return []
+        if not isinstance(data, list):
+            raise BrokerIntegrationError(
+                message="Zerodha trades response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return [item for item in data if isinstance(item, dict)]
+
+    def get_quotes(self, *, access_token: str, instruments: list[str]) -> dict[str, Any]:
+        if not instruments:
+            return {}
+        params = [("i", inst) for inst in instruments]
+        data = self._request("GET", "/quote", params=params, access_token=access_token)
+        if not isinstance(data, dict):
+            raise BrokerIntegrationError(
+                message="Zerodha quotes response had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
