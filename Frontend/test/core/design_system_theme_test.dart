@@ -41,16 +41,61 @@ void main() {
       );
     });
 
-    test('light and dark palettes use the approved background colors', () {
-      expect(
-        UserTheme.light.scaffoldBackgroundColor,
-        equals(AppColors.light.background),
-      );
-      expect(
-        UserTheme.dark.scaffoldBackgroundColor,
-        equals(AppColors.dark.background),
-      );
-    });
+    test(
+      'light and dark palettes use the approved background and golden-ratio HSV colors',
+      () {
+        expect(
+          UserTheme.light.scaffoldBackgroundColor,
+          equals(AppColors.light.background),
+        );
+        expect(
+          UserTheme.dark.scaffoldBackgroundColor,
+          equals(AppColors.dark.background),
+        );
+
+        expect(
+          AppColors.light.accent,
+          equals(AppColors.brandHsvPalette.accent),
+        );
+        expect(
+          AppColors.light.lightShade,
+          equals(AppColors.brandHsvPalette.lightShade),
+        );
+        expect(
+          AppColors.light.darkShade,
+          equals(AppColors.brandHsvPalette.darkShade),
+        );
+        expect(
+          AppColors.dark.accent,
+          equals(AppColors.brandHsvPalette.accent),
+        );
+        expect(
+          AppColors.dark.lightShade,
+          equals(AppColors.brandHsvPalette.lightShade),
+        );
+        expect(
+          AppColors.dark.darkShade,
+          equals(AppColors.brandHsvPalette.darkShade),
+        );
+
+        expect(
+          UserTheme.light.colorScheme.tertiary,
+          equals(AppColors.light.accent),
+        );
+        expect(
+          UserTheme.light.colorScheme.tertiaryContainer,
+          equals(AppColors.light.lightShade),
+        );
+        expect(
+          UserTheme.dark.colorScheme.tertiary,
+          equals(AppColors.dark.accent),
+        );
+        expect(
+          UserTheme.dark.colorScheme.tertiaryContainer,
+          equals(AppColors.dark.lightShade),
+        );
+      },
+    );
 
     test('Inter font family is configured across TextTheme styles', () {
       for (final theme in <ThemeData>[UserTheme.light, UserTheme.dark]) {

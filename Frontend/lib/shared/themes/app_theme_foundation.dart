@@ -33,10 +33,9 @@ abstract final class AppThemeFoundation {
           isLight ? const Color(0xFFFFFFFF) : AppColors.dark.background,
       secondaryContainer: palette.surfaceMuted,
       onSecondaryContainer: palette.textPrimary,
-      tertiary: semantic.info,
-      onTertiary:
-          isLight ? const Color(0xFFFFFFFF) : const Color(0xFF082F49),
-      tertiaryContainer: semantic.infoSubtle,
+      tertiary: palette.accent,
+      onTertiary: palette.onAccent,
+      tertiaryContainer: palette.lightShade,
       onTertiaryContainer: palette.textPrimary,
       error: semantic.negative,
       onError: semantic.onNegative,
@@ -51,7 +50,7 @@ abstract final class AppThemeFoundation {
       surfaceContainer: palette.background,
       surfaceContainerHigh: palette.surfaceMuted,
       surfaceContainerHighest:
-          isLight ? const Color(0xFFE2E8F0) : const Color(0xFF2D3E55),
+          isLight ? palette.lightShade : palette.darkShade,
       onSurfaceVariant: palette.textSecondary,
       outline: palette.borderStrong,
       outlineVariant: palette.border,
