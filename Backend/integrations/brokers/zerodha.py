@@ -850,6 +850,8 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             "order_type": order_data.order_type,
             "validity": "DAY",
         }
+        if order_data.order_type in {"MARKET", "SL-M"}:
+            params["market_protection"] = -1
         if order_data.price is not None:
             params["price"] = str(order_data.price)
         if order_data.trigger_price is not None:

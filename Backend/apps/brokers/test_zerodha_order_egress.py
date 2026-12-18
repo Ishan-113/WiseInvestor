@@ -81,13 +81,19 @@ class LocalZerodhaOrderEgressTests(TestCase):
             })
 
         with patch('requests.Session.request', autospec=True, side_effect=fake_request):
-            adapter.place_order(OrderRequest('NSE', 'RELIANCE', 'sandbox', 'BUY', 1))
+            for order_type in ('MARKET', 'SL-M', 'LIMIT'):
+                adapter.place_order(OrderRequest(
+                    'NSE', 'RELIANCE', 'sandbox', 'BUY', 1, order_type=order_type,
+                ))
             adapter.modify_order('mock-order-id', {'quantity': 1})
             adapter.cancel_order('mock-order-id')
             self.assignment.delete()
             with self.assertRaises(BrokerConfigurationError):
                 adapter.place_order(OrderRequest('NSE', 'RELIANCE', 'sandbox', 'BUY', 1))
-        self.assertEqual([x['method'] for x in seen], ['POST', 'PUT', 'DELETE'])
+        self.assertEqual([x['method'] for x in seen], ['POST', 'POST', 'POST', 'PUT', 'DELETE'])
+        self.assertEqual(seen[0]['data'].get('market_protection'), -1)
+        self.assertEqual(seen[1]['data'].get('market_protection'), -1)
+        self.assertNotIn('market_protection', seen[2]['data'])
         self.assertEqual(seen[0]['data']['tradingsymbol'], 'RELIANCE')
         self.assertEqual(seen[0]['data']['quantity'], 1)
 
