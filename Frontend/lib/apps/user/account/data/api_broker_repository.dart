@@ -85,8 +85,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     }
   }
 
-  @override
-  Future<void> refresh() async {
+  void _beginOperation() {
     _isLoading = true;
     _errorMessage = null;
     final currentOrgId = activeOrganizationId;
@@ -98,6 +97,11 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       _lastOrganizationId = currentOrgId;
     }
     notifyListeners();
+  }
+
+  @override
+  Future<void> refresh() async {
+    _beginOperation();
 
     try {
       final results = await Future.wait<dynamic>(<Future<dynamic>>[
@@ -215,17 +219,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     required String apiKey,
     required String apiSecret,
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final cleanAccountId = accountId?.trim() ?? '';
@@ -286,17 +280,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String accountAlias = '',
     String brokerClientId = '',
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final body = <String, dynamic>{
@@ -342,17 +326,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String accountAlias = '',
     String brokerClientId = '',
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final body = <String, dynamic>{
@@ -394,17 +368,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
 
   @override
   Future<BrokerAuthInitiation> initiateReconnect(String accountId) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final raw = await _apiClient.post(
@@ -472,17 +436,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String? brokerClientId,
     String? accountAlias,
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final params = <String, String>{
@@ -543,17 +497,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
 
   @override
   Future<BrokerSyncResult> syncAccount(String accountId) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final raw = await _apiClient.post(
@@ -623,17 +567,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     bool? syncEnabled,
     bool? isPrimary,
   }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final body = <String, dynamic>{};
@@ -693,17 +627,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
 
   @override
   Future<void> disconnectAccount(String accountId) async {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
-    }
-    notifyListeners();
+    _beginOperation();
 
     try {
       final raw = await _apiClient.delete(

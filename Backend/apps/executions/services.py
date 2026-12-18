@@ -432,7 +432,14 @@ def process_assisted_execution_orders(
     """
     execution = (
         TradeExecution.objects.select_related("user_broker_account__broker", "user")
-        .prefetch_related("legs__instrument__exchange")
+        .prefetch_related(
+            models.Prefetch(
+                "legs",
+                queryset=TradeExecutionLeg.objects.select_related(
+                    "instrument__exchange"
+                ).order_by("leg_number"),
+            )
+        )
         .filter(id=execution_id)
         .first()
     )
@@ -443,7 +450,7 @@ def process_assisted_execution_orders(
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     if not account_capabilities(account)["orders"]:
         now = datetime.now(timezone.utc)
-        for exec_leg in execution.legs.order_by("leg_number"):
+        for exec_leg in execution.legs.all():
             if exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING:
                 exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
                 exec_leg.remarks = (
@@ -462,7 +469,7 @@ def process_assisted_execution_orders(
     now = datetime.now(timezone.utc)
     leg_results = []
 
-    for exec_leg in execution.legs.order_by("leg_number"):
+    for exec_leg in execution.legs.all():
         if exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
             continue
 

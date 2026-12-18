@@ -1856,6 +1856,13 @@ void main() {
               },
             ]);
           }
+          if (request.url.path.endsWith('/brokers/connect/')) {
+            return _json(<String, dynamic>{
+              'broker_code': 'MOCK',
+              'state': 'mock-state',
+              'authorization_url': 'https://example.test/broker',
+            });
+          }
           if (request.url.path.endsWith('/brokers/limits/')) {
             return _json(<String, dynamic>{
               'max_accounts': 3,
@@ -1932,10 +1939,27 @@ void main() {
         expect(snap1.summary.totalInvested, 10000.0);
         expect(dashboardRepo.getInitialSnapshot(), isNotNull);
 
+        final sameOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
+        expect(brokerRepo.isLoading, isTrue);
+        expect(brokerRepo.hasLoaded, isTrue);
+        expect(brokerRepo.availableBrokers, isNotEmpty);
+        expect(brokerRepo.accounts, contains(account));
+        expect(brokerRepo.accountLimits, isNotNull);
+        await sameOrgConnect;
+
         // Switch organization -> cache invalidated and new headers sent automatically.
         await orgController.selectOrganization(orgTwo);
         expect(portfolioRepo.getSnapshotForAccount(account), isNull);
         expect(dashboardRepo.getInitialSnapshot(), isNull);
+
+        final newOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
+        expect(brokerRepo.isLoading, isTrue);
+        expect(brokerRepo.hasLoaded, isFalse);
+        expect(brokerRepo.availableBrokers, isEmpty);
+        expect(brokerRepo.accounts, isEmpty);
+        expect(brokerRepo.accountLimits, isNull);
+        await newOrgConnect;
+        expect(brokerRepo.isLoading, isFalse);
 
         await brokerRepo.refresh();
         await portfolioRepo.fetchPortfolioForAccount(account);
@@ -1946,6 +1970,7 @@ void main() {
           'GET /api/v1/brokers/',
           'GET /api/v1/brokers/accounts/',
           'GET /api/v1/brokers/limits/',
+          'POST /api/v1/brokers/connect/',
           'GET /api/v1/brokers/accounts/1/funds/',
           'GET /api/v1/portfolio/',
           'GET /api/v1/portfolio/holdings/',
