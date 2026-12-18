@@ -962,6 +962,12 @@ class _ConnectedAccountCard extends StatelessWidget {
                         color: palette.textSecondary,
                       ),
                     ),
+                    if (account.executionIp.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      SelectableText(
+                        'Assigned Execution IP: ${account.executionIp}',
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       statusLine,
@@ -1376,8 +1382,8 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
     });
 
     final aliasText = (_fieldControllers['account_alias']?.text ?? '').trim();
-    final clientIdText =
-        (_fieldControllers['broker_client_id']?.text ?? '').trim();
+    final clientIdText = (_fieldControllers['broker_client_id']?.text ?? '')
+        .trim();
     final tokenText = (_fieldControllers['access_token']?.text ?? '').trim();
 
     try {
@@ -1479,9 +1485,7 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
                     label: field.label,
                     isRequired: field.required,
                     isOptional: !field.required,
-                    hintText: field.hintText.isNotEmpty
-                        ? field.hintText
-                        : null,
+                    hintText: field.hintText.isNotEmpty ? field.hintText : null,
                     helperText: field.helpText.isNotEmpty
                         ? field.helpText
                         : null,
@@ -1521,9 +1525,7 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         AppButton(
-          text: widget.isReconnect
-              ? 'Verify & Reconnect'
-              : 'Verify & Connect',
+          text: widget.isReconnect ? 'Verify & Reconnect' : 'Verify & Connect',
           isLoading: _isWorking,
           enabled: !_isWorking,
           onPressed: _submit,

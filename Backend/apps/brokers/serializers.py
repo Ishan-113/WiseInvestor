@@ -1,6 +1,8 @@
 """Serializers for the broker catalog, connected accounts, and audit events."""
 from rest_framework import serializers
 
+from apps.brokers.account_capabilities import account_capabilities
+from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint
 from apps.brokers.models import (
     Broker,
     BrokerAuthSession,
@@ -226,6 +228,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
     credential_version = serializers.IntegerField(read_only=True)
     credentials_configured_at = serializers.DateTimeField(read_only=True)
     capabilities = serializers.SerializerMethodField()
+    execution_ip = serializers.SerializerMethodField()
     profile = serializers.SerializerMethodField()
 
     class Meta:
@@ -259,6 +262,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
             "last_sync_at",
             "disconnected_at",
             "capabilities",
+            "execution_ip",
             "profile",
             "created_at",
             "updated_at",
@@ -266,7 +270,13 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_capabilities(self, obj: UserBrokerAccount) -> dict:
-        return obj.broker.effective_capabilities
+        return account_capabilities(obj)
+
+    def get_execution_ip(self, obj: UserBrokerAccount) -> str | None:
+        if obj.broker.broker_code != "ZERODHA":
+            return None
+        endpoint = assigned_egress_endpoint(obj)
+        return str(endpoint.public_ip) if endpoint else None
 
     def get_profile(self, obj: UserBrokerAccount) -> dict | None:
         raw_profile = (obj.metadata or {}).get("profile")

@@ -38,7 +38,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   BrokerAccountLimits? _accountLimits;
   int? _lastOrganizationId;
 
-  int? get activeOrganizationId => organizationIdProvider?.call() ?? organizationId;
+  int? get activeOrganizationId =>
+      organizationIdProvider?.call() ?? organizationId;
 
   Map<String, String>? get _organizationHeaders {
     final orgId = activeOrganizationId;
@@ -105,10 +106,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
           queryParameters: const <String, String>{'include_inactive': 'true'},
           headers: _organizationHeaders,
         ),
-        _apiClient.get(
-          'brokers/accounts/',
-          headers: _organizationHeaders,
-        ),
+        _apiClient.get('brokers/accounts/', headers: _organizationHeaders),
       ]);
 
       final parsedBrokers = ApiParsing.extractList(
@@ -156,10 +154,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         planCode: ApiParsing.nonEmptyString(map['plan_code']).isEmpty
             ? null
             : ApiParsing.nonEmptyString(map['plan_code']),
-        source: ApiParsing.nonEmptyString(
-          map['source'],
-          fallback: 'DEFAULT',
-        ),
+        source: ApiParsing.nonEmptyString(map['source'], fallback: 'DEFAULT'),
       );
     } catch (_) {
       // Keep the previously known limits (if any).
@@ -424,10 +419,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
           break;
         }
       }
-      return _mapAuthInitiation(
-        map,
-        fallbackBrokerCode: fallbackBrokerCode,
-      );
+      return _mapAuthInitiation(map, fallbackBrokerCode: fallbackBrokerCode);
     } catch (error) {
       _errorMessage = ApiParsing.friendlyError(
         error,
@@ -569,8 +561,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         headers: _organizationHeaders,
       );
       final map = ApiParsing.asMap(raw);
-      final syncedAt =
-          ApiParsing.toDateTime(map['synced_at']) ?? _clock();
+      final syncedAt = ApiParsing.toDateTime(map['synced_at']) ?? _clock();
       final result = BrokerSyncResult(
         accountId: ApiParsing.nonEmptyString(
           map['account_id'],
@@ -678,7 +669,9 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
-  Future<List<BrokerConnectionEvent>> fetchAccountEvents(String accountId) async {
+  Future<List<BrokerConnectionEvent>> fetchAccountEvents(
+    String accountId,
+  ) async {
     _errorMessage = null;
     try {
       final raw = await _apiClient.get(
@@ -790,9 +783,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     final setupFields = _parseSetupFields(map['setup_fields']);
 
     final fallbackTagline = switch (code) {
-      'ZERODHA' => supportsOrders
-          ? 'Kite Connect (Equity, F&O, Holdings & Orders via Backend OAuth)'
-          : 'Portfolio holdings, positions & margins via Kite Connect v3 (Read-only)',
+      'ZERODHA' =>
+        supportsOrders
+            ? 'Kite Connect (Equity, F&O, Holdings & Orders via Backend OAuth)'
+            : 'Portfolio holdings, positions & margins via Kite Connect v3 (Read-only)',
       'MOCK' => 'Backend mock broker adapter for integration validation',
       'UPSTOX' => 'Upstox broker integration slot',
       'ANGELONE' || 'ANGEL_ONE' => 'Angel One SmartAPI broker slot',
@@ -810,7 +804,9 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         ? 'Backend Adapter Inactive'
         : (!adapterReady
               ? 'Adapter Not Ready'
-              : (!isConfigured ? 'Configuration Required' : 'Active on Backend'));
+              : (!isConfigured
+                    ? 'Configuration Required'
+                    : 'Active on Backend'));
 
     return BrokerProviderInfo(
       brokerCode: code,
@@ -833,7 +829,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       supportsFunds: supportsFunds,
       supportsHoldings: supportsHoldings,
       supportsPositions: supportsPositions,
-      supportsEquity: supportedExchanges.isEmpty ||
+      supportsEquity:
+          supportedExchanges.isEmpty ||
           supportedExchanges.contains('NSE') ||
           supportedExchanges.contains('BSE'),
       supportsDerivatives: supportedExchanges.isEmpty
@@ -991,6 +988,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       credentialsConfiguredAt: ApiParsing.toDateTime(
         map['credentials_configured_at'],
       ),
+      executionIp: ApiParsing.nonEmptyString(map['execution_ip']),
       profile: (profile == null || profile.isEmpty) ? null : profile,
     );
   }

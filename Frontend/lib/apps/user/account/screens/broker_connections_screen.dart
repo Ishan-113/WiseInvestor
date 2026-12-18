@@ -53,6 +53,13 @@ class BrokerConnectionsScreen extends StatelessWidget {
                         builder: (context, _) {
                           final hasUsable =
                               brokerRepository.usableAccounts.isNotEmpty;
+                          final hasConnectedReadOnly = brokerRepository.accounts
+                              .any(
+                                (account) =>
+                                    account.status ==
+                                        BrokerAccountStatus.connected &&
+                                    !account.supportsOrders,
+                              );
                           return Padding(
                             padding: const EdgeInsets.only(
                               bottom: AppSpacing.s16,
@@ -60,9 +67,13 @@ class BrokerConnectionsScreen extends StatelessWidget {
                             child: AppFeedbackBanner(
                               title: hasUsable
                                   ? 'Ready to Return to Order Review'
-                                  : 'Connect a Broker Account to Continue',
+                                  : (hasConnectedReadOnly
+                                        ? 'Broker Connected, Trading Unavailable'
+                                        : 'Connect a Broker Account to Continue'),
                               message: hasUsable
                                   ? 'You can return to review your order now. Connecting an account never submits an order automatically.'
+                                  : hasConnectedReadOnly
+                                  ? 'Your account is connected but not enabled for orders. Check its trading setup below.'
                                   : (isSimulated
                                         ? 'Connect a simulated Zerodha account below, then return to review your order. No order will be submitted automatically.'
                                         : 'Authorize a supported broker account below, then return to review your order. No order will be submitted automatically.'),

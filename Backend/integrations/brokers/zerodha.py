@@ -1,6 +1,7 @@
 """Zerodha Kite Connect v3 adapter (authentication and read-only account data only)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import math
@@ -31,6 +32,7 @@ from integrations.brokers.exceptions import (
     BrokerSessionExpiredError,
 )
 from integrations.brokers.zerodha_client import ZerodhaKiteClient
+from integrations.brokers.zerodha_order_egress import local_order_session, route_is_enforced
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -321,6 +323,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         api_key: str = "",
         api_secret: str = "",
         require_secret: bool = False,
+        session=None,
     ) -> ZerodhaKiteClient:
         resolved = cls._resolve_server_config(configuration)
         cleaned_key = (api_key or "").strip()
@@ -365,6 +368,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             login_url=resolved["login_url"],
             timeout_seconds=resolved["timeout_seconds"],
             rate_limit_rps=resolved["rate_limit_rps"],
+            **({"session": session} if session is not None else {}),
         )
 
     @classmethod
@@ -402,6 +406,22 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             api_secret=self.api_secret,
             require_secret=require_secret,
         )
+
+    _order_account = None
+
+    def bind_order_account(self, account: Any) -> None:
+        self._order_account = account
+
+    @contextmanager
+    def _order_client(self):
+        if not route_is_enforced():
+            yield self._get_runtime_client()
+            return
+        with local_order_session(self._order_account) as session:
+            yield self._build_client(
+                self.configuration, api_key=self.api_key, api_secret=self.api_secret,
+                session=session,
+            )
 
     def _require_access_token(self) -> str:
         token = (self.access_token or "").strip()
@@ -820,7 +840,6 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         return result
 
     def place_order(self, order_data: OrderRequest) -> OrderResponse:
-        client = self._get_runtime_client()
         token = self._require_access_token()
         params = {
             "exchange": order_data.exchange,
@@ -836,7 +855,8 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         if order_data.trigger_price is not None:
             params["trigger_price"] = str(order_data.trigger_price)
 
-        resp = client.place_order(access_token=token, order_params=params)
+        with self._order_client() as client:
+            resp = client.place_order(access_token=token, order_params=params)
         broker_order_id = str(resp.get("order_id") or "")
         exchange_order_id = resp.get("exchange_order_id")
         status = str(resp.get("status") or "OPEN").upper()
@@ -857,9 +877,9 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         )
 
     def modify_order(self, order_id: str, order_data: dict[str, Any]) -> OrderResponse:
-        client = self._get_runtime_client()
         token = self._require_access_token()
-        resp = client.modify_order(access_token=token, order_id=order_id, order_params=order_data)
+        with self._order_client() as client:
+            resp = client.modify_order(access_token=token, order_id=order_id, order_params=order_data)
         broker_order_id = str(resp.get("order_id") or order_id)
         exchange_order_id = resp.get("exchange_order_id")
         status = str(resp.get("status") or "OPEN").upper()
@@ -878,9 +898,9 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
         )
 
     def cancel_order(self, order_id: str) -> OrderResponse:
-        client = self._get_runtime_client()
         token = self._require_access_token()
-        resp = client.cancel_order(access_token=token, order_id=order_id)
+        with self._order_client() as client:
+            resp = client.cancel_order(access_token=token, order_id=order_id)
         broker_order_id = str(resp.get("order_id") or order_id)
         exchange_order_id = resp.get("exchange_order_id")
         status = "CANCELLED"

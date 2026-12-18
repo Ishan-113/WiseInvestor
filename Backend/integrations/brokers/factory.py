@@ -113,7 +113,7 @@ class BrokerAdapterFactory:
             if getattr(account, "api_secret_encrypted", "")
             else ""
         )
-        return cls.get_adapter_for_code(
+        adapter = cls.get_adapter_for_code(
             account.broker.broker_code,
             client_id=account.broker_client_id,
             access_token=access_token,
@@ -122,3 +122,6 @@ class BrokerAdapterFactory:
             api_secret=api_secret,
             configuration=account.broker.configuration,
         )
+        if isinstance(adapter, ZerodhaBrokerAdapter):
+            adapter.bind_order_account(account)
+        return adapter

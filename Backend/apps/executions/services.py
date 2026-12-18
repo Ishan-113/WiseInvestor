@@ -21,6 +21,7 @@ from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import models, transaction
 
+from apps.brokers.account_capabilities import account_capabilities
 from apps.brokers.models import UserBrokerAccount
 from apps.executions.models import TradeExecution, TradeExecutionLeg
 from apps.instruments.models import BrokerInstrument, Instrument
@@ -231,9 +232,7 @@ def initiate_execution(
                 message="Broker session has expired. Reconnect the account before executing.",
                 code="BROKER_RECONNECT_REQUIRED",
             )
-        adapter_cls = BrokerAdapterFactory.get_adapter_class(broker_account.broker.broker_code)
-        caps = adapter_cls.get_capabilities(broker_account.broker.configuration)
-        if not broker_account.broker.supports_orders or not caps.orders:
+        if not account_capabilities(broker_account)["orders"]:
             raise BrokerOperationNotSupportedError(
                 message=(
                     f"{broker_account.broker.broker_name} is configured in read-only mode "
@@ -442,8 +441,7 @@ def process_assisted_execution_orders(
 
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
-    caps = adapter.get_capabilities(account.broker.configuration)
-    if not account.broker.supports_orders or not caps.orders:
+    if not account_capabilities(account)["orders"]:
         now = datetime.now(timezone.utc)
         for exec_leg in execution.legs.order_by("leg_number"):
             if exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING:
@@ -633,8 +631,7 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
     adapter = BrokerAdapterFactory.get_adapter_for_account(
         execution.user_broker_account
     )
-    caps = adapter.get_capabilities(execution.user_broker_account.broker.configuration)
-    if not execution.user_broker_account.broker.supports_orders or not caps.orders:
+    if not account_capabilities(execution.user_broker_account)["orders"]:
         raise BrokerOperationNotSupportedError(
             message=(
                 f"{execution.user_broker_account.broker.broker_name} is read-only "

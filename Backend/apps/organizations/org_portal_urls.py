@@ -1,6 +1,7 @@
 """URL routing for `/o/<organization_slug>/` tenant portals."""
 from django.urls import path
 
+from apps.organizations.egress_views import OrganizationEgressView
 from apps.organizations.org_portal_views import (
     OrganizationAuditListView,
     OrganizationBrokerListView,
@@ -153,6 +154,7 @@ urlpatterns = [
     ),
     path("users/", OrganizationUserListView.as_view(), name="user_list"),
     path("brokers/", OrganizationBrokerListView.as_view(), name="broker_list"),
+    path("brokers/static-ips/", OrganizationEgressView.as_view(), name="broker_egress"),
     path(
         "brokers/<int:broker_id>/toggle-active/",
         OrganizationBrokerToggleActiveView.as_view(),

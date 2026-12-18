@@ -67,8 +67,7 @@ enum BrokerAccountStatus {
     return switch (this) {
       BrokerAccountStatus.pending => 'Pending (Simulated)',
       BrokerAccountStatus.connected => 'Connected (Simulated)',
-      BrokerAccountStatus.reconnectRequired =>
-        'Reconnect Required (Simulated)',
+      BrokerAccountStatus.reconnectRequired => 'Reconnect Required (Simulated)',
       BrokerAccountStatus.disconnected => 'Disconnected',
       BrokerAccountStatus.error => 'Error (Simulated)',
     };
@@ -414,6 +413,7 @@ class ConnectedBrokerAccount {
     this.maskedApiKey = '',
     this.credentialVersion = 0,
     this.credentialsConfiguredAt,
+    this.executionIp = '',
     this.profile,
   });
 
@@ -442,6 +442,7 @@ class ConnectedBrokerAccount {
   final String maskedApiKey;
   final int credentialVersion;
   final DateTime? credentialsConfiguredAt;
+  final String executionIp;
   final ZerodhaAccountProfile? profile;
 
   double? get marginIfKnown =>
@@ -455,9 +456,7 @@ class ConnectedBrokerAccount {
   String get displayClientId => hasPendingClientId ? '' : brokerClientId.trim();
 
   bool get isConfiguredPendingLogin =>
-      !isSimulated &&
-      hasCredentials &&
-      status == BrokerAccountStatus.pending;
+      !isSimulated && hasCredentials && status == BrokerAccountStatus.pending;
 
   bool get isUsableForOrders => status.isUsableForOrders && supportsOrders;
 
@@ -556,6 +555,7 @@ class ConnectedBrokerAccount {
       credentialVersion: credentialVersion ?? this.credentialVersion,
       credentialsConfiguredAt:
           credentialsConfiguredAt ?? this.credentialsConfiguredAt,
+      executionIp: executionIp,
       profile: profile ?? this.profile,
     );
   }

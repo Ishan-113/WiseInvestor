@@ -1,0 +1,122 @@
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.urls import reverse
+
+from apps.accounts.models import Role, User
+from apps.organizations.models import (
+    Organization, OrganizationEgressAssignment, OrganizationEgressEndpoint,
+)
+from apps.organizations.services import add_or_update_member
+
+
+class OrganizationEgressPortalTests(TestCase):
+    def setUp(self):
+        self.alpha = Organization.objects.create(name="Alpha", code="AL", slug="alpha")
+        self.beta = Organization.objects.create(name="Beta", code="BE", slug="beta")
+        self.admin = User.objects.create_user(email="admin@example.test", is_verified=True, is_staff=True)
+        self.member = User.objects.create_user(email="member@example.test", is_verified=True)
+        add_or_update_member(
+            organization=self.alpha, user=self.admin, role_name=Role.RoleName.ORG_ADMIN, is_active=True,
+        )
+        for org in (self.alpha, self.beta):
+            add_or_update_member(
+                organization=org, user=self.member, role_name=Role.RoleName.ORG_MEMBER, is_active=True,
+            )
+        self.a_mem = self.member.organization_memberships.get(organization=self.alpha)
+        self.b_mem = self.member.organization_memberships.get(organization=self.beta)
+        self.a_ip = self.endpoint(self.alpha, "192.0.2.10", "alpha-proxy.example.test")
+        self.b_ip = self.endpoint(self.beta, "192.0.2.20", "beta-proxy.example.test")
+        self.url = reverse("org_portal:broker_egress", kwargs={"organization_slug": self.alpha.slug})
+        self.beta_url = reverse("org_portal:broker_egress", kwargs={"organization_slug": self.beta.slug})
+        self.client.force_login(self.admin)
+
+    def endpoint(self, org, ip, host):
+        return OrganizationEgressEndpoint.objects.create(
+            organization=org, public_ip=ip, proxy_host=host, proxy_port=443
+        )
+
+    def test_only_current_organization_rows_and_portal_link(self):
+        self.assertContains(self.client.get(self.url), self.a_ip.proxy_host)
+        self.assertNotContains(self.client.get(self.url), self.b_ip.proxy_host)
+        self.assertEqual(self.client.get(self.beta_url).status_code, 403)
+        brokers = reverse("org_portal:broker_list", kwargs={"organization_slug": self.alpha.slug})
+        self.assertContains(self.client.get(brokers), self.url)
+        dashboard = reverse("org_portal:dashboard", kwargs={"organization_slug": self.alpha.slug})
+        self.assertContains(self.client.get(dashboard), self.url)
+
+    def test_member_cannot_read_or_write_inventory(self):
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"action": "add_endpoint"}).status_code, 403)
+
+    def test_create_and_release_preserve_history(self):
+        response = self.client.post(self.url, {
+            "action": "add_endpoint", "public_ip": "192.0.2.30",
+            "proxy_scheme": "https", "proxy_host": "new.example.test", "proxy_port": 443,
+        })
+        self.assertRedirects(response, self.url)
+        endpoint = OrganizationEgressEndpoint.objects.get(public_ip="192.0.2.30")
+        self.assertEqual(endpoint.organization, self.alpha)
+        self.assertRedirects(self.client.post(self.url, {
+            "action": "assign", "endpoint": endpoint.pk, "membership": self.a_mem.pk,
+        }), self.url + "?tab=users")
+        assignment = OrganizationEgressAssignment.objects.get(endpoint=endpoint)
+        self.assertEqual(assignment.assigned_by, self.admin)
+        self.assertRedirects(self.client.post(self.url, {
+            "action": "release", "assignment_id": assignment.pk,
+        }), self.url + "?tab=users")
+        assignment.refresh_from_db()
+        self.assertIsNotNone(assignment.released_at)
+        self.assertRedirects(self.client.post(self.url, {
+            "action": "assign", "endpoint": endpoint.pk, "membership": self.a_mem.pk,
+        }), self.url + "?tab=users")
+        self.assertEqual(OrganizationEgressAssignment.objects.filter(endpoint=endpoint).count(), 2)
+
+    def test_cross_tenant_ids_are_rejected_even_for_the_same_user(self):
+        for endpoint, member in ((self.a_ip, self.b_mem), (self.b_ip, self.a_mem)):
+            self.assertEqual(self.client.post(self.url, {
+                "action": "assign", "endpoint": endpoint.pk, "membership": member.pk,
+            }).status_code, 400)
+            with self.assertRaises(ValidationError):
+                OrganizationEgressAssignment(endpoint=endpoint, membership=member).clean()
+        other = OrganizationEgressAssignment.objects.create(endpoint=self.b_ip, membership=self.b_mem)
+        self.assertEqual(self.client.post(self.url, {
+            "action": "release", "assignment_id": other.pk,
+        }).status_code, 404)
+        other.refresh_from_db()
+        self.assertIsNone(other.released_at)
+
+    def test_database_rejects_duplicate_active_assignments(self):
+        OrganizationEgressAssignment.objects.create(endpoint=self.a_ip, membership=self.a_mem)
+        second = self.endpoint(self.alpha, "192.0.2.40", "another.example.test")
+        for endpoint in (self.a_ip, second):
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                OrganizationEgressAssignment.objects.create(endpoint=endpoint, membership=self.a_mem)
+
+    def test_tabs_keep_the_ip_form_and_user_assignments_separate(self):
+        OrganizationEgressAssignment.objects.create(endpoint=self.a_ip, membership=self.a_mem)
+        add = self.client.get(self.url + "?tab=add")
+        self.assertContains(add, "Users IP")
+        self.assertContains(add, 'name="proxy_host"')
+        self.assertNotContains(add, 'name="proxy_scheme"')
+        self.assertNotContains(add, 'name="proxy_port"')
+        self.assertNotContains(add, 'name="secret_ref"')
+        self.assertNotContains(add, "Advanced proxy settings")
+        self.assertNotContains(add, 'value="assign"')
+        users = self.client.get(self.url + "?tab=users")
+        self.assertContains(users, "Add IP")
+        self.assertContains(users, 'value="assign"')
+        self.assertContains(users, self.member.email)
+        self.assertContains(users, self.a_ip.public_ip)
+        self.assertNotContains(users, 'name="proxy_host"')
+        self.assertNotContains(users, self.a_ip.proxy_host)
+
+    def test_add_tab_accepts_ip_and_proxy_host_only(self):
+        response = self.client.post(self.url, {
+            "action": "add_endpoint", "public_ip": "192.0.2.25",
+            "proxy_host": "main.example.test",
+        })
+        self.assertEqual(response.status_code, 302)
+        endpoint = OrganizationEgressEndpoint.objects.get(public_ip="192.0.2.25")
+        self.assertEqual((endpoint.proxy_scheme, endpoint.proxy_port), ("https", 443))

@@ -110,6 +110,39 @@ void main() {
       );
     }
 
+    testWidgets('connected read-only account does not ask to connect again', (
+      WidgetTester tester,
+    ) async {
+      final account = makeAcc(
+        'ZD-RO',
+        'Read-only Kite',
+      ).copyWith(supportsOrders: false);
+      final state = BrokerAccountSelectionHelper.reconcile(
+        allAccounts: [account],
+        currentSelectedId: null,
+        hasExplicitSelection: false,
+      );
+      expect(state.selectedAccount, isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: Scaffold(
+            body: BrokerAccountSelectorCard(
+              selectionState: state,
+              onAccountSelected: (_) {},
+              onConnectOrManageBroker: () {},
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.text('Broker Connected, Trading Unavailable'),
+        findsOneWidget,
+      );
+      expect(find.text('Manage Brokers'), findsOneWidget);
+      expect(find.text('Connect Broker'), findsNothing);
+    });
+
     test('handles 0, 1, and multiple accounts without silent switching', () {
       // 0 accounts -> no selection
       final zero = BrokerAccountSelectionHelper.reconcile(
@@ -211,9 +244,7 @@ void main() {
         expect(find.text('Connected (Simulated)'), findsOneWidget);
 
         // Simulate session expiry -> Reconnect Required -> Reconnect restores Connected (Simulated)
-        await tester.ensureVisible(
-          find.byTooltip('Account options'),
-        );
+        await tester.ensureVisible(find.byTooltip('Account options'));
         await tester.tap(find.byTooltip('Account options'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Simulate Session Expiry'));

@@ -6,6 +6,9 @@ tests can run without external PostgreSQL or Redis services.
 """
 from .base import *  # noqa: F401, F403
 import base64
+from cryptography.fernet import Fernet
+
+ZERODHA_PROXY_ENCRYPTION_KEY = Fernet.generate_key().decode("ascii")
 
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]

@@ -28,6 +28,9 @@ class BrokerSelectionState {
   bool get hasNoUsableAccounts => usableAccounts.isEmpty;
   bool get hasSingleAccount => usableAccounts.length == 1;
   bool get hasMultipleAccounts => usableAccounts.length > 1;
+  bool get hasConnectedReadOnlyAccounts => allAccounts.any(
+    (a) => a.status == BrokerAccountStatus.connected && !a.supportsOrders,
+  );
   bool get hasReconnectPendingAccounts =>
       usableAccounts.isEmpty &&
       allAccounts.any((a) => a.status == BrokerAccountStatus.reconnectRequired);
@@ -156,14 +159,24 @@ class BrokerAccountSelectorCard extends StatelessWidget {
 
     if (selectionState.hasNoUsableAccounts) {
       final reconnectNeeded = selectionState.hasReconnectPendingAccounts;
+      final connectedReadOnly = selectionState.hasConnectedReadOnlyAccounts;
+      final title = connectedReadOnly
+          ? 'Broker Connected, Trading Unavailable'
+          : (reconnectNeeded
+                ? 'Broker Reconnection Required'
+                : 'No Broker Account Connected');
+      final message = connectedReadOnly
+          ? 'Your account is connected, but it is not enabled for orders. '
+                'Check its trading setup or choose another broker. Reconnecting this account won’t enable trading.'
+          : (reconnectNeeded ? reconnectMessage : noAccountsMessage);
       return AppFeedbackBanner(
-        title: reconnectNeeded
-            ? 'Broker Reconnection Required'
-            : 'No Broker Account Connected',
-        message: reconnectNeeded ? reconnectMessage : noAccountsMessage,
+        title: title,
+        message: message,
         variant: AppFeedbackVariant.warning,
         action: AppButton(
-          text: reconnectNeeded ? 'Reconnect Broker' : 'Connect Broker',
+          text: connectedReadOnly
+              ? 'Manage Brokers'
+              : (reconnectNeeded ? 'Reconnect Broker' : 'Connect Broker'),
           size: AppButtonSize.small,
           icon: const Icon(Icons.link_rounded),
           onPressed: onConnectOrManageBroker,

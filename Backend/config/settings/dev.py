@@ -3,6 +3,20 @@ from .base import *  # noqa: F401, F403
 from .base import EMAIL_HOST_USER, env
 
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
+# No account can route orders until its assigned proxy is verified and enrolled.
+ZERODHA_LOCAL_DATABASE_EGRESS = True
+# Dedicated key avoids rotating or weakening the existing broker-token encryption.
+ZERODHA_PROXY_ENCRYPTION_KEY = env.str("ZERODHA_PROXY_ENCRYPTION_KEY", default="")
+# Opt-in for one developer-owned Kite account on a private local instance.
+# Set the proxy URL using a process secret; never commit it or put it in org forms.
+ZERODHA_LOCAL_EGRESS_REQUIRED = env.bool("ZERODHA_LOCAL_EGRESS_REQUIRED", default=False)
+# Set only after confirming the proxy's actual outgoing IP matches Kite.
+ZERODHA_LOCAL_EGRESS_VERIFIED = env.bool("ZERODHA_LOCAL_EGRESS_VERIFIED", default=False)
+ZERODHA_LOCAL_EGRESS_ACCOUNT_ID = env.int("ZERODHA_LOCAL_EGRESS_ACCOUNT_ID", default=0)
+ZERODHA_LOCAL_EGRESS_PUBLIC_IP = env.str("ZERODHA_LOCAL_EGRESS_PUBLIC_IP", default="")
+ZERODHA_LOCAL_EGRESS_PROXY_URL = env.str("ZERODHA_LOCAL_EGRESS_PROXY_URL", default="")
+# Optional operator-managed routes keyed by broker account ID. Keep URLs secret.
+ZERODHA_LOCAL_EGRESS_ROUTES = env.json("ZERODHA_LOCAL_EGRESS_ROUTES", default={})
 # Physical-device development requires DJANGO_ALLOWED_HOSTS to include the
 # host's LAN address and runserver to bind to 0.0.0.0.
 ALLOWED_HOSTS = env.list(

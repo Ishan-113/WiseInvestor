@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from apps.analytics.services import _account_relation_q
+from apps.brokers.account_capabilities import account_capabilities
 from apps.executions.services import reconcile_execution
 from apps.orders.models import BrokerOrder, BrokerOrderEvent
 from apps.orders.serializers import BrokerOrderSerializer
@@ -96,7 +97,7 @@ class BrokerOrderCancelView(APIView):
 
         adapter = BrokerAdapterFactory.get_adapter_for_account(order.user_broker_account)
         caps = adapter.get_capabilities(order.user_broker_account.broker.configuration)
-        if not order.user_broker_account.broker.supports_orders or not caps.order_cancel:
+        if not account_capabilities(order.user_broker_account)["orders"] or not caps.order_cancel:
             raise BrokerOperationNotSupportedError(
                 message=(
                     f"{order.user_broker_account.broker.broker_name} is read-only "

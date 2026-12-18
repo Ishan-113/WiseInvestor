@@ -1,0 +1,183 @@
+"""Fail-closed assigned-IP routing for opt-in development environments."""
+from ipaddress import ip_address
+import json
+import re
+from urllib.parse import quote, urlsplit
+
+import requests
+from cryptography.fernet import Fernet, InvalidToken
+from django.conf import settings
+
+from integrations.brokers.exceptions import BrokerConfigurationError
+
+
+def _unavailable():
+    return BrokerConfigurationError(
+        message="No matching static IP route is configured for this Zerodha account.",
+        code="ZERODHA_STATIC_ROUTE_UNAVAILABLE",
+    )
+
+
+class _AssignedProxySession(requests.Session):
+    def request(self, method, url, **kwargs):
+        target = urlsplit(url)
+        if target.scheme != "https" or target.netloc != "api.kite.trade":
+            raise _unavailable()
+        kwargs["allow_redirects"] = False
+        kwargs["verify"] = True
+        return super().request(method, url, **kwargs)
+
+
+def assigned_egress_route(account):
+    """Read the user's active assignment within their broker account's tenant."""
+    from apps.organizations.models import OrganizationEgressAssignment
+
+    if account is None or not account.organization_id:
+        return None
+    route = OrganizationEgressAssignment.objects.select_related("endpoint").filter(
+        membership__user_id=account.user_id,
+        membership__user__is_active=True,
+        membership__organization_id=account.organization_id,
+        membership__organization__is_active=True,
+        membership__is_active=True,
+        endpoint__organization_id=account.organization_id,
+        endpoint__is_active=True,
+        released_at__isnull=True,
+    ).first()
+    return route
+
+
+def assigned_egress_endpoint(account):
+    route = assigned_egress_route(account)
+    return route.endpoint if route else None
+
+def route_is_enforced():
+    return bool(
+        getattr(settings, "ZERODHA_LOCAL_EGRESS_REQUIRED", False)
+        or getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
+    )
+
+
+def credential_binding(account, assignment):
+    endpoint = assignment.endpoint
+    return [
+        account.pk, account.organization_id, account.user_id,
+        assignment.pk, endpoint.pk, str(endpoint.public_ip),
+        endpoint.proxy_scheme, endpoint.proxy_host, endpoint.proxy_port,
+    ]
+
+
+def assigned_proxy_url(endpoint, username, password):
+    if not isinstance(username, str) or not isinstance(password, str):
+        raise _unavailable()
+    if not username or not password or endpoint.proxy_scheme != "https":
+        raise _unavailable()
+    host = endpoint.proxy_host
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*|[0-9A-Fa-f:]+", host):
+        raise _unavailable()
+    if ":" in host:
+        try:
+            if ip_address(host).version != 6:
+                raise _unavailable()
+        except ValueError:
+            raise _unavailable() from None
+        host = f"[{host}]"
+    if not 1 <= endpoint.proxy_port <= 65535:
+        raise _unavailable()
+    return f"https://{quote(username, safe='')}:{quote(password, safe='')}@{host}:{endpoint.proxy_port}"
+
+
+def _proxy_cipher():
+    try:
+        return Fernet(getattr(settings, "ZERODHA_PROXY_ENCRYPTION_KEY", "").encode("ascii"))
+    except (ValueError, UnicodeError):
+        raise _unavailable() from None
+
+
+def protect_proxy_credentials(data):
+    return _proxy_cipher().encrypt(json.dumps(data).encode("utf-8")).decode("ascii")
+
+
+def _database_proxy_url(account, assignment):
+    from apps.organizations.models import LocalZerodhaEgressCredential
+    if not getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False):
+        return None
+    entry = LocalZerodhaEgressCredential.objects.filter(account_id=account.pk).first()
+    if entry is None:
+        return None
+    # A previous credential must never remain valid after reassignment or edits.
+    if entry.assignment_id != assignment.pk:
+        raise _unavailable()
+    try:
+        data = json.loads(_proxy_cipher().decrypt(entry.credential_encrypted.encode("ascii")))
+        if data["route"] != credential_binding(account, assignment):
+            raise _unavailable()
+        return assigned_proxy_url(assignment.endpoint, data["username"], data["password"])
+    except (InvalidToken, ValueError, TypeError, KeyError):
+        raise _unavailable() from None
+
+
+
+def _verified_route_config(account):
+    routes = getattr(settings, "ZERODHA_LOCAL_EGRESS_ROUTES", {})
+    if not isinstance(routes, dict):
+        raise _unavailable()
+    key = str(account.pk)
+    if key in routes:
+        config = routes[key]
+    elif not routes and account.pk == getattr(settings, "ZERODHA_LOCAL_EGRESS_ACCOUNT_ID", 0):
+        # Compatibility with the original one-account configuration.
+        config = {
+            "verified": getattr(settings, "ZERODHA_LOCAL_EGRESS_VERIFIED", False),
+            "public_ip": getattr(settings, "ZERODHA_LOCAL_EGRESS_PUBLIC_IP", ""),
+            "proxy_url": getattr(settings, "ZERODHA_LOCAL_EGRESS_PROXY_URL", ""),
+        }
+    else:
+        raise _unavailable()
+    if not isinstance(config, dict) or config.get("verified") is not True:
+        raise _unavailable()
+    return config
+
+
+def local_order_session(account):
+    if not settings.DEBUG or not route_is_enforced() or account is None:
+        raise _unavailable()
+    assignment = assigned_egress_route(account)
+    if assignment is None:
+        raise _unavailable()
+    endpoint = assignment.endpoint
+    proxy_url = _database_proxy_url(account, assignment)
+    if proxy_url is not None:
+        return _session_for_proxy(proxy_url)
+    if not getattr(settings, "ZERODHA_LOCAL_EGRESS_REQUIRED", False):
+        raise _unavailable()
+    config = _verified_route_config(account)
+    proxy_url = config.get("proxy_url")
+    expected_ip = config.get("public_ip")
+    if not isinstance(proxy_url, str) or not isinstance(expected_ip, str):
+        raise _unavailable()
+    try:
+        proxy = urlsplit(proxy_url)
+        valid = (
+            ip_address(expected_ip) == ip_address(endpoint.public_ip)
+            and proxy.scheme == endpoint.proxy_scheme == "https"
+            and proxy.hostname == endpoint.proxy_host.lower()
+            and (proxy.port or 443) == endpoint.proxy_port
+            and proxy.path in {"", "/"}
+            and not proxy.query
+            and not proxy.fragment
+            and not any(c.isspace() for c in proxy_url)
+        )
+    except ValueError:
+        raise _unavailable() from None
+    if not valid:
+        raise _unavailable()
+
+    return _session_for_proxy(proxy_url)
+
+
+def _session_for_proxy(proxy_url):
+    session = _AssignedProxySession()
+    session.trust_env = False
+    session.proxies = {"https": proxy_url}
+    return session

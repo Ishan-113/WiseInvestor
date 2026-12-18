@@ -1,0 +1,77 @@
+{% extends "base/organization_base.html" %}
+{% block title %}Zerodha static IPs - {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head">
+    <div>
+      <h2 class="wi-section-title">Zerodha static IPs</h2>
+      <p class="wi-text-muted">IP inventory for {{ organization.name }} only. Assignments do not enable live trade routing.</p>
+    </div>
+    <a class="wi-btn wi-btn--sm" href="{% url 'org_portal:broker_list' organization_slug=organization.slug %}">Back to Brokers</a>
+  </div>
+  <nav class="wi-table-actions" aria-label="Static IP sections">
+    <a href="?tab=add" class="wi-btn wi-btn--sm {% if egress_tab == 'add' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" {% if egress_tab == 'add' %}aria-current="page"{% endif %}>Add IP</a>
+    <a href="?tab=users" class="wi-btn wi-btn--sm {% if egress_tab == 'users' %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}" {% if egress_tab == 'users' %}aria-current="page"{% endif %}>Users IP</a>
+  </nav>
+</section>
+
+{% if egress_tab == 'add' %}
+<section class="wi-glass-card">
+  <h2 class="wi-section-title">Add IP</h2>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="add_endpoint">
+    {{ endpoint_form.non_field_errors }}
+    <p>{{ endpoint_form.public_ip.label_tag }} {{ endpoint_form.public_ip }} {{ endpoint_form.public_ip.errors }}</p>
+    <p>{{ endpoint_form.proxy_host.label_tag }} {{ endpoint_form.proxy_host }} {{ endpoint_form.proxy_host.errors }}</p>
+    <button class="wi-btn wi-btn--primary" type="submit">Add IP</button>
+  </form>
+  <div class="wi-table-scroll">
+    <table class="wi-table">
+      <thead><tr><th>Public IP</th><th>Proxy host</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for endpoint in endpoints %}
+        <tr><td>{{ endpoint.public_ip }}</td><td>{{ endpoint.proxy_host }}</td><td>{{ endpoint.is_active|yesno:"Active,Inactive" }}</td></tr>
+        {% empty %}
+        <tr><td colspan="3">No static IPs registered for this organization.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% else %}
+<section class="wi-glass-card">
+  <h2 class="wi-section-title">Users IP</h2>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="assign">
+    {{ assignment_form.as_p }}
+    <button class="wi-btn wi-btn--primary" type="submit">Assign IP</button>
+  </form>
+  <div class="wi-table-scroll">
+    <table class="wi-table">
+      <thead><tr><th>Member</th><th>Public IP</th><th>Assigned</th><th>Released</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for assignment in assignments %}
+        <tr>
+          <td>{{ assignment.membership.user.email }}</td><td>{{ assignment.endpoint.public_ip }}</td>
+          <td>{{ assignment.assigned_at }}</td><td>{{ assignment.released_at|default_if_none:"Active" }}</td>
+          <td>{% if not assignment.released_at %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="release">
+              <input type="hidden" name="assignment_id" value="{{ assignment.pk }}">
+              <button class="wi-btn wi-btn--sm" type="submit">Release</button>
+            </form>
+          {% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">No member assignments for this organization.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,5 +1,7 @@
 """Organization and OrganizationMembership models for multi-tenant isolation."""
 from django.conf import settings as django_settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models, router, transaction
 
 
@@ -99,3 +101,85 @@ class OrganizationMembership(models.Model):
     def __str__(self) -> str:
         return f"{self.user.email} @ {self.organization.code} ({self.role.role_name})"
 
+
+class OrganizationEgressEndpoint(models.Model):
+    """Static IP inventory belonging to one organization."""
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="egress_endpoints"
+    )
+    public_ip = models.GenericIPAddressField(unique=True, unpack_ipv4=True)
+    proxy_scheme = models.CharField(
+        max_length=5, choices=[("https", "HTTPS"), ("http", "HTTP")], default="https"
+    )
+    proxy_host = models.CharField(
+        max_length=253,
+        validators=[RegexValidator(
+            r"\A(?:[A-Za-z0-9][A-Za-z0-9.-]*|[0-9A-Fa-f:]+)\Z",
+            "Enter a hostname or IP, without a URL or credentials.",
+        )],
+    )
+    proxy_port = models.PositiveIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(65535)]
+    )
+    secret_ref = models.SlugField(
+        max_length=120, blank=True, help_text="Secret store reference only. Do not enter credentials."
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return str(self.public_ip)
+
+
+class OrganizationEgressAssignment(models.Model):
+    """An IP reservation for a member of the endpoint's organization."""
+
+    endpoint = models.ForeignKey(
+        OrganizationEgressEndpoint, on_delete=models.CASCADE, related_name="assignments"
+    )
+    membership = models.ForeignKey(
+        OrganizationMembership, on_delete=models.CASCADE, related_name="egress_assignments"
+    )
+    assigned_by = models.ForeignKey(
+        django_settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+        related_name="created_org_egress_assignments",
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["endpoint"], condition=models.Q(released_at__isnull=True),
+                name="uq_org_egress_endpoint_active",
+            ),
+            models.UniqueConstraint(
+                fields=["membership"], condition=models.Q(released_at__isnull=True),
+                name="uq_org_egress_member_active",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.endpoint_id and self.membership_id:
+            if self.endpoint.organization_id != self.membership.organization_id:
+                raise ValidationError("The IP and member must belong to the same organization.")
+            if self.released_at is None and (
+                not self.endpoint.is_active or not self.membership.is_active
+                or not self.membership.user.is_active
+            ):
+                raise ValidationError("Choose an active IP and an active organization member.")
+
+
+class LocalZerodhaEgressCredential(models.Model):
+    """Server-only, verified credential envelope for a local broker route."""
+
+    account = models.OneToOneField(
+        "brokers.UserBrokerAccount", on_delete=models.CASCADE, related_name="+",
+    )
+    assignment = models.ForeignKey(
+        "organizations.OrganizationEgressAssignment", on_delete=models.CASCADE, related_name="+",
+    )
+    credential_encrypted = models.TextField(editable=False)
+    verified_at = models.DateTimeField()
