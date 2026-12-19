@@ -6,24 +6,13 @@ import '../../../../shared/themes/app_typography.dart';
 import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 
-/// Focused portfolio summary rendered as a single dark statement surface.
-///
-/// This is the visual anchor of the dashboard: one dominant valuation, a quiet
-/// secondary line, and a compact KPI strip for funds and P&L. Nested cards and
-/// duplicated chrome were intentionally removed to keep the block dense.
+/// A portfolio statement with an opaque balance band and a separate KPI rail.
 class PortfolioOverviewSection extends StatelessWidget {
   const PortfolioOverviewSection({
     super.key,
     required this.summary,
     this.onOpenBrokerPortfolio,
   });
-
-  static const Color _heroText = Color(0xFFFFFFFF);
-  static const Color _heroMuted = Color(0xFFC7D2E5);
-  static const Color _heroSubtle = Color(0xFF98A6BE);
-  static const Color _heroPositive = Color(0xFF4ADE80);
-  static const Color _heroNegative = Color(0xFFF87171);
-  static const Color _heroDivider = Color(0x24FFFFFF);
 
   final PortfolioSummary summary;
   final VoidCallback? onOpenBrokerPortfolio;
@@ -32,247 +21,228 @@ class PortfolioOverviewSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final palette = isDark ? AppColors.dark : AppColors.light;
     final hasData = summary.hasData;
     final value = hasData ? InrFormatter.format(summary.currentValue) : '—';
     final invested = hasData
         ? 'Invested ${InrFormatter.format(summary.totalInvested)}'
               '${summary.totalHoldingsCount > 0 ? ' · ${summary.totalHoldingsCount} holdings' : ''}'
         : 'Awaiting broker sync';
-    final dailyValue = hasData && summary.hasDayChange
-        ? InrFormatter.format(summary.dayChangeAmount, signed: true)
-        : '—';
-    final overallValue = hasData
-        ? InrFormatter.format(summary.profitLoss, signed: true)
-        : '—';
+
+    Color pnlColor(bool positive) => isDark
+        ? (positive ? const Color(0xFF86EFAC) : const Color(0xFFFCA5A5))
+        : (positive ? const Color(0xFF166534) : const Color(0xFFB42318));
+
+    final metrics = [
+      _StatementMetric(
+        label: "Today's P&L",
+        value: hasData && summary.hasDayChange
+            ? InrFormatter.format(summary.dayChangeAmount, signed: true)
+            : '—',
+        supportingValue: hasData && summary.hasDayChange
+            ? InrFormatter.formatPercent(summary.dayChangePercent)
+            : null,
+        color: hasData && summary.hasDayChange
+            ? pnlColor(summary.isDayPositive)
+            : palette.textSecondary,
+      ),
+      _StatementMetric(
+        label: 'Overall P&L',
+        value: hasData
+            ? InrFormatter.format(summary.profitLoss, signed: true)
+            : '—',
+        supportingValue: hasData
+            ? 'Return ${InrFormatter.formatPercent(summary.returnPercent)}'
+            : null,
+        color: hasData ? pnlColor(summary.isProfit) : palette.textSecondary,
+      ),
+      _StatementMetric(
+        label: 'Available Funds',
+        value: summary.availableFunds == null
+            ? '—'
+            : InrFormatter.format(summary.availableFunds!),
+        color: palette.textPrimary,
+      ),
+    ];
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: AppRadius.largeAll,
-        border: Border.all(
-          color: isDark ? AppColors.dark.borderStrong : const Color(0xFF2C4A7C),
-          width: AppBorderWidth.standard,
-        ),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFF1E3A8A), AppColors.deepNavy],
-        ),
-        boxShadow: <BoxShadow>[
+        border: Border.all(color: palette.borderStrong),
+        boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: AppColors.deepGraphite.withValues(
+              alpha: isDark ? 0.22 : 0.08,
+            ),
+            offset: const Offset(0, 6),
+            blurRadius: 20,
           ),
         ],
       ),
-      child: Padding(
-        padding: AppDensity.heroPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Portfolio Overview',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: _heroText,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+      child: ClipRRect(
+        borderRadius: AppRadius.largeAll,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 760;
+            final balance = DecoratedBox(
+              key: const ValueKey('portfolio-balance-band'),
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.topRight,
+                  radius: 1.9,
+                  colors: [Color(0xFF225548), AppColors.deepGraphite],
                 ),
-                if (onOpenBrokerPortfolio != null)
-                  TextButton(
-                    onPressed: onOpenBrokerPortfolio,
-                    style: TextButton.styleFrom(
-                      foregroundColor: _heroMuted,
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.s8,
-                      ),
-                      textStyle: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Holdings & Funds'),
-                        SizedBox(width: AppSpacing.s4),
-                        Icon(Icons.arrow_forward_rounded, size: 14),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s12),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 640;
-                final valueSize = isCompact ? 28.0 : 34.0;
-
-                final valueBlock = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: wide ? AppSpacing.s24 : AppSpacing.s16,
+                  vertical: AppSpacing.s16,
+                ),
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'CURRENT PORTFOLIO VALUE',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: _heroMuted,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s4),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.financialNumber(
-                        fontSize: valueSize,
-                        fontWeight: FontWeight.w700,
-                        color: _heroText,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s4),
                     Row(
                       children: [
-                        const Icon(
-                          Icons.trending_up_rounded,
-                          size: 14,
-                          color: _heroSubtle,
-                        ),
-                        const SizedBox(width: AppSpacing.s4),
                         Expanded(
                           child: Text(
-                            invested,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: _heroMuted,
-                              fontWeight: FontWeight.w500,
+                            'Portfolio Overview',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: const Color(0xFFB9EBDE),
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
+                        if (!wide && onOpenBrokerPortfolio != null) ...[
+                          const SizedBox(width: AppSpacing.s8),
+                          _holdingsLink(theme, const Color(0xFFB9EBDE)),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.s8),
+                    Text(
+                      'CURRENT PORTFOLIO VALUE',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: const Color(0xFFBDE0D7),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: AppTypography.financialNumber(
+                          fontSize: wide ? 38 : 30,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                    Text(
+                      invested,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: const Color(0xFFCBE3DC),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+            final rail = ColoredBox(
+              color: palette.surface,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: wide ? AppSpacing.s24 : AppSpacing.s12,
+                  vertical: AppSpacing.s12,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (wide && onOpenBrokerPortfolio != null)
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: _holdingsLink(theme, palette.interactiveLink),
+                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < metrics.length; i++) ...[
+                          if (i > 0)
+                            SizedBox(
+                              height: 40,
+                              child: VerticalDivider(
+                                color: palette.border,
+                                width: AppSpacing.s12,
+                              ),
+                            ),
+                          Expanded(child: metrics[i]),
+                        ],
                       ],
                     ),
                   ],
-                );
+                ),
+              ),
+            );
 
-                final metrics = <Widget>[
-                  _HeroMetric(
-                    label: 'Available Funds',
-                    value: summary.availableFunds == null
-                        ? '—'
-                        : InrFormatter.format(summary.availableFunds!),
-                    color: _heroText,
-                    compact: isCompact,
-                  ),
-                  _HeroMetric(
-                    label: "Today's P&L",
-                    value: dailyValue,
-                    supportingValue: hasData && summary.hasDayChange
-                        ? InrFormatter.formatPercent(summary.dayChangePercent)
-                        : null,
-                    color: !hasData || !summary.hasDayChange
-                        ? _heroMuted
-                        : (summary.isDayPositive
-                              ? _heroPositive
-                              : _heroNegative),
-                    compact: isCompact,
-                  ),
-                  _HeroMetric(
-                    label: 'Overall P&L',
-                    value: overallValue,
-                    supportingValue: hasData
-                        ? 'Return ${InrFormatter.formatPercent(summary.returnPercent)}'
-                        : null,
-                    color: !hasData
-                        ? _heroMuted
-                        : (summary.isProfit ? _heroPositive : _heroNegative),
-                    compact: isCompact,
-                  ),
-                ];
-
-                if (isCompact) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      valueBlock,
-                      const SizedBox(height: AppSpacing.s12),
-                      const Divider(color: _heroDivider, height: 1),
-                      const SizedBox(height: AppSpacing.s12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (
-                            var index = 0;
-                            index < metrics.length;
-                            index++
-                          ) ...[
-                            if (index > 0)
-                              const SizedBox(width: AppSpacing.s12),
-                            Expanded(child: metrics[index]),
-                          ],
-                        ],
-                      ),
-                    ],
-                  );
-                }
-
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(flex: 5, child: valueBlock),
-                    const SizedBox(width: AppSpacing.s24),
-                    Expanded(
-                      flex: 6,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (
-                            var index = 0;
-                            index < metrics.length;
-                            index++
-                          ) ...[
-                            if (index > 0)
-                              const SizedBox(
-                                height: 42,
-                                child: VerticalDivider(
-                                  color: _heroDivider,
-                                  width: AppSpacing.s24,
-                                ),
-                              ),
-                            Expanded(child: metrics[index]),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
+            if (!wide) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [balance, rail],
+              );
+            }
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 4, child: balance),
+                  Expanded(flex: 6, child: rail),
+                ],
+              ),
+            );
+          },
         ),
+      ),
+    );
+  }
+
+  Widget _holdingsLink(ThemeData theme, Color color) {
+    return TextButton(
+      onPressed: onOpenBrokerPortfolio,
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
+        textStyle: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Holdings & Funds'),
+          SizedBox(width: AppSpacing.s4),
+          Icon(Icons.north_east_rounded, size: 13),
+        ],
       ),
     );
   }
 }
 
-class _HeroMetric extends StatelessWidget {
-  const _HeroMetric({
+class _StatementMetric extends StatelessWidget {
+  const _StatementMetric({
     required this.label,
     required this.value,
     required this.color,
-    required this.compact,
     this.supportingValue,
   });
 
@@ -280,25 +250,27 @@ class _HeroMetric extends StatelessWidget {
   final String value;
   final String? supportingValue;
   final Color color;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = theme.brightness == Brightness.dark
+        ? AppColors.dark
+        : AppColors.light;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           label,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: PortfolioOverviewSection._heroMuted,
+            color: palette.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: AppDensity.labelGap),
+        const SizedBox(height: AppSpacing.s4),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -306,7 +278,7 @@ class _HeroMetric extends StatelessWidget {
             value,
             maxLines: 1,
             style: AppTypography.financialNumber(
-              fontSize: compact ? 14 : 17,
+              fontSize: 17,
               fontWeight: FontWeight.w700,
               color: color,
             ),
@@ -319,7 +291,7 @@ class _HeroMetric extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
-              color: PortfolioOverviewSection._heroSubtle,
+              color: palette.textSecondary,
             ),
           ),
         ],

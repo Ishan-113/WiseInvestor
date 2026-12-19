@@ -6,6 +6,7 @@ import '../../themes/app_spacing.dart';
 import '../../utilities/app_logger.dart';
 import '../responsive/app_breakpoints.dart';
 import 'app_bottom_nav.dart';
+import 'app_nav_glass.dart';
 import 'app_nav_item.dart';
 import 'app_navigation_rail.dart';
 import 'app_sidebar_nav.dart';
@@ -197,6 +198,8 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
             appBar: shellAppBar,
             drawer: Drawer(
               width: 280,
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
               child: SafeArea(
                 child: AppSidebarNav(
                   items: items,
@@ -283,6 +286,8 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
     return AppBar(
       key: configuredAppBar.key,
       title: configuredAppBar.title,
+      backgroundColor: Colors.transparent,
+      flexibleSpace: const AppNavGlass(child: SizedBox.expand()),
       actions: configuredAppBar.actions,
       titleSpacing: isMobile ? 0 : null,
       leadingWidth: isMobile || isDesktop ? 56 : null,

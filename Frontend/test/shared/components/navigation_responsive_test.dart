@@ -7,46 +7,64 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final testNavItems = [
-    const AppNavItem(id: 'home', label: 'Home', icon: Icons.home, badgeCount: 2),
+    const AppNavItem(
+      id: 'home',
+      label: 'Home',
+      icon: Icons.home,
+      badgeCount: 2,
+    ),
     const AppNavItem(id: 'portfolio', label: 'Portfolio', icon: Icons.folder),
-    const AppNavItem(id: 'settings', label: 'Settings', icon: Icons.settings, enabled: false),
+    const AppNavItem(
+      id: 'settings',
+      label: 'Settings',
+      icon: Icons.settings,
+      enabled: false,
+    ),
   ];
 
   group('Navigation Components Tests', () {
-    testWidgets('AppSidebarNav renders items, badges, and fires selection callback', (
-      WidgetTester tester,
-    ) async {
-      String? selectedId;
+    testWidgets(
+      'AppSidebarNav renders items, badges, and fires selection callback',
+      (WidgetTester tester) async {
+        String? selectedId;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 300,
-              child: AppSidebarNav(
-                items: testNavItems,
-                selectedId: 'home',
-                onItemSelected: (id) => selectedId = id,
-                header: const Text('Header'),
-                footer: const Text('Footer'),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                child: AppSidebarNav(
+                  items: testNavItems,
+                  selectedId: 'home',
+                  onItemSelected: (id) => selectedId = id,
+                  header: const Text('Header'),
+                  footer: const Text('Footer'),
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Portfolio'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
-      expect(find.text('Header'), findsOneWidget);
-      expect(find.text('Footer'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget); // badge count
+        expect(find.text('Home'), findsOneWidget);
+        expect(find.text('Portfolio'), findsOneWidget);
+        expect(find.text('Settings'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AppSidebarNav),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Header'), findsOneWidget);
+        expect(find.text('Footer'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget); // badge count
 
-      await tester.tap(find.text('Portfolio'));
-      await tester.pump();
+        await tester.tap(find.text('Portfolio'));
+        await tester.pump();
 
-      expect(selectedId, 'portfolio');
-    });
+        expect(selectedId, 'portfolio');
+      },
+    );
 
     testWidgets('AppNavigationRailNav renders and fires selection callback', (
       WidgetTester tester,

@@ -35,7 +35,7 @@ class _AssetAllocationSectionState extends State<AssetAllocationSection> {
   ) {
     return switch (id) {
       AssetCategoryId.domesticEquities =>
-        isDark ? AppColors.professionalBlueSoft : AppColors.professionalBlue,
+        isDark ? AppColors.brandTealSoft : AppColors.brandTeal,
       AssetCategoryId.mutualFundsEtfs =>
         semantic?.info ?? const Color(0xFF0284C7),
       AssetCategoryId.fixedIncomeBonds =>

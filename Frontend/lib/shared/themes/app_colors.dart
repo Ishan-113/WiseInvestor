@@ -66,76 +66,76 @@ class AppColorPalette {
 
 /// Centralized brand and neutral color tokens for WiseInvestor.
 abstract final class AppColors {
-  /// Primary institutional brand anchor: Deep Navy.
-  static const Color deepNavy = Color(0xFF172B4D);
+  /// Primary brand anchor: deep graphite.
+  static const Color deepGraphite = Color(0xFF172522);
 
   /// Secondary institutional shade used for dark-surface accents and headers.
-  static const Color deepNavyMuted = Color(0xFF223B66);
+  static const Color deepGraphiteMuted = Color(0xFF26443D);
 
-  /// Primary interactive action color: Professional Blue.
-  static const Color professionalBlue = Color(0xFF2563EB);
+  /// Primary interactive action color: harbor teal.
+  static const Color brandTeal = Color(0xFF006B60);
 
-  /// Pressed/hover variant of [professionalBlue].
-  static const Color professionalBlueDark = Color(0xFF1D4ED8);
+  /// Pressed/hover variant of [brandTeal].
+  static const Color brandTealDark = Color(0xFF00574D);
 
-  /// Lighter blue tint for readable interactive links/highlights on dark surfaces.
-  static const Color professionalBlueSoft = Color(0xFF60A5FA);
+  /// Soft teal tint for readable interactive links/highlights on dark surfaces.
+  static const Color brandTealSoft = Color(0xFF78DACE);
 
-  /// Centralized golden-ratio derived HSV palette from the existing primary brand [professionalBlue].
+  /// Centralized golden-ratio derived HSV palette from the existing primary brand [brandTeal].
   static final HsvColorPalette brandHsvPalette = HsvColorPalette.fromPrimary(
-    professionalBlue,
+    brandTeal,
   );
 
   /// Light mode neutral and interactive palette.
   static final AppColorPalette light = AppColorPalette(
-    background: const Color(0xFFF4F6FA),
+    background: const Color(0xFFF0F4F1),
     surface: const Color(0xFFFFFFFF),
-    surfaceSubtle: const Color(0xFFF8FAFC),
-    surfaceMuted: const Color(0xFFEEF2F6),
-    textPrimary: const Color(0xFF172B4D),
-    textSecondary: const Color(0xFF667085),
-    textMuted: const Color(0xFF98A2B3),
-    textDisabled: const Color(0xFFCBD5E1),
-    border: const Color(0xFFE2E8F0),
-    borderStrong: const Color(0xFFCBD5E1),
-    interactivePrimary: professionalBlue,
-    interactivePrimaryHover: professionalBlueDark,
+    surfaceSubtle: const Color(0xFFF8FAF8),
+    surfaceMuted: const Color(0xFFE7EFEB),
+    textPrimary: const Color(0xFF172522),
+    textSecondary: const Color(0xFF526761),
+    textMuted: const Color(0xFF688078),
+    textDisabled: const Color(0xFFBACCC4),
+    border: const Color(0xFFD9E5DF),
+    borderStrong: const Color(0xFFBACCC4),
+    interactivePrimary: brandTeal,
+    interactivePrimaryHover: brandTealDark,
     onInteractivePrimary: const Color(0xFFFFFFFF),
-    interactiveLink: professionalBlue,
-    interactiveContainer: const Color(0xFFEFF6FF),
-    onInteractiveContainer: const Color(0xFF1E3A8A),
-    disabledBackground: const Color(0xFFE2E8F0),
-    disabledForeground: const Color(0xFF94A3B8),
-    scrim: const Color(0x52101828),
+    interactiveLink: brandTeal,
+    interactiveContainer: const Color(0xFFDDF3EC),
+    onInteractiveContainer: const Color(0xFF123D35),
+    disabledBackground: const Color(0xFFD9E5DF),
+    disabledForeground: const Color(0xFF758B82),
+    scrim: const Color(0x52111918),
     accent: brandHsvPalette.accent,
-    onAccent: const Color(0xFF172B4D),
+    onAccent: const Color(0xFF172522),
     lightShade: brandHsvPalette.lightShade,
     darkShade: brandHsvPalette.darkShade,
   );
 
   /// Dark mode neutral and interactive palette.
   static final AppColorPalette dark = AppColorPalette(
-    background: const Color(0xFF101828),
-    surface: const Color(0xFF1D2939),
-    surfaceSubtle: const Color(0xFF172233),
-    surfaceMuted: const Color(0xFF27364B),
-    textPrimary: const Color(0xFFF2F4F7),
-    textSecondary: const Color(0xFF98A2B3),
-    textMuted: const Color(0xFF667085),
-    textDisabled: const Color(0xFF475467),
-    border: const Color(0xFF344054),
-    borderStrong: const Color(0xFF475467),
-    interactivePrimary: professionalBlue,
-    interactivePrimaryHover: const Color(0xFF3B82F6),
-    onInteractivePrimary: const Color(0xFFFFFFFF),
-    interactiveLink: professionalBlueSoft,
-    interactiveContainer: const Color(0xFF1E3A8A),
-    onInteractiveContainer: const Color(0xFFDBEAFE),
-    disabledBackground: const Color(0xFF27364B),
-    disabledForeground: const Color(0xFF667085),
+    background: const Color(0xFF111918),
+    surface: const Color(0xFF1B2826),
+    surfaceSubtle: const Color(0xFF162220),
+    surfaceMuted: const Color(0xFF283A35),
+    textPrimary: const Color(0xFFF0F7F4),
+    textSecondary: const Color(0xFFB7CCC4),
+    textMuted: const Color(0xFF91ABA0),
+    textDisabled: const Color(0xFF496257),
+    border: const Color(0xFF344B43),
+    borderStrong: const Color(0xFF496257),
+    interactivePrimary: brandTealSoft,
+    interactivePrimaryHover: const Color(0xFF9CE9DC),
+    onInteractivePrimary: const Color(0xFF172522),
+    interactiveLink: brandTealSoft,
+    interactiveContainer: const Color(0xFF123D35),
+    onInteractiveContainer: const Color(0xFFBDF1E5),
+    disabledBackground: const Color(0xFF283A35),
+    disabledForeground: const Color(0xFF526761),
     scrim: const Color(0x80000000),
     accent: brandHsvPalette.accent,
-    onAccent: const Color(0xFF101828),
+    onAccent: const Color(0xFF111918),
     lightShade: brandHsvPalette.lightShade,
     darkShade: brandHsvPalette.darkShade,
   );

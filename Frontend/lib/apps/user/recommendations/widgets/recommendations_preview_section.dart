@@ -40,6 +40,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
     final displayed = recommendations.take(maxItems).toList(growable: false);
 
     return AppCard(
+      showHeaderDivider: true,
       padding: const EdgeInsets.all(AppSpacing.s12),
       header: AppSectionHeader(
         title: 'Latest Recommendations',
@@ -65,7 +66,8 @@ class RecommendationsPreviewSection extends StatelessWidget {
             const AppEmptyState(
               icon: Icon(Icons.lightbulb_outline_rounded),
               title: 'No Recommendations',
-              description: 'Published recommendations will appear here when available.',
+              description:
+                  'Published recommendations will appear here when available.',
               padding: EdgeInsets.symmetric(vertical: AppSpacing.s16),
             )
           else
@@ -135,8 +137,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
                                     recommendation: second,
                                     effectiveState: secondState,
                                     palette: palette,
-                                    onTap: () =>
-                                        onSelectRecommendation(second),
+                                    onTap: () => onSelectRecommendation(second),
                                   )
                                 : const SizedBox.shrink(),
                           ),
@@ -217,7 +218,7 @@ class _SuggestionPreviewTile extends StatelessWidget {
       label:
           '${recommendation.displayTitle}, ${recommendation.recommendationCode}, $statusLabel',
       child: Material(
-        color: palette.surfaceSubtle,
+        color: palette.surface,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.mediumAll,
           side: BorderSide(color: palette.border),
@@ -226,7 +227,10 @@ class _SuggestionPreviewTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.s12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s12,
+              vertical: AppSpacing.s16,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -933,6 +933,7 @@ void main() {
             theme: UserTheme.light,
             home: Scaffold(
               body: BrokerStatusCard(
+                compactWhenConnected: true,
                 brokerRepository: repo,
                 onOpenBrokers: () {},
                 onOpenPortfolio: () {},
@@ -952,6 +953,12 @@ void main() {
 
         mode = 'connected';
         await repo.refresh();
+        await tester.pumpAndSettle();
+        final chip = find.byKey(const ValueKey('broker-status-chip'));
+        expect(chip, findsOneWidget);
+        expect(find.textContaining('Read-only'), findsOneWidget);
+        expect(find.text('Sync Portfolio'), findsNothing);
+        await tester.tap(chip);
         await tester.pumpAndSettle();
         expect(find.text('Connected'), findsOneWidget);
         expect(find.text('Read-Only'), findsOneWidget);

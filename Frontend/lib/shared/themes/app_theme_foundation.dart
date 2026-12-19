@@ -22,46 +22,49 @@ abstract final class AppThemeFoundation {
 
     final colorScheme = ColorScheme(
       brightness: brightness,
-      primary:
-          isLight ? AppColors.professionalBlue : AppColors.professionalBlueSoft,
-      onPrimary:
-          isLight ? palette.onInteractivePrimary : AppColors.deepNavy,
+      primary: isLight ? AppColors.brandTeal : AppColors.brandTealSoft,
+      onPrimary: isLight
+          ? palette.onInteractivePrimary
+          : AppColors.deepGraphite,
       primaryContainer: palette.interactiveContainer,
       onPrimaryContainer: palette.onInteractiveContainer,
-      secondary: isLight ? AppColors.deepNavy : palette.textSecondary,
-      onSecondary:
-          isLight ? const Color(0xFFFFFFFF) : AppColors.dark.background,
+      secondary: isLight ? AppColors.deepGraphite : palette.textSecondary,
+      onSecondary: isLight
+          ? const Color(0xFFFFFFFF)
+          : AppColors.dark.background,
       secondaryContainer: palette.surfaceMuted,
       onSecondaryContainer: palette.textPrimary,
       tertiary: palette.accent,
       onTertiary: palette.onAccent,
       tertiaryContainer: palette.lightShade,
-      onTertiaryContainer: palette.textPrimary,
+      onTertiaryContainer: AppColors.deepGraphite,
       error: semantic.negative,
       onError: semantic.onNegative,
       errorContainer: semantic.negativeSubtle,
-      onErrorContainer:
-          isLight ? const Color(0xFF7F1D1D) : const Color(0xFFFEE2E2),
+      onErrorContainer: isLight
+          ? const Color(0xFF7F1D1D)
+          : const Color(0xFFFEE2E2),
       surface: palette.surface,
       onSurface: palette.textPrimary,
-      surfaceContainerLowest:
-          isLight ? palette.surface : AppColors.dark.background,
+      surfaceContainerLowest: isLight
+          ? palette.surface
+          : AppColors.dark.background,
       surfaceContainerLow: palette.surfaceSubtle,
       surfaceContainer: palette.background,
       surfaceContainerHigh: palette.surfaceMuted,
-      surfaceContainerHighest:
-          isLight ? palette.lightShade : palette.darkShade,
+      surfaceContainerHighest: palette.surfaceMuted,
       onSurfaceVariant: palette.textSecondary,
       outline: palette.borderStrong,
       outlineVariant: palette.border,
       shadow: const Color(0xFF000000),
       scrim: palette.scrim,
-      inverseSurface:
-          isLight ? AppColors.dark.surface : AppColors.light.surface,
-      onInverseSurface:
-          isLight ? AppColors.dark.textPrimary : AppColors.light.textPrimary,
-      inversePrimary:
-          isLight ? AppColors.professionalBlueSoft : AppColors.professionalBlue,
+      inverseSurface: isLight
+          ? AppColors.dark.surface
+          : AppColors.light.surface,
+      onInverseSurface: isLight
+          ? AppColors.dark.textPrimary
+          : AppColors.light.textPrimary,
+      inversePrimary: isLight ? AppColors.brandTealSoft : AppColors.brandTeal,
     );
 
     final textTheme = AppTypography.buildTextTheme(
@@ -124,7 +127,9 @@ abstract final class AppThemeFoundation {
           horizontal: AppSpacing.s16,
           vertical: AppSpacing.s12,
         ),
-        labelStyle: textTheme.bodyMedium?.copyWith(color: palette.textSecondary),
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          color: palette.textSecondary,
+        ),
         hintStyle: textTheme.bodyMedium?.copyWith(color: palette.textMuted),
         errorStyle: textTheme.labelSmall?.copyWith(color: semantic.negative),
         border: OutlineInputBorder(
@@ -239,13 +244,8 @@ abstract final class AppThemeFoundation {
           horizontal: AppSpacing.s8,
           vertical: AppSpacing.s4,
         ),
-        side: BorderSide(
-          color: palette.border,
-          width: AppBorderWidth.standard,
-        ),
-        shape: const RoundedRectangleBorder(
-          borderRadius: AppRadius.smallAll,
-        ),
+        side: BorderSide(color: palette.border, width: AppBorderWidth.standard),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.smallAll),
       ),
       dialogTheme: DialogThemeData(
         elevation: AppElevation.low,
@@ -264,8 +264,9 @@ abstract final class AppThemeFoundation {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         elevation: AppElevation.low,
-        backgroundColor:
-            isLight ? AppColors.deepNavy : semantic.elevatedSurface,
+        backgroundColor: isLight
+            ? AppColors.deepGraphite
+            : semantic.elevatedSurface,
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: isLight ? const Color(0xFFFFFFFF) : palette.textPrimary,
         ),
@@ -307,8 +308,9 @@ abstract final class AppThemeFoundation {
           final isSelected = states.contains(WidgetState.selected);
           return textTheme.labelMedium?.copyWith(
             color: isSelected ? colorScheme.primary : palette.textSecondary,
-            fontWeight:
-                isSelected ? AppTypography.semiBold : AppTypography.medium,
+            fontWeight: isSelected
+                ? AppTypography.semiBold
+                : AppTypography.medium,
           );
         }),
       ),

@@ -1273,69 +1273,74 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ),
           ],
           const SizedBox(height: AppDensity.sectionGap),
-          // 1. Portfolio Overview
-          PortfolioOverviewSection(
-            summary: snapshot.summary,
-            onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
-          ),
+          _buildPortfolioSummary(snapshot),
           const SizedBox(height: AppDensity.sectionGap),
-          // Broker Connection Status Card
-          BrokerStatusCard(
-            brokerRepository: _brokerRepository,
-            authLauncher: widget.authLauncher,
-            onOpenBrokers: () => _selectNav(_navAccount),
-            onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
-          ),
-          const SizedBox(height: AppDensity.sectionGap),
-          // Desktop uses two balanced columns; mobile and tablet keep a single
-          // scrollable stack so the reading order stays predictable.
+          _buildBrokerStatus(snapshot),
+          const SizedBox(height: AppSpacing.s12),
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildPositionsSection(snapshot),
-                      const SizedBox(height: AppDensity.sectionGap),
-                      _buildMarketWatchlistSection(snapshot),
-                      const SizedBox(height: AppDensity.sectionGap),
-                      _buildRecentActivitySection(snapshot),
-                    ],
-                  ),
+                  flex: 7,
+                  child: _dashboardStack([
+                    _buildRecommendationsSection(),
+                    _buildPositionsSection(snapshot),
+                    _buildActiveExecutionsSection(),
+                  ]),
                 ),
                 const SizedBox(width: AppSpacing.s16),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildRecommendationsSection(),
-                      const SizedBox(height: AppDensity.sectionGap),
-                      _buildPortfolioPerformanceSection(snapshot),
-                      const SizedBox(height: AppDensity.sectionGap),
-                      _buildActiveExecutionsSection(),
-                    ],
-                  ),
+                  flex: 5,
+                  child: _dashboardStack([
+                    _buildMarketWatchlistSection(snapshot),
+                    _buildPortfolioPerformanceSection(snapshot),
+                    _buildRecentActivitySection(snapshot),
+                  ]),
                 ),
               ],
             )
-          else ...[
-            _buildPositionsSection(snapshot),
-            const SizedBox(height: AppDensity.sectionGap),
-            _buildRecommendationsSection(),
-            const SizedBox(height: AppDensity.sectionGap),
-            _buildMarketWatchlistSection(snapshot),
-            const SizedBox(height: AppDensity.sectionGap),
-            _buildPortfolioPerformanceSection(snapshot),
-            const SizedBox(height: AppDensity.sectionGap),
-            _buildActiveExecutionsSection(),
-            const SizedBox(height: AppDensity.sectionGap),
-            _buildRecentActivitySection(snapshot),
-          ],
+          else
+            _dashboardStack([
+              _buildRecommendationsSection(),
+              _buildMarketWatchlistSection(snapshot),
+              _buildPositionsSection(snapshot),
+              _buildActiveExecutionsSection(),
+              _buildPortfolioPerformanceSection(snapshot),
+              _buildRecentActivitySection(snapshot),
+            ]),
         ],
       ),
     };
+  }
+
+  Widget _dashboardStack(List<Widget> sections) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < sections.length; index++) ...[
+          if (index > 0) const SizedBox(height: AppDensity.sectionGap),
+          sections[index],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPortfolioSummary(UserDashboardSnapshot snapshot) {
+    return PortfolioOverviewSection(
+      summary: snapshot.summary,
+      onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+    );
+  }
+
+  Widget _buildBrokerStatus(UserDashboardSnapshot snapshot) {
+    return BrokerStatusCard(
+      compactWhenConnected: true,
+      brokerRepository: _brokerRepository,
+      authLauncher: widget.authLauncher,
+      onOpenBrokers: () => _selectNav(_navAccount),
+      onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+    );
   }
 
   Widget _buildMarketWatchlistSection(UserDashboardSnapshot snapshot) {
@@ -1373,7 +1378,11 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         return RecommendationsPreviewSection(
           recommendations: _recommendations,
           decisionRepository: _decisionRepository,
-          maxItems: 5,
+          maxItems:
+              AppBreakpoints.getScreenType(MediaQuery.sizeOf(context).width) ==
+                  AppScreenType.mobile
+              ? 2
+              : 5,
           onSelectRecommendation: _openRecommendationDetail,
           onViewAll: () => _selectNav(_navSuggestions),
           clock: widget.clock,

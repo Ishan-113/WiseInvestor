@@ -18,12 +18,14 @@ class BrokerStatusCard extends StatefulWidget {
     this.authLauncher,
     this.onOpenBrokers,
     this.onOpenPortfolio,
+    this.compactWhenConnected = false,
   });
 
   final BrokerConnectionRepository brokerRepository;
   final BrokerAuthLauncher? authLauncher;
   final VoidCallback? onOpenBrokers;
   final VoidCallback? onOpenPortfolio;
+  final bool compactWhenConnected;
 
   @override
   State<BrokerStatusCard> createState() => _BrokerStatusCardState();
@@ -31,6 +33,7 @@ class BrokerStatusCard extends StatefulWidget {
 
 class _BrokerStatusCardState extends State<BrokerStatusCard> {
   bool _isSyncing = false;
+  bool _showDetails = false;
   String? _syncNotice;
   String? _syncError;
 
@@ -338,7 +341,7 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
               : palette.textSecondary,
         );
 
-        return LayoutBuilder(
+        final detail = LayoutBuilder(
           builder: (context, constraints) {
             // Wide layouts read as a single connection status strip instead of
             // a stacked card, saving a full row of vertical space.
@@ -458,6 +461,39 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
               ),
             );
           },
+        );
+        final canCompact =
+            widget.compactWhenConnected &&
+            account != null &&
+            account.status == BrokerAccountStatus.connected &&
+            !account.hasSyncError &&
+            _syncError == null;
+        if (!canCompact) return detail;
+        final brokerLabel = account.isSimulated || isSimulated
+            ? 'Simulated broker connected'
+            : account.supportsOrders
+            ? 'Broker connected'
+            : 'Broker connected · Read-only';
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: ActionChip(
+                key: const ValueKey('broker-status-chip'),
+                avatar: const Icon(Icons.link_rounded, size: 18),
+                label: Text(brokerLabel),
+                tooltip: _showDetails
+                    ? 'Hide broker details'
+                    : 'Show broker details',
+                onPressed: () => setState(() => _showDetails = !_showDetails),
+              ),
+            ),
+            if (_showDetails || _isSyncing || _syncNotice != null) ...[
+              const SizedBox(height: AppSpacing.s4),
+              detail,
+            ],
+          ],
         );
       },
     );

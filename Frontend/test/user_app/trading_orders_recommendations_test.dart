@@ -288,6 +288,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(RecommendationDetailScreen), findsOneWidget);
+        expect(find.text('Research Brief'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Research Brief')).dy,
+          lessThan(tester.getTopLeft(find.text('Strategy Legs (2)')).dy),
+        );
         expect(find.text('Strategy Legs (2)'), findsOneWidget);
         expect(find.text('Place All'), findsOneWidget);
         expect(find.text('Close'), findsOneWidget);
@@ -295,6 +300,20 @@ void main() {
         await tester.ensureVisible(find.text('Place All'));
         await tester.tap(find.text('Place All'));
         await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Selected broker account'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Strategy estimate'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Place All Eligible Orders'), findsOneWidget);
         await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();
@@ -476,13 +495,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('NIFTY Bull Call Spread Strategy'));
+        await tester.ensureVisible(
+          find.text('NIFTY Bull Call Spread Strategy'),
+        );
         await tester.tap(find.text('NIFTY Bull Call Spread Strategy'));
         await tester.pumpAndSettle();
 
         expect(find.byType(RecommendationDetailScreen), findsOneWidget);
         expect(
-          find.text('NFO • NRML • Qty 1 lots (Lot 75) • CE 24200 • Exp 2026-12-31'),
+          find.text(
+            'NFO • NRML • Qty 1 lots (Lot 75) • CE 24200 • Exp 2026-12-31',
+          ),
           findsOneWidget,
         );
         expect(find.textContaining('Qty 1 lots (Lot 75)'), findsNWidgets(2));
@@ -864,8 +887,7 @@ void main() {
   });
 }
 
-class _MixedAccessRecommendationRepository
-    implements RecommendationRepository {
+class _MixedAccessRecommendationRepository implements RecommendationRepository {
   final MockRecommendationRepository _inner =
       const MockRecommendationRepository();
 

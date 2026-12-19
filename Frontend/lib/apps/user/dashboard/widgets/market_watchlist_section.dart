@@ -43,6 +43,7 @@ class MarketWatchlistSection extends StatelessWidget {
         : watchlist.take(maxWatchlistItems!).toList(growable: false);
 
     return AppCard(
+      showHeaderDivider: true,
       header: AppSectionHeader(
         title: 'Market Snapshot & Watchlist',
         trailing: Wrap(
@@ -84,7 +85,9 @@ class MarketWatchlistSection extends StatelessWidget {
           if (marketIndices.isNotEmpty) ...[
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns = constraints.maxWidth >= 420 ? 3 : 1;
+                final columns = constraints.maxWidth >= 420
+                    ? 3
+                    : (constraints.maxWidth >= 300 ? 2 : 1);
                 const spacing = AppSpacing.s8;
                 final itemWidth =
                     (constraints.maxWidth - spacing * (columns - 1)) / columns;
@@ -283,7 +286,9 @@ class _WatchlistRow extends StatelessWidget {
         '${InrFormatter.format(item.dayChangeAmount, signed: true)} (${InrFormatter.formatPercent(item.dayChangePercent)})';
 
     final row = Container(
-      constraints: const BoxConstraints(minHeight: AppTableDensity.rowMinHeight),
+      constraints: const BoxConstraints(
+        minHeight: AppTableDensity.rowMinHeight,
+      ),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,

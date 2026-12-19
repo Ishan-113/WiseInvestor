@@ -373,11 +373,31 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Place All Eligible Orders'), findsOneWidget);
+        final review = find.byType(AlertDialog);
         expect(
-          find.textContaining('Zerodha • HUF Trading (ZD-DEMO-102)'),
-          findsWidgets,
+          find.descendant(
+            of: review,
+            matching: find.textContaining('HUF Trading'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: review,
+            matching: find.textContaining('ZD-DEMO-102'),
+          ),
+          findsNothing,
         );
         expect(orderRepo.strategyExecutions.length, initialExecutions);
+
+        await tester.tap(
+          find.descendant(of: review, matching: find.text('Cancel')),
+        );
+        await tester.pumpAndSettle();
+        expect(orderRepo.strategyExecutions.length, initialExecutions);
+        await tester.ensureVisible(find.text('Place All'));
+        await tester.tap(find.text('Place All'));
+        await tester.pumpAndSettle();
 
         await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();

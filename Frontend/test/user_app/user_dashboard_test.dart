@@ -161,6 +161,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey('portfolio-balance-band')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.text('Portfolio Overview')).dy,
+        lessThan(tester.getTopLeft(find.text('Latest Recommendations')).dy),
+      );
+
       // A. Dashboard opens directly on the portfolio workspace.
       expect(find.text('Investment Dashboard'), findsNothing);
       expect(find.text('Good morning, Test User'), findsNothing);

@@ -257,23 +257,73 @@ class _RecommendationDetailScreenState
     final legCount = eligibleLegs.isNotEmpty
         ? eligibleLegs.length
         : _recommendation.resolvedLegCount;
-    final legPreview = eligibleLegs
-        .map(
-          (leg) =>
-              '• Leg #${leg.legNumber}: ${leg.transactionType} ${leg.tradingSymbol} (Qty ${leg.recommendedQuantity})',
-        )
-        .join('\n');
+    final client = selectedAccount.displayClientId;
+    final maskedClient = client.isEmpty
+        ? ''
+        : ' · ••••${client.length > 4 ? client.substring(client.length - 4) : ''}';
+    final alias = selectedAccount.accountAlias.trim();
+    final reviewAccount =
+        '${selectedAccount.brokerName}'
+        '${alias.isEmpty ? '' : ' · $alias'}$maskedClient';
+    final estimate = _recommendation.estimatedCapital;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Place All Eligible Orders'),
-        content: SingleChildScrollView(
-          child: Text(
-            'Submit $legCount eligible leg(s) for ${_recommendation.displayTitle} (${_recommendation.recommendationCode})?\n\n'
-            'Broker Account: ${selectedAccount.displayLabel} (Client: ${selectedAccount.brokerClientId})\n'
-            '${legPreview.isNotEmpty ? '\n$legPreview\n' : ''}\n'
-            'Orders will be placed with your connected broker only after confirmation.',
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _recommendation.displayTitle,
+                style: Theme.of(dialogContext).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s8),
+              AppInfoRow(
+                label: 'Selected broker account',
+                value: reviewAccount,
+              ),
+              const AppDivider(),
+              AppInfoRow(label: 'Eligible legs', value: '$legCount'),
+              const AppDivider(),
+              AppInfoRow(
+                label: 'Strategy estimate',
+                value: estimate == null
+                    ? 'Not available'
+                    : InrFormatter.format(estimate),
+              ),
+              if (estimate != null)
+                Text(
+                  'Researcher’s estimate for the full strategy, not a broker quote.',
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+              const SizedBox(height: AppSpacing.s16),
+              if (eligibleLegs.isNotEmpty) ...[
+                Text(
+                  'Orders to review',
+                  style: Theme.of(dialogContext).textTheme.titleSmall,
+                ),
+                const SizedBox(height: AppSpacing.s4),
+                for (final leg in eligibleLegs)
+                  AppInfoRow(
+                    label: '${leg.transactionType} ${leg.tradingSymbol}',
+                    value:
+                        _recommendation.category ==
+                            RecommendationCategory.equity
+                        ? '${leg.recommendedQuantity} shares · ${leg.productType}'
+                        : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
+                  ),
+              ],
+              const SizedBox(height: AppSpacing.s8),
+              Text(
+                'Nothing is sent to your broker until you confirm.',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
           ),
         ),
         actions: [
@@ -322,8 +372,7 @@ class _RecommendationDetailScreenState
         _isPlacingAll = false;
         _executionError = ApiParsing.friendlyError(
           error,
-          fallback:
-              'Order submission did not complete. Verify status in My Trades before attempting again.',
+          fallback: 'Order submission did not complete. Verify status in My Trades before attempting again.',
         );
       });
     }
@@ -519,14 +568,14 @@ class _RecommendationDetailScreenState
                     ] else if (rec.isLocked) ...[
                       AppFeedbackBanner(
                         title: 'Subscription Required',
-                        message: rec.rationale.isNotEmpty
-                            ? rec.rationale
-                            : 'An active subscription plan is required to unlock and execute this recommendation.',
+                        message: rec.rationale.isNotEmpty ? rec.rationale : 'An active subscription plan is required to unlock and execute this recommendation.',
                         variant: AppFeedbackVariant.warning,
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ],
                     AppCard(
+                      backgroundColor: palette.surfaceSubtle,
+                      borderColor: palette.borderStrong,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -594,74 +643,94 @@ class _RecommendationDetailScreenState
                       ),
                     ),
                     const SizedBox(height: AppSpacing.s16),
-                    AppCard(
-                      header: const AppSectionHeader(
-                        title: 'Researcher-Defined Strategy Parameters',
-                        subtitle:
-                            'Read-only parameters published by WiseInvestor researchers',
-                      ),
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < strategyParamRows.length; i++) ...[
-                            if (i > 0) const AppDivider(),
-                            strategyParamRows[i],
-                          ],
-                        ],
-                      ),
-                    ),
                     if (rec.rationale.isNotEmpty ||
-                        (rec.riskNotes != null &&
-                            rec.riskNotes!.isNotEmpty)) ...[
-                      const SizedBox(height: AppSpacing.s16),
+                        (rec.riskNotes?.trim().isNotEmpty ?? false)) ...[
                       AppCard(
-                        header: const AppSectionHeader(
-                          title: 'Research Rationale & Risk Disclosures',
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (rec.rationale.isNotEmpty)
-                              Text(
-                                rec.rationale,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                            if (rec.riskNotes != null &&
-                                rec.riskNotes!.isNotEmpty) ...[
-                              const SizedBox(height: AppSpacing.s12),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(AppSpacing.s12),
-                                decoration: BoxDecoration(
-                                  color: palette.surfaceSubtle,
-                                  borderRadius: AppRadius.mediumAll,
-                                  border: Border.all(color: palette.border),
-                                ),
-                                child: Text(
-                                  'Risk note: ${rec.riskNotes!}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
+                        header: const AppSectionHeader(title: 'Research Brief'),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final thesis = rec.rationale.isEmpty
+                                ? null
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Analyst thesis',
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                      const SizedBox(height: AppSpacing.s4),
+                                      Text(
+                                        rec.rationale,
+                                        style: theme.textTheme.bodyMedium,
+                                      ),
+                                    ],
+                                  );
+                            final risks = rec.riskNotes?.trim() ?? '';
+                            final riskPanel = risks.isEmpty
+                                ? null
+                                : DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: palette.surfaceSubtle,
+                                      borderRadius: AppRadius.mediumAll,
+                                      border: Border.all(color: palette.border),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(
+                                        AppSpacing.s12,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Risk to watch',
+                                            style: theme.textTheme.titleSmall,
+                                          ),
+                                          const SizedBox(height: AppSpacing.s4),
+                                          Text(
+                                            risks,
+                                            style: theme.textTheme.bodyMedium,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                            if (thesis == null)
+                              return riskPanel ?? const SizedBox.shrink();
+                            if (riskPanel == null) return thesis;
+                            if (constraints.maxWidth < 580) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  thesis,
+                                  const SizedBox(height: AppSpacing.s12),
+                                  riskPanel,
+                                ],
+                              );
+                            }
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 3, child: thesis),
+                                const SizedBox(width: AppSpacing.s16),
+                                Expanded(flex: 2, child: riskPanel),
+                              ],
+                            );
+                          },
                         ),
                       ),
+                      const SizedBox(height: AppSpacing.s16),
                     ],
-                    const SizedBox(height: AppSpacing.s16),
                     AppCard(
                       header: AppSectionHeader(
                         title: 'Strategy Legs (${rec.resolvedLegCount})',
-                        subtitle:
-                            'Tap any leg to view its Entry Range, Target Point, and Stop-Loss Point',
+                        subtitle: 'Tap any leg to view its Entry Range, Target Point, and Stop-Loss Point',
                       ),
                       child: rec.legs.isEmpty
                           ? const AppEmptyState(
                               title: 'Leg Details Loading or Unavailable',
-                              description:
-                                  'Refresh recommendation details to load individual leg specifications.',
+                              description: 'Refresh recommendation details to load individual leg specifications.',
                             )
                           : ListView.separated(
                               shrinkWrap: true,
@@ -801,6 +870,25 @@ class _RecommendationDetailScreenState
                             ),
                     ),
                     const SizedBox(height: AppSpacing.s16),
+                    AppCard(
+                      header: const AppSectionHeader(
+                        title: 'Researcher-Defined Strategy Parameters',
+                        subtitle: 'Read-only parameters published by WiseInvestor researchers',
+                      ),
+                      child: Column(
+                        children: [
+                          for (
+                            var i = 0;
+                            i < strategyParamRows.length;
+                            i++
+                          ) ...[
+                            if (i > 0) const AppDivider(),
+                            strategyParamRows[i],
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s16),
                     if (_executionResult != null) ...[
                       _buildExecutionOutcomeBanner(_executionResult!),
                       const SizedBox(height: AppSpacing.s16),
@@ -884,8 +972,7 @@ class _RecommendationDetailScreenState
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Already Executed',
-                          subtitle:
-                              'Duplicate execution is prevented across all connected broker accounts',
+                          subtitle: 'Duplicate execution is prevented across all connected broker accounts',
                           trailing: AppStatusBadge(
                             label:
                                 executionCheck.blockingExecution!.status.label,
@@ -953,8 +1040,7 @@ class _RecommendationDetailScreenState
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Execution & Actions',
-                          subtitle:
-                              'Select an eligible broker account and choose Place All to submit all eligible strategy legs, or Close to return without placing orders.',
+                          subtitle: 'Select an eligible broker account and choose Place All to submit all eligible strategy legs, or Close to return without placing orders.',
                           trailing: AppStatusBadge(
                             label: effectiveState.label,
                             variant: _stateVariant(effectiveState),
@@ -1012,8 +1098,7 @@ class _RecommendationDetailScreenState
                                 !selectedAccount.supportsOrders) ...[
                               const AppFeedbackBanner(
                                 title: 'Broker Account Not Eligible',
-                                message:
-                                    'The selected broker account does not currently support order execution.',
+                                message: 'The selected broker account does not currently support order execution.',
                                 variant: AppFeedbackVariant.error,
                               ),
                               const SizedBox(height: AppSpacing.s16),
@@ -1021,8 +1106,7 @@ class _RecommendationDetailScreenState
                             if (!hasEligibleLegs) ...[
                               const AppFeedbackBanner(
                                 title: 'No Eligible Legs Available',
-                                message:
-                                    'This recommendation currently has no eligible legs to place.',
+                                message: 'This recommendation currently has no eligible legs to place.',
                                 variant: AppFeedbackVariant.info,
                               ),
                               const SizedBox(height: AppSpacing.s16),
@@ -1090,20 +1174,17 @@ class _RecommendationDetailScreenState
     return switch (execution.status) {
       StrategyExecutionStatus.completed => const AppFeedbackBanner(
         title: 'Execution Completed',
-        message:
-            'All eligible legs in this recommendation execution have been filled by your connected broker.',
+        message: 'All eligible legs in this recommendation execution have been filled by your connected broker.',
         variant: AppFeedbackVariant.success,
       ),
       StrategyExecutionStatus.partiallyExecuted => const AppFeedbackBanner(
         title: 'Partially Executed — Action May Be Needed',
-        message:
-            'Only part of this strategy executed or filled. Inspect per-leg statuses in My Trades carefully before taking further action.',
+        message: 'Only part of this strategy executed or filled. Inspect per-leg statuses in My Trades carefully before taking further action.',
         variant: AppFeedbackVariant.warning,
       ),
       StrategyExecutionStatus.failed => const AppFeedbackBanner(
         title: 'Execution Failed / Rejected',
-        message:
-            'Broker execution failed or was rejected. Verify actual broker order status in My Trades before retrying.',
+        message: 'Broker execution failed or was rejected. Verify actual broker order status in My Trades before retrying.',
         variant: AppFeedbackVariant.error,
       ),
       StrategyExecutionStatus.cancelled => const AppFeedbackBanner(
@@ -1113,8 +1194,7 @@ class _RecommendationDetailScreenState
       ),
       _ => const AppFeedbackBanner(
         title: 'Execution Submitted',
-        message:
-            'Order(s) were sent to your connected broker. Track live fills in My Trades.',
+        message: 'Order(s) were sent to your connected broker. Track live fills in My Trades.',
         variant: AppFeedbackVariant.info,
       ),
     };

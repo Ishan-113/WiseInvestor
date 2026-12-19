@@ -1,16 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:wise_investor/shared/themes/app_colors.dart';
 import 'package:wise_investor/shared/themes/hsv_color_palette.dart';
 
 void main() {
   group('HsvColorPalette Formula & Golden Ratio Derivations', () {
     test('generates expected golden-ratio palette for primary Deep Navy', () {
-      final palette = HsvColorPalette.fromPrimary(AppColors.deepNavy);
+      final palette = HsvColorPalette.fromPrimary(const Color(0xFF172B4D));
 
-      expect(palette.main, equals(AppColors.deepNavy));
+      expect(palette.main, equals(const Color(0xFF172B4D)));
 
-      final mainHsv = HSVColor.fromColor(AppColors.deepNavy);
+      final mainHsv = HSVColor.fromColor(const Color(0xFF172B4D));
       final accentHsv = HSVColor.fromColor(palette.accent);
       final lightHsv = HSVColor.fromColor(palette.lightShade);
       final darkHsv = HSVColor.fromColor(palette.darkShade);
@@ -33,11 +32,11 @@ void main() {
     });
 
     test('generates expected golden-ratio palette for Professional Blue', () {
-      final palette = HsvColorPalette.fromPrimary(AppColors.professionalBlue);
+      final palette = HsvColorPalette.fromPrimary(const Color(0xFF2563EB));
 
-      expect(palette.main, equals(AppColors.professionalBlue));
+      expect(palette.main, equals(const Color(0xFF2563EB)));
 
-      final mainHsv = HSVColor.fromColor(AppColors.professionalBlue);
+      final mainHsv = HSVColor.fromColor(const Color(0xFF2563EB));
       final accentHsv = HSVColor.fromColor(palette.accent);
       final lightHsv = HSVColor.fromColor(palette.lightShade);
       final darkHsv = HSVColor.fromColor(palette.darkShade);
@@ -58,10 +57,7 @@ void main() {
         final paletteRed = HsvColorPalette.fromPrimary(red);
         final accentRedHsv = HSVColor.fromColor(paletteRed.accent);
 
-        expect(
-          accentRedHsv.hue,
-          closeTo((0.0 - 137.5 + 360.0) % 360.0, 0.5),
-        );
+        expect(accentRedHsv.hue, closeTo((0.0 - 137.5 + 360.0) % 360.0, 0.5));
         expect(accentRedHsv.hue, closeTo(222.5, 0.5));
 
         // Orange hue = 30°
@@ -123,9 +119,9 @@ void main() {
     });
 
     test('supports value equality and hashCode', () {
-      final palette1 = HsvColorPalette.fromPrimary(AppColors.deepNavy);
-      final palette2 = HsvColorPalette.fromPrimary(AppColors.deepNavy);
-      final palette3 = HsvColorPalette.fromPrimary(AppColors.professionalBlue);
+      final palette1 = HsvColorPalette.fromPrimary(const Color(0xFF172B4D));
+      final palette2 = HsvColorPalette.fromPrimary(const Color(0xFF172B4D));
+      final palette3 = HsvColorPalette.fromPrimary(const Color(0xFF2563EB));
 
       expect(palette1, equals(palette2));
       expect(palette1.hashCode, equals(palette2.hashCode));
