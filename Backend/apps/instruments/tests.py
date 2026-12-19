@@ -2,7 +2,9 @@ from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
+from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -72,7 +74,17 @@ class ZerodhaInstrumentSyncTests(TestCase):
             ]
             self.assertEqual(sync_zerodha_instruments(), 2)
             self.assertEqual(sync_zerodha_instruments(), 2)
+            client_factory.return_value.get_instruments.side_effect = None
+            client_factory.return_value.get_instruments.return_value = updated_csv
+            with CaptureQueriesContext(connection) as queries:
+                self.assertEqual(sync_zerodha_instruments(), 2)
 
+        self.assertFalse(
+            any(
+                query["sql"].upper().startswith('UPDATE "BROKER_INSTRUMENTS"')
+                for query in queries.captured_queries
+            )
+        )
         self.assertEqual(Instrument.objects.count(), 2)
         self.assertEqual(BrokerInstrument.objects.filter(is_active=True).count(), 2)
         reliance = Instrument.objects.get(

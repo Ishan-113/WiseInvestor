@@ -401,7 +401,6 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
 
     active_mappings = list(
         BrokerInstrument.objects.filter(broker=broker, is_active=True)
-        .select_related("instrument", "instrument__exchange")
         .order_by("instrument_id", "-effective_from", "-id")
     )
     mappings_by_instrument: dict[int, BrokerInstrument] = {}
@@ -461,34 +460,32 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
             )
 
             symbols = [row["trading_symbol"] for row in exchange_records]
-            instrument_by_symbol = {
-                instrument.trading_symbol: instrument
-                for instrument in Instrument.objects.filter(
-                    exchange=exchange, trading_symbol__in=symbols
-                )
-            }
+            instrument_ids = dict(
+                Instrument.objects.filter(exchange=exchange, trading_symbol__in=symbols)
+                .values_list("trading_symbol", "id")
+            )
             for row in exchange_records:
-                instrument = instrument_by_symbol[row["trading_symbol"]]
-                current_instrument_ids.add(instrument.id)
-                previous = mappings_by_instrument.get(instrument.id)
-                if previous is not None and (
+                instrument_id = instrument_ids[row["trading_symbol"]]
+                current_instrument_ids.add(instrument_id)
+                previous = mappings_by_instrument.get(instrument_id)
+                identity_changed = previous is not None and (
                     previous.broker_instrument_token
                     != row["broker_instrument_token"]
                     or previous.broker_exchange_token
                     != row["broker_exchange_token"]
                     or previous.broker_trading_symbol
                     != row["broker_trading_symbol"]
-                ):
-                    if previous.effective_from < sync_date:
-                        _close_effective_mapping(previous, sync_date)
-                        changed_mappings.append(previous)
-                        changed_mapping_ids.add(previous.id)
-                        previous = None
+                )
+                if identity_changed and previous.effective_from < sync_date:
+                    _close_effective_mapping(previous, sync_date)
+                    changed_mappings.append(previous)
+                    changed_mapping_ids.add(previous.id)
+                    previous = None
                 if previous is None:
                     new_mappings.append(
                         BrokerInstrument(
                             broker=broker,
-                            instrument=instrument,
+                            instrument_id=instrument_id,
                             broker_instrument_token=row["broker_instrument_token"],
                             broker_exchange_token=row["broker_exchange_token"],
                             broker_trading_symbol=row["broker_trading_symbol"],
@@ -498,6 +495,13 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
                         )
                     )
                 else:
+                    kept_mapping_ids.add(previous.id)
+                    if (
+                        not identity_changed
+                        and previous.last_price == row["last_price"]
+                        and previous.effective_to is None
+                    ):
+                        continue
                     previous.broker_instrument_token = row[
                         "broker_instrument_token"
                     ]
@@ -507,7 +511,6 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
                     previous.is_active = True
                     previous.effective_to = None
                     changed_mappings.append(previous)
-                    kept_mapping_ids.add(previous.id)
 
         for mapping in active_mappings:
             if mapping.id not in kept_mapping_ids and mapping.id not in changed_mapping_ids:
