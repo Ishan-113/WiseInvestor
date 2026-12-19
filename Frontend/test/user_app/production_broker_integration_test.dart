@@ -1289,6 +1289,22 @@ void main() {
                   'status': 'FILLED',
                   'linked_order_id': '801',
                 },
+                <String, dynamic>{
+                  'leg_number': 2,
+                  'trading_symbol': 'RELIANCE',
+                  'requested_quantity': 1,
+                  'execution_status': 'FAILED',
+                  'remarks':
+                      'Markets are closed right now. '
+                      '[Read more.](https://example.test/help)',
+                },
+                <String, dynamic>{
+                  'leg_number': 3,
+                  'trading_symbol': 'INFY',
+                  'requested_quantity': 1,
+                  'execution_status': 'FAILED',
+                  'remarks': '   ',
+                },
               ],
             }, statusCode: 201);
           }
@@ -1399,6 +1415,14 @@ void main() {
         expect(find.textContaining('EXEC-501'), findsOneWidget);
         expect(find.textContaining('Leg #1: TCS'), findsWidgets);
         expect(find.text('Filled'), findsWidgets);
+        expect(find.text('Markets are closed right now.'), findsOneWidget);
+        expect(find.textContaining('example.test/help'), findsNothing);
+        expect(
+          find.text(
+            'No rejection reason was provided. Check My Trades for updates.',
+          ),
+          findsOneWidget,
+        );
 
         await tester.pumpWidget(
           MaterialApp(

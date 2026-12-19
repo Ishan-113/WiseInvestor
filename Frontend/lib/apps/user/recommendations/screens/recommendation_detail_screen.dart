@@ -378,6 +378,15 @@ class _RecommendationDetailScreenState
     }
   }
 
+  String _legRejectionMessage(String? remarks) {
+    final reason = (remarks ?? '')
+        .replaceAll(RegExp(r'\[[^\]\r\n]*\]\(https?://[^\s)]+\)'), '')
+        .trim();
+    return reason.isEmpty
+        ? 'No rejection reason was provided. Check My Trades for updates.'
+        : reason;
+  }
+
   AppStatusVariant _stateVariant(SuggestionEffectiveState state) {
     return switch (state) {
       SuggestionEffectiveState.newSuggestion => AppStatusVariant.info,
@@ -916,7 +925,7 @@ class _RecommendationDetailScreenState
                               ),
                               const SizedBox(height: AppSpacing.s8),
                             ],
-                            for (final leg in _executionResult!.legs)
+                            for (final leg in _executionResult!.legs) ...[
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: AppSpacing.s4,
@@ -944,6 +953,14 @@ class _RecommendationDetailScreenState
                                   ],
                                 ),
                               ),
+                              if (leg.status == StrategyLegStatus.rejected)
+                                Text(
+                                  _legRejectionMessage(leg.remarks),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                            ],
                             const SizedBox(height: AppSpacing.s12),
                             Wrap(
                               spacing: AppSpacing.s12,
