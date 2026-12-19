@@ -62,7 +62,7 @@
       novalidate
       style="display:flex;flex-direction:column;gap:14px;"
       data-search-url="{% url 'org_portal:workbench_instrument_search' organization_slug=organization.slug %}"
-      data-analyze-url-tpl="{% url 'org_portal:workbench_instrument_analyze' organization_slug=organization.slug instrument_id=0 %}"
+      data-quote-url-tpl="{% url 'org_portal:workbench_instrument_quote' organization_slug=organization.slug instrument_id=0 %}"
     >
       {% csrf_token %}
 

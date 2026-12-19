@@ -3,7 +3,7 @@
   if (!form) return;
 
   const searchUrl = form.dataset.searchUrl;
-  const analyzeUrlTpl = form.dataset.analyzeUrlTpl;
+  const quoteUrlTpl = form.dataset.quoteUrlTpl;
 
   const categorySelect = document.getElementById("id_category");
   const exchangeSelect = document.getElementById("id_exchange");
@@ -51,7 +51,7 @@
     INDEX: "Search index instrument...",
   };
 
-  let currentPrice = null;
+  const legQuotes = new WeakMap();
   const instrumentCache = new Map();
 
   // Hydrate initial instrument metadata from server JSON
@@ -352,7 +352,10 @@
 
       const pMin = minInput && minInput.value ? parseFloat(minInput.value) : null;
       const pMax = maxInput && maxInput.value ? parseFloat(maxInput.value) : null;
-      const legPrice = pMin !== null ? pMin : (pMax !== null ? pMax : currentPrice);
+      const selectedId = row.querySelector('select[name$="-instrument"]')?.value;
+      const quote = legQuotes.get(row);
+      const quotePrice = quote && quote.id === selectedId ? quote.price : null;
+      const legPrice = pMin !== null ? pMin : (pMax !== null ? pMax : quotePrice);
 
       if (m.validMeta) {
         if (m.qtyType === "LOTS") {
@@ -564,65 +567,65 @@
     selectEl.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  async function fetchMarketQuote(instrumentId, row) {
-    if (!instrumentId || !analyzeUrlTpl) return;
-    const targetRow = row || document.querySelector("[data-leg-row]");
-    const rowCompanyEl = targetRow ? targetRow.querySelector("[data-leg-quote-company]") : null;
-    const rowMarketSizeEl = targetRow ? targetRow.querySelector("[data-leg-market-size]") : null;
-    const rowMetaEl = targetRow ? targetRow.querySelector("[data-leg-quote-meta]") : null;
-
-    if (rowMarketSizeEl) rowMarketSizeEl.textContent = "Loading...";
-    if (rowMetaEl) rowMetaEl.textContent = "";
+  async function fetchMarketQuote(instrumentId, targetRow) {
+    if (!instrumentId || !quoteUrlTpl || !targetRow) return;
+    const select = targetRow.querySelector('select[name$="-instrument"]');
+    const state = { id: String(instrumentId), price: null };
+    legQuotes.set(targetRow, state);
+    const isCurrent = () => targetRow.isConnected && select && select.value === state.id &&
+      legQuotes.get(targetRow) === state;
+    const company = targetRow.querySelector("[data-leg-quote-company]");
+    const price = targetRow.querySelector("[data-leg-market-size]");
+    const meta = targetRow.querySelector("[data-leg-quote-meta]");
+    if (company) company.textContent = "";
+    if (price) price.textContent = "Loading quote...";
+    if (meta) meta.textContent = "";
+    updateEstimatedTotal();
 
     try {
-      const url = analyzeUrlTpl.replace("0", String(instrumentId));
-      const res = await fetch(url, { credentials: "same-origin" });
+      const url = quoteUrlTpl.replace("/0/quote/", "/" + state.id + "/quote/");
+      const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
       if (!res.ok) throw new Error("Quote fetch failed");
-      const data = await res.json();
-      const inst = data.instrument || {};
-      const md = data.market_data || {};
-
-      if (inst.id) {
-        const prev = instrumentCache.get(String(inst.id)) || {};
-        instrumentCache.set(String(inst.id), Object.assign({}, prev, inst));
-      }
-      const companyText = (inst.company_name || inst.underlying_symbol || inst.trading_symbol || "") +
-        (inst.trading_symbol ? " (" + inst.trading_symbol + ")" : "");
-      if (rowCompanyEl && companyText) {
-        rowCompanyEl.textContent = companyText;
-      }
-
-      const isEquityInst = getSelectedCategory() === "EQUITY" || inst.instrument_type === "EQ";
-      const lotSizeLabel = isEquityInst
+      const { instrument: inst, quote } = await res.json();
+      if (!isCurrent()) return;
+      if (String(inst.id) !== state.id) throw new Error("Quote symbol mismatch");
+      const previous = instrumentCache.get(state.id) || {};
+      instrumentCache.set(state.id, Object.assign({}, previous, inst));
+      if (company) company.textContent = (inst.company_name || inst.trading_symbol) +
+        " (" + inst.trading_symbol + ")";
+      const units = inst.instrument_type === "EQ"
         ? "Unit: " + (inst.quantity_unit || "shares")
         : "Lot/Unit Size: " + (inst.lot_size || 1);
-      const firstVisible = Array.from(document.querySelectorAll("[data-leg-row]")).find(function (r) {
-        return r.style.display !== "none";
-      });
-      const isFirstLeg = !targetRow || targetRow === firstVisible;
-
-      if (md.available && md.last_price !== null && md.last_price !== undefined) {
-        const priceNum = Number(md.last_price);
-        if (isFirstLeg) currentPrice = priceNum;
-        if (rowMarketSizeEl) rowMarketSizeEl.textContent = formatINR(priceNum) + " • " + lotSizeLabel;
-        if (rowMetaEl) {
-          const ts = md.timestamp ? md.timestamp.slice(0, 19).replace("T", " ") : "";
-          rowMetaEl.textContent = (md.provider || "Market Feed") + (ts ? " • " + ts : "");
+      const latest = quote ? Number(quote.last_price) : NaN;
+      if (Number.isFinite(latest) && latest > 0) {
+        if (!quote.stale) state.price = latest;
+        if (price) price.textContent = formatINR(latest) + " · " + units;
+        if (meta) {
+          const time = new Date(quote.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+          meta.textContent = (quote.stale ? "Last known price" : "Last traded price") +
+            " · " + time + " IST · " + quote.provider;
         }
       } else {
-        if (isFirstLeg) currentPrice = null;
-        if (rowMarketSizeEl) rowMarketSizeEl.textContent = lotSizeLabel;
-        if (rowMetaEl) rowMetaEl.textContent = "Live market price unavailable";
+        if (price) price.textContent = units;
+        if (meta) meta.textContent = "Market price unavailable";
       }
       updateEstimatedTotal();
     } catch (err) {
-      if (rowMarketSizeEl) rowMarketSizeEl.textContent = "—";
-      if (rowMetaEl) rowMetaEl.textContent = "Unable to reach market data provider";
+      if (!isCurrent()) return;
+      if (price) price.textContent = "—";
+      if (meta) meta.textContent = "Unable to load the market price";
       updateEstimatedTotal();
     }
   }
 
   function clearLegInstrument(row, warnMsg) {
+    legQuotes.delete(row);
+    const company = row.querySelector("[data-leg-quote-company]");
+    const price = row.querySelector("[data-leg-market-size]");
+    const quoteMeta = row.querySelector("[data-leg-quote-meta]");
+    if (company) company.textContent = "";
+    if (price) price.textContent = "—";
+    if (quoteMeta) quoteMeta.textContent = "";
     const instSel = row.querySelector('select[name$="-instrument"]');
     const searchInput = row.querySelector(".wi-inst-search");
     const clearBtn = row.querySelector(".wi-inst-clear");
@@ -641,6 +644,7 @@
       metaEl.classList.toggle("wi-inst-meta--warn", Boolean(warnMsg));
     }
     updateLegConversionDisplay(row);
+    updateEstimatedTotal();
   }
 
   function initLegInstrumentPicker(row) {

@@ -384,6 +384,11 @@ FEATURE_FLAGS = {
 # ------------------------------------------------------------------------------
 # Broker Provider Configurations (Server-Side Only)
 # ------------------------------------------------------------------------------
+# Dedicated read-only instrument import configuration.
+INSTRUMENT_API_KEY = env("INSTRUMENT_API_KEY", default="").strip()
+INSTRUMENT_API_SECRET = env("INSTRUMENT_API_SECRET", default="").strip()
+WORKBENCH_QUOTE_PROVIDER = env("WORKBENCH_QUOTE_PROVIDER", default="").strip()
+
 ZERODHA_API_KEY = env("ZERODHA_API_KEY", default="").strip()
 ZERODHA_API_SECRET = env("ZERODHA_API_SECRET", default="").strip()
 ZERODHA_REDIRECT_URL = env("ZERODHA_REDIRECT_URL", default="").strip()

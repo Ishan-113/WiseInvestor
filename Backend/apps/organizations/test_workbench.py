@@ -111,6 +111,48 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(rel_fut.instrument_type, Instrument.InstrumentType.FUT)
         self.assertEqual(rel_fut.lot_size, 500)
 
+    def test_stock_selection_quote_uses_latest_configured_feed_not_mock(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.marketdata.models import MarketQuote
+
+        exchange, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "National Stock Exchange"}
+        )
+        stock = Instrument.objects.create(
+            exchange=exchange, trading_symbol="QUOTE-ONE", underlying_symbol="QUOTE-ONE",
+        )
+        private = Instrument.objects.create(
+            exchange=exchange, trading_symbol="QUOTE-PRIVATE",
+            underlying_symbol="QUOTE-PRIVATE", organization=self.org_beta,
+        )
+        url = lambda inst: reverse("org_portal:workbench_instrument_quote", kwargs={
+            "organization_slug": self.org_alpha.slug, "instrument_id": inst.pk,
+        })
+        quote = MarketQuote.objects.create(
+            instrument=stock, last_price="123.45", provider="MOCK_FEED",
+            quote_timestamp=timezone.now(),
+        )
+        analyst = self._login_alpha(self.analyst)
+        with override_settings(WORKBENCH_QUOTE_PROVIDER="LICENSED_TEST_FEED"):
+            missing = analyst.get(url(stock))
+            self.assertEqual(missing.status_code, 200)
+            self.assertIsNone(missing.json()["quote"])
+            quote.provider = "LICENSED_TEST_FEED"
+            quote.save(update_fields=["provider"])
+            response = analyst.get(url(stock))
+            data = response.json()
+            self.assertEqual(data["instrument"]["id"], stock.pk)
+            self.assertEqual(data["quote"]["last_price"], "123.4500")
+            self.assertFalse(data["quote"]["stale"])
+            self.assertIn("no-store", response["Cache-Control"])
+            quote.quote_timestamp = timezone.now() - timedelta(hours=1)
+            quote.save(update_fields=["quote_timestamp"])
+            self.assertTrue(analyst.get(url(stock)).json()["quote"]["stale"])
+            self.assertEqual(analyst.get(url(private)).status_code, 404)
+        with override_settings(WORKBENCH_QUOTE_PROVIDER="MOCK_FEED"):
+            self.assertIsNone(analyst.get(url(stock)).json()["quote"])
+
     def test_workbench_apis_analysis_suggestions_ai_and_permissions(self):
         import_nse_asv_file()
         client = self._login_alpha(self.analyst)
@@ -137,6 +179,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertContains(create_res, "wi-leg-instrument-meta")
         self.assertNotContains(create_res, "wi-quote-summary-bar")
         self.assertContains(create_res, "data-leg-quote-bar")
+        self.assertContains(create_res, "data-quote-url-tpl")
         self.assertContains(create_res, "Estimated Strategy Total Value")
         self.assertContains(create_res, "css/recommendation_form.css")
         self.assertContains(create_res, "data-theme-toggle")

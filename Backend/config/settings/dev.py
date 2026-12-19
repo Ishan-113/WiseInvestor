@@ -3,6 +3,8 @@ from .base import *  # noqa: F401, F403
 from .base import EMAIL_HOST_USER, env
 
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
+# The encrypted login is only shared between the local importer and local web app.
+KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 # No account can route orders until its assigned proxy is verified and enrolled.
 ZERODHA_LOCAL_DATABASE_EGRESS = True
 # Dedicated key avoids rotating or weakening the existing broker-token encryption.

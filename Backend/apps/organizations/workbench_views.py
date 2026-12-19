@@ -1,13 +1,19 @@
 """Tenant-scoped JSON APIs for the Intelligent Research Analyst Recommendation Workbench."""
 import json
+from datetime import timedelta
+
+from django.conf import settings
 
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.views import View
 
 from apps.accounts.models import Role
 from apps.instruments.models import Instrument
+from apps.marketdata.local_kite_quotes import get_local_kite_quote
+from apps.marketdata.models import MarketQuote
 from apps.organizations.portal_utils import OrganizationPortalMixin
 from apps.recommendations.analysis_engine import (
     analyze_instrument,
@@ -161,6 +167,39 @@ class WorkbenchInstrumentSearchView(_WorkbenchAPIBaseView):
                 "results": [serialize_instrument_meta(inst) for inst in instruments],
             }
         )
+
+
+class WorkbenchInstrumentQuoteView(_WorkbenchAPIBaseView):
+    """Return the last observed price for one visible instrument, never a simulation."""
+
+    def get(self, request, organization_slug: str, instrument_id: int):
+        instrument = get_object_or_404(
+            Instrument.objects.select_related("exchange").filter(
+                Q(organization__isnull=True) | Q(organization=self.organization),
+                is_active=True,
+            ),
+            id=instrument_id,
+        )
+        provider = settings.WORKBENCH_QUOTE_PROVIDER
+        quote = None
+        if provider and provider.upper() != "MOCK_FEED":
+            now = timezone.now()
+            stored = MarketQuote.objects.filter(
+                instrument=instrument, provider=provider, last_price__gt=0,
+                quote_timestamp__lte=now,
+            ).first()
+            if stored:
+                quote = {
+                    "last_price": str(stored.last_price),
+                    "timestamp": stored.quote_timestamp.isoformat(),
+                    "provider": stored.provider,
+                    "stale": now - stored.quote_timestamp > timedelta(minutes=2),
+                }
+        if not provider:
+            quote = get_local_kite_quote(request, instrument)
+        result = JsonResponse({"instrument": serialize_instrument_meta(instrument), "quote": quote})
+        result["Cache-Control"] = "private, no-store"
+        return result
 
 
 class WorkbenchInstrumentAnalyzeView(_WorkbenchAPIBaseView):

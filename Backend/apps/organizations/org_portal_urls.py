@@ -57,6 +57,7 @@ from apps.organizations.workbench_views import (
     WorkbenchAIAssistView,
     WorkbenchInstrumentAnalyzeView,
     WorkbenchInstrumentMetaView,
+    WorkbenchInstrumentQuoteView,
     WorkbenchInstrumentSearchView,
     WorkbenchPayoffView,
 )
@@ -212,6 +213,11 @@ urlpatterns = [
         "api/workbench/instruments/search/",
         WorkbenchInstrumentSearchView.as_view(),
         name="workbench_instrument_search",
+    ),
+    path(
+        "api/workbench/instruments/<int:instrument_id>/quote/",
+        WorkbenchInstrumentQuoteView.as_view(),
+        name="workbench_instrument_quote",
     ),
     path(
         "api/workbench/instruments/<int:instrument_id>/analyze/",
