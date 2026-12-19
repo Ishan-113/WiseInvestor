@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
@@ -223,11 +223,12 @@ class ZerodhaKiteClient:
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | None = None,
         is_auth_exchange: bool = False,
+        response_format: Literal["json", "csv"] = "json",
     ) -> Any:
         url = f"{self.api_base_url}{path}"
         headers = {
             "X-Kite-Version": self.KITE_VERSION,
-            "Accept": "application/json",
+            "Accept": "text/csv" if response_format == "csv" else "application/json",
         }
         scrub_values = [
             value for value in (self.api_key, self.api_secret, access_token) if value
@@ -284,16 +285,27 @@ class ZerodhaKiteClient:
         try:
             payload = response.json()
         except ValueError as exc:
-            logger.warning(
-                "Zerodha API returned non-JSON body on %s %s (status=%s)",
-                method,
-                path,
-                response.status_code,
-            )
-            raise BrokerIntegrationError(
-                message="Received invalid JSON response from Zerodha.",
-                code="BROKER_MALFORMED_RESPONSE",
-            ) from None
+            if response_format == "csv":
+                if response.status_code >= 400:
+                    payload = {}
+                elif response.text.strip():
+                    return response.text
+                else:
+                    raise BrokerIntegrationError(
+                        message="Zerodha instrument dump was empty.",
+                        code="BROKER_MALFORMED_RESPONSE",
+                    ) from None
+            else:
+                logger.warning(
+                    "Zerodha API returned non-JSON body on %s %s (status=%s)",
+                    method,
+                    path,
+                    response.status_code,
+                )
+                raise BrokerIntegrationError(
+                    message="Received invalid JSON response from Zerodha.",
+                    code="BROKER_MALFORMED_RESPONSE",
+                ) from None
 
         if not isinstance(payload, dict):
             raise BrokerIntegrationError(
@@ -361,6 +373,12 @@ class ZerodhaKiteClient:
                     extra_secrets=tuple(scrub_values),
                 ),
                 code="BROKER_UPSTREAM_ERROR",
+            )
+
+        if response_format == "csv":
+            raise BrokerIntegrationError(
+                message="Zerodha instrument dump returned JSON instead of CSV.",
+                code="BROKER_MALFORMED_RESPONSE",
             )
 
         if envelope_status != "success" or "data" not in payload:
@@ -444,6 +462,21 @@ class ZerodhaKiteClient:
                 code="BROKER_MALFORMED_RESPONSE",
             )
         return [item for item in data if isinstance(item, dict)]
+
+    def get_instruments(self, *, access_token: str) -> str:
+        """Return Kite's daily gzipped CSV instrument dump as decoded text."""
+        data = self._request(
+            "GET",
+            "/instruments",
+            access_token=access_token,
+            response_format="csv",
+        )
+        if not isinstance(data, str):
+            raise BrokerIntegrationError(
+                message="Zerodha instrument dump had an unexpected format.",
+                code="BROKER_MALFORMED_RESPONSE",
+            )
+        return data
 
     def get_quotes(self, *, access_token: str, instruments: list[str]) -> dict[str, Any]:
         if not instruments:

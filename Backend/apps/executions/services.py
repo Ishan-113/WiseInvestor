@@ -477,34 +477,34 @@ def process_assisted_execution_orders(
         if BrokerOrder.objects.filter(trade_execution_leg=exec_leg).exists():
             continue
 
-        inst = exec_leg.instrument
-        mapping = BrokerInstrument.objects.filter(
-            broker=account.broker, instrument=inst, is_active=True
-        ).first()
-        broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
-        broker_token = (
-            mapping.broker_instrument_token if mapping else inst.instrument_token
-        )
-
-        sim_mode = sim_map.get(str(exec_leg.leg_number))
-        order_tag = f"WI-{execution.id}-L{exec_leg.leg_number}"
-        if sim_mode:
-            order_tag = f"{order_tag}-SIM:{sim_mode.upper()}"
-
-        order_req = OrderRequest(
-            exchange=inst.exchange.exchange_code,
-            trading_symbol=broker_symbol,
-            broker_instrument_token=broker_token,
-            transaction_type=exec_leg.transaction_type,
-            quantity=exec_leg.requested_quantity,
-            order_type=exec_leg.order_type,
-            product_type=exec_leg.product_type,
-            price=exec_leg.limit_price,
-            order_tag=order_tag,
-            simulation_mode=sim_mode,
-        )
-
         try:
+            inst = exec_leg.instrument
+            mapping = BrokerInstrument.objects.filter(
+                broker=account.broker, instrument=inst, is_active=True
+            ).first()
+            broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
+            broker_token = (
+                mapping.broker_instrument_token if mapping else inst.instrument_token
+            )
+
+            sim_mode = sim_map.get(str(exec_leg.leg_number))
+            order_tag = f"WI-{execution.id}-L{exec_leg.leg_number}"
+            if sim_mode:
+                order_tag = f"{order_tag}-SIM:{sim_mode.upper()}"
+
+            order_req = OrderRequest(
+                exchange=inst.exchange.exchange_code,
+                trading_symbol=broker_symbol,
+                broker_instrument_token=broker_token,
+                transaction_type=exec_leg.transaction_type,
+                quantity=exec_leg.requested_quantity,
+                order_type=exec_leg.order_type,
+                product_type=exec_leg.product_type,
+                price=exec_leg.limit_price,
+                order_tag=order_tag,
+                simulation_mode=sim_mode,
+            )
+
             resp = adapter.place_order(order_req)
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,

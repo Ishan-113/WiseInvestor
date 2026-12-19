@@ -448,12 +448,12 @@ All commands below assume **Windows PowerShell** from the repository root (`F:\W
    ```powershell
    .\.venv\Scripts\python.exe manage.py migrate
    ```
-5. **Create a Platform Super Admin (optional for `/superadmin/` & `/django-admin/`) and seed sample organizations:**
+5. **Create a Platform Super Admin (optional for `/superadmin/` & `/django-admin/`) and seed the primary organization:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py createsuperuser
    .\.venv\Scripts\python.exe manage.py seed_sample_organization
    ```
-   - `seed_sample_organization` ensures the `SUPERADMIN` platform organization and a sample tenant organization (default `--name "WiseInvestor Demo Org" --code WISEINV`) exist and tags unscoped masters.
+   - `seed_sample_organization` ensures the `SUPERADMIN` platform organization and AiNextech tenant (default `--name "AiNextech" --code 1`) exist and tags unscoped masters. It does not create demo users. Pass `--admin-email` and `--admin-password` only when intentionally provisioning a tenant admin.
    - To idempotently attach an existing user to an active non-platform organization without affecting other records:
      ```powershell
      .\.venv\Scripts\python.exe manage.py associate_user_organization --email user@example.com --organization <org-slug> --dry-run
@@ -615,3 +615,15 @@ WiseInvestor integrates **Graphify** workspace rules, workflows, and skills to a
 - **Frontend Starter Notes:** [`Frontend/README.md`](Frontend/README.md)
 - **Graphify Rules & Workflow:** [`.agents/rules/graphify.md`](.agents/rules/graphify.md), [`.agents/workflows/graphify.md`](.agents/workflows/graphify.md), [`.agents/skills/graphify/SKILL.md`](.agents/skills/graphify/SKILL.md)
 - **Interactive OpenAPI Docs (when backend server is running):** `http://127.0.0.1:8000/api/docs/` and `http://127.0.0.1:8000/api/redoc/`
+
+## Skydive made the following changes today (19 December 2026)
+
+Stopped a stale duplicate Django listener on 127.0.0.1:8000. After the user re-entered credentials, verified Kite Connect and manual sync succeeded.
+
+The Kite Connect 500 traceback showed a failure to decrypt the stored API key. Its underlying cause was not proven; the user re-entered credentials, after which the connection and sync worked.
+
+The RELIANCE execution returned HTTP 500 because the BrokerInstrument lookup referenced the missing broker_instruments.broker_exchange_token column. After an integrity-checked SQLite backup, applied the targeted instruments 0004_brokerinstrument_broker_exchange_token_and_more migration. A read-only full BrokerInstrument query succeeded afterward; this verified the missing-column fix, not end-to-end order placement.
+
+The failed attempt remained Pending because instrument mapping and order-request preparation were outside the per-leg exception handler. Extended the handler in Backend/apps/executions/services.py to cover those pre-submission steps, so failures are recorded on the leg and the execution status is recomputed. Added Backend/apps/executions/tests_preflight.py; python manage.py test apps.executions.tests_preflight passed with a mocked mapping failure and confirmed no adapter order call.
+
+After another integrity-checked SQLite backup, corrected only the stale RELIANCE execution EXE-D4AC77FE: its sole leg had zero fills and no BrokerOrder records. The execution now shows Failed and the leg Rejected with a pre-submission lookup-failure remark. No live order was placed or retried.

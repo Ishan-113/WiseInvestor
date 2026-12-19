@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Permission
 from django.contrib.auth.tokens import default_token_generator
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,7 +18,7 @@ from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
 from apps.configuration.models import RiskDisclosure, SystemSetting
-from apps.instruments.models import Exchange, Instrument
+from apps.instruments.models import BrokerInstrument, Exchange, Instrument
 from apps.organizations import services as org_services
 from apps.organizations.forms import (
     MemberCreateForm,
@@ -1140,6 +1140,19 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
             .select_related("exchange")
             .order_by("exchange__exchange_code", "instrument_type", "trading_symbol")
         )
+        zerodha = Broker.objects.filter(
+            organization__isnull=True, broker_code__iexact="ZERODHA"
+        ).first()
+        if zerodha is not None:
+            qs = qs.prefetch_related(
+                Prefetch(
+                    "broker_mappings",
+                    queryset=BrokerInstrument.objects.filter(
+                        broker=zerodha, is_active=True
+                    ),
+                    to_attr="zerodha_mappings",
+                )
+            )
         q = (request.GET.get("q") or "").strip()
         exchange_filter = (request.GET.get("exchange") or "").strip().upper()
         type_filter = (request.GET.get("type") or "").strip().upper()

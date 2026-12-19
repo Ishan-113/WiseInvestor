@@ -2,7 +2,9 @@
 from urllib.parse import urlencode
 
 from django.http import HttpResponse
+from django.shortcuts import render
 from django.utils.html import escape
+from django.urls import reverse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -321,17 +323,16 @@ class BrokerCallbackView(APIView):
 
 
 class BrokerCallbackRelayView(APIView):
-    """Public stateless HTML relay for browser-based broker OAuth redirects.
+    """Public HTML relay for browser-based broker authorization redirects.
 
     Kite Connect redirects external browsers to the registered HTTP(S) redirect
     URL without WiseInvestor JWT headers. When configured as
     ``/api/v1/brokers/callback/relay/``, this view renders a non-cached,
     no-referrer relay page with a ``wiseinvestor://broker-callback`` deep link
     and copyable callback URL/request_token so the authenticated app can finish
-    exchange via ``BrokerCallbackView``.
-
-    Performs zero database reads/writes, zero cache mutations, and zero logging
-    of request tokens or state parameters.
+    exchange via ``BrokerCallbackView``. A signed, one-time app-wide instrument
+    authorization state is instead exchanged server-side and never relayed to
+    the browser.
     """
 
     authentication_classes = []
@@ -372,6 +373,15 @@ class BrokerCallbackRelayView(APIView):
         request_token = (
             relay_params.get("request_token") or relay_params.get("token") or ""
         )
+        state = relay_params.get("state", "")
+        if state.startswith("wi_instrument_sync:"):
+            return self._complete_instrument_authorization(
+                request,
+                state=state,
+                request_token=request_token,
+                cancelled=cb_status in {"cancelled", "canceled"} or cb_action == "cancel",
+                has_error=bool(cb_error) or cb_status in {"error", "failed", "failure"},
+            )
 
         is_cancelled = (
             cb_status in {"cancelled", "canceled"}
@@ -492,6 +502,66 @@ class BrokerCallbackRelayView(APIView):
         response["X-Frame-Options"] = "DENY"
         response["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+        )
+        return response
+
+    @staticmethod
+    def _complete_instrument_authorization(
+        request, *, state: str, request_token: str, cancelled: bool, has_error: bool
+    ):
+        from apps.instruments.zerodha_sync import (
+            cancel_zerodha_instrument_authorization,
+            complete_zerodha_instrument_authorization,
+        )
+
+        if cancelled or has_error or not request_token:
+            try:
+                cancel_zerodha_instrument_authorization(state)
+            except BrokerIntegrationError as exc:
+                message = exc.message
+            else:
+                message = "Zerodha authorization was cancelled. Start login again to retry."
+            success = False
+            status_code = 400
+            expires_at = None
+        else:
+            try:
+                sync_state = complete_zerodha_instrument_authorization(
+                    state=state, request_token=request_token
+                )
+            except BrokerIntegrationError as exc:
+                message = exc.message
+                success = False
+                status_code = 400
+                expires_at = None
+            else:
+                message = (
+                    "App-wide Zerodha login is ready. Return to the Super Admin "
+                    "instrument master and run the sync."
+                )
+                success = True
+                status_code = 200
+                expires_at = sync_state.token_expires_at
+
+        response = render(
+            request,
+            "superadmin/instruments/zerodha_callback.html",
+            {
+                "success": success,
+                "message": message,
+                "expires_at": expires_at,
+                "instrument_master_url": reverse("superadmin:instrument_list"),
+            },
+            status=status_code,
+        )
+        response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response["Pragma"] = "no-cache"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["X-Frame-Options"] = "DENY"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
+            "frame-ancestors 'none'"
         )
         return response
 

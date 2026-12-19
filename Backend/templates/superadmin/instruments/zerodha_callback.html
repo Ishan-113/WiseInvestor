@@ -1,0 +1,27 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zerodha Authorization — WiseInvestor</title>
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
+</head>
+<body class="wi-ambient-bg">
+  <main class="wi-content">
+    <section class="wi-glass-card">
+      <h2 class="wi-section-title">
+        {% if success %}Zerodha Connected{% else %}Zerodha Authorization Failed{% endif %}
+      </h2>
+      <p class="wi-text-muted">{{ message }}</p>
+      {% if expires_at %}
+        <p class="wi-text-muted">This session expires at {{ expires_at|date:"Y-m-d H:i T" }}.</p>
+      {% endif %}
+      <a class="wi-btn wi-btn--primary" href="{{ instrument_master_url }}">
+        Return to Instrument Master
+      </a>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,8 +1,12 @@
 """Exchange, Instrument, and BrokerInstrument models."""
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
+
+from common.utilities import decrypt_secret, encrypt_secret
 
 
 class Exchange(models.Model):
@@ -12,6 +16,11 @@ class Exchange(models.Model):
         NSE = "NSE", "NSE"
         BSE = "BSE", "BSE"
         NFO = "NFO", "NFO"
+        BFO = "BFO", "BFO"
+        CDS = "CDS", "CDS"
+        MCX = "MCX", "MCX"
+        BCD = "BCD", "BCD"
+        MF = "MF", "MF"
 
     id = models.BigAutoField(primary_key=True)
     organization = models.ForeignKey(
@@ -135,7 +144,11 @@ class BrokerInstrument(models.Model):
         related_name="broker_mappings",
     )
     broker_instrument_token = models.CharField(max_length=100)
+    broker_exchange_token = models.CharField(max_length=100, blank=True, default="")
     broker_trading_symbol = models.CharField(max_length=100)
+    last_price = models.DecimalField(
+        max_digits=16, decimal_places=4, null=True, blank=True
+    )
     effective_from = models.DateField()
     effective_to = models.DateField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
@@ -158,3 +171,56 @@ class BrokerInstrument(models.Model):
 
     def __str__(self) -> str:
         return f"{self.broker.broker_code}:{self.broker_trading_symbol}"
+
+
+class ZerodhaInstrumentSync(models.Model):
+    class SyncStatus(models.TextChoices):
+        NEVER = "NEVER", "Never synced"
+        SUCCESS = "SUCCESS", "Successful"
+        FAILED = "FAILED", "Failed"
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    access_token_encrypted = models.TextField(blank=True, default="")
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    zerodha_user_id = models.CharField(max_length=64, blank=True, default="")
+    authorized_at = models.DateTimeField(null=True, blank=True)
+    authorized_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="zerodha_instrument_authorizations",
+    )
+    pending_state_hash = models.CharField(max_length=64, blank=True, default="")
+    pending_state_expires_at = models.DateTimeField(null=True, blank=True)
+    pending_started_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="zerodha_instrument_auth_attempts",
+    )
+    last_sync_at = models.DateTimeField(null=True, blank=True)
+    last_sync_status = models.CharField(
+        max_length=16, choices=SyncStatus.choices, default=SyncStatus.NEVER
+    )
+    last_sync_count = models.PositiveIntegerField(default=0)
+    last_sync_error = models.CharField(max_length=240, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "zerodha_instrument_sync"
+
+    @property
+    def has_valid_token(self) -> bool:
+        return bool(
+            self.access_token_encrypted
+            and self.token_expires_at
+            and self.token_expires_at > timezone.now()
+        )
+
+    def set_access_token(self, access_token: str) -> None:
+        self.access_token_encrypted = encrypt_secret(access_token)
+
+    def get_access_token(self) -> str:
+        return decrypt_secret(self.access_token_encrypted)

@@ -13,6 +13,53 @@
       </div>
     </div>
 
+    <section class="wi-glass-card" style="margin-bottom:16px;">
+      <div class="wi-section-head">
+        <div>
+          <h3 class="wi-section-title">Zerodha Instrument Sync</h3>
+          <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
+            App-wide Kite login is used only to download and update the database master.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          {% if zerodha_sync.credentials_configured %}
+            <form method="post" action="{% url 'superadmin:instrument_zerodha_connect' %}">
+              {% csrf_token %}
+              <button type="submit" class="wi-btn wi-btn--secondary wi-btn--sm">
+                {% if zerodha_sync.token_ready %}Log in again{% else %}Connect Zerodha{% endif %}
+              </button>
+            </form>
+          {% endif %}
+          <form method="post" action="{% url 'superadmin:instrument_zerodha_sync' %}">
+            {% csrf_token %}
+            <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm" {% if not zerodha_sync.token_ready %}disabled{% endif %}>
+              Sync instruments
+            </button>
+          </form>
+        </div>
+      </div>
+      {% if not zerodha_sync.credentials_configured %}
+        <p class="wi-text-muted" style="font-size:13px;">
+          Configure ZERODHA_API_KEY and ZERODHA_API_SECRET in Backend/.env first.
+        </p>
+      {% elif zerodha_sync.token_ready %}
+        <p class="wi-text-muted" style="font-size:13px;">
+          Connected until {{ zerodha_sync.token_expires_at|date:"Y-m-d H:i T" }}.
+        </p>
+      {% else %}
+        <p class="wi-text-muted" style="font-size:13px;">
+          Daily Kite login is required before syncing.
+        </p>
+      {% endif %}
+      <p class="wi-text-muted" style="font-size:13px;">
+        Last sync: {{ zerodha_sync.last_sync_status }}
+        {% if zerodha_sync.last_sync_at %}at {{ zerodha_sync.last_sync_at|date:"Y-m-d H:i T" }} ({{ zerodha_sync.last_sync_count }} instruments){% endif %}
+      </p>
+      {% if zerodha_sync.last_sync_error %}
+        <p class="wi-alert wi-alert--error" style="margin:0;">{{ zerodha_sync.last_sync_error }}</p>
+      {% endif %}
+    </section>
+
     <form method="get" class="wi-filter-bar">
       <input class="wi-input" type="search" name="q" value="{{ search_query }}" placeholder="Search symbol or underlying...">
       <select class="wi-select" name="org">
@@ -33,6 +80,7 @@
               <th>Symbol</th>
               <th>Underlying</th>
               <th>Exchange</th>
+              <th>Kite Dump Price</th>
               <th>Type</th>
               <th>Segment</th>
               <th>Organization</th>
@@ -46,6 +94,11 @@
                 <td style="font-weight:700;">{{ inst.trading_symbol }}</td>
                 <td>{{ inst.underlying_symbol }}</td>
                 <td class="wi-font-mono">{{ inst.exchange.exchange_code }}</td>
+                {% for mapping in inst.zerodha_mappings %}
+                  <td class="wi-font-mono">{{ mapping.last_price|default_if_none:"—" }}</td>
+                {% empty %}
+                  <td class="wi-font-mono">—</td>
+                {% endfor %}
                 <td>{{ inst.instrument_type }}</td>
                 <td>{{ inst.segment }}</td>
                 <td>{% if inst.organization %}{{ inst.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>

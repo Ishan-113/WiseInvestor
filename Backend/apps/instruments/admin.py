@@ -38,6 +38,9 @@ class BrokerInstrumentAdmin(admin.ModelAdmin):
         "broker",
         "instrument",
         "broker_trading_symbol",
+        "broker_instrument_token",
+        "broker_exchange_token",
+        "last_price",
         "effective_from",
         "is_active",
     ]

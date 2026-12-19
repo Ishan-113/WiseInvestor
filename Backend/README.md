@@ -148,11 +148,12 @@ WiseInvestor/
    cd Backend
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
-3. **Run Migrations & Seed Organizations:**
+3. **Run Migrations & Seed the AiNextech Organization:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py migrate
    .\.venv\Scripts\python.exe manage.py seed_sample_organization
    ```
+   The command keeps the `SUPERADMIN` platform organization and defaults to the AiNextech tenant (`--name AiNextech --code 1`). It no longer creates the WiseInvestor demo tenant or a hard-coded demo admin.
    Optional helper to attach an existing user to an active non-platform organization:
    ```powershell
    .\.venv\Scripts\python.exe manage.py associate_user_organization --email user@example.com --organization <org-slug> --dry-run
@@ -169,3 +170,14 @@ WiseInvestor/
    .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test
    .\.venv\Scripts\python.exe manage.py test --settings=config.settings.test
    ```
+
+### Zerodha Instrument Master Sync
+
+- Set the app-wide `ZERODHA_API_KEY` and `ZERODHA_API_SECRET` in `Backend/.env`.
+- Register `https://<your-domain>/api/v1/brokers/callback/relay/` as the Kite Connect redirect URL and set the same URL as `ZERODHA_REDIRECT_URL`.
+- A Platform Super Admin opens `/superadmin/instruments/`, selects **Connect Zerodha**, completes the daily Kite login, then selects **Sync instruments**. The access token is encrypted in the database and is never sent to the frontend.
+- The sync updates canonical instruments and Zerodha-specific broker mappings in one transaction. It can also be run after authorization with:
+  ```powershell
+  .\.venv\Scripts\python.exe manage.py sync_zerodha_instruments
+  ```
+- Kite access tokens expire daily; the Super Admin must log in again before the next sync. Failed downloads or invalid CSV do not replace the existing instrument data.

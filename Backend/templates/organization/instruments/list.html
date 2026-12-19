@@ -47,6 +47,7 @@
               <th>Identifiers</th>
               <th>Expiry</th>
               <th>Lot Size</th>
+              <th>Kite Dump Price</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -65,6 +66,11 @@
                 </td>
                 <td class="wi-font-mono">{{ inst.expiry_date|date:"Y-m-d"|default:"—" }}</td>
                 <td class="wi-font-mono">{{ inst.lot_size }}</td>
+                {% for mapping in inst.zerodha_mappings %}
+                  <td class="wi-font-mono">{{ mapping.last_price|default_if_none:"—" }}</td>
+                {% empty %}
+                  <td class="wi-font-mono">—</td>
+                {% endfor %}
                 <td>{% include "components/status_badge.html" with active=inst.is_active %}</td>
               </tr>
             {% endfor %}

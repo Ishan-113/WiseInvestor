@@ -25,6 +25,8 @@ from apps.organizations.superadmin_views import (
     SuperAdminUserEditView,
     SuperAdminUserListView,
     SuperAdminUserToggleActiveView,
+    SuperAdminZerodhaInstrumentConnectView,
+    SuperAdminZerodhaInstrumentSyncView,
 )
 
 app_name = "superadmin"
@@ -72,6 +74,16 @@ urlpatterns = [
         name="user_toggle_active",
     ),
     path("instruments/", SuperAdminInstrumentListView.as_view(), name="instrument_list"),
+    path(
+        "instruments/zerodha/connect/",
+        SuperAdminZerodhaInstrumentConnectView.as_view(),
+        name="instrument_zerodha_connect",
+    ),
+    path(
+        "instruments/zerodha/sync/",
+        SuperAdminZerodhaInstrumentSyncView.as_view(),
+        name="instrument_zerodha_sync",
+    ),
     path("subscriptions/", SuperAdminSubscriptionListView.as_view(), name="subscription_list"),
     path(
         "recommendations/",

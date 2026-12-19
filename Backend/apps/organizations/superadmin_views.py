@@ -1,9 +1,11 @@
 """Django Template Views for Platform Super Admin authentication & administration."""
+from urllib.parse import urlsplit
+
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
-from django.db.models import Count, ProtectedError, Q
+from django.db.models import Count, Prefetch, ProtectedError, Q
 from django.db.models.functions import TruncMonth
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -17,7 +19,17 @@ from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
 from apps.configuration.models import RiskDisclosure, SystemSetting
-from apps.instruments.models import Exchange, Instrument
+from apps.instruments.models import (
+    BrokerInstrument,
+    Exchange,
+    Instrument,
+    ZerodhaInstrumentSync,
+)
+from apps.instruments.zerodha_sync import (
+    has_zerodha_app_credentials,
+    start_zerodha_instrument_authorization,
+    sync_zerodha_instruments,
+)
 from apps.organizations import services as org_services
 from apps.organizations.forms import (
     GlobalUserUpdateForm,
@@ -53,6 +65,7 @@ from common.permissions import (
     is_platform_super_admin,
 )
 from common.utilities import get_client_ip
+from integrations.brokers.zerodha import ZerodhaBrokerAdapter
 
 
 def _safe_next_url(request, candidate: str, fallback: str) -> str:
@@ -1064,7 +1077,22 @@ class SuperAdminInstrumentListView(SuperAdminRequiredMixin, View):
     template_name = "superadmin/instruments/list.html"
 
     def get(self, request):
-        qs = Instrument.objects.select_related("exchange", "organization").order_by("exchange__exchange_code", "trading_symbol")
+        qs = Instrument.objects.select_related(
+            "exchange", "organization"
+        ).order_by("exchange__exchange_code", "trading_symbol")
+        zerodha = Broker.objects.filter(
+            organization__isnull=True, broker_code__iexact="ZERODHA"
+        ).first()
+        if zerodha is not None:
+            qs = qs.prefetch_related(
+                Prefetch(
+                    "broker_mappings",
+                    queryset=BrokerInstrument.objects.filter(
+                        broker=zerodha, is_active=True
+                    ),
+                    to_attr="zerodha_mappings",
+                )
+            )
         q = (request.GET.get("q") or "").strip()
         org_id = (request.GET.get("org") or "").strip()
         if q:
@@ -1072,6 +1100,7 @@ class SuperAdminInstrumentListView(SuperAdminRequiredMixin, View):
         if org_id.isdigit():
             qs = qs.filter(organization_id=int(org_id))
         page_obj, query_string = paginate_queryset(request, qs, per_page=15)
+        sync_state = ZerodhaInstrumentSync.objects.filter(pk=1).first()
         return render(
             request,
             self.template_name,
@@ -1085,8 +1114,70 @@ class SuperAdminInstrumentListView(SuperAdminRequiredMixin, View):
                 "organizations": Organization.objects.order_by("name"),
                 "page_obj": page_obj,
                 "query_string": query_string,
+                "zerodha_sync": {
+                    "token_ready": bool(sync_state and sync_state.has_valid_token),
+                    "token_expires_at": (
+                        sync_state.token_expires_at if sync_state else None
+                    ),
+                    "last_sync_at": sync_state.last_sync_at if sync_state else None,
+                    "last_sync_status": (
+                        sync_state.get_last_sync_status_display()
+                        if sync_state
+                        else "Never synced"
+                    ),
+                    "last_sync_count": sync_state.last_sync_count if sync_state else 0,
+                    "last_sync_error": sync_state.last_sync_error if sync_state else "",
+                    "credentials_configured": has_zerodha_app_credentials(),
+                },
             },
         )
+
+
+class SuperAdminZerodhaInstrumentConnectView(SuperAdminRequiredMixin, View):
+    def post(self, request):
+        try:
+            callback_url = ZerodhaBrokerAdapter.get_trusted_callback_url(request)
+            expected_path = reverse("brokers:broker-callback-relay").rstrip("/")
+            if urlsplit(callback_url).path.rstrip("/") != expected_path:
+                raise WiseInvestorError(
+                    "Set ZERODHA_REDIRECT_URL to the registered "
+                    "/api/v1/brokers/callback/relay/ URL for app-wide instrument login."
+                )
+            login_url = start_zerodha_instrument_authorization(request.user)
+        except WiseInvestorError as exc:
+            messages.error(request, exc.message)
+            return redirect("superadmin:instrument_list")
+
+        log_admin_action(
+            actor=request.user,
+            action="ZERODHA_INSTRUMENT_AUTH_STARTED",
+            entity_type="InstrumentCatalog",
+            entity_id="ZERODHA",
+            after_data={"provider": "ZERODHA"},
+            ip_address=get_client_ip(request),
+        )
+        return redirect(login_url)
+
+
+class SuperAdminZerodhaInstrumentSyncView(SuperAdminRequiredMixin, View):
+    def post(self, request):
+        try:
+            count = sync_zerodha_instruments()
+        except WiseInvestorError as exc:
+            messages.error(request, exc.message)
+        else:
+            log_admin_action(
+                actor=request.user,
+                action="ZERODHA_INSTRUMENTS_SYNCED",
+                entity_type="InstrumentCatalog",
+                entity_id="ZERODHA",
+                after_data={"instrument_count": count},
+                ip_address=get_client_ip(request),
+            )
+            messages.success(
+                request, f"Synced {count:,} Zerodha instruments into the master."
+            )
+        return redirect("superadmin:instrument_list")
 
 
 class SuperAdminSubscriptionListView(SuperAdminRequiredMixin, View):
