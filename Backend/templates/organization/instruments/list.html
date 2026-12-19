@@ -8,7 +8,7 @@
       <div>
         <h2 class="wi-section-title">Instrument Master</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Reference stocks, indices, and derivatives imported from NSE Master ({{ total_master_count }} matching records).
+          Reference stocks and derivatives in the instrument master ({{ total_master_count }} matching records).
         </p>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -29,7 +29,7 @@
       <select class="wi-select" name="type" aria-label="Filter by category">
         <option value="">All Categories</option>
         {% for val, label in instrument_types %}
-          <option value="{{ val }}" {% if type_filter == val %}selected{% endif %}>{{ label }} ({{ val }})</option>
+          <option value="{{ val }}" {% if type_filter == val %}selected{% endif %}>{% if val == "OPTIONS" %}{{ label }}{% else %}{{ label }} ({{ val }}){% endif %}</option>
         {% endfor %}
       </select>
       <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Filter</button>
@@ -47,7 +47,7 @@
               <th>Identifiers</th>
               <th>Expiry</th>
               <th>Lot Size</th>
-              <th>Kite Dump Price</th>
+              <th>Last Traded Price</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -66,11 +66,17 @@
                 </td>
                 <td class="wi-font-mono">{{ inst.expiry_date|date:"Y-m-d"|default:"—" }}</td>
                 <td class="wi-font-mono">{{ inst.lot_size }}</td>
-                {% for mapping in inst.zerodha_mappings %}
-                  <td class="wi-font-mono">{{ mapping.last_price|default_if_none:"—" }}</td>
-                {% empty %}
-                  <td class="wi-font-mono">—</td>
-                {% endfor %}
+                <td class="wi-font-mono">
+                  {% if inst.kite_quote %}
+                    <div>{{ inst.kite_quote.last_price }}</div>
+                    <small class="wi-text-muted">
+                      {% if inst.kite_quote.stale %}Stale · {% endif %}
+                      <time datetime="{{ inst.kite_quote.timestamp }}">{{ inst.kite_quote_time }}</time>
+                    </small>
+                  {% else %}
+                    <span class="wi-text-muted">Unavailable</span>
+                  {% endif %}
+                </td>
                 <td>{% include "components/status_badge.html" with active=inst.is_active %}</td>
               </tr>
             {% endfor %}

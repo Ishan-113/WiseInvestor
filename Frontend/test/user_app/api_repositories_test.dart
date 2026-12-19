@@ -444,8 +444,13 @@ void main() {
                 'instrument_id': 10,
                 'last_price': '2945.00',
                 'close_price': '2920.00',
-                'change': '25.00',
-                'change_percent': '0.86',
+                'provider': 'Kite Connect (local)',
+                'quote_timestamp': '2026-12-18T15:59:08+05:30',
+                'stale': true,
+              },
+              <String, dynamic>{
+                'instrument_id': 11,
+                'last_price': '100.00',
                 'provider': 'MOCK_FEED',
               },
             ]);
@@ -529,7 +534,12 @@ void main() {
         final tcs = marketRepo.findBySymbol('TCS')!;
         expect(reliance.hasQuote, isTrue);
         expect(reliance.lastPrice, 2945.00);
-        expect(reliance.provider, 'MOCK_FEED');
+        expect(reliance.provider, 'Kite Connect (local)');
+        expect(
+          reliance.quoteTimestamp?.toUtc(),
+          DateTime.parse('2026-12-18T15:59:08+05:30'),
+        );
+        expect(reliance.quoteStale, isTrue);
         expect(tcs.hasQuote, isFalse);
 
         final chart = await marketRepo.fetchChartData(

@@ -463,11 +463,11 @@ class ZerodhaKiteClient:
             )
         return [item for item in data if isinstance(item, dict)]
 
-    def get_instruments(self, *, access_token: str) -> str:
+    def get_instruments(self, *, access_token: str, nfo_only: bool = False) -> str:
         """Return Kite's daily gzipped CSV instrument dump as decoded text."""
         data = self._request(
             "GET",
-            "/instruments",
+            "/instruments/NFO" if nfo_only else "/instruments",
             access_token=access_token,
             response_format="csv",
         )

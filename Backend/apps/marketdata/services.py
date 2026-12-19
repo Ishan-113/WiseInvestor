@@ -43,6 +43,7 @@ def get_market_indices() -> list[dict]:
                 "change": str(idx["change"]),
                 "change_percent": str(idx["change_percent"]),
                 "updated_at": idx["updated_at"].isoformat(),
+                "provider": provider.provider_code,
             }
         )
 

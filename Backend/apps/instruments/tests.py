@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from apps.instruments.zerodha_sync import (
     complete_zerodha_instrument_authorization,
     parse_zerodha_instrument_dump,
     start_zerodha_instrument_authorization,
+    sync_zerodha_derivatives,
     sync_zerodha_instruments,
 )
 from common.exceptions import BrokerIntegrationError
@@ -127,6 +129,41 @@ class ZerodhaInstrumentSyncTests(TestCase):
         self.assertEqual(mappings[1].broker_instrument_token, "408066")
         self.assertTrue(mappings[1].is_active)
         self.assertEqual(mappings[1].effective_from, second_date)
+
+    def test_nfo_only_sync_adds_futures_and_both_options_without_retiring_equity(self):
+        self._authorized_sync_state()
+        with patch("apps.instruments.zerodha_sync._client") as client_factory:
+            client_factory.return_value.get_instruments.return_value = KITE_CSV
+            sync_zerodha_instruments()
+
+        nfo = "\n".join(line for line in KITE_CSV.splitlines() if ",RELIANCE," not in line)
+        nfo += (
+            "\n111,111,NIFTY26DECFUT,,0,2026-12-31,0,0.05,65,FUT,NFO-FUT,NFO"
+            "\n222,222,RELIANCE26DECFUT,,0,2026-12-31,0,0.05,500,FUT,NFO-FUT,NFO"
+            "\n333,333,NIFTY26DEC25000PE,,0,2026-12-31,25000,0.05,65,PE,NFO-OPT,NFO"
+        )
+        nfo += "".join(
+            f"\n{500000 + strike},{strike},NIFTY26DEC{strike}CE,,0,2026-12-31,"
+            f"{strike},0.05,65,CE,NFO-OPT,NFO"
+            for strike in range(20000, 21000)
+        )
+        if connection.vendor == "sqlite":
+            limit = connection.connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+            self.addCleanup(connection.connection.setlimit, sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, limit)
+        self.assertEqual(sync_zerodha_derivatives(nfo), 1004)
+        self.assertEqual(
+            Instrument.objects.filter(instrument_type="FUT", is_active=True).count(), 2
+        )
+        self.assertEqual(
+            Instrument.objects.filter(instrument_type__in=["CE", "PE"], is_active=True).count(), 1002
+        )
+        self.assertTrue(
+            BrokerInstrument.objects.filter(
+                instrument__trading_symbol="RELIANCE", instrument__is_active=True, is_active=True
+            ).exists()
+        )
+        with self.assertRaises(BrokerIntegrationError):
+            sync_zerodha_derivatives(KITE_CSV)
 
     def test_invalid_dump_does_not_replace_existing_master(self):
         self._authorized_sync_state()

@@ -374,7 +374,7 @@ def _close_effective_mapping(mapping: BrokerInstrument, sync_date: date) -> None
     )
 
 
-def _sync_records(records: list[dict[str, Any]]) -> int:
+def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None = None) -> int:
     sync_date = timezone.localdate()
     exchange_codes = sorted({row["exchange_code"] for row in records})
     exchanges = {}
@@ -399,10 +399,10 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
         },
     )
 
-    active_mappings = list(
-        BrokerInstrument.objects.filter(broker=broker, is_active=True)
-        .order_by("instrument_id", "-effective_from", "-id")
-    )
+    mapping_qs = BrokerInstrument.objects.filter(broker=broker, is_active=True)
+    if exchange_scope is not None:
+        mapping_qs = mapping_qs.filter(instrument__exchange__exchange_code=exchange_scope)
+    active_mappings = list(mapping_qs.order_by("instrument_id", "-effective_from", "-id"))
     mappings_by_instrument: dict[int, BrokerInstrument] = {}
     for mapping in active_mappings:
         mappings_by_instrument.setdefault(mapping.instrument_id, mapping)
@@ -459,9 +459,8 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
                 batch_size=IMPORT_BATCH_SIZE,
             )
 
-            symbols = [row["trading_symbol"] for row in exchange_records]
             instrument_ids = dict(
-                Instrument.objects.filter(exchange=exchange, trading_symbol__in=symbols)
+                Instrument.objects.filter(exchange=exchange).order_by()
                 .values_list("trading_symbol", "id")
             )
             for row in exchange_records:
@@ -535,23 +534,47 @@ def _sync_records(records: list[dict[str, Any]]) -> int:
                 new_mappings, batch_size=IMPORT_BATCH_SIZE
             )
 
-        previous_instrument_ids = {
+        previous_instrument_ids = list({
             mapping.instrument_id for mapping in active_mappings
-        } - current_instrument_ids
-        if previous_instrument_ids:
+        } - current_instrument_ids)
+        for offset in range(0, len(previous_instrument_ids), IMPORT_BATCH_SIZE):
+            candidates = previous_instrument_ids[offset:offset + IMPORT_BATCH_SIZE]
             active_elsewhere = set(
-                BrokerInstrument.objects.filter(
-                    instrument_id__in=previous_instrument_ids,
-                    is_active=True,
-                )
+                BrokerInstrument.objects.filter(instrument_id__in=candidates, is_active=True)
                 .exclude(broker=broker)
                 .values_list("instrument_id", flat=True)
             )
-            stale_ids = previous_instrument_ids - active_elsewhere
+            stale_ids = set(candidates) - active_elsewhere
             if stale_ids:
                 Instrument.objects.filter(id__in=stale_ids).update(is_active=False)
 
     return len(records)
+
+
+@transaction.atomic
+def sync_zerodha_derivatives(csv_text: str) -> int:
+    """Refresh just the shared NSE futures/options catalog, not the equity master."""
+    records = parse_zerodha_instrument_dump(csv_text)
+    expected_types = {"FUT", "CE", "PE"}
+    if (
+        any(row["exchange_code"] != "NFO" for row in records)
+        or {row["instrument_type"] for row in records} != expected_types
+    ):
+        raise BrokerIntegrationError(
+            message="Kite did not return a complete NSE futures and options catalog. Nothing was changed.",
+            code="BROKER_MALFORMED_RESPONSE",
+        )
+    if (
+        Exchange.objects.filter(exchange_code="NFO", organization__isnull=False).exists()
+        or Instrument.objects.filter(
+            exchange__exchange_code="NFO", organization__isnull=False
+        ).exists()
+    ):
+        raise BrokerIntegrationError(
+            message="The NSE derivatives master contains organization-owned records. Nothing was changed.",
+            code="BROKER_INVALID_CONFIGURATION",
+        )
+    return _sync_records(records, exchange_scope="NFO")
 
 
 def sync_zerodha_instruments() -> int:

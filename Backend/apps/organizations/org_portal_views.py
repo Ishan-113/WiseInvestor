@@ -5,10 +5,11 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Permission
 from django.contrib.auth.tokens import default_token_generator
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.dateparse import parse_datetime
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from django.views import View
@@ -18,7 +19,8 @@ from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
 from apps.configuration.models import RiskDisclosure, SystemSetting
-from apps.instruments.models import BrokerInstrument, Exchange, Instrument
+from apps.instruments.models import Exchange, Instrument
+from apps.marketdata.local_kite_quotes import get_local_kite_quotes
 from apps.organizations import services as org_services
 from apps.organizations.forms import (
     MemberCreateForm,
@@ -1140,19 +1142,6 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
             .select_related("exchange")
             .order_by("exchange__exchange_code", "instrument_type", "trading_symbol")
         )
-        zerodha = Broker.objects.filter(
-            organization__isnull=True, broker_code__iexact="ZERODHA"
-        ).first()
-        if zerodha is not None:
-            qs = qs.prefetch_related(
-                Prefetch(
-                    "broker_mappings",
-                    queryset=BrokerInstrument.objects.filter(
-                        broker=zerodha, is_active=True
-                    ),
-                    to_attr="zerodha_mappings",
-                )
-            )
         q = (request.GET.get("q") or "").strip()
         exchange_filter = (request.GET.get("exchange") or "").strip().upper()
         type_filter = (request.GET.get("type") or "").strip().upper()
@@ -1167,11 +1156,20 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
             )
         if exchange_filter:
             qs = qs.filter(exchange__exchange_code__iexact=exchange_filter)
-        if type_filter:
+        if type_filter == "OPTIONS":
+            qs = qs.filter(instrument_type__in=(Instrument.InstrumentType.CE, Instrument.InstrumentType.PE))
+        elif type_filter:
             qs = qs.filter(instrument_type__iexact=type_filter)
 
         page_obj, query_string = paginate_queryset(request, qs, per_page=25)
-        return render(
+        instruments = page_obj.object_list
+        quotes = get_local_kite_quotes(request, [inst for inst in instruments if inst.is_active])
+        for inst in instruments:
+            inst.kite_quote = quotes.get(inst.pk)
+            if inst.kite_quote:
+                at = parse_datetime(inst.kite_quote["timestamp"])
+                inst.kite_quote_time = at.strftime("%d %b %Y, %H:%M:%S IST")
+        response = render(
             request,
             self.template_name,
             {
@@ -1184,9 +1182,9 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
                 "instrument_types": [
                     (Instrument.InstrumentType.EQ, Instrument.InstrumentType.EQ.label),
                     (Instrument.InstrumentType.FUT, Instrument.InstrumentType.FUT.label),
-                    (Instrument.InstrumentType.INDEX, Instrument.InstrumentType.INDEX.label),
+                    ("OPTIONS", "Options"),
                 ],
-                "total_master_count": qs.count(),
+                "total_master_count": page_obj.paginator.count,
                 "exchanges": Exchange.objects.filter(
                     Q(organization=self.organization) | Q(organization__isnull=True),
                     is_active=True,
@@ -1195,6 +1193,8 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
                 "query_string": query_string,
             },
         )
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class OrganizationSubscriptionListView(OrganizationPortalMixin, View):

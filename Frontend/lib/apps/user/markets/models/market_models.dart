@@ -101,6 +101,7 @@ class MarketInstrument {
     this.week52Low,
     this.provider,
     this.quoteTimestamp,
+    this.quoteStale = false,
     this.hasQuote = true,
     this.isSimulated = false,
   });
@@ -132,8 +133,11 @@ class MarketInstrument {
   final double? week52Low;
   final String? provider;
   final DateTime? quoteTimestamp;
+  final bool quoteStale;
   final bool hasQuote;
   final bool isSimulated;
+
+  bool get hasDayChange => hasQuote && previousClose > 0;
 
   double get changeAmount =>
       hasQuote && previousClose > 0 ? lastPrice - previousClose : 0.0;

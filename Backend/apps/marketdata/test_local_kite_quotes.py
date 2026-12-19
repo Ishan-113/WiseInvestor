@@ -9,7 +9,7 @@ from django.test import RequestFactory, TestCase, override_settings
 
 from apps.instruments.models import Exchange, Instrument
 from apps.instruments.test_kite_import import DUMP
-from apps.marketdata.local_kite_quotes import get_local_kite_quote
+from apps.marketdata import local_kite_quotes as quotes
 
 
 @override_settings(DEBUG=True, INSTRUMENT_API_KEY="demo-key", INSTRUMENT_API_SECRET="demo-secret",
@@ -37,16 +37,66 @@ class LocalKiteQuoteTests(TestCase):
             ) as http:
                 call_command("import_kite_instruments", apply=True, local_quotes=True, stdout=stdout)
                 stock = Instrument.objects.select_related("exchange").get(trading_symbol="KITENEW")
-                self.assertIsNone(get_local_kite_quote(remote, stock))
-                self.assertIsNone(get_local_kite_quote(proxied, stock))
+                self.assertIsNone(quotes.get_local_kite_quote(remote, stock))
+                self.assertIsNone(quotes.get_local_kite_quote(proxied, stock))
                 with override_settings(DEBUG=False):
-                    self.assertIsNone(get_local_kite_quote(local, stock))
-                self.assertEqual(get_local_kite_quote(local, stock)["last_price"], "120.25")
+                    self.assertIsNone(quotes.get_local_kite_quote(local, stock))
+                self.assertEqual(quotes.get_local_kite_quote(local, stock)["last_price"], "120.25")
                 with patch("apps.marketdata.local_kite_quotes.timezone.now",
                            return_value=datetime(2026, 12, 20, 0, 30, tzinfo=utc.utc)):
-                    self.assertIsNone(get_local_kite_quote(local, stock))
+                    self.assertIsNone(quotes.get_local_kite_quote(local, stock))
                 self.assertEqual(http.call_count, 3)
-                self.assertEqual(http.call_args.kwargs["params"], {"i": "NSE:KITENEW"})
+                self.assertEqual(http.call_args.kwargs["params"], {"i": ["NSE:KITENEW"]})
                 self.assertFalse(http.call_args.kwargs["allow_redirects"])
             self.assertNotIn("private-demo-token", path.read_text())
             self.assertNotIn("private-demo-token", stdout.getvalue())
+
+
+    def test_market_quotes_use_exact_contract_keys_and_keep_each_trade_timestamp(self):
+        from types import SimpleNamespace
+
+        def instrument(pk, exchange, symbol, kind):
+            return SimpleNamespace(
+                pk=pk, exchange=SimpleNamespace(exchange_code=exchange),
+                trading_symbol=symbol, instrument_type=kind,
+            )
+
+        instruments = [
+            instrument(1, "NFO", "RELIANCE26DECFUT", "FUT"),
+            instrument(2, "NFO", "NIFTY26DEC25000CE", "CE"),
+            instrument(3, "NFO", "NIFTY26DEC25000PE", "PE"),
+            instrument(4, "NSE", "RELIANCE", "EQ"),
+        ]
+        session_path = Path("enabled-only-in-test")
+        local = RequestFactory().get("/", HTTP_HOST="127.0.0.1:8000")
+        quote = Mock(status_code=200)
+        quote.json.return_value = {"status": "success", "data": {
+            "NFO:RELIANCE26DECFUT": {
+                "last_price": "2504.00", "last_trade_time": "2026-12-19 10:29:59",
+            },
+            "NFO:NIFTY26DEC25000CE": {
+                "last_price": "200.50", "last_trade_time": "2026-12-19 10:20:00",
+            },
+            "NSE:RELIANCE": {"last_price": "0", "last_trade_time": None},
+        }}
+        with override_settings(KITE_LOCAL_QUOTE_SESSION_FILE=session_path), patch.object(
+            quotes, "read_local_kite_session", return_value=("key", "token"), create=True,
+        ), patch.object(
+            quotes.timezone, "now", return_value=datetime(2026, 12, 19, 5, tzinfo=utc.utc),
+        ), patch("requests.Session.request", return_value=quote) as http:
+            result = quotes.get_local_kite_quotes(local, instruments)
+            proxied = RequestFactory().get(
+                "/", HTTP_HOST="127.0.0.1:8000", HTTP_X_FORWARDED_FOR="192.0.2.5",
+            )
+            self.assertEqual(quotes.get_local_kite_quotes(proxied, instruments), {})
+
+        http.assert_called_once()
+        self.assertEqual(http.call_args.kwargs["params"], {"i": [
+            "NFO:RELIANCE26DECFUT", "NFO:NIFTY26DEC25000CE",
+            "NFO:NIFTY26DEC25000PE", "NSE:RELIANCE",
+        ]})
+        self.assertEqual(set(result), {1, 2})
+        self.assertEqual(result[1]["last_price"], "2504.00")
+        self.assertFalse(result[1]["stale"])
+        self.assertEqual(result[2]["timestamp"], "2026-12-19T10:20:00+05:30")
+        self.assertTrue(result[2]["stale"])

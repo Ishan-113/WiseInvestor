@@ -1,5 +1,6 @@
 """Tests for .asv Instrument Master importer, dynamic workbench APIs, analysis/payoff engines, and tenant security."""
 import json
+from unittest.mock import patch
 
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -74,6 +75,46 @@ class IntelligentWorkbenchTests(TestCase):
         )
         self.assertEqual(res.status_code, 200)
         return client
+
+    def test_master_options_show_calls_and_puts_with_local_quote_status(self):
+        nfo = Exchange.objects.get(exchange_code="NFO")
+        call = Instrument.objects.create(
+            exchange=nfo, trading_symbol="TEST25000CE", instrument_type="CE",
+        )
+        put = Instrument.objects.create(
+            exchange=nfo, trading_symbol="TEST25000PE", instrument_type="PE",
+        )
+        Instrument.objects.create(exchange=nfo, trading_symbol="TESTFUT", instrument_type="FUT")
+        Instrument.objects.create(
+            exchange=nfo, trading_symbol="BETA25000CE", instrument_type="CE",
+            organization=self.org_beta,
+        )
+        client = self._login_alpha(self.analyst)
+        url = reverse("org_portal:instrument_list", kwargs={"organization_slug": self.org_alpha.slug})
+        with patch(
+            "apps.organizations.org_portal_views.get_local_kite_quotes",
+            return_value={call.pk: {
+                "last_price": "200.50",
+                "timestamp": "2026-12-19T10:20:00+05:30",
+                "stale": True,
+            }},
+            create=True,
+        ) as get_quotes:
+            response = client.get(url, {"type": "OPTIONS"})
+
+        self.assertContains(response, "TEST25000CE")
+        self.assertContains(response, "TEST25000PE")
+        self.assertNotContains(response, "TESTFUT")
+        self.assertNotContains(response, "BETA25000CE")
+        self.assertNotContains(response, 'value="INDEX"')
+        self.assertContains(response, "200.50")
+        self.assertContains(response, "Stale")
+        self.assertContains(response, "Unavailable")
+        get_quotes.assert_called_once()
+        self.assertEqual(
+            {instrument.pk for instrument in get_quotes.call_args.args[1]},
+            {call.pk, put.pk},
+        )
 
     def test_asv_importer_is_idempotent_and_preserves_exact_nse_data(self):
         bse_count_before = Instrument.objects.filter(exchange__exchange_code="BSE").count()

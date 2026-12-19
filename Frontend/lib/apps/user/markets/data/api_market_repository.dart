@@ -45,6 +45,7 @@ class ApiMarketRepository extends ChangeNotifier implements MarketRepository {
       ]);
 
       final indices = ApiParsing.extractList(results[0])
+          .where((row) => row['provider'] != 'MOCK_FEED')
           .map(_mapIndex)
           .toList(growable: false);
       final rawInstruments = ApiParsing.extractList(results[1]);
@@ -138,6 +139,7 @@ class ApiMarketRepository extends ChangeNotifier implements MarketRepository {
       );
       final map = <int, Map<String, dynamic>>{};
       for (final quote in ApiParsing.extractList(raw)) {
+        if (quote['provider'] == 'MOCK_FEED') continue;
         final id = ApiParsing.toInt(quote['instrument_id']);
         if (id > 0) map[id] = quote;
       }
@@ -293,10 +295,10 @@ class ApiMarketRepository extends ChangeNotifier implements MarketRepository {
       ..sort((a, b) => b.changePercent.compareTo(a.changePercent));
     final losers = withQuotes.where((i) => i.changePercent < 0).toList()
       ..sort((a, b) => a.changePercent.compareTo(b.changePercent));
-    final active = withQuotes.toList()
+    final active = withQuotes.where((i) => i.volume > 0).toList()
       ..sort((a, b) => b.volume.compareTo(a.volume));
 
-    final hasData = _indices.isNotEmpty || _instruments.isNotEmpty;
+    final hasData = _indices.isNotEmpty || withQuotes.isNotEmpty;
     final providerNote = _providerLabel == 'MOCK_FEED'
         ? 'Backend feed source: MOCK_FEED (simulated backend quotes until live broker feed is configured).'
         : _providerLabel != null
@@ -409,6 +411,7 @@ class ApiMarketRepository extends ChangeNotifier implements MarketRepository {
       quoteTimestamp: hasQuote
           ? ApiParsing.toDateTime(quote['quote_timestamp'])
           : null,
+      quoteStale: hasQuote && quote['stale'] == true,
       hasQuote: hasQuote,
       isSimulated: false,
     );

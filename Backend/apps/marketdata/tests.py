@@ -116,3 +116,53 @@ class WatchlistInstrumentRemovalTests(APITestCase):
         self.assertTrue(
             WatchlistInstrument.objects.filter(id=self.selected_item.id).exists()
         )
+
+
+class UserMarketQuoteTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="quotes@example.com", password="test-password", is_verified=True
+        )
+        self.client.force_authenticate(self.user)
+        exchange, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "NSE"}
+        )
+        self.instrument = Instrument.objects.create(
+            exchange=exchange, trading_symbol="GMRAIRPORT", underlying_symbol="GMRAIRPORT"
+        )
+        self.url = reverse("marketdata:quotes")
+
+    def test_uses_exact_local_quote_and_excludes_foreign_instruments(self):
+        from unittest.mock import patch
+
+        from apps.organizations.models import Organization
+
+        other_org = Organization.objects.create(
+            name="Other Org", code="OTHERQUOTES", slug="other-quotes"
+        )
+        other = Instrument.objects.create(
+            organization=other_org, exchange=self.instrument.exchange,
+            trading_symbol="FOREIGN", underlying_symbol="FOREIGN",
+        )
+        with patch(
+            "apps.marketdata.views.get_local_kite_quotes", create=True,
+            return_value={self.instrument.pk: {
+                "last_price": "93.90", "timestamp": "2026-12-18T15:59:08+05:30",
+                "provider": "Kite Connect (local)", "stale": True,
+                "close_price": "93.30",
+            }},
+        ) as fetch:
+            response = self.client.get(self.url, {"instruments": f"{self.instrument.pk},{other.pk}"})
+        self.assertEqual(response.status_code, 200)
+        [quote] = response.data["data"]
+        self.assertEqual(quote["last_price"], "93.90")
+        self.assertEqual(quote["quote_timestamp"], "2026-12-18T15:59:08+05:30")
+        self.assertEqual(quote["close_price"], "93.30")
+        self.assertTrue(quote["stale"])
+        self.assertEqual(list(fetch.call_args.args[1]), [self.instrument])
+        self.assertIn("no-store", response["Cache-Control"])
+
+    def test_missing_quote_does_not_fall_back_to_mock_price(self):
+        response = self.client.get(self.url, {"instruments": self.instrument.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"], [])

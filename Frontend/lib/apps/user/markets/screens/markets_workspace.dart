@@ -721,6 +721,36 @@ class _InstrumentRow extends StatelessWidget {
     final theme = Theme.of(context);
     final changeText =
         '${InrFormatter.format(instrument.changeAmount, signed: true)} (${InrFormatter.formatPercent(instrument.changePercent)})';
+    final price = Column(
+      crossAxisAlignment: showTableColumns
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          InrFormatter.formatOrUnavailable(
+            instrument.hasQuote ? instrument.lastPrice : null,
+          ),
+          style: AppTypography.financialNumber(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: palette.textPrimary,
+          ),
+        ),
+        if (instrument.quoteStale)
+          Tooltip(
+            message: instrument.quoteTimestamp == null
+                ? 'Not a current quote'
+                : 'Last trade: ${instrument.quoteTimestamp!.toLocal()}',
+            child: Text(
+              'Stale',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+      ],
+    );
 
     final actionRow = Row(
       mainAxisSize: MainAxisSize.min,
@@ -814,17 +844,8 @@ class _InstrumentRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          instrument.hasQuote
-                              ? InrFormatter.format(instrument.lastPrice)
-                              : InrFormatter.formatOrUnavailable(null),
-                          style: AppTypography.financialNumber(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                        if (instrument.hasQuote)
+                        price,
+                        if (instrument.hasDayChange)
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
@@ -836,7 +857,7 @@ class _InstrumentRow extends StatelessWidget {
                               fontSize: 11.5,
                             ),
                           )
-                        else
+                        else if (!instrument.hasQuote)
                           Text(
                             'Quote unavailable',
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -915,16 +936,7 @@ class _InstrumentRow extends StatelessWidget {
               width: 100,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: Text(
-                  instrument.hasQuote
-                      ? InrFormatter.format(instrument.lastPrice)
-                      : InrFormatter.formatOrUnavailable(null),
-                  style: AppTypography.financialNumber(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
-                  ),
-                ),
+                child: price,
               ),
             ),
             const SizedBox(width: AppTableDensity.columnGap),
@@ -932,7 +944,7 @@ class _InstrumentRow extends StatelessWidget {
               width: 152,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: instrument.hasQuote
+                child: instrument.hasDayChange
                     ? FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
@@ -945,7 +957,7 @@ class _InstrumentRow extends StatelessWidget {
                         ),
                       )
                     : Text(
-                        'Quote unavailable',
+                        instrument.hasQuote ? '—' : 'Quote unavailable',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: palette.textSecondary,
                         ),

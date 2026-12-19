@@ -1,16 +1,19 @@
 """DRF API views for market indices, quotes, candles, watchlists, and price alerts."""
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.views import APIView
 
 from apps.instruments.models import Instrument
 from apps.marketdata import services
+from apps.marketdata.local_kite_quotes import get_local_kite_quotes
 from apps.marketdata.models import PriceAlert, UserWatchlist, WatchlistInstrument
 from apps.marketdata.serializers import (
     PriceAlertSerializer,
     UserWatchlistSerializer,
     WatchlistInstrumentSerializer,
 )
+from apps.organizations.context import resolve_organization_scope
 from common.exceptions import NotFoundError, ValidationError
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
@@ -35,11 +38,31 @@ class MarketQuotesView(APIView):
             int(x) for x in ids_param.split(",") if x.strip().isdigit()
         ]
         symbols = [s.strip() for s in symbols_param.split(",") if s.strip()]
-        quotes = services.get_quotes(
-            instrument_ids=instrument_ids or None,
-            symbols=symbols or None,
-        )
-        return success_response(data=quotes)
+        organization, _ = resolve_organization_scope(request)
+        scope = Q(organization__isnull=True)
+        if organization is not None:
+            scope |= Q(organization=organization)
+        instruments = Instrument.objects.filter(scope, is_active=True).select_related("exchange")
+        if instrument_ids:
+            instruments = instruments.filter(id__in=instrument_ids[:50])
+        elif symbols:
+            instruments = instruments.filter(trading_symbol__in=[s.upper() for s in symbols[:50]])
+        instruments = list(instruments.order_by("id")[:50])
+        quotes = get_local_kite_quotes(request, instruments)
+        results = []
+        for instrument in instruments:
+            quote = quotes.get(instrument.pk)
+            if quote:
+                results.append({
+                    **quote,
+                    "instrument_id": instrument.pk,
+                    "exchange_code": instrument.exchange.exchange_code,
+                    "trading_symbol": instrument.trading_symbol,
+                    "quote_timestamp": quote["timestamp"],
+                })
+        response = success_response(data=results)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class MarketCandlesView(APIView):

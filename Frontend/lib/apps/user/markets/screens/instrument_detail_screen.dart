@@ -206,6 +206,11 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                                   label: 'Feed: ${inst.provider}',
                                   variant: AppStatusVariant.info,
                                 ),
+                              if (inst.quoteStale)
+                                const AppStatusBadge(
+                                  label: 'Stale quote',
+                                  variant: AppStatusVariant.warning,
+                                ),
                             ],
                           ),
                           const SizedBox(height: AppSpacing.s8),
@@ -244,7 +249,7 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          if (inst.hasQuote)
+                          if (inst.hasDayChange)
                             AppGainLossIndicator(
                               text: changeText,
                               direction: inst.isPositive
@@ -252,7 +257,7 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                                   : AppGainLossDirection.negative,
                               fontSize: 13,
                             )
-                          else
+                          else if (!inst.hasQuote)
                             Text(
                               'Quote unavailable',
                               style: theme.textTheme.bodySmall?.copyWith(
