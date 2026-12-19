@@ -1,0 +1,247 @@
+"""Official hosted login adapters and provider session handling."""
+from datetime import datetime, time, timedelta
+from ipaddress import ip_address
+import re
+from urllib.parse import urlencode, urlsplit
+from zoneinfo import ZoneInfo
+
+import requests
+from django.conf import settings
+from django.utils import timezone
+
+from common.exceptions import BrokerIntegrationError
+from integrations.brokers.base import BrokerAdapter, BrokerAuthResult, BrokerCapabilities, BrokerProfileData
+from integrations.brokers.exceptions import (
+    BrokerConfigurationError,
+    BrokerOperationNotSupportedError,
+    BrokerRateLimitError,
+    BrokerSessionExpiredError,
+)
+
+
+from integrations.brokers.hosted_orders import AngelOneOrders, UpstoxOrders
+from integrations.brokers.hosted_portfolio import AngelOnePortfolio, UpstoxPortfolio
+from integrations.brokers.shoonya import ShoonyaFeatures
+
+
+def _request_json(method, url, *, headers=None, data=None):
+    try:
+        response = requests.request(
+            method, url, headers={"Accept": "application/json", **(headers or {})},
+            data=data, timeout=10, allow_redirects=False,
+        )
+        if response.status_code == 429:
+            raise BrokerRateLimitError()
+        if response.status_code == 401:
+            raise BrokerSessionExpiredError()
+        if response.status_code != 200:
+            raise BrokerIntegrationError(message="The broker rejected the login or profile request.")
+        result = response.json()
+    except (requests.RequestException, ValueError):
+        raise BrokerIntegrationError(message="The broker login or profile service is unavailable.") from None
+    if not isinstance(result, dict):
+        raise BrokerIntegrationError(message="The broker returned an invalid login response.")
+    return result
+
+
+def _text(payload, key):
+    value = payload.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+class _HostedLoginAdapter(BrokerAdapter):
+    login_endpoint: str
+    callback_field: str
+
+    @classmethod
+    def _setting(cls, key):
+        return str(getattr(settings, f"{cls.broker_code}_{key}", "") or "").strip()
+
+    @classmethod
+    def _redirect(cls):
+        url = cls._setting("REDIRECT_URL")
+        try:
+            parts = urlsplit(url)
+            valid_scheme = parts.scheme == "https" or (
+                settings.DEBUG and parts.scheme == "http"
+                and parts.hostname in {"127.0.0.1", "localhost", "::1"}
+            )
+            if (
+                valid_scheme and parts.hostname and not parts.username and not parts.password
+                and not parts.query and not parts.fragment
+                and parts.path == f"/api/v1/brokers/callback/{cls.broker_code.lower()}/"
+                and not any(c.isspace() for c in url) and "\\" not in url
+            ):
+                return url
+        except ValueError:
+            pass
+        return ""
+
+    @classmethod
+    def is_configured(cls, configuration=None):
+        return bool(cls._setting("API_KEY") and cls._redirect())
+
+    @classmethod
+    def get_capabilities(cls, configuration=None):
+        return BrokerCapabilities(
+            profile=True, funds=True, holdings=True, positions=True,
+            orders=cls.is_configured() and bool(cls._approved_accounts()),
+        )
+
+    def _unsupported(self, *args, **kwargs):
+        raise BrokerOperationNotSupportedError(
+            message="This broker currently does not support this operation."
+        )
+
+    get_funds = get_holdings = get_positions = get_quotes = _unsupported
+    place_order = modify_order = cancel_order = get_order_book = get_trade_book = _unsupported
+
+    @classmethod
+    def _ensure_configured(cls):
+        if not cls.is_configured():
+            raise BrokerConfigurationError()
+
+    @staticmethod
+    def _auth_result(payload, *, client_key, token, expires_at=None):
+        client_id = _text(payload, client_key)
+        if not client_id or not token or payload.get("is_active") is False:
+            raise BrokerIntegrationError(message="The broker did not return an active account and session.")
+        return BrokerAuthResult(client_id=client_id, access_token=token, expires_at=expires_at)
+
+    def _bearer(self):
+        if not self.access_token:
+            raise BrokerSessionExpiredError()
+        return {"Authorization": f"Bearer {self.access_token}"}
+
+    def validate_session(self):
+        try:
+            self.get_profile()
+        except BrokerSessionExpiredError:
+            return False
+        return True
+
+
+class UpstoxBrokerAdapter(UpstoxOrders, UpstoxPortfolio, _HostedLoginAdapter):
+    broker_code = "UPSTOX"
+    login_endpoint = "https://api.upstox.com/v2/login/authorization/dialog"
+    callback_field = "code"
+
+    @classmethod
+    def is_configured(cls, configuration=None):
+        return super().is_configured(configuration) and bool(cls._setting("API_SECRET"))
+
+    @classmethod
+    def build_authorization_url(cls, *, state, **kwargs):
+        cls._ensure_configured()
+        query = urlencode({
+            "response_type": "code", "client_id": cls._setting("API_KEY"),
+            "redirect_uri": cls._redirect(), "state": state,
+        })
+        return f"{cls.login_endpoint}?{query}"
+
+    def authenticate(self, user, credentials):
+        self._ensure_configured()
+        payload = _request_json(
+            "POST", "https://api.upstox.com/v2/login/authorization/token",
+            data={
+                "code": credentials["request_token"], "client_id": self._setting("API_KEY"),
+                "client_secret": self._setting("API_SECRET"),
+                "redirect_uri": self._redirect(), "grant_type": "authorization_code",
+            },
+        )
+        local = timezone.now().astimezone(ZoneInfo("Asia/Kolkata"))
+        expiry = datetime.combine(local.date(), time(3, 30), tzinfo=local.tzinfo)
+        if local >= expiry:
+            expiry += timedelta(days=1)
+        return self._auth_result(
+            payload, client_key="user_id", token=_text(payload, "access_token"), expires_at=expiry,
+        )
+
+    def _upstox_data(self, path):
+        result = _request_json("GET", f"https://api.upstox.com{path}", headers=self._bearer())
+        if result.get("status") != "success" or "data" not in result:
+            raise BrokerIntegrationError(message="Upstox returned an invalid response.")
+        return result["data"]
+
+    def get_profile(self):
+        row = self._upstox_data("/v2/user/profile")
+        if not isinstance(row, dict) or not _text(row, "user_id"):
+            raise BrokerIntegrationError(message="Upstox did not return a valid profile.")
+        return BrokerProfileData(
+            client_id=_text(row, "user_id"), name=_text(row, "user_name"),
+            broker_name="Upstox",
+        )
+
+
+class AngelOneBrokerAdapter(AngelOneOrders, AngelOnePortfolio, _HostedLoginAdapter):
+    broker_code = "ANGELONE"
+    login_endpoint = "https://smartapi.angelone.in/publisher-login"
+    callback_field = "auth_token"
+
+    @classmethod
+    def is_configured(cls, configuration=None):
+        if not super().is_configured(configuration):
+            return False
+        try:
+            ip_address(cls._setting("CLIENT_LOCAL_IP"))
+            ip_address(cls._setting("CLIENT_PUBLIC_IP"))
+        except ValueError:
+            return False
+        return bool(re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", cls._setting("MAC_ADDRESS")))
+
+    @classmethod
+    def build_authorization_url(cls, *, state, **kwargs):
+        cls._ensure_configured()
+        query = urlencode({
+            "api_key": cls._setting("API_KEY"), "redirect_url": cls._redirect(), "state": state,
+        })
+        return f"{cls.login_endpoint}?{query}"
+
+    def _angel_headers(self):
+        self._ensure_configured()
+        return {
+            **self._bearer(),
+            "X-PrivateKey": self._setting("API_KEY"),
+            "X-UserType": "USER",
+            "X-SourceID": "WEB",
+            "X-ClientLocalIP": self._setting("CLIENT_LOCAL_IP"),
+            "X-ClientPublicIP": self._setting("CLIENT_PUBLIC_IP"),
+            "X-MACAddress": self._setting("MAC_ADDRESS"),
+        }
+    def _angel_data(self, path):
+        result = _request_json(
+            "GET", f"https://apiconnect.angelone.in/rest/secure/angelbroking{path}",
+            headers=self._angel_headers(),
+        )
+        if result.get("errorcode") in {"AG8001", "AG8002", "AG8003", "AB1010"}:
+            raise BrokerSessionExpiredError()
+        if result.get("status") not in (True, "true") or "data" not in result:
+            raise BrokerIntegrationError(message="Angel One returned an invalid response.")
+        return result["data"]
+
+    def _profile(self):
+        row = self._angel_data("/user/v1/getProfile")
+        if not isinstance(row, dict) or not _text(row, "clientcode"):
+            raise BrokerIntegrationError(message="Angel One did not return a valid profile.")
+        return row
+
+    def authenticate(self, user, credentials):
+        token = credentials["request_token"]
+        self.access_token = token[7:].strip() if token.lower().startswith("bearer ") else token
+        return self._auth_result(self._profile(), client_key="clientcode", token=self.access_token)
+
+    def get_profile(self):
+        row = self._profile()
+        return BrokerProfileData(
+            client_id=_text(row, "clientcode"), name=_text(row, "name"),
+            broker_name="Angel One",
+        )
+
+
+class ShoonyaBrokerAdapter(ShoonyaFeatures, _HostedLoginAdapter):
+    pass
+
+
+HOSTED_ADAPTERS = {
+    adapter.broker_code: adapter
+    for adapter in (UpstoxBrokerAdapter, AngelOneBrokerAdapter, ShoonyaBrokerAdapter)
+}

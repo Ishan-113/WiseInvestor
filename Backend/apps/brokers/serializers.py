@@ -1,8 +1,10 @@
 """Serializers for the broker catalog, connected accounts, and audit events."""
 from rest_framework import serializers
 
+from django.conf import settings
+
 from apps.brokers.account_capabilities import account_capabilities
-from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint
+from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint, route_is_enforced
 from apps.brokers.models import (
     Broker,
     BrokerAuthSession,
@@ -270,7 +272,12 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_capabilities(self, obj: UserBrokerAccount) -> dict:
-        return account_capabilities(obj)
+        caps = account_capabilities(obj)
+        caps["amo"] = bool(
+            caps.get("orders") and getattr(obj, "is_usable", False) and obj.broker.broker_code == "ZERODHA"
+            and route_is_enforced() and getattr(settings, "ZERODHA_AMO_ENABLED", False)
+        )
+        return caps
 
     def get_execution_ip(self, obj: UserBrokerAccount) -> str | None:
         if obj.broker.broker_code != "ZERODHA":

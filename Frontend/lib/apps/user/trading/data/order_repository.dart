@@ -60,6 +60,8 @@ abstract class OrderRepository extends ChangeNotifier {
     String? expiryDate,
     int lots = 1,
     String? idempotencyKey,
+    int? amoLegNumber,
+    String? amoLimitPrice,
   }) {
     throw UnsupportedError(
       'Backend recommendation execution is not supported by this repository.',
@@ -928,6 +930,8 @@ class MockOrderRepository extends OrderRepository {
     String? expiryDate,
     int lots = 1,
     String? idempotencyKey,
+    int? amoLegNumber,
+    String? amoLimitPrice,
   }) async {
     final rec = const MockRecommendationRepository().getById(recommendationId);
     final now = _clock();

@@ -178,6 +178,7 @@ class RecommendationExecuteView(APIView):
             recommendation=rec,
             idempotency_key=idem_key,
             execution_mode=data["execution_mode"],
+            order_session=data["order_session"],
             user_broker_account_id=data.get("user_broker_account_id"),
             lots=data.get("lots", 1),
             leg_overrides=data.get("leg_overrides", []),

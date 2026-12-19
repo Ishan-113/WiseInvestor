@@ -9,6 +9,7 @@ from apps.brokers.views import (
     BrokerConnectView,
     BrokerCredentialsConnectView,
     BrokerListView,
+    HostedBrokerCallbackView,
     UserBrokerAccountDetailView,
     UserBrokerAccountEventsView,
     UserBrokerAccountFundsView,
@@ -35,6 +36,7 @@ urlpatterns = [
         BrokerCallbackRelayView.as_view(),
         name="broker-callback-relay",
     ),
+    path("callback/<str:provider>/", HostedBrokerCallbackView.as_view(), name="hosted-callback"),
     path("zerodha/setup/", ZerodhaSetupView.as_view(), name="zerodha-setup"),
     path(
         "zerodha/credentials/",

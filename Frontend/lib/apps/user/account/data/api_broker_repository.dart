@@ -893,6 +893,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       availableMargin: ApiParsing.toNullableDouble(map['available_margin']),
       availableDemoMargin: 0.0,
       supportsOrders: supportsOrders,
+      supportsAmo: capabilities['amo'] == true,
       isSimulated: false,
       isPrimary: map['is_primary'] == true,
       syncEnabled: map['sync_enabled'] != false,

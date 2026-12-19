@@ -33,6 +33,7 @@ class _SpyOrderRepository extends OrderRepository {
   SimulatedStrategyExecution? nextExecutionResult;
   final List<String> reconciledExecutionIds = <String>[];
   int executeCalls = 0;
+  (int?, String?)? queuedAmo;
 
   @override
   List<SimulatedOrderRecord> get orders => const <SimulatedOrderRecord>[];
@@ -92,8 +93,11 @@ class _SpyOrderRepository extends OrderRepository {
     String? expiryDate,
     int lots = 1,
     String? idempotencyKey,
+    int? amoLegNumber,
+    String? amoLimitPrice,
   }) async {
     executeCalls++;
+    queuedAmo = (amoLegNumber, amoLimitPrice);
     final result =
         nextExecutionResult ??
         SimulatedStrategyExecution(
@@ -133,6 +137,7 @@ WiseRecommendation _sampleSuggestion({
   int id = 501,
   int version = 1,
   double strike = 24500,
+  bool equity = false,
 }) {
   return WiseRecommendation(
     id: id,
@@ -141,9 +146,11 @@ WiseRecommendation _sampleSuggestion({
     description: 'Defined-risk bullish option spread.',
     rationale: 'Favorable risk-reward above key support.',
     strategyType: RecommendationStrategyType.bullish,
-    category: RecommendationCategory.options,
-    underlyingSymbol: 'NIFTY',
-    exchangeCode: 'NFO',
+    category: equity
+        ? RecommendationCategory.equity
+        : RecommendationCategory.options,
+    underlyingSymbol: equity ? 'TEST' : 'NIFTY',
+    exchangeCode: equity ? 'NSE' : 'NFO',
     riskLevel: RecommendationRiskLevel.medium,
     validity: RecommendationValidity.positional,
     status: RecommendationStatus.published,
@@ -163,7 +170,7 @@ WiseRecommendation _sampleSuggestion({
         instrumentName: 'NIFTY ${strike.toInt()} Call',
         exchangeCode: 'NFO',
         transactionType: 'BUY',
-        productType: 'NRML',
+        productType: equity ? 'CNC' : 'NRML',
         quantityType: 'LOTS',
         recommendedQuantity: 1,
         lotSize: 75,
@@ -184,12 +191,14 @@ ConnectedBrokerAccount _account({
   required String id,
   required String alias,
   required String clientId,
+  bool supportsAmo = false,
 }) {
   return ConnectedBrokerAccount(
     id: id,
     brokerCode: 'ZERODHA',
     brokerName: 'Zerodha',
     brokerClientId: clientId,
+    supportsAmo: supportsAmo,
     accountAlias: alias,
     status: BrokerAccountStatus.connected,
     lastAuthenticatedAt: DateTime(2026, 11, 30, 9, 0),
@@ -205,6 +214,46 @@ Widget _wrapApp(Widget child) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('AMO confirmation sends explicit limit only after review', (
+    tester,
+  ) async {
+    final orderRepo = _SpyOrderRepository();
+    addTearDown(orderRepo.dispose);
+    final account = _account(
+      id: '100',
+      alias: 'Test',
+      clientId: 'MOCK',
+      supportsAmo: true,
+    );
+    await tester.pumpWidget(
+      _wrapApp(
+        SuggestionExecutionConfirmationScreen(
+          recommendation: _sampleSuggestion(equity: true),
+          selectedAccount: account,
+          orderRepository: orderRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final picker = find.text('After Market Order (AMO)');
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    final button = find.text('CONFIRM & QUEUE AMO');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    expect(orderRepo.executeCalls, 0);
+    final field = find.widgetWithText(TextField, 'Limit price (₹)');
+    await tester.ensureVisible(field);
+    await tester.enterText(field, '100.25');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(orderRepo.executeCalls, 1);
+    expect(orderRepo.queuedAmo, (1, '100.25'));
+  });
 
   group('Notifications Center & Account Preferences', () {
     testWidgets(
@@ -588,10 +637,7 @@ void main() {
 
         expect(find.text('Prior Execution Failed / Rejected'), findsOneWidget);
 
-        final placeAllBtnFinder = find.widgetWithText(
-          AppButton,
-          'Place All',
-        );
+        final placeAllBtnFinder = find.widgetWithText(AppButton, 'Place All');
         await tester.ensureVisible(placeAllBtnFinder);
         await tester.pumpAndSettle();
         expect(tester.widget<AppButton>(placeAllBtnFinder).enabled, isFalse);

@@ -1,12 +1,16 @@
-"""Account-level capabilities for a verified private local Zerodha test."""
+"""Intersect broker policies with account-level order eligibility."""
 from integrations.brokers.exceptions import BrokerConfigurationError
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.hosted_login import HOSTED_ADAPTERS
 from integrations.brokers.zerodha_order_egress import local_order_session, route_is_enforced
 
 
 def account_capabilities(account):
     broker = account.broker
     base = dict(broker.effective_capabilities)
+    if adapter_cls := HOSTED_ADAPTERS.get(broker.broker_code):
+        base["orders"] = adapter_cls.orders_enabled_for(account)
+        return base
     if broker.broker_code != "ZERODHA" or not route_is_enforced():
         return base
 

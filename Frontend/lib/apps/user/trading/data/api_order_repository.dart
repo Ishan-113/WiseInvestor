@@ -183,6 +183,8 @@ class ApiOrderRepository extends OrderRepository {
     String? expiryDate,
     int lots = 1,
     String? idempotencyKey,
+    int? amoLegNumber,
+    String? amoLimitPrice,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -193,6 +195,21 @@ class ApiOrderRepository extends OrderRepository {
         'execution_mode': executionMode,
         'lots': lots,
       };
+      if ((amoLegNumber == null) != (amoLimitPrice == null)) {
+        throw ArgumentError(
+          'After Market Orders require a leg and limit price.',
+        );
+      }
+      if (amoLegNumber != null && amoLimitPrice != null) {
+        body['order_session'] = 'AMO';
+        body['leg_overrides'] = [
+          {
+            'leg_number': amoLegNumber,
+            'limit_price': amoLimitPrice,
+            'order_type': 'LIMIT',
+          },
+        ];
+      }
       if (brokerAccountId != null && brokerAccountId.trim().isNotEmpty) {
         body['user_broker_account_id'] =
             int.tryParse(brokerAccountId.trim()) ?? brokerAccountId.trim();

@@ -137,6 +137,7 @@ class OrderRequest:
     trigger_price: Decimal | None = None
     order_tag: str = ""
     simulation_mode: str | None = None
+    order_session: str = "REGULAR"
 
 
 @dataclass(frozen=True)

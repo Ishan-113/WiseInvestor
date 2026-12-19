@@ -389,6 +389,7 @@ INSTRUMENT_API_KEY = env("INSTRUMENT_API_KEY", default="").strip()
 INSTRUMENT_API_SECRET = env("INSTRUMENT_API_SECRET", default="").strip()
 WORKBENCH_QUOTE_PROVIDER = env("WORKBENCH_QUOTE_PROVIDER", default="").strip()
 
+ZERODHA_AMO_ENABLED = env.bool("ZERODHA_AMO_ENABLED", default=False)
 ZERODHA_API_KEY = env("ZERODHA_API_KEY", default="").strip()
 ZERODHA_API_SECRET = env("ZERODHA_API_SECRET", default="").strip()
 ZERODHA_REDIRECT_URL = env("ZERODHA_REDIRECT_URL", default="").strip()
@@ -400,6 +401,22 @@ ZERODHA_LOGIN_URL = env(
 ).strip()
 ZERODHA_TIMEOUT_SECONDS = env.float("ZERODHA_TIMEOUT_SECONDS", default=10.0)
 ZERODHA_RATE_LIMIT_RPS = env.int("ZERODHA_RATE_LIMIT_RPS", default=10)
+
+UPSTOX_API_KEY = env("UPSTOX_API_KEY", default="")
+UPSTOX_API_SECRET = env("UPSTOX_API_SECRET", default="")
+UPSTOX_REDIRECT_URL = env("UPSTOX_REDIRECT_URL", default="")
+UPSTOX_APPROVED_ORDER_ACCOUNT_IDS = env("UPSTOX_APPROVED_ORDER_ACCOUNT_IDS", default="")
+ANGELONE_API_KEY = env("ANGELONE_API_KEY", default="")
+ANGELONE_REDIRECT_URL = env("ANGELONE_REDIRECT_URL", default="")
+ANGELONE_CLIENT_LOCAL_IP = env("ANGELONE_CLIENT_LOCAL_IP", default="")
+ANGELONE_CLIENT_PUBLIC_IP = env("ANGELONE_CLIENT_PUBLIC_IP", default="")
+ANGELONE_MAC_ADDRESS = env("ANGELONE_MAC_ADDRESS", default="")
+ANGELONE_APPROVED_ORDER_ACCOUNT_IDS = env("ANGELONE_APPROVED_ORDER_ACCOUNT_IDS", default="")
+
+SHOONYA_API_KEY = env("SHOONYA_API_KEY", default="")
+SHOONYA_API_SECRET = env("SHOONYA_API_SECRET", default="")
+SHOONYA_REDIRECT_URL = env("SHOONYA_REDIRECT_URL", default="")
+SHOONYA_APPROVED_ORDER_ACCOUNT_IDS = env("SHOONYA_APPROVED_ORDER_ACCOUNT_IDS", default="")
 
 DHAN_API_BASE_URL = (
     env("DHAN_API_BASE_URL", default="https://api.dhan.co").strip().rstrip("/")
@@ -461,6 +478,11 @@ LOGGING = {
     },
     "loggers": {
         "django": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
+        "django.server": {
             "handlers": ["console"],
             "level": LOG_LEVEL,
             "propagate": False,

@@ -36,6 +36,30 @@ class SuggestionExecutionConfirmationScreen extends StatefulWidget {
 class _SuggestionExecutionConfirmationScreenState
     extends State<SuggestionExecutionConfirmationScreen> {
   late final String _idempotencyKey;
+  final _amoPrice = TextEditingController();
+  bool _afterMarket = false;
+  bool _intentLocked = false;
+
+  bool get _canChooseAmo {
+    final rec = widget.recommendation;
+    return widget.selectedAccount.supportsAmo &&
+        rec.category == RecommendationCategory.equity &&
+        rec.legs.length == 1 &&
+        rec.legs.single.productType == 'CNC';
+  }
+
+  bool get _validAmoPrice {
+    final price = _amoPrice.text.trim();
+    return RegExp(r'^\d{1,10}(\.\d{1,4})?$').hasMatch(price) &&
+        (double.tryParse(price) ?? 0) > 0;
+  }
+
+  @override
+  void dispose() {
+    _amoPrice.dispose();
+    super.dispose();
+  }
+
   bool _isSubmitting = false;
   String? _submitError;
   SimulatedStrategyExecution? _result;
@@ -48,9 +72,14 @@ class _SuggestionExecutionConfirmationScreenState
   }
 
   Future<void> _confirmAndExecute() async {
-    if (_isSubmitting || _result != null) return;
+    if (_isSubmitting ||
+        _result != null ||
+        (_afterMarket && (!_canChooseAmo || !_validAmoPrice))) {
+      return;
+    }
     setState(() {
       _isSubmitting = true;
+      _intentLocked = true;
       _submitError = null;
     });
 
@@ -68,6 +97,10 @@ class _SuggestionExecutionConfirmationScreenState
         expiryDate: widget.recommendation.expiryDate,
         lots: 1,
         idempotencyKey: _idempotencyKey,
+        amoLegNumber: _afterMarket
+            ? widget.recommendation.legs.single.legNumber
+            : null,
+        amoLimitPrice: _afterMarket ? _amoPrice.text.trim() : null,
       );
       if (!mounted) return;
       setState(() {
@@ -180,7 +213,8 @@ class _SuggestionExecutionConfirmationScreenState
                                   : 'Researcher-defined (1 lot)')
                             : rec.legs
                                   .map(
-                                    (l) => rec.category ==
+                                    (l) =>
+                                        rec.category ==
                                             RecommendationCategory.equity
                                         ? 'Leg #${l.legNumber}: Qty ${l.recommendedQuantity}'
                                         : 'Leg #${l.legNumber}: ${l.recommendedQuantity} ${l.quantityType.toLowerCase()} (Lot ${l.lotSize})',
@@ -273,6 +307,31 @@ class _SuggestionExecutionConfirmationScreenState
                     variant: AppFeedbackVariant.info,
                   ),
                 ],
+                if (_canChooseAmo && _result == null) ...[
+                  const SizedBox(height: AppSpacing.s16),
+                  SwitchListTile(
+                    title: const Text('After Market Order (AMO)'),
+                    subtitle: const Text(
+                      'Queue with Zerodha for the next trading session. A fill is not guaranteed.',
+                    ),
+                    value: _afterMarket,
+                    onChanged: _intentLocked
+                        ? null
+                        : (value) => setState(() => _afterMarket = value),
+                  ),
+                  if (_afterMarket)
+                    TextField(
+                      controller: _amoPrice,
+                      enabled: !_intentLocked,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Limit price (₹)',
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                ],
                 if (_submitError != null) ...[
                   const SizedBox(height: AppSpacing.s16),
                   AppFeedbackBanner(
@@ -349,10 +408,15 @@ class _SuggestionExecutionConfirmationScreenState
                   AppButton(
                     text: _isSubmitting
                         ? 'Submitting to Broker...'
-                        : 'CONFIRM & EXECUTE',
+                        : (_afterMarket
+                              ? 'CONFIRM & QUEUE AMO'
+                              : 'CONFIRM & EXECUTE'),
                     isFullWidth: true,
                     isLoading: _isSubmitting,
-                    enabled: !_isSubmitting && acct.isUsableForOrders,
+                    enabled:
+                        !_isSubmitting &&
+                        acct.isUsableForOrders &&
+                        (!_afterMarket || _validAmoPrice),
                     icon: const Icon(Icons.verified_outlined),
                     onPressed: _confirmAndExecute,
                   ),

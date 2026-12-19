@@ -105,7 +105,11 @@ class BrokerOrderCancelView(APIView):
                 ),
                 code="BROKER_TRADING_NOT_SUPPORTED",
             )
-        resp = adapter.cancel_order(order.broker_order_id)
+        snapshot = order.trade_execution_leg.trade_execution.recommendation_snapshot
+        if snapshot.get("order_session") == "AMO" and order.user_broker_account.broker.broker_code == "ZERODHA":
+            resp = adapter.cancel_order(order.broker_order_id, after_market=True)
+        else:
+            resp = adapter.cancel_order(order.broker_order_id)
         prev = order.order_status
         order.order_status = resp.order_status
         order.pending_quantity = resp.pending_quantity

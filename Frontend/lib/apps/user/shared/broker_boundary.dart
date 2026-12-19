@@ -400,6 +400,7 @@ class ConnectedBrokerAccount {
     this.availableMargin,
     this.availableDemoMargin = 0.0,
     this.supportsOrders = true,
+    this.supportsAmo = false,
     this.isSimulated = false,
     this.isPrimary = false,
     this.syncEnabled = true,
@@ -429,6 +430,7 @@ class ConnectedBrokerAccount {
   final double? availableMargin;
   final double availableDemoMargin;
   final bool supportsOrders;
+  final bool supportsAmo;
   final bool isSimulated;
   final bool isPrimary;
   final bool syncEnabled;
@@ -539,6 +541,7 @@ class ConnectedBrokerAccount {
       availableMargin: availableMargin ?? this.availableMargin,
       availableDemoMargin: availableDemoMargin ?? this.availableDemoMargin,
       supportsOrders: supportsOrders ?? this.supportsOrders,
+      supportsAmo: supportsAmo,
       isSimulated: isSimulated,
       isPrimary: isPrimary ?? this.isPrimary,
       syncEnabled: syncEnabled ?? this.syncEnabled,

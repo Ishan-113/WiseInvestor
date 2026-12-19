@@ -1,6 +1,8 @@
 """DRF API views for broker catalog, connection lifecycle, sync, and settings."""
+import re
 from urllib.parse import urlencode
 
+from django.core.cache import cache
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils.html import escape
@@ -11,6 +13,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.brokers import services
+from apps.brokers.hosted_login import issue_receipt
 from apps.brokers.models import Broker
 from apps.brokers.serializers import (
     BrokerAccountLimitSerializer,
@@ -32,6 +35,7 @@ from common.permissions import IsAdminRole, IsVerifiedUser, is_platform_super_ad
 from common.utilities import success_response
 from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.hosted_login import HOSTED_ADAPTERS
 
 
 def _request_organization(request):
@@ -322,6 +326,46 @@ class BrokerCallbackView(APIView):
         return self._complete(request, serializer.validated_data)
 
 
+class HostedBrokerCallbackView(APIView):
+    """Swap provider query credentials for an opaque receipt before rendering."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, provider):
+        code = provider.upper()
+        adapter = HOSTED_ADAPTERS.get(code)
+        states = request.query_params.getlist("state")
+        state = states[0] if len(states) == 1 else ""
+        payload = (
+            cache.get(f"{services.STATE_CACHE_PREFIX}{state}")
+            if re.fullmatch(r"[A-Za-z0-9_-]{43}", state) else None
+        )
+        response = HttpResponse(
+            "Broker authorization invalid or expired. Return to WiseInvestor to restart.",
+            status=400, content_type="text/plain",
+        )
+        if adapter and adapter.is_configured() and isinstance(payload, dict) and payload.get("broker_code") == code:
+            credentials = request.query_params.getlist(adapter.callback_field)
+            status_text = request.query_params.get("status", "").lower()
+            if request.query_params.get("error") or status_text in {"error", "failed", "cancelled", "canceled"}:
+                params = {"state": state, "broker_code": code, "status": "cancelled"}
+            elif len(credentials) == 1:
+                try:
+                    receipt = issue_receipt(state=state, credential=credentials[0].strip())
+                except ValidationError:
+                    params = {}
+                else:
+                    params = {"state": state, "broker_code": code, "request_token": receipt}
+            else:
+                params = {}
+            if params:
+                response = HttpResponse(status=303)
+                response["Location"] = f"{reverse('brokers:broker-callback-relay')}?{urlencode(params)}"
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        return response
+
+
 class BrokerCallbackRelayView(APIView):
     """Public HTML relay for browser-based broker authorization redirects.
 
@@ -396,7 +440,7 @@ class BrokerCallbackRelayView(APIView):
             if query_string
             else "wiseinvestor://broker-callback"
         )
-        callback_url = request.build_absolute_uri()
+        callback_url = request.build_absolute_uri(request.path + (f"?{query_string}" if query_string else ""))
 
         if is_cancelled:
             heading = "Broker Authorization Cancelled"

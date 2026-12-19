@@ -1,0 +1,202 @@
+"""Shoonya’s vendor OAuth, portfolio, and Noren limit-order contract."""
+import hashlib
+import json
+import re
+from dataclasses import replace
+from datetime import timedelta
+from urllib.parse import urlencode
+
+import requests
+from django.utils import timezone
+
+from common.exceptions import BrokerIntegrationError
+from integrations.brokers.base import BrokerProfileData, FundsData, HoldingData, OrderBookEntry, PositionData, TradeBookEntry
+from integrations.brokers.exceptions import BrokerOperationNotSupportedError, BrokerRateLimitError, BrokerSessionExpiredError
+from integrations.brokers.hosted_orders import (
+    BrokerOrderSubmissionUnknown, HostedOrders, _ack, _date, _status, _tag,
+)
+from integrations.brokers.hosted_portfolio import _invalid, _number, _quantity, _rows, _symbol
+
+
+class ShoonyaFeatures(HostedOrders):
+    broker_code = "SHOONYA"
+    login_endpoint = "https://api.shoonya.com/OAuthlogin/authorize/oauth"
+    callback_field = "code"
+
+    @classmethod
+    def is_configured(cls, configuration=None):
+        return super().is_configured(configuration) and bool(cls._setting("API_SECRET"))
+
+    @classmethod
+    def build_authorization_url(cls, *, state, **kwargs):
+        cls._ensure_configured()
+        query = urlencode({"client_id": cls._setting("API_KEY"), "state": state})
+        return f"{cls.login_endpoint}?{query}"
+
+    def bind_order_account(self, account):
+        super().bind_order_account(account)
+        self._noren_actid = str(((account.metadata or {}).get("profile") or {}).get("account_id") or "")
+
+    def _identity(self):
+        if not self.client_id:
+            raise BrokerSessionExpiredError()
+        return {"uid": self.client_id, "actid": getattr(self, "_noren_actid", "") or self.client_id}
+
+    def _noren(self, operation, payload, *, authenticated=True, placing=False):
+        data = {"jData": json.dumps(payload, separators=(",", ":"))}
+        if authenticated:
+            if not self.access_token:
+                raise BrokerSessionExpiredError()
+            data["jKey"] = self.access_token
+        try:
+            response = requests.post(
+                f"https://api.shoonya.com/NorenWClientAPI/{operation}",
+                data=data, timeout=10, allow_redirects=False,
+            )
+            if response.status_code == 429:
+                raise BrokerRateLimitError()
+            if response.status_code in (401, 403):
+                raise BrokerSessionExpiredError()
+            if placing and (response.status_code >= 500 or 300 <= response.status_code < 400 or response.status_code == 408):
+                raise BrokerOrderSubmissionUnknown()
+            if response.status_code != 200:
+                raise BrokerIntegrationError(message="Shoonya rejected the request.")
+            result = response.json()
+        except (requests.RequestException, ValueError):
+            if placing:
+                raise BrokerOrderSubmissionUnknown() from None
+            raise BrokerIntegrationError(message="The Shoonya service is unavailable.") from None
+        if isinstance(result, dict):
+            if result.get("stat") == "Ok":
+                return result
+            if result.get("stat") == "Not_Ok":
+                error = str(result.get("emsg") or "").lower()
+                if "session expired" in error or "invalid session" in error:
+                    raise BrokerSessionExpiredError()
+                if operation in {"Holdings", "PositionBook", "TradeBook", "OrderBook"} and error in {"no data", "no data found"}:
+                    return []
+                raise BrokerIntegrationError(message="Shoonya rejected the request. Check the broker application.")
+        elif isinstance(result, list) and not placing and authenticated:
+            if all(isinstance(row, dict) and row.get("stat", "Ok") == "Ok" for row in result):
+                return result
+        if placing:
+            raise BrokerOrderSubmissionUnknown()
+        raise BrokerIntegrationError(message="Shoonya returned an invalid response.")
+
+    def authenticate(self, user, credentials):
+        self._ensure_configured()
+        code = credentials["request_token"]
+        checksum = hashlib.sha256((self._setting("API_KEY") + self._setting("API_SECRET") + code).encode()).hexdigest()
+        result = self._noren("GenAcsTok", {"code": code, "checksum": checksum}, authenticated=False)
+        if not isinstance(result, dict):
+            raise BrokerIntegrationError(message="Shoonya did not return an account.")
+        auth = self._auth_result(
+            result, client_key="uid", token=str(result.get("susertoken") or ""),
+            expires_at=timezone.now() + timedelta(hours=24),
+        )
+        actid = result.get("actid") or auth.client_id
+        if not isinstance(actid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", actid):
+            raise BrokerIntegrationError(message="Shoonya returned an invalid account ID.")
+        return replace(auth, profile_metadata={"account_id": actid})
+
+    def _limits(self):
+        if not hasattr(self, "_limits_result"):
+            self._limits_result = self._noren("Limits", self._identity())
+        if not isinstance(self._limits_result, dict):
+            raise _invalid()
+        return self._limits_result
+
+    def get_profile(self):
+        row = self._limits()
+        if row.get("actid") and str(row["actid"]).upper() != self._identity()["actid"].upper():
+            raise BrokerIntegrationError(message="The Shoonya profile does not match the linked account.")
+        return BrokerProfileData(client_id=self.client_id, name=self.client_id, broker_name="Shoonya")
+
+    def get_funds(self):
+        row = self._limits()
+        cash = _number(row, "cash")
+        used = _number(row, "marginused", default=0)
+        return FundsData(available_cash=cash, utilized_margin=used, total_balance=cash + used,
+                         collateral=_number(row, "collateral", default=0))
+
+    def get_holdings(self):
+        holdings = []
+        for row in _rows(self._noren("Holdings", self._identity())):
+            listings = _rows(row.get("exch_tsym"))
+            if not listings:
+                raise _invalid()
+            listing = next((item for item in listings if item.get("exch") == "NSE"), listings[0])
+            exchange = _symbol(listing, "exch")
+            token = _symbol(listing, "token")
+            quote = self._noren("GetQuotes", {"uid": self.client_id, "exch": exchange, "token": token})
+            if not isinstance(quote, dict):
+                raise _invalid()
+            last, avg = _number(quote, "lp"), _number(row, "upldprc")
+            qty = sum(
+                _quantity(row, key, default=0)
+                for key in ("btstqty", "holdqty", "brkcolqty", "unplgdqty", "benqty")
+            ) + max(_quantity(row, "npoadqty", default=0), _quantity(row, "dpqty", default=0)) - _quantity(row, "usedqty", default=0)
+            if qty < 0:
+                raise _invalid()
+            holdings.append(HoldingData(
+                exchange=exchange, trading_symbol=_symbol(listing, "tsym"), instrument_token=token,
+                isin=str(row.get("isin") or listing.get("isin") or ""),
+                quantity=qty, average_price=avg, current_price=last,
+                investment_value=avg * qty, current_value=last * qty,
+                unrealized_pnl=(last - avg) * qty, t1_quantity=_quantity(row, "btstqty", default=0),
+            ))
+        return holdings
+
+    @staticmethod
+    def _product(value):
+        return {"C": "CNC", "I": "MIS", "M": "NRML"}.get(value, value)
+
+    def get_positions(self):
+        return [PositionData(
+            exchange=_symbol(row, "exch"), trading_symbol=_symbol(row, "tsym"),
+            product_type=self._product(_symbol(row, "prd")), net_quantity=_quantity(row, "netqty"),
+            average_buy_price=_number(row, "totbuyavgprc", default=0),
+            average_sell_price=_number(row, "totsellavgprc", default=0), last_price=_number(row, "lp"),
+            realized_pnl=_number(row, "rpnl", default=0), unrealized_pnl=_number(row, "urmtom", default=0),
+            instrument_token=str(row.get("token") or ""), average_price=_number(row, "netavgprc", default=0),
+            multiplier=_number(row, "prcftr", default=1),
+        ) for row in _rows(self._noren("PositionBook", self._identity()))]
+
+    def place_order(self, order):
+        self._validate_order(order)
+        if not re.fullmatch(r"[0-9]+", order.broker_instrument_token) or order.exchange not in {
+            "NSE", "BSE", "NFO", "BFO", "CDS", "MCX",
+        }:
+            raise BrokerOperationNotSupportedError(message="A valid Shoonya instrument mapping is required.")
+        body = {
+            **self._identity(), "exch": order.exchange, "tsym": order.trading_symbol,
+            "qty": str(order.quantity), "dscqty": "0", "prc": format(order.price, "f"),
+            "prd": {"CNC": "C", "MIS": "I", "NRML": "M"}[order.product_type],
+            "trantype": "B" if order.transaction_type == "BUY" else "S",
+            "prctyp": "LMT", "ret": "DAY", "ordersource": "API", "remarks": _tag(order.order_tag),
+        }
+        result = self._noren("PlaceOrder", body, placing=True)
+        return _ack(result.get("norenordno"), order)
+
+    def get_order_book(self):
+        orders = []
+        for row in _rows(self._noren("OrderBook", self._identity())):
+            quantity, filled = _quantity(row, "qty"), _quantity(row, "fillshares", default=0)
+            state = _status(row.get("status"), filled, quantity)
+            orders.append(OrderBookEntry(
+                broker_order_id=_symbol(row, "norenordno"), exchange_order_id=row.get("exchordid"),
+                trading_symbol=_symbol(row, "tsym"), transaction_type="BUY" if row.get("trantype") == "B" else "SELL",
+                order_type=_symbol(row, "prctyp"), product_type=self._product(_symbol(row, "prd")),
+                quantity=quantity, filled_quantity=filled, pending_quantity=max(0, quantity - filled),
+                price=_number(row, "prc", default=0), average_price=_number(row, "avgprc", default=0),
+                order_status=state,
+            ))
+        return orders
+
+    def get_trade_book(self):
+        return [TradeBookEntry(
+            broker_order_id=_symbol(row, "norenordno"), broker_trade_id=_symbol(row, "flid"),
+            trading_symbol=_symbol(row, "tsym"), transaction_type="BUY" if row.get("trantype") == "B" else "SELL",
+            fill_quantity=_quantity(row, "flqty"), fill_price=_number(row, "flprc"),
+            exchange_timestamp=_date(row.get("fltm") or row.get("exch_tm")),
+        ) for row in _rows(self._noren("TradeBook", self._identity()))]

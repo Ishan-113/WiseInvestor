@@ -98,9 +98,11 @@ class BrokerConnectionTests(TestCase):
         self.assertTrue(rows["DHAN"]["is_configured"])
         self.assertTrue(rows["DHAN"]["is_available_for_connection"])
         self.assertTrue(rows["DHAN"]["supports_orders"])
-        for planned in ("UPSTOX", "ANGELONE"):
+        for planned in ("UPSTOX", "ANGELONE", "SHOONYA"):
             self.assertIn(planned, rows)
-            self.assertFalse(rows[planned]["adapter_ready"])
+            self.assertTrue(rows[planned]["adapter_ready"])
+            self.assertFalse(rows[planned]["is_configured"])
+            self.assertFalse(rows[planned]["supports_orders"])
             self.assertFalse(rows[planned]["is_available_for_connection"])
 
     def test_connection_flow_sets_lifecycle_and_audit_events(self):

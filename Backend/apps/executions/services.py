@@ -20,6 +20,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import models, transaction
+from django.utils import timezone as django_timezone
 
 from apps.brokers.account_capabilities import account_capabilities
 from apps.brokers.models import UserBrokerAccount
@@ -30,6 +31,7 @@ from apps.recommendations.models import Recommendation
 from apps.recommendations.services import serialize_recommendation_snapshot
 from apps.subscriptions.services import ensure_user_entitlement
 from common.exceptions import (
+    BrokerIntegrationError,
     FeatureDisabledError,
     IdempotencyConflictError,
     NotFoundError,
@@ -39,8 +41,14 @@ from common.utilities import generate_idempotency_key, generate_reference_code
 from integrations.brokers.base import OrderRequest
 from integrations.brokers.exceptions import BrokerOperationNotSupportedError
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.hosted_login import HOSTED_ADAPTERS
+from integrations.brokers.hosted_orders import BrokerOrderSubmissionUnknown
+from integrations.brokers.zerodha_order_egress import route_is_enforced
 
 logger = logging.getLogger(__name__)
+_HOSTED_SUBMISSION_STARTED = (
+    "Broker submission started. If status remains pending, check the broker order book before trying again."
+)
 
 
 def _broadcast_order_event(user_id: int, payload: dict) -> None:
@@ -109,6 +117,7 @@ def initiate_execution(
     idempotency_key: str = "",
     execution_mode: str = TradeExecution.ExecutionMode.ASSISTED,
     user_broker_account_id: int | None = None,
+    order_session: str = "REGULAR",
     lots: int = 1,
     leg_overrides: list[dict] | None = None,
     manual_fills: list[dict] | None = None,
@@ -121,6 +130,11 @@ def initiate_execution(
     atomic transaction, and dispatch assisted broker orders asynchronously.
     Returns `(execution, created)`.
     """
+    after_market = order_session == "AMO"
+    if order_session not in {"REGULAR", "AMO"} or (
+        after_market and execution_mode != TradeExecution.ExecutionMode.ASSISTED
+    ):
+        raise ValidationError(message="After Market Orders require assisted execution.", code="INVALID_ORDER_SESSION")
     idem_key = (idempotency_key or "").strip() or generate_idempotency_key()
 
     existing = (
@@ -130,6 +144,8 @@ def initiate_execution(
         .first()
     )
     if existing is not None:
+        if existing.recommendation_snapshot.get("order_session", "REGULAR") != order_session:
+            raise IdempotencyConflictError(message="This request key already belongs to a different order session.")
         if organization is not None:
             existing_org_id = (
                 existing.user_broker_account.organization_id
@@ -291,7 +307,15 @@ def initiate_execution(
     if lots < 1:
         raise ValidationError(message="`lots` must be >= 1.", code="INVALID_LOTS")
 
+    if after_market and (
+        len(rec_legs) != 1 or broker_account is None or broker_account.broker.broker_code != "ZERODHA"
+        or not getattr(settings, "ZERODHA_AMO_ENABLED", False) or not route_is_enforced()
+    ):
+        raise ValidationError(message="After Market Orders are not enabled for this broker or strategy.",
+                              code="BROKER_AMO_NOT_AVAILABLE")
     snapshot = serialize_recommendation_snapshot(recommendation)
+    if after_market:
+        snapshot["order_session"] = order_session
     snapshot_legs_by_num = {l["leg_number"]: l for l in snapshot.get("legs", [])}
     simulation_modes: dict[str, str] = {}
 
@@ -300,12 +324,29 @@ def initiate_execution(
         inst = leg.instrument
         override = overrides_by_leg.get(leg.leg_number, {})
         order_type = override.get("order_type", "MARKET")
+        if (
+            execution_mode != TradeExecution.ExecutionMode.MANUAL
+            and broker_account is not None
+            and broker_account.broker.broker_code in HOSTED_ADAPTERS
+            and (order_type != "LIMIT" or override.get("simulation_mode"))
+        ):
+            raise ValidationError(
+                message="This broker only accepts day limit orders through WiseInvestor.",
+                code="BROKER_LIMIT_ORDER_REQUIRED",
+            )
         product_type = override.get("product_type", leg.product_type)
         limit_price = (
             Decimal(str(override["limit_price"]))
             if override.get("limit_price") is not None
             else None
         )
+        if after_market and (
+            inst.exchange.exchange_code not in {"NSE", "BSE"} or inst.instrument_type != Instrument.InstrumentType.EQ
+            or product_type != "CNC" or order_type != "LIMIT" or not limit_price or limit_price <= 0
+            or override.get("simulation_mode")
+        ):
+            raise ValidationError(message="Choose a positive limit price for a single equity delivery AMO.",
+                                  code="INVALID_AMO_ORDER")
         _validate_tick_size(limit_price, inst.tick_size, leg.leg_number)
 
         is_equity_leg = (
@@ -448,10 +489,21 @@ def process_assisted_execution_orders(
 
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
-    if not account_capabilities(account)["orders"]:
+    hosted = account.broker.broker_code in HOSTED_ADAPTERS
+    after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
+    guarded = hosted or after_market
+    amo_allowed = not after_market or (
+        account.broker.broker_code == "ZERODHA" and route_is_enforced()
+        and getattr(settings, "ZERODHA_AMO_ENABLED", False)
+    )
+    if not amo_allowed or not account_capabilities(account)["orders"]:
         now = datetime.now(timezone.utc)
         for exec_leg in execution.legs.all():
-            if exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING:
+            if (
+                exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING
+                and (not guarded or exec_leg.remarks != _HOSTED_SUBMISSION_STARTED)
+                and (not guarded or not exec_leg.broker_orders.exists())
+            ):
                 exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
                 exec_leg.remarks = (
                     f"{account.broker.broker_name} is read-only; order execution disabled."
@@ -477,11 +529,31 @@ def process_assisted_execution_orders(
         if BrokerOrder.objects.filter(trade_execution_leg=exec_leg).exists():
             continue
 
+        if guarded:
+            # Persist a claim before dispatch so a timeout or worker restart cannot send twice.
+            if not TradeExecutionLeg.objects.filter(
+                id=exec_leg.id, execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
+                broker_orders__isnull=True,
+            ).exclude(remarks=_HOSTED_SUBMISSION_STARTED).update(remarks=_HOSTED_SUBMISSION_STARTED):
+                continue
+
+        acknowledged = False
         try:
             inst = exec_leg.instrument
-            mapping = BrokerInstrument.objects.filter(
+            mappings = BrokerInstrument.objects.filter(
                 broker=account.broker, instrument=inst, is_active=True
-            ).first()
+            )
+            if hosted:
+                today = django_timezone.localdate()
+                mappings = mappings.filter(effective_from__lte=today).filter(
+                    models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=today)
+                )
+            mapping = mappings.first()
+            if hosted and (not mapping or not mapping.broker_instrument_token or not mapping.broker_trading_symbol):
+                raise ValidationError(
+                    message="No active instrument mapping for this broker. No order was sent.",
+                    code="BROKER_INSTRUMENT_MAPPING_REQUIRED",
+                )
             broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
             broker_token = (
                 mapping.broker_instrument_token if mapping else inst.instrument_token
@@ -503,9 +575,20 @@ def process_assisted_execution_orders(
                 price=exec_leg.limit_price,
                 order_tag=order_tag,
                 simulation_mode=sim_mode,
+                order_session="AMO" if after_market else "REGULAR",
             )
 
-            resp = adapter.place_order(order_req)
+            try:
+                resp = adapter.place_order(order_req)
+            except BrokerIntegrationError as exc:
+                if after_market and exc.code not in {
+                    "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED", "BROKER_RATE_LIMITED"
+                }:
+                    raise BrokerOrderSubmissionUnknown() from None
+                raise
+            acknowledged = guarded
+            if after_market and not resp.broker_order_id:
+                raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,
                 user_broker_account=account,
@@ -575,6 +658,10 @@ def process_assisted_execution_orders(
             else:
                 exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PENDING
 
+            if after_market and resp.order_status in {"PENDING", "OPEN"} and not resp.filled_quantity:
+                exec_leg.remarks = "After Market Order accepted by the broker; not filled."
+            elif hosted:
+                exec_leg.remarks = ""
             exec_leg.filled_quantity = resp.filled_quantity
             exec_leg.average_fill_price = resp.average_price
             exec_leg.save()
@@ -586,12 +673,28 @@ def process_assisted_execution_orders(
                     "broker_order_id": resp.broker_order_id,
                 }
             )
+        except BrokerOrderSubmissionUnknown:
+            # The durable dispatch claim remains in place. Do not mark this as rejected.
+            leg_results.append(
+                {
+                    "leg_number": exec_leg.leg_number,
+                    "status": TradeExecutionLeg.LegExecutionStatus.PENDING,
+                    "error": _HOSTED_SUBMISSION_STARTED,
+                }
+            )
         except Exception as exc:
             logger.exception(
                 "Order placement failed for execution %s leg %s",
                 execution.execution_code,
                 exec_leg.leg_number,
             )
+            if acknowledged:
+                # A broker acknowledgment already exists even if local persistence failed.
+                leg_results.append(
+                    {"leg_number": exec_leg.leg_number, "status": TradeExecutionLeg.LegExecutionStatus.PENDING,
+                     "error": _HOSTED_SUBMISSION_STARTED}
+                )
+                continue
             exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
             exec_leg.remarks = str(exc)
             exec_leg.save(update_fields=["execution_status", "remarks"])
@@ -646,6 +749,7 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
             ),
             code="BROKER_TRADING_NOT_SUPPORTED",
         )
+    after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
     order_book = {e.broker_order_id: e for e in adapter.get_order_book()}
     trades_by_order: dict[str, list] = {}
     for tr in adapter.get_trade_book():
@@ -658,9 +762,12 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
                 ob_entry = order_book.get(order.broker_order_id)
                 if ob_entry is None:
                     continue
+                market_status = ob_entry.order_status
+                if after_market and market_status in {"AMO REQ RECEIVED", "AMO REQUEST RECEIVED"}:
+                    market_status = BrokerOrder.OrderStatus.PENDING
                 prev_status = order.order_status
-                if ob_entry.order_status != prev_status or ob_entry.filled_quantity != order.filled_quantity:
-                    order.order_status = ob_entry.order_status
+                if market_status != prev_status or ob_entry.filled_quantity != order.filled_quantity:
+                    order.order_status = market_status
                     order.filled_quantity = ob_entry.filled_quantity
                     order.pending_quantity = ob_entry.pending_quantity
                     order.average_price = ob_entry.average_price
@@ -670,7 +777,7 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
                         broker_order=order,
                         event_type="ORDER_RECONCILED",
                         previous_status=prev_status,
-                        new_status=ob_entry.order_status,
+                        new_status=market_status,
                         raw_response=ob_entry.raw_response,
                     )
                 for tr in trades_by_order.get(order.broker_order_id, []):
@@ -697,6 +804,8 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
                     exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
                 elif order.order_status == BrokerOrder.OrderStatus.CANCELLED:
                     exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.CANCELLED
+                if after_market and exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
+                    exec_leg.remarks = order.rejection_reason
                 exec_leg.save()
 
         _recompute_execution_status(execution)

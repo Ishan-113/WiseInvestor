@@ -858,10 +858,15 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             params["trigger_price"] = str(order_data.trigger_price)
 
         with self._order_client() as client:
-            resp = client.place_order(access_token=token, order_params=params)
+            if order_data.order_session == "AMO":
+                resp = client.place_order(access_token=token, order_params=params, variety="amo")
+            else:
+                resp = client.place_order(access_token=token, order_params=params)
         broker_order_id = str(resp.get("order_id") or "")
         exchange_order_id = resp.get("exchange_order_id")
-        status = str(resp.get("status") or "OPEN").upper()
+        status = str(resp.get("status") or (
+            "PENDING" if order_data.order_session == "AMO" else "OPEN"
+        )).upper()
         filled_qty = _to_int(resp.get("filled_quantity"))
         pending_qty = _to_int(resp.get("pending_quantity"), default=order_data.quantity - filled_qty)
         avg_price = _to_decimal(resp.get("average_price"))
@@ -899,10 +904,13 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             raw_response=resp,
         )
 
-    def cancel_order(self, order_id: str) -> OrderResponse:
+    def cancel_order(self, order_id: str, *, after_market: bool = False) -> OrderResponse:
         token = self._require_access_token()
         with self._order_client() as client:
-            resp = client.cancel_order(access_token=token, order_id=order_id)
+            if after_market:
+                resp = client.cancel_order(access_token=token, order_id=order_id, variety="amo")
+            else:
+                resp = client.cancel_order(access_token=token, order_id=order_id)
         broker_order_id = str(resp.get("order_id") or order_id)
         exchange_order_id = resp.get("exchange_order_id")
         status = "CANCELLED"

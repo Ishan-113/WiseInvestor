@@ -44,6 +44,8 @@ class _FailingExecuteOrderRepository extends MockOrderRepository {
     String? expiryDate,
     int lots = 1,
     String? idempotencyKey,
+    int? amoLegNumber,
+    String? amoLimitPrice,
   }) async {
     throw StateError('Simulated order submission failure.');
   }
@@ -64,7 +66,8 @@ class _ControllableWatchlistRepository extends WatchlistRepository {
   int loadCalls = 0;
 
   @override
-  List<WatchlistEntry> get entries => List<WatchlistEntry>.unmodifiable(_entries);
+  List<WatchlistEntry> get entries =>
+      List<WatchlistEntry>.unmodifiable(_entries);
 
   @override
   Set<String> get trackedSymbols =>
@@ -149,9 +152,8 @@ class _FixedRecommendationRepository implements RecommendationRepository {
   Future<List<WiseRecommendation>> fetchRecommendations() async => items;
 
   @override
-  List<WiseRecommendation> forInstrument(String symbol) => items
-      .where((r) => r.underlyingSymbol == symbol)
-      .toList(growable: false);
+  List<WiseRecommendation> forInstrument(String symbol) =>
+      items.where((r) => r.underlyingSymbol == symbol).toList(growable: false);
 
   @override
   List<WiseRecommendation> forStrategies() => items;
@@ -282,9 +284,7 @@ void main() {
         expect(find.text('My Watchlist (3)'), findsOneWidget);
         expect(find.text('Tata Consultancy Services Ltd.'), findsOneWidget);
 
-        await tester.ensureVisible(
-          find.byTooltip('Remove TCS from watchlist'),
-        );
+        await tester.ensureVisible(find.byTooltip('Remove TCS from watchlist'));
         await tester.tap(find.byTooltip('Remove TCS from watchlist'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Remove').last);
@@ -875,7 +875,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Order Placement Error'), findsOneWidget);
-        expect(find.textContaining('Simulated order submission failure.'), findsOneWidget);
+        expect(
+          find.textContaining('Simulated order submission failure.'),
+          findsOneWidget,
+        );
 
         // 3. Close dismisses route without placing orders or setting Declined status
         final beforeExecCount = orderRepo.strategyExecutions.length;
@@ -1006,8 +1009,7 @@ void main() {
         // PARTIALLY EXECUTED status, and cancellable PARTIALLY FILLED leg exists.
         orderRepo.submitStrategyOrder(
           MultiLegStrategyDraft(
-            strategyName:
-                'Very Long Multi-Leg Bear Call Spread Strategy Execution Title For Overflow Verification',
+            strategyName: 'Very Long Multi-Leg Bear Call Spread Strategy Execution Title For Overflow Verification',
             description:
                 'Execution mode: Assisted • Broker: Zerodha (ZD-DEMO-999)',
             underlyingSymbol: 'NIFTY26DEC24500CEWEEKLYOVERFLOWCHECK',

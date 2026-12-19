@@ -15,6 +15,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
 
+from apps.brokers.hosted_login import redeem_receipt
 from apps.brokers.models import (
     Broker,
     BrokerAuthSession,
@@ -32,6 +33,7 @@ from integrations.brokers.exceptions import (
     BrokerSessionExpiredError,
 )
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.hosted_login import HOSTED_ADAPTERS
 
 STATE_CACHE_PREFIX = "wiseinvestor:broker_connect:"
 DEFAULT_STATE_TTL_SECONDS = 600
@@ -468,7 +470,7 @@ def save_zerodha_credentials(
             resolved_org_id = (
                 broker.organization_id
                 or (organization.id if organization is not None else None)
-                or (fallback_org_ids[0] if fallback_org_ids else None)
+                or (fallback_org_ids[0] if fallback_org_ids and broker.broker_code.upper() not in HOSTED_ADAPTERS else None)
             )
             primary_qs = UserBrokerAccount.objects.filter(user=user).exclude(
                 status=UserBrokerAccount.Status.DISCONNECTED
@@ -906,6 +908,14 @@ def complete_broker_callback(
                 code="BROKER_ORGANIZATION_MISMATCH",
             )
         broker_code = state_broker.broker_code
+        if broker_code.upper() in HOSTED_ADAPTERS and (
+            (organization.id if organization is not None else None) != state_organization_id
+        ):
+            record_callback_failure("BROKER_ORGANIZATION_MISMATCH")
+            raise PermissionDeniedError(
+                message="Broker connection state does not match the active organization.",
+                code="BROKER_ORGANIZATION_MISMATCH",
+            )
         account_alias = account_alias or state_payload.get("account_alias", "")
         expected_client_id = state_payload.get("broker_client_id", "")
         client_id = client_id or expected_client_id
@@ -1107,6 +1117,12 @@ def complete_broker_callback(
             "BROKER_CONFIGURATION_ERROR", account=reconnect_target, broker=broker
         )
         raise
+    if broker.broker_code.upper() in HOSTED_ADAPTERS:
+        try:
+            request_token = redeem_receipt(state=state, receipt=request_token)
+        except ValidationError as exc:
+            record_callback_failure(exc.code, account=reconnect_target, broker=broker)
+            raise
     try:
         auth_result = adapter.authenticate(
             user,
@@ -1204,6 +1220,13 @@ def complete_broker_callback(
                     broker_client_id=resolved_client_id,
                 )
                 .first()
+            )
+        if account is not None and broker.broker_code.upper() in HOSTED_ADAPTERS and (
+            account.organization_id != state_organization_id
+        ):
+            raise PermissionDeniedError(
+                message="This broker account is linked under another organization.",
+                code="BROKER_ORGANIZATION_MISMATCH",
             )
         if account is None or account.status == UserBrokerAccount.Status.DISCONNECTED:
             limit = get_account_limit(user)
