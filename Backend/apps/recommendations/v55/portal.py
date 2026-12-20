@@ -10,7 +10,7 @@ from integrations.brokers.zerodha_client import ZerodhaKiteClient
 from apps.marketdata.local_kite_quotes import save_local_kite_session, local_session_path
 import os
 import threading
-from decimal import Decimal, ROUND_UP
+from decimal import Decimal, ROUND_HALF_UP, ROUND_UP
 from pathlib import Path
 
 from django import forms
@@ -32,9 +32,19 @@ def journal(org):
 
 def snapshot(folder, day):
     path = folder / f"{day}.json"
-    if path.exists():
-        return json.loads(path.read_text())
-    return {"trades": []}
+    try:
+        state = json.loads(path.read_text())
+        if isinstance(state, dict) and isinstance(state.get("trades"), list) and all(
+            isinstance(t, dict) and {"ticker", "reason", "entry", "stop", "target"} <= t.keys()
+            for t in state["trades"]
+        ):
+            return state
+    except FileNotFoundError:
+        return {"trades": []}
+    except (OSError, ValueError):
+        pass
+    # Preserve a damaged journal and block publication or a second run.
+    return {"trades": [], "complete": False, "invalid": True}
 
 
 def worker(folder, lock):
@@ -47,15 +57,24 @@ def worker(folder, lock):
         lock.unlink(missing_ok=True)
 
 
+def entry_ceiling(entry):
+    return (entry * Decimal("1.01")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 class CallForm(forms.ModelForm):
     class Meta:
         model = PaperCall
         fields = ("entry_min", "entry_max", "stop", "target", "note")
-        widgets = {"note": forms.Textarea(attrs={"rows": 2})}
+        widgets = {
+            "entry_max": forms.NumberInput(attrs={"readonly": True}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
 
     def clean(self):
         data = super().clean()
         if not self.errors:
+            if data["entry_max"] != entry_ceiling(data["entry_min"]):
+                raise forms.ValidationError("Entry max must be 1% above entry min. Refresh the form.")
             if not 0 < data["stop"] < data["entry_min"] <= data["entry_max"] < data["target"]:
                 raise forms.ValidationError("Check stop, entry range and target order.")
             if data["target"] < data["entry_max"] * Decimal("1.05"):
@@ -103,16 +122,21 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
                 except FileExistsError:
                     messages.info(request, "Already running.")
                 else:
-                    lock.with_suffix(".error").unlink(missing_ok=True)
-                    threading.Thread(target=worker, args=(folder, lock), daemon=True).start()
+                    try:
+                        lock.with_suffix(".error").unlink(missing_ok=True)
+                        threading.Thread(target=worker, args=(folder, lock), daemon=True).start()
+                    except (RuntimeError, OSError):
+                        lock.unlink(missing_ok=True)
+                        messages.error(request, "V55 could not start. Check the local worker and try again.")
             return redirect(request.path)
         symbol = request.POST.get("symbol") or request.GET.get("symbol")
         chosen = next((t for t in state["trades"] if t["ticker"] == symbol and t["reason"] == "pending"), None)
         form = None
         if chosen:
             entry = round(Decimal(str(chosen["entry"])), 2)
-            target = max(Decimal(str(chosen["target"])), entry * Decimal("1.05"))
-            form = CallForm(request.POST or None, initial=dict(entry_min=entry, entry_max=entry,
+            ceiling = entry_ceiling(entry)
+            target = max(Decimal(str(chosen["target"])), ceiling * Decimal("1.05"))
+            form = CallForm(request.POST or None, initial=dict(entry_min=entry, entry_max=ceiling,
                 stop=round(Decimal(str(chosen["stop"])), 2), target=target.quantize(Decimal(".01"), rounding=ROUND_UP)))
             if request.method == "POST" and form.is_valid():
                 if not local or not 15 <= paper.offset(clock) < 25 or not lock.exists() or not fresh(state, clock):
@@ -126,13 +150,19 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             messages.error(request, "No open signal for this symbol.")
         return render(request, "organization/recommendations/v55.html", {
             **self.get_context_data(), "active_nav": "org_recommendations", "state": state,
-            "ready": ready, "local": local, "running": lock.exists(), "failed": lock.with_suffix(".error").exists(),
+            "ready": ready, "local": local, "running": lock.exists(), "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
             "calls": calls, "form": form, "chosen": chosen, "page_title": "V55 Paper Trader",
         })
 
 
 def fresh(state, clock):
-    return "asof" in state and 0 <= (clock - paper.dt.datetime.fromisoformat(state["asof"])).total_seconds() <= 90
+    if state.get("complete") or not state.get("asof"):
+        return False
+    try:
+        stamp = paper.dt.datetime.fromisoformat(state["asof"])
+        return 0 <= (clock - stamp).total_seconds() <= 90
+    except (TypeError, ValueError):
+        return False
 
 
 

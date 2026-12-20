@@ -705,8 +705,9 @@ class _RecommendationDetailScreenState
                                       ),
                                     ),
                                   );
-                            if (thesis == null)
+                            if (thesis == null) {
                               return riskPanel ?? const SizedBox.shrink();
+                            }
                             if (riskPanel == null) return thesis;
                             if (constraints.maxWidth < 580) {
                               return Column(

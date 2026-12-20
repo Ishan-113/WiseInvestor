@@ -1,7 +1,7 @@
 """Local Kite market data only. V55 minute-close simulation."""
-import time,io
+import collections, csv, datetime as dt, io, json, math, time
 import requests
-from .rules import bar,screen,run,dt,csv,json,collections,math
+from .rules import bar, screen, run
 
 IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
 def now():return dt.datetime.now(IST)
@@ -61,6 +61,12 @@ def candidate(symbol,prev,date,opening,history):
     info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev)
     if info:
         return dict(zip('d base repeat h m t hist gain ma body wick vol'.split(),info[0]),s=symbol,bars={})
+
+def session_timestamp(start, limit, observed):
+    # Delayed requests may process old candles. Never label them as fresh.
+    closed = start + dt.timedelta(minutes=limit)
+    return min(closed, observed).isoformat(timespec="seconds")
+
 
 def main(folder):
     start=now().replace(hour=9,minute=15,second=0,microsecond=0)
@@ -131,7 +137,7 @@ def main(folder):
                 for key in ('exit_time','exit','net'):row[key]=None
         if limit>=25 or n==3:pool={s:pool[s] for s in active}
         complete=not pool
-        state=dict(complete=complete,asof=now().isoformat(),missing_quotes=missing,starting=balance,
+        state=dict(complete=complete,asof=session_timestamp(start,limit,now()),missing_quotes=missing,starting=balance,
                    balance=round(balance+net,2) if complete else None,trades=rows)
         tmp=path.with_suffix('.tmp')
         tmp.write_text(json.dumps(state,indent=2))

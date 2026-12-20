@@ -328,7 +328,8 @@ class OrganisationAdminAccessAndPermissionsTests(TestCase):
                 ).content.decode("utf-8")
                 self.assertIn('data-theme="dark"', dash_html)
                 self.assertIn('<p class="wi-sidebar__title">WiseInvestor</p>', dash_html)
-                self.assertIn("Status Overview", dash_html)
+                self.assertNotIn("Status Overview", dash_html)
+                self.assertIn("Recent Activity", dash_html)
                 self.assertIn("Researcher Workspace", dash_html)
                 self.assertNotIn("Recent Organization Activity", dash_html)
 
@@ -336,6 +337,6 @@ class OrganisationAdminAccessAndPermissionsTests(TestCase):
                     reverse("org_portal:recommendation_create", kwargs={"organization_slug": org.slug})
                 ).content.decode("utf-8")
                 self.assertIn("Strategy &amp; Order Builder", create_html)
-                self.assertIn("wi-underlying-dropdown", create_html)
-                self.assertIn("wi-quote-summary-bar", create_html)
+                self.assertIn("data-search-url=", create_html)
+                self.assertIn("data-leg-quote-bar", create_html)
                 self.assertIn("/static/js/workbench.js", create_html)

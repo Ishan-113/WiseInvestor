@@ -91,6 +91,13 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     },
     {
+        "nav_key": "org_brokers",
+        "label": "Brokers",
+        "url_name": "org_portal:broker_list",
+        "permissions": ("brokers.view_broker",),
+        "icon": '<path d="M3 9h18L12 3zM5 11v8m7-8v8m7-8v8M3 21h18"/>',
+    },
+    {
         "nav_key": "org_instruments",
         "label": "Master",
         "url_name": "org_portal:instrument_list",

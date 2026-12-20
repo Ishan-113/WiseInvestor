@@ -32,6 +32,22 @@
 <p>Submitting approves this paper recommendation immediately and makes it visible to members.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="symbol" value="{{ chosen.ticker }}">
 {{ form.non_field_errors }}<div class="fields">{% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}</div>
+<small>Entry max is calculated at 1% above entry min. Target must be at least 5% above entry max.</small>
+<script>
+(() => {
+  const low = document.getElementById('id_entry_min');
+  const high = document.getElementById('id_entry_max');
+  const target = document.getElementById('id_target');
+  low.addEventListener('input', () => {
+    if (!low.value || !low.validity.valid) { high.value = ''; return; }
+    const paise = Math.round(low.valueAsNumber * 100);
+    const cap = paise + Math.floor((paise + 50) / 100);
+    high.value = (cap / 100).toFixed(2);
+    const floor = (cap + Math.ceil(cap / 20)) / 100;
+    if (target.valueAsNumber < floor) target.value = floor.toFixed(2);
+  });
+})();
+</script>
 <button type="submit">Approve &amp; publish paper recommendation</button></form></section>{% endif %}
 <section><h2>Published today</h2>
 {% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">APPROVED</span></div>

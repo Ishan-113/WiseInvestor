@@ -627,3 +627,36 @@ The RELIANCE execution returned HTTP 500 because the BrokerInstrument lookup ref
 The failed attempt remained Pending because instrument mapping and order-request preparation were outside the per-leg exception handler. Extended the handler in Backend/apps/executions/services.py to cover those pre-submission steps, so failures are recorded on the leg and the execution status is recomputed. Added Backend/apps/executions/tests_preflight.py; python manage.py test apps.executions.tests_preflight passed with a mocked mapping failure and confirmed no adapter order call.
 
 After another integrity-checked SQLite backup, corrected only the stale RELIANCE execution EXE-D4AC77FE: its sole leg had zero fills and no BrokerOrder records. The execution now shows Failed and the leg Rejected with a pre-submission lookup-failure remark. No live order was placed or retried.
+
+## 20 December 2026 — V55 paper trading and bug fixes
+
+### Analyst and subscriber workflow
+
+- Added V55 Paper Trader to the research workspace and recommendations pages. Analysts can connect or reconnect Kite from the portal and start the worker. The Kite callback retains the analyst session. Market data uses organization-specific session files. Updated Zerodha instrument mapping queries.
+- Added the NSE scanner, strategy rules and paper journal. V55 waits for the first 15-minute candle to close, allows entries from 09:30 to 09:40 IST, risks 0.5% per trade and limits entries to three per day.
+- Analysts can review a signal and publish a paper recommendation. Entry Max automatically follows Entry Min plus 1%, rounded half up to the nearest paise. The field is read-only and the server validates it.
+- Added PaperCall and PaperFill records, API routes and the Flutter subscriber feed. **Place Paper Trade** records a simulated fill. V55 sends no real orders. Apply the recommendations migration 0004_papercall_paperfill before using this feature on an existing database.
+
+### Eleven bug fixes
+
+1. Stopped organization admin memberships from granting global admin access. Review existing global grants separately. The fix preserves existing roles.
+2. Assigned single-organization staff content to the matching organization and required a choice when multiple memberships apply.
+3. Restored the Brokers sidebar link for authorized users.
+4. Linked Organisation Settings from the dashboard for authorized users.
+5. Restored the Index filter in the instrument master.
+6. Rejected NaN and infinite values in historical recommendation imports.
+7. Used completed candle times to prevent delayed data from appearing fresh. Rejected stale, future and invalid snapshots.
+8. Protected damaged paper journals from overwrite and blocked new entries until recovery.
+9. Released the run lock after worker startup failure so analysts can retry.
+10. Returned HTTP 400 for invalid paper trade payload types.
+11. Prevented delayed feed responses from hiding confirmed fills and guarded against repeat taps.
+
+### Verification and maintenance
+
+Updated broker, permission, market data and workbench tests. Made visual captures portable, mocked preferences, clarified Python imports and exception handling, and fixed a Dart formatting warning.
+
+- 244 Django tests and 345 distinct Flutter tests passed, including 36 visual captures. Dart analysis found no issues.
+- All 79 Django templates compiled. Migration drift and three JavaScript syntax checks passed.
+- Historical replay reproduced all 690 saved trades. Live market execution and production data were outside this test run.
+
+See the [detailed bug log](docs/bug-log-2026-12-20.md) for regression coverage and remaining risks.

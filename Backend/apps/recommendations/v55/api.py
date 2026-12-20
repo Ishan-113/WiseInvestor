@@ -62,6 +62,8 @@ class PaperFeed(APIView):
     @transaction.atomic
     def post(self, request):
         get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        if not isinstance(request.data, dict):
+            raise ValidationError("Expected a paper recommendation ID.")
         ident = request.data.get("id")
         call = feed(request).filter(pk=ident).first() if type(ident) is int and 0 < ident < 2**63 else None
         if not call:

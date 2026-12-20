@@ -107,11 +107,11 @@ def resolve_request_organization(
             org_id = int(raw_org_id)
             if org_id <= 0:
                 raise ValueError
-        except (TypeError, ValueError):
+        except (TypeError, ValueError) as exc:
             raise ValidationError(
                 message="Organization ID must be a positive integer.",
                 code="INVALID_ORGANIZATION_ID",
-            )
+            ) from exc
 
         org = Organization.objects.filter(id=org_id).first()
         if org is None:
@@ -169,7 +169,10 @@ def resolve_request_organization(
         )
     )
 
-    if auto_single and not global_staff_roles:
+    # Membership sync also creates analyst/support UserRole rows. Those rows
+    # must not make a tenant request look like a standalone platform request.
+    scoped_staff = any(m.role.role_name in global_staff_roles for m in memberships)
+    if auto_single and (not global_staff_roles or scoped_staff):
         if len(memberships) == 1:
             membership = memberships[0]
             request._resolved_organization = membership.organization
@@ -177,7 +180,7 @@ def resolve_request_organization(
             request.organization = membership.organization
             request.organization_membership = membership
             return membership.organization
-        if len(memberships) > 1 and required:
+        if len(memberships) > 1 and (required or scoped_staff):
             raise ValidationError(
                 message=(
                     "Multiple organizations found for your account. Specify `X-Organization-ID` "

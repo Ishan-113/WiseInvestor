@@ -1182,6 +1182,7 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
                 "instrument_types": [
                     (Instrument.InstrumentType.EQ, Instrument.InstrumentType.EQ.label),
                     (Instrument.InstrumentType.FUT, Instrument.InstrumentType.FUT.label),
+                    (Instrument.InstrumentType.INDEX, Instrument.InstrumentType.INDEX.label),
                     ("OPTIONS", "Options"),
                 ],
                 "total_master_count": page_obj.paginator.count,

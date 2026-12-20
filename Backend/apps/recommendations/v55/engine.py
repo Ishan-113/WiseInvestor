@@ -1,6 +1,6 @@
 """Minute-level opening breakouts, independent annual and continuous accounts."""
 from pathlib import Path
-import csv, gzip, json, statistics, math, datetime as dt, collections
+import csv, gzip, json, statistics
 ROOT=Path(__file__).resolve().parent
 def dump(name, rows):
     if not rows: return

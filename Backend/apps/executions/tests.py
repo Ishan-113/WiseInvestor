@@ -524,8 +524,9 @@ class WiseInvestorPlatformTests(TestCase):
 
         # Market indices & quotes
         idx_res = self.client.get(reverse("marketdata:indices"))
-        self.assertEqual(idx_res.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(idx_res.data["data"]), 3)
+        # The mock portfolio is not a connected Zerodha market-data account.
+        self.assertEqual(idx_res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(idx_res.data["error"]["code"], "MARKET_DATA_ACCOUNT_REQUIRED")
 
     @override_settings(BROKER_DEFAULT_MAX_ACCOUNTS=5)
     def test_multi_tenant_portfolio_execution_order_and_legacy_isolation(self):
@@ -892,11 +893,10 @@ class WiseInvestorPlatformTests(TestCase):
                 url,
             )
 
-        # Unrelated public/non-org endpoints still work without org header
-        self.assertEqual(
-            self.client.get(reverse("marketdata:indices")).status_code,
-            status.HTTP_200_OK,
-        )
+        # Index quotes use a tenant broker connection, unlike the public feed.
+        indices = self.client.get(reverse("marketdata:indices"))
+        self.assertEqual(indices.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(indices.data["error"]["code"], "ORGANIZATION_CONTEXT_REQUIRED")
         self.assertEqual(
             self.client.get(reverse("recommendations:recommendation-list")).status_code,
             status.HTTP_200_OK,

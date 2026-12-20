@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
@@ -39,6 +40,7 @@ void main() {
 
   final captureEnabled = Platform.environment['CAPTURE_SCREENSHOTS'] == 'true';
 
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   setUpAll(() async {
     if (captureEnabled) {
       await _loadFonts();
@@ -98,7 +100,7 @@ void main() {
               tester,
               boundaryKey,
               path:
-                  '$_screenshotRoot\\${theme.key}\\${viewport.key}-${_fileStem(page)}.png',
+                  '$_screenshotRoot/${theme.key}/${viewport.key}-${_fileStem(page)}.png',
               pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
             );
 
@@ -110,7 +112,7 @@ void main() {
               await _capture(
                 tester,
                 boundaryKey,
-                path: '$_screenshotRoot\\${theme.key}\\${viewport.key}-dashboard-recent-activity.png',
+                path: '$_screenshotRoot/${theme.key}/${viewport.key}-dashboard-recent-activity.png',
                 pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
               );
             }
@@ -138,7 +140,7 @@ void main() {
               await _capture(
                 tester,
                 boundaryKey,
-                path: '$_screenshotRoot\\${theme.key}\\${viewport.key}-my-trades-expanded.png',
+                path: '$_screenshotRoot/${theme.key}/${viewport.key}-my-trades-expanded.png',
                 pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
               );
             }
@@ -149,7 +151,7 @@ void main() {
               await _capture(
                 tester,
                 boundaryKey,
-                path: '$_screenshotRoot\\${theme.key}\\${viewport.key}-account-notifications.png',
+                path: '$_screenshotRoot/${theme.key}/${viewport.key}-account-notifications.png',
                 pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
               );
               final security = find.text('Security & Session');
@@ -158,7 +160,7 @@ void main() {
               await _capture(
                 tester,
                 boundaryKey,
-                path: '$_screenshotRoot\\${theme.key}\\${viewport.key}-account-security-session.png',
+                path: '$_screenshotRoot/${theme.key}/${viewport.key}-account-security-session.png',
                 pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
               );
             }
@@ -170,7 +172,8 @@ void main() {
   }
 }
 
-const String _screenshotRoot = r'F:\WiseInvestor\Frontend\screenshots';
+final String _screenshotRoot =
+    Platform.environment['WI_SCREENSHOT_DIR'] ?? 'screenshots';
 
 String _fileStem(String page) => page.toLowerCase().replaceAll(' ', '-');
 
@@ -195,8 +198,10 @@ Future<void> _loadFonts() async {
     await inter.load();
   }
 
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null) return;
   final iconFile = File(
-    r'F:\Development\flutter\bin\cache\artifacts\material_fonts\MaterialIcons-Regular.otf',
+    '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
   );
   if (iconFile.existsSync()) {
     final icons = FontLoader('MaterialIcons')

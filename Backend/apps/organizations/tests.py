@@ -1,5 +1,6 @@
 """Comprehensive test suite for multi-organization Admin API and Django Admin."""
 from decimal import Decimal
+from apps.brokers.apps import DEFAULT_BROKER_CATALOG
 
 from django.contrib.admin.sites import AdminSite
 from django.test import Client, RequestFactory, TestCase, override_settings
@@ -184,6 +185,14 @@ class MultiOrganizationAdminTests(TestCase):
             format="json",
             **alpha_headers,
         )
+        self.assertEqual(rec_alpha_res.status_code, status.HTTP_403_FORBIDDEN)
+        # Seed Alpha through the authorized platform account, then restore Alice.
+        self.client.force_authenticate(user=self.super_admin)
+        rec_alpha_res = self.client.post(
+            reverse("admin_api:admin-recommendations-list"),
+            self._rec_payload("Alpha Reliance Call"), format="json", **alpha_headers,
+        )
+        self.client.force_authenticate(user=self.alice)
         self.assertEqual(rec_alpha_res.status_code, status.HTTP_201_CREATED, rec_alpha_res.data)
         alpha_rec_id = rec_alpha_res.data["data"]["id"]
         self.assertEqual(rec_alpha_res.data["data"]["organization_id"], alpha_id)
@@ -402,6 +411,7 @@ class MultiOrganizationAdminTests(TestCase):
 
         alice_req = rf.get("/django-admin/recommendations/recommendation/")
         alice_req.user = self.alice
+        self.assertFalse(self.alice.user_roles.filter(role__role_name=Role.RoleName.ADMIN).exists())
         alice_qs = model_admin.get_queryset(alice_req)
         self.assertEqual(list(alice_qs.values_list("id", flat=True)), [rec_a.id])
         self.assertTrue(model_admin.has_change_permission(alice_req, rec_a))
@@ -505,8 +515,8 @@ class MultiOrganizationAdminTests(TestCase):
         org_one = self._create_org_as_super_admin("Org One", "ORG1", self.alice.email)
         org_two = self._create_org_as_super_admin("Org Two", "ORG2", self.bob.email)
 
-        self.assertEqual(Broker.objects.filter(organization_id=org_one["id"]).count(), 5)
-        self.assertEqual(Broker.objects.filter(organization_id=org_two["id"]).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization_id=org_one["id"]).count(), len(DEFAULT_BROKER_CATALOG))
+        self.assertEqual(Broker.objects.filter(organization_id=org_two["id"]).count(), len(DEFAULT_BROKER_CATALOG))
 
         rf = RequestFactory()
         broker_admin = BrokerAdmin(Broker, AdminSite())
@@ -521,7 +531,7 @@ class MultiOrganizationAdminTests(TestCase):
         self.assertTrue(broker_admin.has_view_permission(bob_req))
 
         bob_qs = broker_admin.get_queryset(bob_req)
-        self.assertEqual(bob_qs.count(), 5)
+        self.assertEqual(bob_qs.count(), len(DEFAULT_BROKER_CATALOG))
         self.assertTrue(all(b.organization_id == org_two["id"] for b in bob_qs))
 
         # BrokerAdmin.organization_admins displays the org's admin email
@@ -1110,7 +1120,7 @@ class OrganizationDeletionIntegrityTests(TestCase):
             .order_by("id")
             .values_list("id", "broker_code")
         )
-        self.assertEqual(len(global_before), 5)
+        self.assertEqual(len(global_before), len(DEFAULT_BROKER_CATALOG))
 
         org_one = create_organization(
             name="Delete Org One",
@@ -1153,9 +1163,9 @@ class OrganizationDeletionIntegrityTests(TestCase):
             entity_id=str(org_one.id),
         )
 
-        self.assertEqual(Broker.objects.filter(organization=org_one).count(), 6)
-        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
-        self.assertEqual(Broker.objects.filter(organization=org_three).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_one).count(), len(DEFAULT_BROKER_CATALOG) + 1)
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), len(DEFAULT_BROKER_CATALOG))
+        self.assertEqual(Broker.objects.filter(organization=org_three).count(), len(DEFAULT_BROKER_CATALOG))
 
         admin_client = Client()
         admin_client.force_login(self.super_admin)
@@ -1205,7 +1215,7 @@ class OrganizationDeletionIntegrityTests(TestCase):
             ),
             global_before,
         )
-        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), len(DEFAULT_BROKER_CATALOG))
 
         # Bulk delete org_three via Django Admin action also succeeds cleanly
         bulk_res = admin_client.post(
@@ -1219,7 +1229,7 @@ class OrganizationDeletionIntegrityTests(TestCase):
         self.assertEqual(bulk_res.status_code, 302)
         self.assertFalse(Organization.objects.filter(id=org_three.id).exists())
         self.assertFalse(Broker.objects.filter(organization_id=org_three.id).exists())
-        self.assertEqual(Broker.objects.filter(organization=org_two).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_two).count(), len(DEFAULT_BROKER_CATALOG))
         self.assertEqual(
             Broker.objects.filter(organization__isnull=True).count(),
             len(global_before),
@@ -1266,8 +1276,8 @@ class OrganizationDeletionIntegrityTests(TestCase):
 
         self.assertFalse(Organization.objects.filter(id__in=[org_a.id, org_b.id]).exists())
         self.assertFalse(Broker.objects.filter(organization_id__in=[org_a.id, org_b.id]).exists())
-        self.assertEqual(Broker.objects.filter(organization=org_c).count(), 5)
-        self.assertEqual(Broker.objects.filter(organization__isnull=True).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_c).count(), len(DEFAULT_BROKER_CATALOG))
+        self.assertEqual(Broker.objects.filter(organization__isnull=True).count(), len(DEFAULT_BROKER_CATALOG))
 
     def test_organization_delete_rolls_back_when_protected_user_broker_account_exists(
         self,
@@ -1319,7 +1329,7 @@ class OrganizationDeletionIntegrityTests(TestCase):
             org_prot.delete()
 
         self.assertTrue(Organization.objects.filter(id=org_prot.id).exists())
-        self.assertEqual(Broker.objects.filter(organization=org_prot).count(), 5)
+        self.assertEqual(Broker.objects.filter(organization=org_prot).count(), len(DEFAULT_BROKER_CATALOG))
         self.assertEqual(
             OrganizationMembership.objects.filter(organization=org_prot).count(), 1
         )

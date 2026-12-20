@@ -356,9 +356,12 @@ def _parse_decimal(val, default=None) -> Decimal | None:
     if val is None or str(val).strip() == "":
         return default
     try:
-        return Decimal(str(val).strip())
-    except (InvalidOperation, ValueError):
-        raise ValidationError(f"Invalid decimal value: {val}")
+        value = Decimal(str(val).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValidationError(f"Invalid decimal value: {val}") from exc
+    if not value.is_finite():
+        raise ValidationError("Numeric values must be finite.")
+    return value
 
 
 def _read_tabular_rows(uploaded_file) -> list[dict]:

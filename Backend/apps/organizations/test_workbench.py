@@ -85,6 +85,7 @@ class IntelligentWorkbenchTests(TestCase):
             exchange=nfo, trading_symbol="TEST25000PE", instrument_type="PE",
         )
         Instrument.objects.create(exchange=nfo, trading_symbol="TESTFUT", instrument_type="FUT")
+        Instrument.objects.create(exchange=nfo, trading_symbol="TESTINDEX", instrument_type="INDEX")
         Instrument.objects.create(
             exchange=nfo, trading_symbol="BETA25000CE", instrument_type="CE",
             organization=self.org_beta,
@@ -106,7 +107,9 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertContains(response, "TEST25000PE")
         self.assertNotContains(response, "TESTFUT")
         self.assertNotContains(response, "BETA25000CE")
-        self.assertNotContains(response, 'value="INDEX"')
+        # Index remains available in the master filter, but is not an option contract.
+        self.assertContains(response, 'value="INDEX"')
+        self.assertNotContains(response, "TESTINDEX")
         self.assertContains(response, "200.50")
         self.assertContains(response, "Stale")
         self.assertContains(response, "Unavailable")

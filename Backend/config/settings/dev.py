@@ -1,6 +1,6 @@
 """Development settings for WiseInvestor."""
 from .base import *  # noqa: F401, F403
-from .base import EMAIL_HOST_USER, env
+from .base import BASE_DIR, EMAIL_HOST_USER, env
 
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
 # The encrypted login is only shared between the local importer and local web app.

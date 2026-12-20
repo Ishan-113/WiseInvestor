@@ -15,6 +15,7 @@ class _PaperCallsState extends State<PaperCalls> {
   List<Map<String, dynamic>> calls = [];
   Timer? timer;
   bool loading = false, placing = false, failed = false;
+  int _revision = 0;
 
   @override
   void initState() {
@@ -39,27 +40,32 @@ class _PaperCallsState extends State<PaperCalls> {
   Future<void> refresh() async {
     if (loading) return;
     loading = true;
+    final revision = ++_revision;
     try {
       final rows = await widget.repo.paperCalls();
-      if (mounted) {
+      if (mounted && revision == _revision) {
         setState(() {
           calls = rows;
           failed = false;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && revision == _revision) {
         setState(() {
           failed = true;
           calls = [];
         });
       }
     } finally {
-      loading = false;
+      if (revision == _revision) loading = false;
     }
   }
 
   Future<void> place(int id) async {
+    if (placing) return;
+    // Discard any background response started before the placement.
+    _revision++;
+    loading = false;
     setState(() => placing = true);
     try {
       await widget.repo.placePaper(id);
@@ -75,8 +81,8 @@ class _PaperCallsState extends State<PaperCalls> {
       }
     } finally {
       if (mounted) {
-        setState(() => placing = false);
         await refresh();
+        if (mounted) setState(() => placing = false);
       }
     }
   }

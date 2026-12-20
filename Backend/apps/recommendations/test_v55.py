@@ -24,7 +24,11 @@ class PaperTests(TestCase):
             row = dict(ticker='DEMO',entry=200,target=213,stop=196,reason='pending')
             (Path(tmp)/"2026-12-21.json").write_text(json.dumps(dict(trades=[row],asof=clock.isoformat())))
             self.assertContains(c.get(path+'?symbol=DEMO'), 'New Recommendation')
-            data = dict(symbol='DEMO', entry_min=200, entry_max=201, target=213, stop=196, note='Test')
+            data = dict(symbol='DEMO', entry_min=200, entry_max=202, target=213, stop=196, note='Test')
+            self.assertEqual(portal.entry_ceiling(Decimal("1085.01")), Decimal("1095.86"))
+            self.assertEqual(portal.entry_ceiling(Decimal("100.50")), Decimal("101.51"))
+            c.post(path, dict(data,entry_max=203))
+            c.post(path, dict(data,target=212))
             c.post(path, dict(data,stop=210))
             self.assertFalse(PaperCall.objects.exists())
             c.post(path, data)
@@ -36,7 +40,7 @@ class PaperTests(TestCase):
                 return api.PaperFeed.as_view()(r)
             self.assertEqual(request(self.analyst_b,'get').status_code,200)
             self.assertNotEqual(request(self.beta_analyst).status_code,200)
-            with patch.object(api,'quote',return_value=Decimal('202')):
+            with patch.object(api,'quote',return_value=Decimal('202.01')):
                 self.assertNotEqual(request(self.analyst_b).status_code,200)
             self.assertFalse(PaperFill.objects.exists())
             with patch.object(api,'quote',return_value=Decimal('201')):
@@ -73,3 +77,38 @@ class PaperTests(TestCase):
             self.assertIsNone(read_local_kite_session(org_id=self.org_beta.pk))
             self.assertEqual(c.get(relay,params).status_code,400)
             exchange.assert_called_once_with(request_token="test-code")
+
+    def test_delayed_candles_and_bad_journals_cannot_authorize_entries(self):
+        start = paper.dt.datetime(2026, 12, 18, 9, 15, tzinfo=paper.IST)
+        now = start + paper.dt.timedelta(minutes=19)
+        stale = paper.session_timestamp(start, 16, now)
+        self.assertFalse(portal.fresh({"asof": stale}, now))
+        self.assertTrue(portal.fresh({"asof": paper.session_timestamp(start, 19, now)}, now))
+        for stamp in ("unknown", "2026-12-18T09:33:00", 123, None):
+            self.assertFalse(portal.fresh({"asof": stamp}, now))
+        self.assertFalse(portal.fresh({"asof": now.isoformat(), "complete": True}, now))
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "2026-12-18.json"
+            for invalid in ("{", "null", '{"trades":[{}]}'):
+                path.write_text(invalid)
+                state = portal.snapshot(Path(temp), start.date())
+                self.assertTrue(state["invalid"])
+                self.assertFalse(state["trades"])
+                self.assertEqual(path.read_text(), invalid)
+
+    def test_failed_start_releases_session_lock(self):
+        clock = paper.dt.datetime(2026, 12, 18, 9, 0, tzinfo=paper.IST)
+        client, _ = self._login_web(self.org_alpha.slug, self.analyst_a.email, "AnalystAPassword!123")
+        with TemporaryDirectory() as temp, patch.object(paper, "now", return_value=clock), \
+                patch.object(portal, "journal", return_value=Path(temp)), \
+                patch.object(portal, "read_local_kite_session", return_value=True), \
+                patch.object(portal.threading.Thread, "start", side_effect=RuntimeError) as start:
+            response = client.post("/o/alpha-advisory/workspace/v55/", {"action": "run"})
+            self.assertEqual(response.status_code, 302)
+            start.assert_called_once()
+            self.assertFalse((Path(temp) / "2026-12-18.lock").exists())
+
+    def test_malformed_paper_request_returns_validation_error(self):
+        request = APIRequestFactory().post("/api/v1/recommendations/paper/", [], format="json")
+        force_authenticate(request, self.member_user)
+        self.assertEqual(api.PaperFeed.as_view()(request).status_code, 400)

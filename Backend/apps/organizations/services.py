@@ -49,7 +49,7 @@ def _get_or_create_org_user(
             raise ValidationError(
                 message="; ".join(exc.messages),
                 code="WEAK_PASSWORD",
-            )
+            ) from exc
 
     user = User.objects.create_user(
         email=cleaned_email,
@@ -252,7 +252,9 @@ def sync_user_role_groups(user: User) -> None:
 
     if active_role_names:
         global_sync_roles = [
-            name for name in active_role_names if name != Role.RoleName.ORG_MEMBER
+            # A tenant ADMIN is never a platform administrator.
+            name for name in active_role_names
+            if name not in (Role.RoleName.ORG_MEMBER, Role.RoleName.ADMIN, Role.RoleName.SUPER_ADMIN)
         ]
         if global_sync_roles:
             for role in Role.objects.filter(role_name__in=global_sync_roles):

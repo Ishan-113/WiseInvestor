@@ -1,4 +1,5 @@
-from .engine import *
+import datetime as dt
+from .engine import exit_trade, minute, signal
 import statistics as st
 core=lambda x:x['gain']>=.05-1e-9 and x['room']>=.015
 def trade(x,goal,fail,stop=1):
