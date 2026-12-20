@@ -36,6 +36,42 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  testWidgets('Phone shows the paper terms and disables closed entries', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = _PaperRepo();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PaperCalls(repo: repo)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final term in [
+      'Buy DEMO',
+      'No real money',
+      '₹100–₹101',
+      'Stop-loss ₹98',
+      'Profit target ₹110',
+      'before 9:40 AM IST',
+      'Place paper trade',
+    ]) {
+      expect(find.textContaining(term).hitTestable(), findsOneWidget);
+    }
+    final dynamic feed = tester.state(find.byType(PaperCalls));
+    repo.old.complete([
+      {...repo.row, 'active': false},
+    ]);
+    await feed.refresh();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Entry closed'), findsOneWidget);
+    expect(find.text('Place paper trade'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('A stale refresh cannot overwrite a confirmed fill', (
     tester,
   ) async {
@@ -54,7 +90,7 @@ void main() {
     await pending;
     await tester.pumpAndSettle();
     expect(repo.orders, 1);
-    expect(find.textContaining('Paper fill'), findsOneWidget);
+    expect(find.textContaining('Paper trade placed · 5 @ 101'), findsOneWidget);
     expect(find.text('Place paper trade'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });

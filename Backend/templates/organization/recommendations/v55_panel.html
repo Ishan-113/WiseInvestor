@@ -25,7 +25,7 @@
 <div><small>NSE · BUY</small><strong>{{ t.ticker }}</strong></div>
 <div><small>Signal time</small>{{ t.entry_time }}</div><div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>
 <div><small>Stop loss</small>₹{{ t.stop|floatformat:2 }}</div><div><small>Target</small>₹{{ t.target|floatformat:2 }}</div>
-{% if t.reason == 'pending' %}<a class="action" href="?symbol={{ t.ticker|urlencode }}">+ New Recommendation</a>{% else %}Closed · {{ t.reason }}{% endif %}</div>
+{% if t.reason == 'pending' %}<a class="action" href="?symbol={{ t.ticker|urlencode }}">Review signal</a>{% else %}Closed · {{ t.reason }}{% endif %}</div>
 {% empty %}<small>No signals yet. V55 waits for the first 15-minute candle to close.</small>{% endfor %}
 </section>
 {% if form %}<section><h2>New Recommendation · BUY {{ chosen.ticker }}</h2>
@@ -49,7 +49,7 @@
 })();
 </script>
 <button type="submit">Approve &amp; publish paper recommendation</button></form></section>{% endif %}
-<section><h2>Published today</h2>
+<section><p>V55 automatically approves and publishes valid signals to the paper feed. No manual submission is needed.</p><h2>Published today</h2>
 {% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">APPROVED</span></div>
 {% empty %}<small>No paper recommendations published.</small>{% endfor %}</section>
 <small>Simulation only. No orders are sent to a broker.</small></div>

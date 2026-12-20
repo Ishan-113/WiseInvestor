@@ -15,6 +15,25 @@ class PaperTests(TestCase):
     setUp = fixtures.ResearcherDirectoryAndWorkspaceTests.setUp
     _login_web = fixtures.ResearcherDirectoryAndWorkspaceTests._login_web
 
+    def test_worker_auto_publish(self):
+        clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)
+        trade = dict(ticker="DEMO",entry=500,target=520,stop=490,reason="pending")
+        state = dict(trades=[trade, dict(trade,ticker="DONE",reason="stop")],asof=clock.isoformat())
+        def replay(folder, emit):
+            emit(dict(state,asof=clock.replace(minute=30).isoformat()))
+            self.assertFalse(PaperCall.objects.exists())
+            emit(state)
+            emit(state)
+        with TemporaryDirectory() as tmp, patch.object(paper,"now",return_value=clock), patch.object(paper,"main",side_effect=replay):
+            lock = Path(tmp)/"2026-12-21.lock"
+            lock.touch()
+            portal.worker(Path(tmp), lock, self.org_alpha, self.analyst_a)
+            self.assertFalse(lock.with_suffix(".error").exists())
+            call = PaperCall.objects.get()
+            self.assertEqual((call.symbol,call.entry_min,call.entry_max,call.stop,call.target),
+                             ("DEMO",500,505,490,Decimal("530.25")))
+            self.assertFalse(PaperFill.objects.exists())
+
     def test_publish_and_place(self):
         clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)
         with TemporaryDirectory() as tmp, patch.object(paper,'now',return_value=clock), patch.object(portal,'journal',return_value=Path(tmp)), patch.object(api,'journal',return_value=Path(tmp)):

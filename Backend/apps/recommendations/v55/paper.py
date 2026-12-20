@@ -68,7 +68,7 @@ def session_timestamp(start, limit, observed):
     return min(closed, observed).isoformat(timespec="seconds")
 
 
-def main(folder):
+def main(folder, on_snapshot=None):
     start=now().replace(hour=9,minute=15,second=0,microsecond=0)
     date=start.date()
     if date.weekday()>4 or now().hour<6 or offset(now())>=15:
@@ -142,6 +142,8 @@ def main(folder):
         tmp=path.with_suffix('.tmp')
         tmp.write_text(json.dumps(state,indent=2))
         tmp.replace(path)
+        if on_snapshot and not complete:
+            on_snapshot(state)
         if complete:
             print('Paper trades',n,'net INR',net,path)
             return

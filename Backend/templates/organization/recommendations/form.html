@@ -572,6 +572,21 @@
         </div>
       </div>
 
+      {% if auto_publish %}
+        <script>
+          document.addEventListener("DOMContentLoaded", () => {
+            const type = document.getElementById("id_recommendation_type");
+            const submit = document.querySelector('button[name="submit_action"][value="review"]');
+            if (!type || !submit) return;
+            const update = () => {
+              submit.value = type.value === "LIVE" ? "publish" : "review";
+              submit.textContent = type.value === "LIVE" ? "Save & Publish" : "Save & Submit for Review";
+            };
+            type.addEventListener("change", update);
+            update();
+          });
+        </script>
+      {% endif %}
       <!-- Submit Bar -->
       <div class="wi-section-panel" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:6px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -851,6 +866,17 @@
   const entryEndInput = document.getElementById("id_entry_end");
   const entryStartTimeInput = document.getElementById("id_entry_start_time");
   const entryEndTimeInput = document.getElementById("id_entry_end_time");
+
+  const times = document.createElement("datalist");
+  times.id = "wi-window-times";
+  for (let minutes = 9 * 60 + 15; minutes <= 15 * 60 + 30; minutes += 5) {
+    const hour = String(Math.floor(minutes / 60)).padStart(2, "0");
+    times.append(new Option("", hour + ":" + String(minutes % 60).padStart(2, "0")));
+  }
+  document.body.append(times);
+  for (const field of [entryStartTimeInput, entryEndTimeInput]) {
+    if (field) field.setAttribute("list", times.id);
+  }
 
   function normalize24hTime(raw) {
     const trimmed = String(raw || "").trim();

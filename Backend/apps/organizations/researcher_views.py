@@ -34,6 +34,7 @@ from apps.organizations.portal_utils import (
 )
 from common.permissions import ORG_ADMIN_ROLES
 from apps.instruments.models import Instrument
+from apps.configuration.models import SystemSetting
 from apps.recommendations import services as rec_services
 from apps.recommendations.models import Recommendation, RecommendationLeg
 from apps.recommendations.serializers import AdminRecommendationWriteSerializer
@@ -181,6 +182,19 @@ def _build_public_analyst_cards(memberships, request, organization: Organization
     return cards
 
 
+def _portal_transition(*, recommendation, target_status, actor, reason, publish_requested):
+    # A review form opened before auto-publish was enabled must still go to review.
+    if (publish_requested and recommendation.status == Recommendation.Status.DRAFT
+            and target_status == Recommendation.Status.REVIEW
+            and recommendation.recommendation_type == Recommendation.RecommendationType.LIVE
+            and SystemSetting.auto_publish_enabled(recommendation.organization)):
+        target_status = Recommendation.Status.PUBLISHED
+        reason = ("Auto-published by organization policy. " + reason).strip()
+    return rec_services.transition_recommendation_status(
+        recommendation=recommendation, target_status=target_status, actor=actor, reason=reason,
+    )
+
+
 def _allowed_portal_transitions(
     rec: Recommendation, *, is_approver: bool
 ) -> list[dict[str, str]]:
@@ -196,6 +210,8 @@ def _allowed_portal_transitions(
             actions.append(
                 {
                     "status": Recommendation.Status.REVIEW,
+                    "auto_publish": rec.recommendation_type == Recommendation.RecommendationType.LIVE
+                    and SystemSetting.auto_publish_enabled(rec.organization),
                     "label": "Submit for Review",
                     "tone": "primary",
                 }
@@ -905,6 +921,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                 "page_title": f"New Recommendation — {self.organization.name}",
                 "mode": "create",
                 "form": form,
+                "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
                 "leg_formset": leg_formset,
                 "has_active_instruments": has_active_instruments,
                 "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
@@ -965,8 +982,9 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                         legs_data=legs_data,
                         organization=self.organization,
                     )
-                    if submit_action == "review":
-                        rec = rec_services.transition_recommendation_status(
+                    if submit_action in ("review", "publish"):
+                        rec = _portal_transition(
+                            publish_requested=submit_action == "publish",
                             recommendation=rec,
                             target_status=Recommendation.Status.REVIEW,
                             actor=request.user,
@@ -1152,6 +1170,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "mode": "edit",
                 "rec": rec,
                 "form": form,
+                "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
                 "leg_formset": leg_formset,
                 "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
                 "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
@@ -1203,6 +1222,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                     "mode": "edit",
                     "rec": rec,
                     "form": form,
+                    "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
                     "leg_formset": leg_formset,
                     "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
                 },
@@ -1238,10 +1258,11 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                         change_reason=reason,
                     )
                     if (
-                        submit_action == "review"
+                        submit_action in ("review", "publish")
                         and rec.status == Recommendation.Status.DRAFT
                     ):
-                        rec = rec_services.transition_recommendation_status(
+                        rec = _portal_transition(
+                            publish_requested=submit_action == "publish",
                             recommendation=rec,
                             target_status=Recommendation.Status.REVIEW,
                             actor=request.user,
@@ -1283,6 +1304,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 "mode": "edit",
                 "rec": rec,
                 "form": form,
+                "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
                 "leg_formset": leg_formset,
                 "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
                 "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
@@ -1338,7 +1360,8 @@ class OrganizationRecommendationTransitionView(_ResearcherWorkspaceBaseView):
 
         before = rec_services.serialize_recommendation_snapshot(rec)
         try:
-            rec = rec_services.transition_recommendation_status(
+            rec = _portal_transition(
+                publish_requested=request.POST.get("auto_publish") == "1",
                 recommendation=rec,
                 target_status=target_status,
                 actor=request.user,

@@ -312,7 +312,7 @@
 }
 
 #wi-rec-authoring-form .wi-time-24h-wrap .wi-window-time-input {
-  width: 68px;
+  width: 94px;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -371,4 +371,8 @@
   #wi-recommendation-authoring-page .wi-underlying-controls {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+@media (max-width: 640px) {
+  #wi-rec-authoring-form .wi-window-dt-row { flex-wrap: wrap; }
+  #wi-rec-authoring-form .wi-window-dt-row .wi-date-input-wrapper { flex-basis: 155px !important; }
 }

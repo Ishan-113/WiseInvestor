@@ -5,6 +5,17 @@ from django.db.models import Q
 
 
 class SystemSetting(models.Model):
+    AUTO_PUBLISH = "recommendations.auto_publish"
+
+    @classmethod
+    def auto_publish_enabled(cls, organization):
+        if not organization:
+            return False
+        return cls.objects.filter(organization=organization, setting_key=cls.AUTO_PUBLISH).values_list(
+            "setting_value", flat=True
+        ).first() is True
+
+
     id = models.BigAutoField(primary_key=True)
     organization = models.ForeignKey(
         "organizations.Organization",

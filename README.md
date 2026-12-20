@@ -660,3 +660,22 @@ Updated broker, permission, market data and workbench tests. Made visual capture
 - Historical replay reproduced all 690 saved trades. Live market execution and production data were outside this test run.
 
 See the [detailed bug log](docs/bug-log-2026-12-20.md) for regression coverage and remaining risks.
+
+## 20 December 2026, 7:13 PM IST — Publishing and recommendation screens
+
+### Two independent publishing workflows
+
+- **V55 paper feed.** Once the analyst connects Kite and starts the local worker, V55 publishes fresh, pending signals during the 09:30–09:40 IST entry window. It validates prices and prevents duplicate calls for the same organization, symbol and day. Subscribers still choose **Place paper trade**. No broker order is sent.
+- **Live recommendations.** Organization admins with settings access can enable **Auto-publish recommendations** in Organisation Settings. It defaults to off. When on, analysts can use **Save & Publish** or **Publish now** without a separate review. Publication is recorded in version history. Saving a draft, submitting historical records or enabling the switch does not publish existing items. A previously opened review form still submits for review.
+- The switch uses the existing organization settings table. No new migration is required. AiNextech enabled it locally. Git does not transfer this setting or demo records to other environments.
+
+### Analyst and subscriber screens
+
+- Replaced the wide strategy legs table with responsive sections for each instrument, quantity, entry range, target, stop-loss and notes. Missing prices show “Not set”. Strategy details and workflow controls sit alongside the legs on desktop. Mobile history uses stacked rows and timestamps use IST.
+- Added five-minute suggestions from 09:15 to 15:30 IST for both start and end times. Analysts can still type exact minutes.
+- Updated the Flutter paper card to show the organization, simulated nature of the trade, entry range, deadline, stop-loss, target and analyst note. A successful fill replaces the button with quantity and price.
+
+### Verification
+
+- 22 targeted Django tests and two Flutter widget tests passed. Browser checks covered 1440 px and 390 px layouts and both time fields.
+- The local RELIANCE demo used a separate paper call. An isolated subscriber preview simulated 09:34 IST and confirmed 41 shares at ₹501. The original live record remained in review. No live execution was tested.

@@ -599,6 +599,45 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertContains(history_page, "Widened target based on IV expansion")
         self.assertContains(history_page, "v2")
 
+    def test_auto_publish_policy(self):
+        from apps.configuration.models import SystemSetting
+
+        client_a, _ = self._login_web(
+            "alpha-advisory", "arjun.mehta@alpha.in", "AnalystAPassword!123"
+        )
+        client_admin, _ = self._login_web(
+            "alpha-advisory", "admin@alpha.in", "AlphaAdminPassword!123"
+        )
+        settings_url = "/o/alpha-advisory/settings/"
+        toggle = {"action": "auto_publish", "enabled": "on"}
+        self.assertFalse(SystemSetting.auto_publish_enabled(self.org_alpha))
+        self.assertContains(client_admin.get(settings_url), 'aria-checked="false"')
+        client_a.post(settings_url, toggle)
+        self.assertFalse(SystemSetting.auto_publish_enabled(self.org_alpha))
+        self.assertEqual(client_admin.post(settings_url, toggle).status_code, 302)
+        self.assertTrue(SystemSetting.auto_publish_enabled(self.org_alpha))
+        self.assertFalse(SystemSetting.auto_publish_enabled(self.org_beta))
+        self.assertContains(client_admin.get(settings_url), 'aria-checked="true"')
+        base = "/o/alpha-advisory/recommendations/"
+        self.assertContains(client_a.get(base + "create/"), "Save & Publish")
+        live = self._create_draft_via_web(client_a, "alpha-advisory", "Direct from form", submit_action="publish")
+        self.assertEqual(live.status, "PUBLISHED")
+        for title, marker, expected in [("Live demo", "1", "PUBLISHED"), ("Old tab", "", "REVIEW"),
+                                         ("Disabled", "1", "REVIEW")]:
+            rec = self._create_draft_via_web(client_a, "alpha-advisory", title)
+            self.assertEqual(rec.status, "DRAFT")
+            url = f"{base}{rec.pk}/"
+            self.assertContains(client_a.get(url), "Publish now")
+            if title == "Disabled":
+                client_admin.post(settings_url, dict(toggle, enabled="off"))
+                self.assertFalse(SystemSetting.auto_publish_enabled(self.org_alpha))
+            client_a.post(url + "transition/", {"target_status": "REVIEW", "auto_publish": marker})
+            rec.refresh_from_db()
+            self.assertEqual(rec.status, expected)
+            if expected == "PUBLISHED":
+                self.assertIsNotNone(rec.published_at)
+                self.assertTrue(rec.history.filter(change_reason__startswith="Auto-published").exists())
+
     def test_cross_researcher_isolation_workflow_approval_and_flutter_api_visibility(self):
         client_a, _ = self._login_web(
             "alpha-advisory", "arjun.mehta@alpha.in", "AnalystAPassword!123"
@@ -840,6 +879,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         title: str,
         *,
         quantity: int = 10,
+        submit_action: str = "draft",
     ) -> Recommendation:
         res = client.post(
             f"/o/{org_slug}/recommendations/create/",
@@ -854,7 +894,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
                 "validity": "POSITIONAL",
                 "recommendation_type": "LIVE",
                 "visibility": "FREE",
-                "submit_action": "draft",
+                "submit_action": submit_action,
                 "legs-TOTAL_FORMS": "1",
                 "legs-INITIAL_FORMS": "0",
                 "legs-MIN_NUM_FORMS": "1",

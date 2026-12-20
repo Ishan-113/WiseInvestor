@@ -18,6 +18,7 @@ from apps.accounts.models import Role, User
 from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
+from django.http import HttpResponseForbidden
 from apps.configuration.models import RiskDisclosure, SystemSetting
 from apps.instruments.models import Exchange, Instrument
 from apps.marketdata.local_kite_quotes import get_local_kite_quotes
@@ -1328,6 +1329,7 @@ class OrganizationSettingsListView(OrganizationPortalMixin, View):
             "disclosures": disclosures,
             "page_obj": page_obj,
             "query_string": query_string,
+            "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
             "form": form or OrgSystemSettingForm(),
         }
 
@@ -1349,7 +1351,14 @@ class OrganizationSettingsListView(OrganizationPortalMixin, View):
                 },
                 status=403,
             )
-        form = OrgSystemSettingForm(request.POST)
+        toggle = request.POST.get("action") == "auto_publish"
+        if toggle or request.POST.get("setting_key", "").strip() == SystemSetting.AUTO_PUBLISH:
+            if not toggle or not self.is_org_admin or request.POST.get("enabled") not in ("on", "off"):
+                return HttpResponseForbidden("Use the organization admin publishing switch.")
+        form = OrgSystemSettingForm({
+            "setting_key": SystemSetting.AUTO_PUBLISH,
+            "setting_value": "true" if request.POST.get("enabled") == "on" else "false",
+        } if toggle else request.POST)
         if form.is_valid():
             cd = form.cleaned_data
             setting, _ = SystemSetting.objects.update_or_create(
@@ -1366,7 +1375,7 @@ class OrganizationSettingsListView(OrganizationPortalMixin, View):
                 entity_type="SystemSetting",
                 entity_id=setting.id,
                 organization=self.organization,
-                after_data={"key": setting.setting_key},
+                after_data={"key": setting.setting_key, **({"enabled": setting.setting_value} if toggle else {})},
                 ip_address=get_client_ip(request),
             )
             messages.success(request, f"Saved setting '{setting.setting_key}'.")

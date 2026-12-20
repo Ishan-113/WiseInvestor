@@ -47,9 +47,9 @@ def snapshot(folder, day):
     return {"trades": [], "complete": False, "invalid": True}
 
 
-def worker(folder, lock):
+def worker(folder, lock, org, analyst):
     try:
-        paper.main(folder)
+        paper.main(folder, lambda state: publish_pending(state, lock, org, analyst))
     except Exception as exc:
         lock.with_suffix(".error").write_text(type(exc).__name__)
     finally:
@@ -80,6 +80,31 @@ class CallForm(forms.ModelForm):
             if data["target"] < data["entry_max"] * Decimal("1.05"):
                 raise forms.ValidationError("Target must be at least 5% above the highest entry.")
         return data
+
+
+def signal_prices(trade):
+    entry = round(Decimal(str(trade["entry"])), 2)
+    ceiling = entry_ceiling(entry)
+    target = max(Decimal(str(trade["target"])), ceiling * Decimal("1.05"))
+    return dict(entry_min=entry, entry_max=ceiling,
+                stop=round(Decimal(str(trade["stop"])), 2),
+                target=target.quantize(Decimal(".01"), rounding=ROUND_UP))
+
+
+def publish_pending(state, lock, org, analyst):
+    clock = paper.now()
+    if (not 15 <= paper.offset(clock) < 25 or not fresh(state, clock)
+            or lock.stem != str(clock.date()) or not lock.exists()):
+        return
+    for trade in state["trades"]:
+        if trade["reason"] != "pending":
+            continue
+        form = CallForm(dict(**signal_prices(trade), note="V55 detected a breakout above the opening range."))
+        if form.is_valid():
+            PaperCall.objects.get_or_create(
+                organization=org, day=clock.date(), symbol=trade["ticker"],
+                defaults=dict(analyst=analyst, **form.cleaned_data),
+            )
 
 
 class PaperDesk(_ResearcherWorkspaceBaseView):
@@ -124,7 +149,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
                 else:
                     try:
                         lock.with_suffix(".error").unlink(missing_ok=True)
-                        threading.Thread(target=worker, args=(folder, lock), daemon=True).start()
+                        threading.Thread(target=worker, args=(folder, lock, org, request.user), daemon=True).start()
                     except (RuntimeError, OSError):
                         lock.unlink(missing_ok=True)
                         messages.error(request, "V55 could not start. Check the local worker and try again.")
@@ -133,11 +158,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         chosen = next((t for t in state["trades"] if t["ticker"] == symbol and t["reason"] == "pending"), None)
         form = None
         if chosen:
-            entry = round(Decimal(str(chosen["entry"])), 2)
-            ceiling = entry_ceiling(entry)
-            target = max(Decimal(str(chosen["target"])), ceiling * Decimal("1.05"))
-            form = CallForm(request.POST or None, initial=dict(entry_min=entry, entry_max=ceiling,
-                stop=round(Decimal(str(chosen["stop"])), 2), target=target.quantize(Decimal(".01"), rounding=ROUND_UP)))
+            form = CallForm(request.POST or None, initial=signal_prices(chosen))
             if request.method == "POST" and form.is_valid():
                 if not local or not 15 <= paper.offset(clock) < 25 or not lock.exists() or not fresh(state, clock):
                     form.add_error(None, "A current local V55 signal is required before 09:40 IST.")

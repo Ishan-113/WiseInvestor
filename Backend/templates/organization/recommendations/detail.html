@@ -1,9 +1,11 @@
 {% extends "base/organization_base.html" %}
-{% load tz %}
+{% load tz static %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/recommendation_detail.css' %}">{% endblock %}
 
 {% block title %}{{ rec.recommendation_code }} — {{ organization.name }}{% endblock %}
 
 {% block content %}
+<div class="ra-detail">
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -38,46 +40,54 @@
       </div>
     </div>
 
-    {% if rec.description %}
-      <p style="margin:12px 0 0;line-height:1.55;">{{ rec.description }}</p>
-    {% endif %}
+    {% if rec.description %}<div class="ra-description">{{ rec.description|linebreaksbr }}</div>{% endif %}
+  </section>
+  <div class="ra-layout">
 
-    <div class="wi-form-grid" style="margin-top:18px;">
-      <div>
-        <div class="wi-label">Risk Level</div>
-        <div>{{ rec.get_risk_level_display }}</div>
-      </div>
-      <div>
-        <div class="wi-label">Validity &amp; Type</div>
-        <div>{{ rec.get_validity_display }} • {{ rec.get_recommendation_type_display }}</div>
-      </div>
-      <div>
-        <div class="wi-label">Target / Stop-Loss</div>
-        <div>
-          Target: {{ rec.target_value|default:"—" }} • SL: {{ rec.stop_loss_value|default:"—" }}
-        </div>
-      </div>
-      <div>
-        <div class="wi-label">Estimated Capital</div>
-        <div>{{ rec.estimated_capital|default:"—" }} {% if rec.capital_source %}({{ rec.capital_source }}){% endif %}</div>
-      </div>
-      <div>
-        <div class="wi-label">Expiry / Entry Window</div>
-        <div>
-          Expiry: {{ rec.expiry_date|default:"—" }}
-          {% if rec.entry_start or rec.entry_end %}
-            {% timezone "Asia/Kolkata" %}
-              • {{ rec.entry_start|date:"d M Y H:i"|default:"—" }} to {{ rec.entry_end|date:"d M Y H:i"|default:"—" }} IST
-            {% endtimezone %}
-          {% endif %}
-        </div>
-      </div>
-      <div>
-        <div class="wi-label">Visibility &amp; Plan</div>
-        <div>{{ rec.get_visibility_display }}{% if rec.required_plan_code %} ({{ rec.required_plan_code }}){% endif %}</div>
-      </div>
+
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <h3 class="wi-section-title">Strategy Legs ({{ legs|length }})</h3>
     </div>
-
+    {% for leg in legs %}
+      <article>
+        <div class="ra-line">
+          <span class="wi-badge {% if leg.transaction_type == 'BUY' %}wi-badge--success{% else %}wi-badge--danger{% endif %}">{{ leg.transaction_type }}</span>
+          <strong>{{ leg.instrument.exchange.exchange_code }}:{{ leg.instrument.trading_symbol }}</strong>
+          <span>Leg {{ leg.leg_number }} · {{ leg.leg_status }}</span>
+        </div>
+        <p>{{ leg.recommended_quantity }} {% if rec.category == 'EQUITY' %}share{{ leg.recommended_quantity|pluralize }}{% else %}{{ leg.quantity_type }}{% endif %} · {{ leg.product_type }}</p>
+        <dl class="ra-prices">
+          <div><dt>Entry range</dt><dd>
+            {% if leg.entry_price_min != None and leg.entry_price_max != None %}
+              ₹{{ leg.entry_price_min.normalize }} – ₹{{ leg.entry_price_max.normalize }}
+            {% elif leg.entry_price_min != None %}From ₹{{ leg.entry_price_min.normalize }}
+            {% elif leg.entry_price_max != None %}Up to ₹{{ leg.entry_price_max.normalize }}
+            {% else %}<span>Not set</span>{% endif %}
+          </dd></div>
+          <div><dt>Target</dt><dd>{% if leg.target_price != None %}₹{{ leg.target_price.normalize }}{% else %}<span>Not set</span>{% endif %}</dd></div>
+          <div><dt>Stop-loss</dt><dd>{% if leg.stop_loss_price != None %}₹{{ leg.stop_loss_price.normalize }}{% else %}<span>Not set</span>{% endif %}</dd></div>
+        </dl>
+        {% if leg.notes %}<p class="ra-note"><b>Leg notes</b>{{ leg.notes|linebreaksbr }}</p>{% endif %}
+      </article>
+    {% empty %}<p>No legs configured.</p>{% endfor %}
+  </section>
+  <section class="wi-glass-card">
+    <h3 class="wi-section-title">Strategy details</h3>
+    <dl class="ra-meta">
+      <div><dt>Risk level</dt><dd>{{ rec.get_risk_level_display }}</dd></div>
+      <div><dt>Validity</dt><dd>{{ rec.get_validity_display }}</dd></div>
+      <div><dt>Type</dt><dd>{{ rec.get_recommendation_type_display }}</dd></div>
+      <div><dt>Visibility</dt><dd>{{ rec.get_visibility_display }}{% if rec.required_plan_code %} ({{ rec.required_plan_code }}){% endif %}</dd></div>
+      <div><dt>Estimated capital</dt><dd>{% if rec.estimated_capital != None %}₹{{ rec.estimated_capital }}{% else %}Not set{% endif %} {% if rec.capital_source %}({{ rec.capital_source }}){% endif %}</dd></div>
+      {% if rec.target_value != None %}<div><dt>Strategy target</dt><dd>{{ rec.target_value }}</dd></div>{% endif %}
+      {% if rec.stop_loss_value != None %}<div><dt>Strategy stop-loss</dt><dd>{{ rec.stop_loss_value }}</dd></div>{% endif %}
+      {% if rec.expiry_date %}<div><dt>Expiry</dt><dd>{{ rec.expiry_date }}</dd></div>{% endif %}
+      {% timezone "Asia/Kolkata" %}
+      {% if rec.entry_start %}<div><dt>Entry opens</dt><dd>{{ rec.entry_start|date:"d M Y H:i" }} IST</dd></div>{% endif %}
+      {% if rec.entry_end %}<div><dt>Entry closes</dt><dd>{{ rec.entry_end|date:"d M Y H:i" }} IST</dd></div>{% endif %}
+      {% endtimezone %}
+    </dl>
     {% if transition_actions %}
       <hr style="border:none;border-top:1px solid var(--wi-border-subtle);margin:18px 0;">
       <div>
@@ -86,62 +96,17 @@
           {% for act in transition_actions %}
             <form method="post" action="{% url 'org_portal:recommendation_transition' organization_slug=organization.slug rec_id=rec.id %}" style="display:inline-flex;gap:6px;align-items:center;">
               {% csrf_token %}
+              {% if act.auto_publish %}<input type="hidden" name="auto_publish" value="1">{% endif %}
               <input type="hidden" name="target_status" value="{{ act.status }}">
-              <button type="submit" class="wi-btn wi-btn--{{ act.tone }} wi-btn--sm">{{ act.label }}</button>
+              <button type="submit" class="wi-btn wi-btn--{{ act.tone }} wi-btn--sm">{% if act.auto_publish %}Publish now{% else %}{{ act.label }}{% endif %}</button>
             </form>
           {% endfor %}
         </div>
       </div>
     {% endif %}
   </section>
+  </div>
 
-  <section class="wi-glass-card">
-    <div class="wi-section-head">
-      <h3 class="wi-section-title">Strategy Legs ({{ legs|length }})</h3>
-    </div>
-    {% if legs %}
-      <div class="wi-table-scroll">
-        <table class="wi-table">
-          <thead>
-            <tr>
-              <th>Leg #</th>
-              <th>Side</th>
-              <th>Instrument</th>
-              <th>Product</th>
-              <th>Quantity</th>
-              <th>Entry Range</th>
-              <th>Target</th>
-              <th>Stop-Loss</th>
-              <th>Leg Status</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for leg in legs %}
-              <tr>
-                <td class="wi-font-mono">{{ leg.leg_number }}</td>
-                <td><span class="wi-badge {% if leg.transaction_type == 'BUY' %}wi-badge--success{% else %}wi-badge--danger{% endif %}">{{ leg.transaction_type }}</span></td>
-                <td class="wi-font-mono">{{ leg.instrument.exchange.exchange_code }}:{{ leg.instrument.trading_symbol }}</td>
-                <td>{{ leg.product_type }}</td>
-                <td>{{ leg.recommended_quantity }} {% if rec.category == 'EQUITY' %}shares{% else %}{{ leg.quantity_type }}{% endif %}</td>
-                <td>
-                  {% if leg.entry_price_min or leg.entry_price_max %}
-                    {{ leg.entry_price_min|default:"—" }} – {{ leg.entry_price_max|default:"—" }}
-                  {% else %}—{% endif %}
-                </td>
-                <td>{{ leg.target_price|default:"—" }}</td>
-                <td>{{ leg.stop_loss_price|default:"—" }}</td>
-                <td><span class="wi-badge wi-badge--neutral">{{ leg.leg_status }}</span></td>
-                <td>{{ leg.notes|default:"—" }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <div class="wi-empty">No legs configured.</div>
-    {% endif %}
-  </section>
 
   <section class="wi-glass-card">
     <div class="wi-section-head">
@@ -165,7 +130,7 @@
                 <td class="wi-font-mono">v{{ item.version_number }}</td>
                 <td>{{ item.change_reason|default:"—" }}</td>
                 <td>{% if item.changed_by %}{{ item.changed_by.full_name|default:item.changed_by.email }}{% else %}System{% endif %}</td>
-                <td>{{ item.changed_at|date:"M d, Y H:i" }}</td>
+                <td>{{ item.changed_at|timezone:"Asia/Kolkata"|date:"d M Y, H:i" }} IST</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -175,4 +140,5 @@
       <div class="wi-empty">Initial version (v1) — no subsequent revisions yet.</div>
     {% endif %}
   </section>
+</div>
 {% endblock %}

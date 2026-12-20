@@ -74,7 +74,7 @@ class _PaperCallsState extends State<PaperCalls> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Paper fill unconfirmed. Check the entry range, time and Kite connection.',
+              'Trade unconfirmed. Check the refreshed card before trying again.',
             ),
           ),
         );
@@ -98,7 +98,7 @@ class _PaperCallsState extends State<PaperCalls> {
     if (calls.isEmpty) return const SizedBox.shrink();
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .26,
+        maxHeight: MediaQuery.sizeOf(context).height * .46,
       ),
       child: ListView(
         shrinkWrap: true,
@@ -111,22 +111,33 @@ class _PaperCallsState extends State<PaperCalls> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'V55 · PAPER ONLY · BUY ${c["symbol"]} · ${c["organization"]}',
+                      'Buy ${c["symbol"]} · Paper trade',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                    Text('${c["organization"]} · V55 · No real money'),
+                    const SizedBox(height: 8),
                     Text(
-                      'Entry ₹${c["entry_min"]}–₹${c["entry_max"]}  •  Stop ₹${c["stop"]}  •  Target ₹${c["target"]}',
+                      'Buy only at ₹${c["entry_min"]}–₹${c["entry_max"]}',
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    Text(c['note'] as String),
+                    Text(
+                      'Stop-loss ₹${c["stop"]} · Profit target ₹${c["target"]}',
+                    ),
+                    const SizedBox(height: 6),
                     if (c['fill'] != null)
-                      Text('Paper fill · ${c["fill"]}')
-                    else if (c['active'] == true)
+                      Text('Paper trade placed · ${c["fill"]}')
+                    else if (c['active'] == true) ...[
+                      const Text(
+                        'Enter before 9:40 AM IST. Price must be in range.',
+                      ),
                       FilledButton(
                         onPressed: placing ? null : () => place(c['id'] as int),
                         child: const Text('Place paper trade'),
-                      )
-                    else
-                      const Text('Entry closed'),
+                      ),
+                    ] else
+                      const Text('Entry closed · No trade placed'),
+                    if ((c['note'] as String).trim().isNotEmpty)
+                      Text('Analyst note · ${c["note"]}'),
                   ],
                 ),
               ),

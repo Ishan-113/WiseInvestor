@@ -3,6 +3,23 @@
 {% block title %}Settings — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% if is_org_admin and can_save_setting %}
+  <section class="wi-glass-card">
+    <form method="post" class="wi-section-head" style="flex-wrap:wrap;gap:16px;margin:0">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="auto_publish">
+      <div>
+        <h2 class="wi-section-title" id="publish-label">Auto-publish recommendations</h2>
+        <p class="wi-text-muted" style="margin:6px 0 0" id="publish-help">When on, analysts can publish live recommendations to {{ organization.name }} subscribers without a separate review. Saved drafts and existing reviews stay unchanged.</p>
+      </div>
+      <button type="submit" role="switch" aria-labelledby="publish-label" aria-describedby="publish-help"
+              aria-checked="{{ auto_publish|yesno:'true,false' }}" name="enabled" value="{{ auto_publish|yesno:'off,on' }}"
+              class="wi-btn {% if auto_publish %}wi-btn--success{% else %}wi-btn--ghost{% endif %}">
+        {{ auto_publish|yesno:"On,Off" }} · Turn {{ auto_publish|yesno:"off,on" }}
+      </button>
+    </form>
+  </section>
+  {% endif %}
   {% if can_save_setting %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
