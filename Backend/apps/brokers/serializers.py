@@ -280,7 +280,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         return caps
 
     def get_execution_ip(self, obj: UserBrokerAccount) -> str | None:
-        if obj.broker.broker_code != "ZERODHA":
+        if obj.broker.broker_code not in {"ZERODHA", "DHAN"}:
             return None
         endpoint = assigned_egress_endpoint(obj)
         return str(endpoint.public_ip) if endpoint else None

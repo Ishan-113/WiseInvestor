@@ -2394,7 +2394,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('How to connect DhanHQ (Read-Only)'), findsOneWidget);
+        expect(find.text('How to connect DhanHQ'), findsOneWidget);
         expect(find.text('Continue to Broker Login'), findsNothing);
 
         // Required field validation

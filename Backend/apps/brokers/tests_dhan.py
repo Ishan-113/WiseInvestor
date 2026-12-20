@@ -221,7 +221,7 @@ class DhanBrokerTests(TestCase):
         self.assertEqual(data["account_alias"], "Dhan Equity")
         self.assertTrue(data["is_primary"])
         self.assertTrue(data["is_usable"])
-        self.assertTrue(data["capabilities"]["orders"])
+        self.assertFalse(data["capabilities"]["orders"])
         self.assertNotIn("access_token_encrypted", data)
         self.assertNotIn("access_token", data)
         self.assertNotIn(secret_token, str(res.data))
@@ -610,7 +610,8 @@ class DhanBrokerTests(TestCase):
             "data": [{"tradingSymbol": "SBIN", "exchange": "NSE", "lastPrice": 500.0}]
         }
 
-        with patch("requests.Session.request", side_effect=[
+        with patch("integrations.brokers.dhan.dhan_order_session", return_value=requests.Session()), patch(
+            "requests.Session.request", side_effect=[
             mock_resp_place,
             mock_resp_modify,
             mock_resp_cancel,

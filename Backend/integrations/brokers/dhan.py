@@ -1,9 +1,10 @@
-"""DhanHQ v2 broker adapter (per-user credentials auth and read-only portfolio sync)."""
+"""DhanHQ v2 adapter for per-account credentials, portfolio, and routed orders."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import math
+import re
 import uuid
 from typing import Any
 from urllib.parse import urlsplit
@@ -27,6 +28,7 @@ from integrations.brokers.base import (
     TradeBookEntry,
 )
 from integrations.brokers.dhan_client import DhanApiClient
+from integrations.brokers.zerodha_order_egress import dhan_order_session
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
     BrokerOperationNotSupportedError,
@@ -54,6 +56,16 @@ _PRODUCT_MAP = {
     "CO": "CO",
     "BO": "BO",
 }
+
+
+def _order_status(status, quantity, filled, average):
+    if status in {"CANCELED", "CANCELLED", "EXPIRED"}:
+        return "CANCELLED"
+    if status == "REJECTED":
+        return status
+    if 0 < filled <= quantity and average > 0:
+        return "COMPLETE" if filled == quantity else "PARTIAL"
+    return "PENDING"
 
 
 def _to_decimal(
@@ -698,35 +710,69 @@ class DhanBrokerAdapter(BrokerAdapter):
                     result[f"{exch}:{sym}"] = quote
         return result
 
+    _order_account = None
+
+    def bind_order_account(self, account):
+        self._order_account = account
+
+    def _order_client(self, session):
+        resolved = self._resolve_server_config(self.configuration)
+        return DhanApiClient(
+            api_base_url="https://api.dhan.co",
+            timeout_seconds=resolved["timeout_seconds"],
+            rate_limit_rps=resolved["rate_limit_rps"],
+            session=session,
+        )
+
     def place_order(self, order_data: OrderRequest) -> OrderResponse:
-        client = self._get_runtime_client()
+        security_id = str(order_data.broker_instrument_token or "").strip()
+        product = {"CNC": "CNC", "MIS": "INTRADAY"}.get(order_data.product_type)
+        try:
+            price = Decimal(str(order_data.price)) if order_data.price is not None else Decimal(0)
+        except (InvalidOperation, ValueError):
+            price = Decimal("NaN")
+        if not (
+            re.fullmatch(r"[1-9][0-9]*", security_id)
+            and order_data.exchange in {"NSE", "BSE"}
+            and product and order_data.transaction_type in {"BUY", "SELL"}
+            and order_data.quantity > 0 and order_data.order_session == "REGULAR"
+            and not order_data.simulation_mode
+            and (
+                (order_data.order_type == "MARKET" and order_data.price is None)
+                or (order_data.order_type == "LIMIT" and price.is_finite() and price > 0)
+            )
+            and order_data.trigger_price is None
+        ):
+            raise BrokerIntegrationError(
+                message="Dhan requires a mapped cash equity and a valid regular market or limit order.",
+                code="BROKER_INVALID_INPUT",
+            )
         token, client_id = self._require_credentials()
         params = {
             "dhanClientId": client_id,
-            "correlationId": "WI-" + uuid.uuid4().hex[:10],
+            "correlationId": (order_data.order_tag or ("WI-" + uuid.uuid4().hex[:10]))[:30],
             "transactionType": order_data.transaction_type,
-            "exchangeSegment": f"{order_data.exchange}_EQ" if order_data.exchange == "NSE" else f"{order_data.exchange}_FNO",
-            "exchange": order_data.exchange,
-            "tradingSymbol": order_data.trading_symbol,
-            "securityId": order_data.broker_instrument_token or "1333",
+            "exchangeSegment": f"{order_data.exchange}_EQ",
+            "securityId": security_id,
             "quantity": order_data.quantity,
             "orderType": order_data.order_type,
-            "productType": order_data.product_type,
+            "productType": product,
             "validity": "DAY",
+            "afterMarketOrder": False,
+            "price": float(price),
         }
-        if order_data.price is not None:
-            params["price"] = float(order_data.price)
-        if order_data.trigger_price is not None:
-            params["triggerPrice"] = float(order_data.trigger_price)
-
-        resp = client.place_order(access_token=token, client_id=client_id, order_params=params)
+        with dhan_order_session(self._order_account) as session:
+            resp = self._order_client(session).place_order(
+                access_token=token, client_id=client_id, order_params=params,
+            )
         broker_order_id = str(resp.get("orderId") or resp.get("order_id") or "")
         exchange_order_id = resp.get("exchangeOrderId")
         status = str(resp.get("orderStatus") or resp.get("status") or "PENDING").upper()
         filled_qty = _to_int(resp.get("filledQty") or resp.get("filled_quantity"))
         pending_qty = _to_int(resp.get("pendingQty") or resp.get("pending_quantity"), default=order_data.quantity - filled_qty)
-        avg_price = _to_decimal(resp.get("averagePrice") or resp.get("average_price"))
+        avg_price = _to_decimal(resp.get("averageTradedPrice") or resp.get("averagePrice") or resp.get("average_price"))
         rejection_reason = str(resp.get("message") or resp.get("errorMessage") or "")
+        status = _order_status(status, order_data.quantity, filled_qty, avg_price)
 
         return OrderResponse(
             broker_order_id=broker_order_id,
@@ -740,14 +786,14 @@ class DhanBrokerAdapter(BrokerAdapter):
         )
 
     def modify_order(self, order_id: str, order_data: dict[str, Any]) -> OrderResponse:
-        client = self._get_runtime_client()
         token, client_id = self._require_credentials()
         params = {
             "dhanClientId": client_id,
             "orderId": order_id,
             **order_data,
         }
-        resp = client.modify_order(access_token=token, client_id=client_id, order_id=order_id, order_params=params)
+        with dhan_order_session(self._order_account) as session:
+            resp = self._order_client(session).modify_order(access_token=token, client_id=client_id, order_id=order_id, order_params=params)
         broker_order_id = str(resp.get("orderId") or order_id)
         exchange_order_id = resp.get("exchangeOrderId")
         status = str(resp.get("orderStatus") or "PENDING").upper()
@@ -766,9 +812,9 @@ class DhanBrokerAdapter(BrokerAdapter):
         )
 
     def cancel_order(self, order_id: str) -> OrderResponse:
-        client = self._get_runtime_client()
         token, client_id = self._require_credentials()
-        resp = client.cancel_order(access_token=token, client_id=client_id, order_id=order_id)
+        with dhan_order_session(self._order_account) as session:
+            resp = self._order_client(session).cancel_order(access_token=token, client_id=client_id, order_id=order_id)
         broker_order_id = str(resp.get("orderId") or order_id)
         exchange_order_id = resp.get("exchangeOrderId")
         status = "CANCELLED"
@@ -784,9 +830,9 @@ class DhanBrokerAdapter(BrokerAdapter):
         )
 
     def get_order_book(self) -> list[OrderBookEntry]:
-        client = self._get_runtime_client()
         token, client_id = self._require_credentials()
-        raw_orders = client.get_orders(access_token=token, client_id=client_id)
+        with dhan_order_session(self._order_account) as session:
+            raw_orders = self._order_client(session).get_orders(access_token=token, client_id=client_id)
         entries = []
         for o in raw_orders:
             if not isinstance(o, dict):
@@ -797,6 +843,9 @@ class DhanBrokerAdapter(BrokerAdapter):
                     updated_at = datetime.fromisoformat(str(o.get("updateTime") or o.get("orderTime")))
                 except (ValueError, TypeError):
                     pass
+            quantity = _to_int(o.get("quantity"))
+            filled = _to_int(o.get("filledQty") or o.get("filled_quantity"))
+            average = _to_decimal(o.get("averageTradedPrice") or o.get("averagePrice"))
             entries.append(
                 OrderBookEntry(
                     broker_order_id=str(o.get("orderId") or o.get("order_id") or ""),
@@ -805,13 +854,13 @@ class DhanBrokerAdapter(BrokerAdapter):
                     transaction_type=str(o.get("transactionType") or "BUY"),
                     order_type=str(o.get("orderType") or "MARKET"),
                     product_type=str(o.get("productType") or "CNC"),
-                    quantity=_to_int(o.get("quantity")),
-                    filled_quantity=_to_int(o.get("filledQty") or o.get("filled_quantity")),
-                    pending_quantity=_to_int(o.get("pendingQty") or o.get("pending_quantity")),
+                    quantity=quantity,
+                    filled_quantity=filled,
+                    pending_quantity=_to_int(o.get("remainingQuantity"), default=max(0, quantity - filled)),
                     price=_to_decimal(o.get("price")),
-                    average_price=_to_decimal(o.get("averagePrice") or o.get("average_price")),
-                    order_status=str(o.get("orderStatus") or "PENDING").upper(),
-                    rejection_reason=str(o.get("message") or ""),
+                    average_price=average,
+                    order_status=_order_status(str(o.get("orderStatus") or "").upper(), quantity, filled, average),
+                    rejection_reason=str(o.get("omsErrorDescription") or o.get("message") or ""),
                     updated_at=updated_at,
                     raw_response=o,
                 )
@@ -819,9 +868,9 @@ class DhanBrokerAdapter(BrokerAdapter):
         return entries
 
     def get_trade_book(self) -> list[TradeBookEntry]:
-        client = self._get_runtime_client()
         token, client_id = self._require_credentials()
-        raw_trades = client.get_trades(access_token=token, client_id=client_id)
+        with dhan_order_session(self._order_account) as session:
+            raw_trades = self._order_client(session).get_trades(access_token=token, client_id=client_id)
         entries = []
         for t in raw_trades:
             if not isinstance(t, dict):
@@ -838,7 +887,7 @@ class DhanBrokerAdapter(BrokerAdapter):
                     broker_trade_id=str(t.get("tradeId") or t.get("exchangeTradeId") or ""),
                     trading_symbol=str(t.get("tradingSymbol") or ""),
                     transaction_type=str(t.get("transactionType") or "BUY"),
-                    fill_quantity=_to_int(t.get("tradedQty") or t.get("quantity")),
+                    fill_quantity=_to_int(t.get("tradedQuantity") or t.get("tradedQty") or t.get("quantity")),
                     fill_price=_to_decimal(t.get("tradedPrice") or t.get("price")),
                     exchange_timestamp=ex_ts,
                     raw_response=t,

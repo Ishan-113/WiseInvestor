@@ -19,9 +19,11 @@ def _unavailable():
 
 
 class _AssignedProxySession(requests.Session):
+    allowed_host = "api.kite.trade"
+
     def request(self, method, url, **kwargs):
         target = urlsplit(url)
-        if target.scheme != "https" or target.netloc != "api.kite.trade":
+        if target.scheme != "https" or target.netloc != self.allowed_host:
             raise _unavailable()
         kwargs["allow_redirects"] = False
         kwargs["verify"] = True
@@ -176,8 +178,40 @@ def local_order_session(account):
     return _session_for_proxy(proxy_url)
 
 
-def _session_for_proxy(proxy_url):
+def dhan_order_session(account):
+    """Use only this Dhan account's enrolled tenant route; never fall back."""
+    from integrations.brokers.dhan import DhanBrokerAdapter
+
+    broker = getattr(account, "broker", None)
+    if not (
+        settings.DEBUG and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
+        and broker and broker.broker_code == "DHAN" and broker.is_active
+        and DhanBrokerAdapter.is_configured(broker.configuration)
+        and account.is_usable
+    ):
+        raise _dhan_unavailable()
+    endpoint = assigned_egress_route(account)
+    if endpoint is None:
+        raise _dhan_unavailable()
+    try:
+        proxy_url = _database_proxy_url(account, endpoint)
+    except BrokerConfigurationError:
+        raise _dhan_unavailable() from None
+    if proxy_url is None:
+        raise _dhan_unavailable()
+    return _session_for_proxy(proxy_url, allowed_host="api.dhan.co")
+
+
+def _dhan_unavailable():
+    return BrokerConfigurationError(
+        message="Dhan trading needs a connected account with a verified assigned static IP.",
+        code="DHAN_STATIC_ROUTE_UNAVAILABLE",
+    )
+
+
+def _session_for_proxy(proxy_url, *, allowed_host="api.kite.trade"):
     session = _AssignedProxySession()
+    session.allowed_host = allowed_host
     session.trust_env = False
     session.proxies = {"https": proxy_url}
     return session

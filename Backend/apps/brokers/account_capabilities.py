@@ -2,7 +2,7 @@
 from integrations.brokers.exceptions import BrokerConfigurationError
 from integrations.brokers.factory import BrokerAdapterFactory
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
-from integrations.brokers.zerodha_order_egress import local_order_session, route_is_enforced
+from integrations.brokers.zerodha_order_egress import dhan_order_session, local_order_session, route_is_enforced
 
 
 def account_capabilities(account):
@@ -10,6 +10,14 @@ def account_capabilities(account):
     base = dict(broker.effective_capabilities)
     if adapter_cls := HOSTED_ADAPTERS.get(broker.broker_code):
         base["orders"] = adapter_cls.orders_enabled_for(account)
+        return base
+    if broker.broker_code == "DHAN":
+        base["orders"] = False
+        try:
+            with dhan_order_session(account):
+                base["orders"] = True
+        except BrokerConfigurationError:
+            pass
         return base
     if broker.broker_code != "ZERODHA" or not route_is_enforced():
         return base

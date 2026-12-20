@@ -14,6 +14,7 @@ Implements:
 from datetime import datetime, timezone
 from decimal import Decimal
 import logging
+import re
 import uuid
 
 from asgiref.sync import async_to_sync
@@ -313,6 +314,13 @@ def initiate_execution(
     ):
         raise ValidationError(message="After Market Orders are not enabled for this broker or strategy.",
                               code="BROKER_AMO_NOT_AVAILABLE")
+    dhan = (
+        broker_account is not None and broker_account.broker.broker_code == "DHAN"
+        and execution_mode != TradeExecution.ExecutionMode.MANUAL
+    )
+    if dhan and len(rec_legs) != 1:
+        raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
+                              code="DHAN_SINGLE_LEG_REQUIRED")
     snapshot = serialize_recommendation_snapshot(recommendation)
     if after_market:
         snapshot["order_session"] = order_session
@@ -347,6 +355,9 @@ def initiate_execution(
         ):
             raise ValidationError(message="Choose a positive limit price for a single equity delivery AMO.",
                                   code="INVALID_AMO_ORDER")
+        if dhan:
+            _validate_dhan_order(inst, product_type, order_type, limit_price, override.get("simulation_mode"))
+            _broker_order_mapping(broker_account, inst)
         _validate_tick_size(limit_price, inst.tick_size, leg.leg_number)
 
         is_equity_leg = (
@@ -394,6 +405,16 @@ def initiate_execution(
     from apps.executions.tasks import submit_execution_orders_task
 
     with transaction.atomic():
+        if dhan and TradeExecutionLeg.objects.filter(
+            trade_execution__user_broker_account=broker_account,
+            trade_execution__recommendation=recommendation,
+            execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
+            remarks=_HOSTED_SUBMISSION_STARTED,
+        ).exists():
+            raise ValidationError(
+                message="Dhan has not confirmed the previous submission. Check the Dhan order book before trying again.",
+                code="BROKER_SUBMISSION_UNCONFIRMED",
+            )
         execution = TradeExecution.objects.create(
             execution_code=generate_reference_code("EXE"),
             user=user,
@@ -464,6 +485,48 @@ def initiate_execution(
     return execution, True
 
 
+def _validate_dhan_order(instrument, product, order_type, price, simulated):
+    if (
+        instrument.instrument_type != Instrument.InstrumentType.EQ
+        or instrument.exchange.exchange_code not in {"NSE", "BSE"}
+        or product not in {"CNC", "MIS"} or simulated
+        or order_type not in {"MARKET", "LIMIT"}
+        or (order_type == "LIMIT" and (price is None or not price.is_finite() or price <= 0))
+        or (order_type == "MARKET" and price is not None)
+    ):
+        raise ValidationError(
+            message="Dhan supports regular NSE/BSE equity orders. For a limit order, enter a positive price.",
+            code="INVALID_DHAN_ORDER",
+        )
+
+
+def _broker_order_mapping(account, instrument):
+    mappings = BrokerInstrument.objects.filter(broker=account.broker, instrument=instrument, is_active=True)
+    code = account.broker.broker_code
+    if code not in HOSTED_ADAPTERS and code != "DHAN":
+        return mappings.first()
+    today = django_timezone.localdate()
+    mappings = mappings.filter(effective_from__lte=today).filter(
+        models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=today)
+    )
+    mapping = mappings.first()
+    if (
+        not mapping or not mapping.broker_instrument_token or not mapping.broker_trading_symbol
+        or (code == "DHAN" and (
+            not re.fullmatch(r"[1-9][0-9]*", mapping.broker_instrument_token)
+            or mappings.count() != 1
+        ))
+    ):
+        raise ValidationError(
+            message=(
+                "No unambiguous active instrument mapping for this broker. No order was sent."
+                if code == "DHAN" else "No active instrument mapping for this broker. No order was sent."
+            ),
+            code="BROKER_INSTRUMENT_MAPPING_REQUIRED",
+        )
+    return mapping
+
+
 def process_assisted_execution_orders(
     execution_id: int, simulation_modes: dict | None = None
 ) -> dict:
@@ -490,8 +553,9 @@ def process_assisted_execution_orders(
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     hosted = account.broker.broker_code in HOSTED_ADAPTERS
+    dhan = account.broker.broker_code == "DHAN"
     after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
-    guarded = hosted or after_market
+    guarded = hosted or dhan or after_market
     amo_allowed = not after_market or (
         account.broker.broker_code == "ZERODHA" and route_is_enforced()
         and getattr(settings, "ZERODHA_AMO_ENABLED", False)
@@ -540,20 +604,13 @@ def process_assisted_execution_orders(
         acknowledged = False
         try:
             inst = exec_leg.instrument
-            mappings = BrokerInstrument.objects.filter(
-                broker=account.broker, instrument=inst, is_active=True
-            )
-            if hosted:
-                today = django_timezone.localdate()
-                mappings = mappings.filter(effective_from__lte=today).filter(
-                    models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=today)
-                )
-            mapping = mappings.first()
-            if hosted and (not mapping or not mapping.broker_instrument_token or not mapping.broker_trading_symbol):
-                raise ValidationError(
-                    message="No active instrument mapping for this broker. No order was sent.",
-                    code="BROKER_INSTRUMENT_MAPPING_REQUIRED",
-                )
+            if dhan:
+                if len(execution.legs.all()) != 1:
+                    raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
+                                          code="DHAN_SINGLE_LEG_REQUIRED")
+                _validate_dhan_order(inst, exec_leg.product_type, exec_leg.order_type,
+                                     exec_leg.limit_price, sim_map.get(str(exec_leg.leg_number)))
+            mapping = _broker_order_mapping(account, inst)
             broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
             broker_token = (
                 mapping.broker_instrument_token if mapping else inst.instrument_token
@@ -581,13 +638,14 @@ def process_assisted_execution_orders(
             try:
                 resp = adapter.place_order(order_req)
             except BrokerIntegrationError as exc:
-                if after_market and exc.code not in {
-                    "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED", "BROKER_RATE_LIMITED"
+                if (after_market or dhan) and exc.code not in {
+                    "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED",
+                    "BROKER_RATE_LIMITED", "DHAN_STATIC_ROUTE_UNAVAILABLE",
                 }:
                     raise BrokerOrderSubmissionUnknown() from None
                 raise
             acknowledged = guarded
-            if after_market and not resp.broker_order_id:
+            if (after_market or dhan) and not resp.broker_order_id:
                 raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,
@@ -660,7 +718,7 @@ def process_assisted_execution_orders(
 
             if after_market and resp.order_status in {"PENDING", "OPEN"} and not resp.filled_quantity:
                 exec_leg.remarks = "After Market Order accepted by the broker; not filled."
-            elif hosted:
+            elif (hosted or dhan) and resp.order_status != BrokerOrder.OrderStatus.REJECTED:
                 exec_leg.remarks = ""
             exec_leg.filled_quantity = resp.filled_quantity
             exec_leg.average_fill_price = resp.average_price
@@ -804,7 +862,7 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
                     exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
                 elif order.order_status == BrokerOrder.OrderStatus.CANCELLED:
                     exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.CANCELLED
-                if after_market and exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
+                if (after_market or execution.user_broker_account.broker.broker_code == "DHAN") and exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
                     exec_leg.remarks = order.rejection_reason
                 exec_leg.save()
 

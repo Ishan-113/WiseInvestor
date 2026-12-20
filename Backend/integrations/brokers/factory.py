@@ -125,6 +125,6 @@ class BrokerAdapterFactory:
             api_secret=api_secret,
             configuration=account.broker.configuration,
         )
-        if isinstance(adapter, (ZerodhaBrokerAdapter, HostedOrders)):
+        if isinstance(adapter, (ZerodhaBrokerAdapter, DhanBrokerAdapter, HostedOrders)):
             adapter.bind_order_account(account)
         return adapter

@@ -32,6 +32,9 @@ def observed_ip(proxy_url):
 class Command(BaseCommand):
     help = "Verify and save credentials for an already assigned local Zerodha proxy. Never submits a trade."
 
+    broker_code = "ZERODHA"
+    broker_name = "Zerodha"
+
     def add_arguments(self, parser):
         parser.add_argument("--account-id", type=int, required=True)
 
@@ -49,16 +52,16 @@ class Command(BaseCommand):
         if not local or not sys.stdin.isatty():
             raise CommandError("Run this in an interactive terminal against your local development database.")
         account = UserBrokerAccount.objects.filter(
-            pk=options["account_id"], broker__broker_code="ZERODHA",
+            pk=options["account_id"], broker__broker_code=self.broker_code,
             status=UserBrokerAccount.Status.CONNECTED,
         ).first()
         assignment = assigned_egress_route(account)
         if assignment is None:
-            raise CommandError("No active IP is assigned to this connected Zerodha account.")
+            raise CommandError(f"No active IP is assigned to this connected {self.broker_name} account.")
         endpoint = assignment.endpoint
         binding = credential_binding(account, assignment)
         self.stdout.write(f"Testing assigned IP {endpoint.public_ip} through {endpoint.proxy_host}.")
-        self.stdout.write("This contacts an IP-check service, not Zerodha. No order is sent.")
+        self.stdout.write(f"This contacts an IP-check service, not {self.broker_name}. No order is sent.")
         username = getpass("Proxy username: ").strip()
         password = getpass("Proxy password: ")
         try:

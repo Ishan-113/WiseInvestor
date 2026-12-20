@@ -1439,7 +1439,7 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
             children: [
               AppFeedbackBanner(
                 title: isDhan
-                    ? 'How to connect DhanHQ (Read-Only)'
+                    ? 'How to connect DhanHQ'
                     : 'Direct Credential Verification',
                 message: instructions,
                 variant: AppFeedbackVariant.info,
