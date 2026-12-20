@@ -69,7 +69,6 @@ class BrokerInstrumentSerializer(serializers.ModelSerializer):
             "broker_instrument_token",
             "broker_exchange_token",
             "broker_trading_symbol",
-            "last_price",
             "effective_from",
             "effective_to",
             "is_active",

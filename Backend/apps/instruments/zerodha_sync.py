@@ -53,7 +53,6 @@ REQUIRED_CSV_COLUMNS = {
     "exchange_token",
     "tradingsymbol",
     "name",
-    "last_price",
     "expiry",
     "strike",
     "tick_size",
@@ -326,7 +325,6 @@ def parse_zerodha_instrument_dump(csv_text: str) -> list[dict[str, Any]]:
 
         strike_value = _decimal(row["strike"], column="strike")
         tick_size = _decimal(row["tick_size"], column="tick_size", allow_zero=False)
-        last_price = _decimal(row["last_price"], column="last_price")
         underlying = _underlying_symbol(trading_symbol, instrument_type)
         company_name = row["name"][:160] or underlying[:160]
         records.append(
@@ -355,7 +353,6 @@ def parse_zerodha_instrument_dump(csv_text: str) -> list[dict[str, Any]]:
                 "broker_instrument_token": instrument_token[:100],
                 "broker_exchange_token": row["exchange_token"][:100],
                 "broker_trading_symbol": trading_symbol[:100],
-                "last_price": last_price,
             }
         )
 
@@ -406,7 +403,6 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
         "broker_trading_symbol",
         "effective_from",
         "effective_to",
-        "last_price",
     )
     if exchange_scope is not None:
         mapping_qs = mapping_qs.filter(instrument__exchange__exchange_code=exchange_scope)
@@ -496,7 +492,6 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
                             broker_instrument_token=row["broker_instrument_token"],
                             broker_exchange_token=row["broker_exchange_token"],
                             broker_trading_symbol=row["broker_trading_symbol"],
-                            last_price=row["last_price"],
                             effective_from=sync_date,
                             is_active=True,
                         )
@@ -505,7 +500,6 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
                     kept_mapping_ids.add(previous.id)
                     if (
                         not identity_changed
-                        and previous.last_price == row["last_price"]
                         and previous.effective_to is None
                     ):
                         continue
@@ -514,7 +508,6 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
                     ]
                     previous.broker_exchange_token = row["broker_exchange_token"]
                     previous.broker_trading_symbol = row["broker_trading_symbol"]
-                    previous.last_price = row["last_price"]
                     previous.is_active = True
                     previous.effective_to = None
                     changed_mappings.append(previous)
@@ -531,7 +524,6 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
                     "broker_instrument_token",
                     "broker_exchange_token",
                     "broker_trading_symbol",
-                    "last_price",
                     "effective_to",
                     "is_active",
                 ],

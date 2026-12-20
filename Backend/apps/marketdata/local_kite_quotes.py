@@ -8,12 +8,16 @@ from zoneinfo import ZoneInfo
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from common.utilities import decrypt_secret, encrypt_secret
 
 IST = ZoneInfo("Asia/Kolkata")
 LOOPBACK = {"127.0.0.1", "::1"}
+QUOTE_CACHE_SECONDS = 10
+MAX_FRESH_TRADE_AGE = timedelta(minutes=2)
 
 
 def local_session_path():
@@ -68,7 +72,7 @@ def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
 
 
 def get_local_kite_quotes(request, instruments):
-    """Fetch the last actual trades for one page of visible cash and NFO instruments."""
+    """Fetch the last actual trades for visible instruments, fetching only cache misses."""
     if (
         local_session_path() is None
         or request.META.get("REMOTE_ADDR") not in LOOPBACK
@@ -83,19 +87,43 @@ def get_local_kite_quotes(request, instruments):
     symbols = {
         inst.pk: f"{inst.exchange.exchange_code}:{inst.trading_symbol}"
         for inst in instruments
-        if (inst.exchange.exchange_code == "NSE" and inst.instrument_type == "EQ")
+        if (inst.exchange.exchange_code in {"NSE", "BSE"} and inst.instrument_type == "EQ")
         or (inst.exchange.exchange_code == "NFO" and inst.instrument_type in {"FUT", "CE", "PE"})
     }
     auth = read_local_kite_session() if symbols else None
     if auth is None:
         return {}
     key, token = auth
+    # Cache only quote data, namespaced by the active login and exact contract.
+    session_scope = salted_hmac("kite-local-quote", f"{key}:{token}", algorithm="sha256").hexdigest()
+    keys = {symbol: f"kite-last-trade:v1:{session_scope}:{symbol}" for symbol in symbols.values()}
+    cached = cache.get_many(keys.values())
+    missing = [symbol for symbol, cache_key in keys.items() if cache_key not in cached]
+    if missing:
+        fetched = _fetch_last_trades(key, token, missing)
+        updates = {keys[symbol]: quote for symbol, quote in fetched.items()}
+        if updates:
+            cache.set_many(updates, timeout=QUOTE_CACHE_SECONDS)
+            cached.update(updates)
+
+    now = timezone.now()
+    return {
+        instrument_id: {
+            **cached[keys[symbol]],
+            "stale": now - datetime.fromisoformat(cached[keys[symbol]]["timestamp"]) > MAX_FRESH_TRADE_AGE,
+        }
+        for instrument_id, symbol in symbols.items()
+        if keys[symbol] in cached
+    }
+
+
+def _fetch_last_trades(key, token, symbols):
     try:
         with requests.Session() as session:
             session.trust_env = False
             result = session.request(
                 method="GET", url="https://api.kite.trade/quote",
-                params={"i": list(dict.fromkeys(symbols.values()))},
+                params={"i": symbols},
                 timeout=(3, 5), allow_redirects=False,
                 headers={"X-Kite-Version": "3", "Authorization": f"token {key}:{token}"},
             )
@@ -109,7 +137,7 @@ def get_local_kite_quotes(request, instruments):
 
     now = timezone.now()
     quotes = {}
-    for instrument_id, symbol in symbols.items():
+    for symbol in symbols:
         try:
             quote = data[symbol]
             price = Decimal(str(quote["last_price"]))
@@ -118,9 +146,8 @@ def get_local_kite_quotes(request, instruments):
                 continue
         except (ValueError, KeyError, TypeError, InvalidOperation):
             continue
-        quotes[instrument_id] = {
+        quotes[symbol] = {
             "last_price": str(price), "timestamp": at.isoformat(), "provider": "Kite Connect (local)",
-            "stale": now - at > timedelta(minutes=2),
         }
         ohlc = quote.get("ohlc")
         if isinstance(ohlc, dict):
@@ -130,14 +157,12 @@ def get_local_kite_quotes(request, instruments):
                 except (InvalidOperation, ValueError):
                     continue
                 if value.is_finite() and value > 0:
-                    quotes[instrument_id][f"{name}_price"] = str(value)
+                    quotes[symbol][f"{name}_price"] = str(value)
         volume = quote.get("volume")
         if type(volume) is int and volume >= 0:
-            quotes[instrument_id]["volume"] = volume
+            quotes[symbol]["volume"] = volume
     return quotes
 
 
 def get_local_kite_quote(request, instrument):
-    if instrument.exchange.exchange_code != "NSE" or instrument.instrument_type != "EQ":
-        return None
     return get_local_kite_quotes(request, (instrument,)).get(instrument.pk)

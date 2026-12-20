@@ -33,6 +33,7 @@ class InstrumentAdmin(TenantAdminMixin, admin.ModelAdmin):
 
 @admin.register(BrokerInstrument)
 class BrokerInstrumentAdmin(admin.ModelAdmin):
+    exclude = ("last_price",)  # Unused historical dump value, not an LTP.
     list_display = [
         "id",
         "broker",
@@ -40,7 +41,6 @@ class BrokerInstrumentAdmin(admin.ModelAdmin):
         "broker_trading_symbol",
         "broker_instrument_token",
         "broker_exchange_token",
-        "last_price",
         "effective_from",
         "is_active",
     ]

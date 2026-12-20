@@ -76,12 +76,16 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(res.status_code, 200)
         return client
 
-    def test_master_options_show_calls_and_puts_with_local_quote_status(self):
+    @override_settings(
+        DEBUG=True, KITE_LOCAL_QUOTE_SESSION_FILE="test-only",
+        ALLOWED_HOSTS=["testserver", "127.0.0.1"],
+    )
+    def test_master_options_show_calls_and_puts_without_quotes(self):
         nfo = Exchange.objects.get(exchange_code="NFO")
-        call = Instrument.objects.create(
+        Instrument.objects.create(
             exchange=nfo, trading_symbol="TEST25000CE", instrument_type="CE",
         )
-        put = Instrument.objects.create(
+        Instrument.objects.create(
             exchange=nfo, trading_symbol="TEST25000PE", instrument_type="PE",
         )
         Instrument.objects.create(exchange=nfo, trading_symbol="TESTFUT", instrument_type="FUT")
@@ -93,15 +97,10 @@ class IntelligentWorkbenchTests(TestCase):
         client = self._login_alpha(self.analyst)
         url = reverse("org_portal:instrument_list", kwargs={"organization_slug": self.org_alpha.slug})
         with patch(
-            "apps.organizations.org_portal_views.get_local_kite_quotes",
-            return_value={call.pk: {
-                "last_price": "200.50",
-                "timestamp": "2026-12-19T10:20:00+05:30",
-                "stale": True,
-            }},
-            create=True,
-        ) as get_quotes:
-            response = client.get(url, {"type": "OPTIONS"})
+            "apps.marketdata.local_kite_quotes.read_local_kite_session",
+            return_value=("fixture-key", "fixture-token"),
+        ) as read_session, patch("requests.Session.request") as broker_http:
+            response = client.get(url, {"type": "OPTIONS"}, HTTP_HOST="127.0.0.1:8000")
 
         self.assertContains(response, "TEST25000CE")
         self.assertContains(response, "TEST25000PE")
@@ -110,14 +109,10 @@ class IntelligentWorkbenchTests(TestCase):
         # Index remains available in the master filter, but is not an option contract.
         self.assertContains(response, 'value="INDEX"')
         self.assertNotContains(response, "TESTINDEX")
-        self.assertContains(response, "200.50")
-        self.assertContains(response, "Stale")
-        self.assertContains(response, "Unavailable")
-        get_quotes.assert_called_once()
-        self.assertEqual(
-            {instrument.pk for instrument in get_quotes.call_args.args[1]},
-            {call.pk, put.pk},
-        )
+        read_session.assert_not_called()
+        broker_http.assert_not_called()
+        self.assertNotContains(response, "<th>Last Traded Price</th>")
+        self.assertNotContains(response, "Market price unavailable")
 
     def test_asv_importer_is_idempotent_and_preserves_exact_nse_data(self):
         bse_count_before = Instrument.objects.filter(exchange__exchange_code="BSE").count()
@@ -196,6 +191,53 @@ class IntelligentWorkbenchTests(TestCase):
             self.assertEqual(analyst.get(url(private)).status_code, 404)
         with override_settings(WORKBENCH_QUOTE_PROVIDER="MOCK_FEED"):
             self.assertIsNone(analyst.get(url(stock)).json()["quote"])
+
+    @override_settings(
+        DEBUG=True, WORKBENCH_QUOTE_PROVIDER="", KITE_LOCAL_QUOTE_SESSION_FILE="test-only",
+        ALLOWED_HOSTS=["testserver", "127.0.0.1"],
+    )
+    def test_recommendation_selection_requests_exact_quote_without_saving_price(self):
+        from zoneinfo import ZoneInfo
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from django.utils import timezone
+
+        exchange, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "National Stock Exchange"}
+        )
+        stock = Instrument.objects.create(
+            exchange=exchange, trading_symbol="ONDEMAND", underlying_symbol="ONDEMAND",
+        )
+        url = reverse("org_portal:workbench_instrument_quote", kwargs={
+            "organization_slug": self.org_alpha.slug, "instrument_id": stock.pk,
+        })
+        analyst = self._login_alpha(self.analyst)
+        with patch("apps.marketdata.local_kite_quotes.read_local_kite_session",
+                   return_value=("fixture-id", "fixture-token")), patch(
+            "requests.Session.request",
+        ) as http:
+            response = http.return_value
+            response.status_code = 200
+            as_of = timezone.localtime(timezone.now(), ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d %H:%M:%S")
+            response.json.return_value = {"data": {"NSE:ONDEMAND": {
+                "last_price": "172.35", "last_trade_time": as_of,
+            }}}
+            with CaptureQueriesContext(connection) as queries:
+                first = analyst.get(url, HTTP_HOST="127.0.0.1:8000")
+                second = analyst.get(url, HTTP_HOST="127.0.0.1:8000")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.json()["quote"], first.json()["quote"])
+        self.assertEqual(first.json()["quote"]["last_price"], "172.35")
+        self.assertFalse(first.json()["quote"]["stale"])
+        self.assertNotIn("last_price", first.json()["instrument"])
+        http.assert_called_once()
+        self.assertEqual(http.call_args.kwargs["params"], {"i": ["NSE:ONDEMAND"]})
+        self.assertFalse(any(
+            query["sql"].upper().lstrip().startswith(("UPDATE ", "INSERT "))
+            and any(table in query["sql"].lower() for table in ("instruments", "market_quotes"))
+            for query in queries.captured_queries
+        ))
 
     def test_workbench_apis_analysis_suggestions_ai_and_permissions(self):
         import_nse_asv_file()
@@ -1037,7 +1079,8 @@ class IntelligentWorkbenchTests(TestCase):
                 kwargs={"organization_slug": self.org_alpha.slug, "rec_id": rec_ist.id},
             )
         )
-        self.assertContains(ist_detail_res, "10 Dec 2026 19:40 to 10 Dec 2026 23:45 IST")
+        self.assertContains(ist_detail_res, "<dt>Entry opens</dt><dd>10 Dec 2026 19:40 IST</dd>", html=True)
+        self.assertContains(ist_detail_res, "<dt>Entry closes</dt><dd>10 Dec 2026 23:45 IST</dd>", html=True)
 
     def test_tab2_leg_details_lots_units_and_no_duplicate_target_sl(self):
         """

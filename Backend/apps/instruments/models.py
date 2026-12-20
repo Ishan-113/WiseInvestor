@@ -146,6 +146,7 @@ class BrokerInstrument(models.Model):
     broker_instrument_token = models.CharField(max_length=100)
     broker_exchange_token = models.CharField(max_length=100, blank=True, default="")
     broker_trading_symbol = models.CharField(max_length=100)
+    # Retained for existing databases only; quote reads and master imports ignore it.
     last_price = models.DecimalField(
         max_digits=16, decimal_places=4, null=True, blank=True
     )

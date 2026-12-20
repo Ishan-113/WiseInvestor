@@ -65,7 +65,7 @@ class ZerodhaInstrumentSyncTests(TestCase):
         self.assertEqual(option["option_type"], Instrument.OptionType.CE)
         self.assertEqual(option["expiry_date"], date(2026, 12, 31))
 
-    def test_sync_is_idempotent_and_updates_broker_mapping_price(self):
+    def test_sync_ignores_price_in_master_and_skips_mapping_writes(self):
         self._authorized_sync_state()
         updated_csv = KITE_CSV.replace(",101,,", ",102,,")
 
@@ -75,9 +75,6 @@ class ZerodhaInstrumentSyncTests(TestCase):
                 updated_csv,
             ]
             self.assertEqual(sync_zerodha_instruments(), 2)
-            self.assertEqual(sync_zerodha_instruments(), 2)
-            client_factory.return_value.get_instruments.side_effect = None
-            client_factory.return_value.get_instruments.return_value = updated_csv
             with CaptureQueriesContext(connection) as queries:
                 self.assertEqual(sync_zerodha_instruments(), 2)
 
@@ -95,7 +92,7 @@ class ZerodhaInstrumentSyncTests(TestCase):
         )
         mapping = BrokerInstrument.objects.get(instrument=reliance, is_active=True)
         self.assertEqual(mapping.broker_instrument_token, "408065")
-        self.assertEqual(str(mapping.last_price), "102.0000")
+        self.assertIsNone(mapping.last_price)
         self.assertEqual(
             ZerodhaInstrumentSync.objects.get(pk=1).last_sync_status,
             ZerodhaInstrumentSync.SyncStatus.SUCCESS,

@@ -100,3 +100,44 @@ class LocalKiteQuoteTests(TestCase):
         self.assertFalse(result[1]["stale"])
         self.assertEqual(result[2]["timestamp"], "2026-12-19T10:20:00+05:30")
         self.assertTrue(result[2]["stale"])
+
+    @override_settings(
+        KITE_LOCAL_QUOTE_SESSION_FILE=Path("enabled-only-in-test"),
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
+    )
+    def test_repeated_selection_reuses_quote_but_refreshes_after_ten_seconds(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+
+        local = RequestFactory().get("/", HTTP_HOST="127.0.0.1:8000")
+        stock = SimpleNamespace(pk=51, exchange=SimpleNamespace(exchange_code="NSE"),
+                                trading_symbol="CACHEEQ", instrument_type="EQ")
+        second_stock = SimpleNamespace(pk=52, exchange=SimpleNamespace(exchange_code="NSE"),
+                                       trading_symbol="OTHER", instrument_type="EQ")
+        quote = Mock(status_code=200)
+        quote.json.return_value = {"data": {"NSE:CACHEEQ": {
+            "last_price": "142.50", "last_trade_time": "2026-12-19 10:28:04",
+        }, "NSE:OTHER": {"last_price": "99.00", "last_trade_time": "2026-12-19 10:30:00"}}}
+        now = datetime(2026, 12, 19, 5, tzinfo=utc.utc)
+        with patch.object(quotes, "read_local_kite_session", return_value=("cache-key", "cache-token")) as auth, patch.object(
+            quotes.timezone, "now", return_value=now,
+        ) as clock, patch(
+            "django.core.cache.backends.locmem.time.time", return_value=1000,
+        ) as cache_clock, patch("requests.Session.request", return_value=quote) as http:
+            first = quotes.get_local_kite_quote(local, stock)
+            self.assertFalse(first["stale"])
+            cache_clock.return_value = 1006
+            clock.return_value = now + timedelta(seconds=6)
+            batch = quotes.get_local_kite_quotes(local, [stock, second_stock])
+            self.assertEqual(batch[51]["timestamp"], first["timestamp"])
+            self.assertTrue(batch[51]["stale"])
+            self.assertEqual(batch[52]["last_price"], "99.00")
+            self.assertEqual(http.call_args.kwargs["params"], {"i": ["NSE:OTHER"]})
+            self.assertEqual(http.call_count, 2)
+            cache_clock.return_value = 1011
+            quotes.get_local_kite_quote(local, stock)
+            self.assertEqual(http.call_args.kwargs["params"], {"i": ["NSE:CACHEEQ"]})
+            self.assertEqual(http.call_count, 3)
+            auth.return_value = None
+            self.assertIsNone(quotes.get_local_kite_quote(local, stock))
+            self.assertEqual(http.call_count, 3)

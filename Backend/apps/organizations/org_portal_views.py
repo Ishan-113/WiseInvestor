@@ -9,7 +9,6 @@ from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.dateparse import parse_datetime
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from django.views import View
@@ -21,7 +20,6 @@ from apps.brokers.models import Broker
 from django.http import HttpResponseForbidden
 from apps.configuration.models import RiskDisclosure, SystemSetting
 from apps.instruments.models import Exchange, Instrument
-from apps.marketdata.local_kite_quotes import get_local_kite_quotes
 from apps.organizations import services as org_services
 from apps.organizations.forms import (
     MemberCreateForm,
@@ -1163,13 +1161,6 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
             qs = qs.filter(instrument_type__iexact=type_filter)
 
         page_obj, query_string = paginate_queryset(request, qs, per_page=25)
-        instruments = page_obj.object_list
-        quotes = get_local_kite_quotes(request, [inst for inst in instruments if inst.is_active])
-        for inst in instruments:
-            inst.kite_quote = quotes.get(inst.pk)
-            if inst.kite_quote:
-                at = parse_datetime(inst.kite_quote["timestamp"])
-                inst.kite_quote_time = at.strftime("%d %b %Y, %H:%M:%S IST")
         response = render(
             request,
             self.template_name,

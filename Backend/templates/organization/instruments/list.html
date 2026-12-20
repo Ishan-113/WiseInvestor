@@ -8,7 +8,7 @@
       <div>
         <h2 class="wi-section-title">Instrument Master</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Reference stocks and derivatives in the instrument master ({{ total_master_count }} matching records).
+          Reference stocks and derivatives ({{ total_master_count }} matching records). To see the last traded price, select an instrument in New Recommendation.
         </p>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -47,7 +47,6 @@
               <th>Identifiers</th>
               <th>Expiry</th>
               <th>Lot Size</th>
-              <th>Last Traded Price</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -66,17 +65,6 @@
                 </td>
                 <td class="wi-font-mono">{{ inst.expiry_date|date:"Y-m-d"|default:"—" }}</td>
                 <td class="wi-font-mono">{{ inst.lot_size }}</td>
-                <td class="wi-font-mono">
-                  {% if inst.kite_quote %}
-                    <div>{{ inst.kite_quote.last_price }}</div>
-                    <small class="wi-text-muted">
-                      {% if inst.kite_quote.stale %}Stale · {% endif %}
-                      <time datetime="{{ inst.kite_quote.timestamp }}">{{ inst.kite_quote_time }}</time>
-                    </small>
-                  {% else %}
-                    <span class="wi-text-muted">Unavailable</span>
-                  {% endif %}
-                </td>
                 <td>{% include "components/status_badge.html" with active=inst.is_active %}</td>
               </tr>
             {% endfor %}
