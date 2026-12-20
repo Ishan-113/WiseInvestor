@@ -64,6 +64,8 @@ from apps.organizations.workbench_views import (
 
 app_name = "org_portal"
 
+from apps.recommendations.v55.portal import PaperDesk
+
 urlpatterns = [
     path("", OrganizationPortalLandingView.as_view(), name="landing"),
     path("login/", OrganizationPortalLoginView.as_view(), name="login"),
@@ -80,6 +82,7 @@ urlpatterns = [
         OrganizationAnalystProfileView.as_view(),
         name="analyst_profile",
     ),
+    path("workspace/v55/", PaperDesk.as_view(), name="v55"),
     path("workspace/", ResearcherWorkspaceView.as_view(), name="researcher_workspace"),
     path("dashboard/", OrganizationDashboardView.as_view(), name="dashboard"),
     path("information/", OrganizationInformationIndexView.as_view(), name="information"),

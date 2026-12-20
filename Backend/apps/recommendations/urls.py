@@ -9,7 +9,10 @@ from apps.recommendations.views import (
 
 app_name = "recommendations"
 
+from .v55.api import PaperFeed
+
 urlpatterns = [
+    path("paper/", PaperFeed.as_view(), name="paper"),
     path("", RecommendationListView.as_view(), name="recommendation-list"),
     path(
         "<int:rec_id>/",

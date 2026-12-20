@@ -312,3 +312,30 @@ class RecommendationOutcome(models.Model):
     class Meta:
         db_table = "recommendation_outcomes"
         ordering = ["-outcome_date", "-created_at"]
+
+
+class PaperCall(models.Model):
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    analyst = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    day = models.DateField()
+    symbol = models.CharField(max_length=50)
+    entry_min = models.DecimalField(max_digits=16, decimal_places=2)
+    entry_max = models.DecimalField(max_digits=16, decimal_places=2)
+    stop = models.DecimalField(max_digits=16, decimal_places=2)
+    target = models.DecimalField(max_digits=16, decimal_places=2)
+    note = models.CharField(max_length=500)
+    published_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("organization", "day", "symbol")
+
+
+class PaperFill(models.Model):
+    call = models.ForeignKey(PaperCall, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    price = models.DecimalField(max_digits=16, decimal_places=2)
+    quantity = models.PositiveIntegerField()
+    placed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("call", "user")

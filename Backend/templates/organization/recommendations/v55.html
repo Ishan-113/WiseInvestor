@@ -1,0 +1,6 @@
+{% extends "base/organization_base.html" %}
+{% block title %}V55 Paper Trader · {{ organization.name }}{% endblock %}
+{% block content %}
+<a href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">← Researcher Workspace</a>
+{% include "organization/recommendations/v55_panel.html" %}
+{% endblock %}

@@ -1,3 +1,4 @@
+import 'paper_calls.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/components.dart';
@@ -219,6 +220,11 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.recommendationRepository is ApiRecommendationRepository)
+              PaperCalls(
+                key: ObjectKey(widget.recommendationRepository),
+                repo: widget.recommendationRepository as ApiRecommendationRepository,
+              ),
             if (_loadError != null) ...[
               AppFeedbackBanner(
                 title: 'Refresh Unavailable',

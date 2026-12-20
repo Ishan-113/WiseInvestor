@@ -21,8 +21,15 @@ def local_session_path():
     return Path(path) if settings.DEBUG and path else None
 
 
-def save_local_kite_session(token):
+def session_file(org_id):
     path = local_session_path()
+    if path and org_id is not None:
+        return path.with_name(f"v55-{int(org_id)}.session")
+    return path
+
+
+def save_local_kite_session(token, *, org_id=None):
+    path = session_file(org_id)
     if path is None:
         raise ValueError("Kite quote sessions are local only.")
     now = timezone.now().astimezone(IST)
@@ -41,8 +48,10 @@ def save_local_kite_session(token):
         tmp.unlink(missing_ok=True)
 
 
-def read_local_kite_session() -> tuple[str, str] | None:
-    path = local_session_path()
+def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
+    path = session_file(org_id)
+    if org_id is not None and path and not path.exists():
+        return read_local_kite_session()
     key = settings.INSTRUMENT_API_KEY
     if path is None or not key:
         return None

@@ -1,9 +1,11 @@
 """DRF API views for market indices, quotes, candles, watchlists, and price alerts."""
 from django.db.models import Q
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.views import APIView
 
+from apps.brokers.models import UserBrokerAccount
 from apps.instruments.models import Instrument
 from apps.marketdata import services
 from apps.marketdata.local_kite_quotes import get_local_kite_quotes
@@ -14,9 +16,64 @@ from apps.marketdata.serializers import (
     WatchlistInstrumentSerializer,
 )
 from apps.organizations.context import resolve_organization_scope
-from common.exceptions import NotFoundError, ValidationError
+from common.exceptions import (
+    BrokerIntegrationError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
+from integrations.brokers.factory import BrokerAdapterFactory
+
+
+def _zerodha_quote_adapter(request, organization):
+    accounts = UserBrokerAccount.objects.filter(
+        user=request.user,
+        broker__broker_code__iexact="ZERODHA",
+        broker__supports_quotes=True,
+        status=UserBrokerAccount.Status.CONNECTED,
+        is_connected=True,
+    ).select_related("broker")
+    if organization is None:
+        accounts = accounts.filter(organization__isnull=True)
+    else:
+        accounts = accounts.filter(
+            Q(organization=organization) | Q(organization__isnull=True)
+        )
+
+    for account in accounts.order_by("-is_primary", "-last_authenticated_at"):
+        if account.is_usable and account.broker.effective_capabilities["quotes"]:
+            return BrokerAdapterFactory.get_adapter_for_account(account)
+    return None
+
+
+def _raise_market_data_error(error):
+    if getattr(error, "code", "") == "BROKER_PERMISSION_DENIED":
+        raise PermissionDeniedError(
+            message=(
+                "The connected Zerodha API app does not have market quote access. "
+                "Enable market-data access for that app, then reconnect it."
+            ),
+            code="MARKET_DATA_PERMISSION_REQUIRED",
+        ) from error
+    raise error
+
+
+def _quote_payload(quote):
+    timestamp = quote.quote_timestamp or timezone.now()
+    return {
+        "last_price": str(quote.last_price),
+        "open_price": str(quote.open_price),
+        "high_price": str(quote.high_price),
+        "low_price": str(quote.low_price),
+        "close_price": str(quote.close_price),
+        "bid_price": str(quote.bid_price),
+        "ask_price": str(quote.ask_price),
+        "volume": quote.volume,
+        "provider": quote.provider or "ZERODHA",
+        "timestamp": timestamp.isoformat(),
+    }
 
 
 class MarketIndicesView(APIView):
@@ -24,7 +81,54 @@ class MarketIndicesView(APIView):
 
     @extend_schema(tags=["Market Data"], summary="Get major market indices")
     def get(self, request):
-        return success_response(data=services.get_market_indices())
+        organization, _ = resolve_organization_scope(request)
+        adapter = _zerodha_quote_adapter(request, organization)
+        if adapter is None:
+            raise PermissionDeniedError(
+                message="Connect a Zerodha account to load live market index quotes.",
+                code="MARKET_DATA_ACCOUNT_REQUIRED",
+            )
+
+        index_instruments = [
+            ("NIFTY 50", "NIFTY 50", "NSE"),
+            ("BANKNIFTY", "NIFTY BANK", "NSE"),
+            ("SENSEX", "SENSEX", "BSE"),
+        ]
+        try:
+            quotes = adapter.get_quotes(
+                [
+                    {"exchange": exchange, "trading_symbol": broker_symbol}
+                    for _, broker_symbol, exchange in index_instruments
+                ]
+            )
+        except BrokerIntegrationError as error:
+            _raise_market_data_error(error)
+
+        now = timezone.now().isoformat()
+        results = []
+        for symbol, broker_symbol, exchange in index_instruments:
+            quote = quotes.get(f"{exchange}:{broker_symbol}".upper()) or quotes.get(
+                broker_symbol.upper()
+            )
+            if quote is None or quote.last_price <= 0:
+                continue
+            change = quote.last_price - quote.close_price
+            change_percent = (
+                change * 100 / quote.close_price if quote.close_price > 0 else 0
+            )
+            results.append(
+                {
+                    "symbol": symbol,
+                    "name": broker_symbol,
+                    "exchange_code": exchange,
+                    "last_value": str(quote.last_price),
+                    "change": str(change),
+                    "change_percent": str(change_percent),
+                    "updated_at": now,
+                    "provider": quote.provider or "ZERODHA",
+                }
+            )
+        return success_response(data=results)
 
 
 class MarketQuotesView(APIView):
@@ -48,7 +152,32 @@ class MarketQuotesView(APIView):
         elif symbols:
             instruments = instruments.filter(trading_symbol__in=[s.upper() for s in symbols[:50]])
         instruments = list(instruments.order_by("id")[:50])
-        quotes = get_local_kite_quotes(request, instruments)
+        adapter = _zerodha_quote_adapter(request, organization)
+        if adapter is None:
+            quotes = get_local_kite_quotes(request, instruments)
+        else:
+            payload = [
+                {
+                    "exchange": instrument.exchange.exchange_code,
+                    "trading_symbol": instrument.trading_symbol,
+                }
+                for instrument in instruments
+            ]
+            try:
+                provider_quotes = adapter.get_quotes(payload)
+            except BrokerIntegrationError as error:
+                _raise_market_data_error(error)
+            quotes = {}
+            for instrument in instruments:
+                key = (
+                    f"{instrument.exchange.exchange_code}:"
+                    f"{instrument.trading_symbol}"
+                ).upper()
+                quote = provider_quotes.get(key) or provider_quotes.get(
+                    instrument.trading_symbol.upper()
+                )
+                if quote is not None and quote.last_price > 0:
+                    quotes[instrument.pk] = _quote_payload(quote)
         results = []
         for instrument in instruments:
             quote = quotes.get(instrument.pk)

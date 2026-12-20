@@ -1,0 +1,143 @@
+"""Local Kite market data only. V55 minute-close simulation."""
+import time,io
+import requests
+from .rules import bar,screen,run,dt,csv,json,collections,math
+
+IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
+def now():return dt.datetime.now(IST)
+def offset(d):return d.hour*60+d.minute-555
+def wait(start,k):
+    time.sleep(max(0,(start+dt.timedelta(minutes=k,seconds=4)-now()).total_seconds()))
+
+def connect(org_id):
+    from apps.marketdata.local_kite_quotes import read_local_kite_session
+    auth=read_local_kite_session(org_id=org_id)
+    if not auth:raise ValueError('Kite session unavailable')
+    key,token=auth
+    headers={'X-Kite-Version':'3'}
+    headers['Authorization']='token '+key+':'+token
+    last={}
+    def read(path,**params):
+        kind=path.split('/')[0]
+        if path not in ('quote','instruments/NSE') and not path.startswith('instruments/historical/'):
+            raise ValueError('Market data only')
+        time.sleep(max(0,last.get(kind,0)+(1.1 if kind=='quote' else .36)-time.monotonic()))
+        last[kind]=time.monotonic()
+        res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=12,allow_redirects=False)
+        if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
+        return res.content.decode('utf-8-sig') if path=='instruments/NSE' else res.json()['data']
+    return read
+
+def candles(read,token,start,limit,step=1):
+    begin=start if step==1 else start-dt.timedelta(days=85)
+    end=start+dt.timedelta(minutes=limit)-dt.timedelta(seconds=1)
+    interval='minute' if step==1 else '5minute'
+    fmt='%Y-%m-%d %H:%M:%S'
+    data=read(f'instruments/historical/{int(token)}/{interval}',**{'from':begin.strftime(fmt),'to':end.strftime(fmt)})
+    days=collections.defaultdict(dict)
+    for stamp,*vals in data['candles']:
+        t=dt.datetime.fromisoformat(stamp).astimezone(IST)
+        k=offset(t)
+        if not begin<=t<=end or not 0<=k<375 or k%step:continue
+        o,h,l,c,v=vals[:5]
+        if not (all(map(math.isfinite,(o,h,l,c,v))) and 0<l<=min(o,c)<=max(o,c)<=h and v>=0):
+            raise ValueError('Invalid candle')
+        days[t.date()][k//step]=[o,h,l,c,v]
+    return days
+
+def candidate(symbol,prev,date,opening,history):
+    days,hours,closes=[],[],[]
+    for day,d in sorted(history.items()):
+        if day>=date:continue
+        if len(d)<60 or not all(i in d for i in range(3)):
+            days,hours,closes=[],[],[]
+            continue
+        b=[]
+        for k in range(75):
+            b.append(d[k] if k in d else [b[-1][3]]*4+[0])
+        days.append(bar(b))
+        hours.extend(bar(b[k:k+12]) for k in range(0,75,12))
+        closes.extend(b[k][3] for k in range(2,75,3))
+    info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev)
+    if info:
+        return dict(zip('d base repeat h m t hist gain ma body wick vol'.split(),info[0]),s=symbol,bars={})
+
+def main(folder):
+    start=now().replace(hour=9,minute=15,second=0,microsecond=0)
+    date=start.date()
+    if date.weekday()>4 or now().hour<6 or offset(now())>=15:
+        raise ValueError('Start on a trading day from 06:00 to before 09:30 IST')
+    folder.mkdir(exist_ok=True)
+    prior=sorted(f for f in folder.glob('*.json') if f.stem<str(date))
+    balance=100000
+    if prior:
+        snapshot=json.loads(prior[-1].read_text())
+        if not snapshot['complete']:raise ValueError('Previous session incomplete. Review journal.')
+        balance=snapshot['balance']
+    path=folder/(str(date)+'.json')
+    if path.exists():raise ValueError('Session already exists')
+    read=connect(int(folder.name))
+    master=csv.DictReader(io.StringIO(read('instruments/NSE')))
+    stocks={r['tradingsymbol']:int(r['instrument_token']) for r in master if r['segment']=='NSE' and r['instrument_type']=='EQ'}
+    universe=requests.get('https://archives.nseindia.com/content/equities/EQUITY_L.csv',timeout=15)
+    universe.raise_for_status()
+    symbols=sorted(stocks.keys() & {r['SYMBOL'].strip() for r in csv.DictReader(io.StringIO(universe.content.decode('utf-8-sig')),skipinitialspace=True) if r['SERIES'].strip()=='EQ'})
+    if len(symbols)<1000:raise ValueError('Incomplete equity master')
+    read('quote',i='NSE:'+symbols[0])
+    candles(read,stocks[symbols[0]],start,0,5)
+    print('PAPER ONLY |',len(symbols),'NSE equities | starting INR',balance,'| waiting for 09:30 IST',flush=True)
+    wait(start,15)
+    watch={}
+    missing=0
+    for i in range(0,len(symbols),300):
+        batch=['NSE:'+s for s in symbols[i:i+300]]
+        quotes=read('quote',i=batch)
+        for name in batch:
+            q=quotes.get(name)
+            if not q or not str(q.get('timestamp')).startswith(str(date)):
+                missing+=1
+                continue
+            prev=q['ohlc']['close']
+            if prev>0 and q['ohlc']['high']>=max(100,1.04*prev) and q['volume']>100000:
+                watch[name[4:]]=prev
+    if missing==len(symbols):raise ValueError('No quotes today')
+    pool={}
+    for s,prev in watch.items():
+        d=candles(read,stocks[s],start,15,5)[date]
+        if len(d)!=3:continue
+        if not 1.04<=d[2][3]/prev<=1.10:continue
+        event=candidate(s,prev,date,[d[k] for k in range(3)],candles(read,stocks[s],start,0,5))
+        if event:pool[s]=event
+    print('Missing quotes',missing,'| watching',list(pool),flush=True)
+    all_events=list(pool.values())
+    seen={}
+    for limit in range(16,362):
+        if pool:wait(start,limit)
+        for s,event in pool.items():
+            data=candles(read,stocks[s],start,limit)[date]
+            for k in range(15,limit):
+                if k not in data:raise ValueError(f'{s} missing minute {k}. Session incomplete')
+                event['bars'].setdefault(k,data[k][:4])
+        net,n,rows=run(all_events,balance)
+        active=set()
+        for row in rows:
+            s=row['ticker']
+            if s not in seen:
+                seen[s]=now().isoformat(timespec='seconds')
+                print('PAPER',s,row['entry_time'],row['entry'],'observed',seen[s],flush=True)
+            row['observed']=seen[s]
+            if row['reason']=='pending':
+                active.add(s)
+                for key in ('exit_time','exit','net'):row[key]=None
+        if limit>=25 or n==3:pool={s:pool[s] for s in active}
+        complete=not pool
+        state=dict(complete=complete,asof=now().isoformat(),missing_quotes=missing,starting=balance,
+                   balance=round(balance+net,2) if complete else None,trades=rows)
+        tmp=path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(state,indent=2))
+        tmp.replace(path)
+        if complete:
+            print('Paper trades',n,'net INR',net,path)
+            return
+
+    raise ValueError('Pending positions at close')

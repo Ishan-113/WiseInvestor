@@ -382,6 +382,13 @@ class BrokerCallbackRelayView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    def dispatch(self, request, *args, **kwargs):
+        # Keep the portal session user before the anonymous DRF relay runs.
+        if request.method == "GET" and request.GET.get("state", "").startswith("v55-"):
+            from apps.recommendations.v55.portal import kite_return
+            return kite_return(request)
+        return super().dispatch(request, *args, **kwargs)
+
     @extend_schema(
         tags=["Brokers"],
         summary="Public stateless HTML relay for browser broker OAuth callbacks",

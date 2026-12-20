@@ -399,7 +399,15 @@ def _sync_records(records: list[dict[str, Any]], *, exchange_scope: str | None =
         },
     )
 
-    mapping_qs = BrokerInstrument.objects.filter(broker=broker, is_active=True)
+    mapping_qs = BrokerInstrument.objects.filter(broker=broker, is_active=True).only(
+        "instrument_id",
+        "broker_instrument_token",
+        "broker_exchange_token",
+        "broker_trading_symbol",
+        "effective_from",
+        "effective_to",
+        "last_price",
+    )
     if exchange_scope is not None:
         mapping_qs = mapping_qs.filter(instrument__exchange__exchange_code=exchange_scope)
     active_mappings = list(mapping_qs.order_by("instrument_id", "-effective_from", "-id"))

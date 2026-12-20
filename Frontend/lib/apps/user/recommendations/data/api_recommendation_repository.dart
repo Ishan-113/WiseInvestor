@@ -16,6 +16,13 @@ class ApiRecommendationRepository extends ChangeNotifier
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
+  Future<List<Map<String, dynamic>>> paperCalls() async =>
+      ApiParsing.extractList(await _apiClient.get('recommendations/paper/'));
+
+  Future<void> placePaper(int id) async {
+    await _apiClient.post('recommendations/paper/', body: {'id': id});
+  }
+
   final ApiClient _apiClient;
   final DateTime Function() _clock;
 

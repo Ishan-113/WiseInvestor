@@ -1,0 +1,132 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../data/api_recommendation_repository.dart';
+
+class PaperCalls extends StatefulWidget {
+  const PaperCalls({super.key, required this.repo});
+  final ApiRecommendationRepository repo;
+  @override
+  State<PaperCalls> createState() => _PaperCallsState();
+}
+
+class _PaperCallsState extends State<PaperCalls> {
+  List<Map<String, dynamic>> calls = [];
+  Timer? timer;
+  bool loading = false, placing = false, failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+    timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final now = DateTime.now().toUtc().add(
+        const Duration(hours: 5, minutes: 30),
+      );
+      if (now.hour == 9 && now.minute >= 30 && now.minute <= 41 && !placing) {
+        refresh();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> refresh() async {
+    if (loading) return;
+    loading = true;
+    try {
+      final rows = await widget.repo.paperCalls();
+      if (mounted) {
+        setState(() {
+          calls = rows;
+          failed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          failed = true;
+          calls = [];
+        });
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  Future<void> place(int id) async {
+    setState(() => placing = true);
+    try {
+      await widget.repo.placePaper(id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Paper fill unconfirmed. Check the entry range, time and Kite connection.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => placing = false);
+        await refresh();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (failed) {
+      return TextButton(
+        onPressed: refresh,
+        child: const Text('Paper feed unavailable · Retry'),
+      );
+    }
+    if (calls.isEmpty) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .26,
+      ),
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final c in calls)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'V55 · PAPER ONLY · BUY ${c["symbol"]} · ${c["organization"]}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      'Entry ₹${c["entry_min"]}–₹${c["entry_max"]}  •  Stop ₹${c["stop"]}  •  Target ₹${c["target"]}',
+                    ),
+                    Text(c['note'] as String),
+                    if (c['fill'] != null)
+                      Text('Paper fill · ${c["fill"]}')
+                    else if (c['active'] == true)
+                      FilledButton(
+                        onPressed: placing ? null : () => place(c['id'] as int),
+                        child: const Text('Place paper trade'),
+                      )
+                    else
+                      const Text('Entry closed'),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
