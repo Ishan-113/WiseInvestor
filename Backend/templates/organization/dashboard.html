@@ -232,6 +232,19 @@
         </div>
       </div>
 
+      {% if is_research_analyst and can_add_recommendation %}
+        <div class="wi-copy-box" style="margin:12px 0;flex-wrap:wrap">
+          <strong>V55 Scanner Report</strong>
+          {% for label,count in v55_today.scanner.counts.items %}
+            <span>{{ label }} <b>{{ count }}</b></span>
+          {% empty %}
+            {% if v55_today.complete %}Session complete · {{ v55_today.trades|length }} paper entries
+            {% elif v55_today.invalid %}Journal unavailable
+            {% else %}Awaiting today’s scan{% endif %}
+          {% endfor %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:v55' organization_slug=organization.slug %}#scanner">View report</a>
+        </div>
+      {% endif %}
       {% if analyst_public_profile_url %}
         <div class="wi-copy-box" style="margin-top:8px;">
           <label class="wi-label" for="my-analyst-url" style="margin:0;">Public Researcher Profile:</label>

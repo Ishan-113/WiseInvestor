@@ -118,13 +118,16 @@ def manage(x,stage,rule,first):
         if filters[tag](x):y=protect(y,trigger,lock)
     return finish(y)
 
-def run(events,eq=100000,cost=.002,first_by_symbol=None):
+def run(events,eq=100000,cost=.002,first_by_symbol=None, decisions=None):
     initial=eq
     weights=(.005,)*3
     filter_name=('second35','third36')
     groups={}
-    for x in sorted(filter(None,map(signal,events)),key=lambda x:(x['d'],x['i'],-x['base'],-x['repeat'],x['s'])):
+    for x in sorted(filter(None,(signal(event, decisions=decisions) for event in events)),key=lambda x:(x['d'],x['i'],-x['base'],-x['repeat'],x['s'])):
         match=classify(x)
+        if decisions is not None:
+            decisions[x['s']] = (("Capacity", "Three entries already selected") if match
+                                 else ("Setup", "Breakout did not match a V55 entry pattern"))
         if match:
             group=groups.setdefault(x['d'],[])
             if first_by_symbol is not None:
@@ -137,10 +140,18 @@ def run(events,eq=100000,cost=.002,first_by_symbol=None):
         pnl=0
         slot=0
         for x in candidates:
-            if slot and not filters[filter_name[slot-1]](x):continue
+            if slot and not filters[filter_name[slot-1]](x):
+                if decisions is not None:
+                    decisions[x['s']] = ("Setup", f"Additional criteria for entry {slot+1} not met")
+                continue
             e=x['e']
             n=int(min(cash/((1+cost)*e),eq*weights[slot]/(e-x['stop']+cost*e)))
-            if n<=0:continue
+            if n<=0:
+                if decisions is not None:
+                    decisions[x['s']] = ("Capacity", "Cash or risk budget below one share")
+                continue
+            if decisions is not None:
+                decisions[x['s']] = ("Entered", f"Paper entry at {minute(x['i'])} IST")
             cash-=n*(1+cost)*e
             j,out,reason=x['exit']
             q=(n*4//5 if x.get('eighty') else n//2) if 'partial' in x else 0
@@ -158,12 +169,21 @@ def piv(b):
     return [a[i] for i in range(2,len(a)-2) if a[i]==max(a[i-2:i+3])]
 def bar(b):
     return b[0][0],max(x[1] for x in b),min(x[2] for x in b),b[-1][3],sum(x[4] for x in b)
-def screen(s,day,b,hours,days,closes,prev,highs=False):
+def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None):
+    def reject(reason, stage="Opening range"):
+        if decisions is not None:
+            decisions[s] = (stage, reason)
     scale=1
     o,h,l,c,v=bar(b[:3])
-    if c<=100 or v<=100000 or not 1.04<=c/prev<=1.10:return
+    if c<=100:return reject("Opening close at or below ₹100")
+    if v<=100000:return reject("Opening volume at or below 1 lakh shares")
+    if not 1.04<=c/prev<=1.10:return reject("Opening gain outside 4–10%")
     m=(h+l)/2
-    if len(hours)<35 or c<=o or c<m or c<max(sum(sum(x[1:4])*x[4] for x in b[:3])/(3*v),(sum(x[3] for x in hours[-19:])+c)/20):return
+    if len(hours)<35:return reject("Fewer than 35 historical hourly bars", "Data gap")
+    if c<=o:return reject("Opening candle did not close above its open")
+    if c<m:return reject("Opening close below range midpoint")
+    if c<sum(sum(x[1:4])*x[4] for x in b[:3])/(3*v):return reject("Opening close below VWAP")
+    if c<(sum(x[3] for x in hours[-19:])+c)/20:return reject("Opening close below 20-period average")
     base=int(max(x[1] for x in hours[-35:-4])*scale>=1.03*prev and max(x[1] for x in hours[-4:])<=1.05*min(x[2] for x in hours[-4:]))
     levels=piv(hours[-140:])+piv(days[-40:])
     lows=[x[2] for x in days[-40:]]
@@ -172,7 +192,8 @@ def screen(s,day,b,hours,days,closes,prev,highs=False):
     repeat=sum(abs(x-t)<=.005*t for x in levels)>=2
     if highs:
         if t or len(days)<20 or h<=max(x[1] for x in days[-20:]):return
-    elif t*scale<1.01*(h*scale+.01):return
+    elif t*scale<1.01*(h*scale+.01):
+        return reject("Less than 1% room above breakout" if t else "No resistance level above opening high")
     date=str(dt.date(1970,1,1)+dt.timedelta(days=day))
     info=[date,base,repeat,h*scale,m*scale,t*scale,[x*scale for x in closes[-19:]+[c]],c*scale/prev-1,len(closes)>=199 and c>st.mean(closes[-199:]),(c-o)/(h-l),(h-c)/(h-l),v/scale]
     return info,scale

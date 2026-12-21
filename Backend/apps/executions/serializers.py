@@ -28,6 +28,7 @@ class ManualFillInputSerializer(serializers.Serializer):
 
 
 class ExecuteRecommendationSerializer(serializers.Serializer):
+    recommendation_version = serializers.IntegerField(required=False)
     order_session = serializers.ChoiceField(choices=["REGULAR", "AMO"], default="REGULAR")
     execution_mode = serializers.ChoiceField(
         choices=TradeExecution.ExecutionMode.choices,

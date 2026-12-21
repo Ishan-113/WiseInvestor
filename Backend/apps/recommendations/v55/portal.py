@@ -30,6 +30,28 @@ def journal(org):
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "WiseInvestor" / "V55" / str(org.pk)
 
 
+def scanner_report(state, params):
+    from django.core.paginator import Paginator
+
+    scan = state.get("scanner")
+    if not scan:
+        return None
+    query = params.get("stock", "").strip().upper()[:50]
+    selected = params.get("stage", "")
+    totals = {}
+    rows = []
+    for stage, reason, symbols in scan["groups"]:
+        totals[stage] = totals.get(stage, 0) + len(symbols)
+        if not selected or stage == selected:
+            rows.extend((s, stage, reason) for s in symbols if query in s)
+    stages = ["Entered", "Watching", "Capacity", "Setup", "Breakout",
+              "Opening range", "Volume", "Price", "Data gap"]
+    rows.sort(key=lambda row: (stages.index(row[1]), row[0]))
+    page = Paginator(rows, 20).get_page(params.get("page"))
+    return dict(counts=scan["counts"], query=query, selected=selected, page=page,
+                stages=[(stage, totals[stage]) for stage in stages if stage in totals])
+
+
 def snapshot(folder, day):
     path = folder / f"{day}.json"
     try:
@@ -176,6 +198,8 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         return render(request, "organization/recommendations/v55.html", {
             **self.get_context_data(), "active_nav": "org_recommendations", "state": state,
             "ready": ready, "local": local, "running": lock.exists(), "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
+            "report": scanner_report(state, request.GET),
+            "before_opening_close": paper.offset(clock) < 15,
             "calls": calls, "form": form, "chosen": chosen, "page_title": "V55 Paper Trader",
         })
 

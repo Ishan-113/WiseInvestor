@@ -65,6 +65,15 @@ def _broadcast_order_event(user_id: int, payload: dict) -> None:
         logger.debug("WebSocket broadcast skipped: %s", exc)
 
 
+def _kite_entry_limit(snapshot, side, leg_number):
+    low, high = snapshot.get("entry_price_min"), snapshot.get("entry_price_max")
+    value = (low if low is not None else high) if side == "BUY" else (high if high is not None else low)
+    if value is None:
+        raise ValidationError(message=f"Leg {leg_number}: an entry price is required for Zerodha equity orders.",
+                              code="ENTRY_PRICE_REQUIRED")
+    return Decimal(str(value))
+
+
 def _validate_tick_size(price: Decimal | None, tick_size: Decimal, leg_number: int) -> None:
     if price is None:
         return
@@ -353,6 +362,14 @@ def initiate_execution(
             if override.get("limit_price") is not None
             else None
         )
+        if (not after_market and execution_mode != TradeExecution.ExecutionMode.MANUAL
+                and broker_account and broker_account.broker.broker_code == "ZERODHA"
+                and inst.instrument_type == "EQ"):
+            expected = _kite_entry_limit(snapshot_legs_by_num[leg.leg_number], leg.transaction_type, leg.leg_number)
+            if order_type not in ("MARKET", "LIMIT") or (limit_price is not None and limit_price != expected):
+                raise ValidationError(message=f"Leg {leg.leg_number}: review the published entry limit.",
+                                      code="ENTRY_LIMIT_MISMATCH")
+            order_type, limit_price = "LIMIT", expected
         if after_market and (
             inst.exchange.exchange_code not in {"NSE", "BSE"} or inst.instrument_type != Instrument.InstrumentType.EQ
             or product_type != "CNC" or order_type != "LIMIT" or not limit_price or limit_price <= 0
@@ -612,6 +629,12 @@ def process_assisted_execution_orders(
             error = product_error(exec_leg.product_type, inst)
             if error:
                 raise ValidationError(message=error, code="INVALID_ORDER_PRODUCT")
+            if not after_market and account.broker.broker_code == "ZERODHA" and inst.instrument_type == "EQ":
+                expected = _kite_entry_limit(exec_leg.leg_snapshot, exec_leg.transaction_type, exec_leg.leg_number)
+                if exec_leg.order_type != "LIMIT" or exec_leg.limit_price != expected:
+                    raise ValidationError(message="Entry limit changed. Review the recommendation again.",
+                                          code="ENTRY_LIMIT_MISMATCH")
+                _validate_tick_size(expected, inst.tick_size, exec_leg.leg_number)
             if dhan:
                 if len(execution.legs.all()) != 1:
                     raise ValidationError(message="Dhan currently supports single-leg equity orders only.",

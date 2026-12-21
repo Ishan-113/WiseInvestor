@@ -1315,7 +1315,10 @@ void main() {
                     'product_type': 'CNC',
                     'quantity_type': 'UNITS',
                     'quantity_value': 10,
-                    'order_type': 'MARKET',
+                    'order_type': shoonya ? 'MARKET' : 'LIMIT',
+                    'entry_price_min': '4080.00',
+                    'entry_price_max': '4120.00',
+                    'recommended_quantity': 10,
                   },
                 ],
               });
@@ -1349,11 +1352,11 @@ void main() {
                     'trading_symbol': 'TCS',
                     'exchange_code': 'NSE',
                     'transaction_type': 'BUY',
-                    'order_type': 'MARKET',
+                    'order_type': 'LIMIT',
                     'product_type': 'CNC',
                     'requested_quantity': 10,
                     'filled_quantity': 10,
-                    'average_fill_price': '4100.00',
+                    'average_fill_price': shoonya ? '4100.25' : '4080.00',
                     'status': 'FILLED',
                     'linked_order_id': '801',
                   },
@@ -1384,11 +1387,11 @@ void main() {
                   'trading_symbol': 'TCS',
                   'exchange_code': 'NSE',
                   'transaction_type': 'BUY',
-                  'order_type': 'MARKET',
+                  'order_type': 'LIMIT',
                   'product_type': 'CNC',
                   'quantity': 10,
                   'filled_quantity': 10,
-                  'average_price': '4100.00',
+                  'average_price': shoonya ? '4100.25' : '4080.00',
                   'status': 'EXECUTED',
                   'created_at': '2026-12-03T10:15:00Z',
                   'updated_at': '2026-12-03T10:15:02Z',
@@ -1495,6 +1498,11 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(confirm);
           } else {
+            expect(find.text('Buy limit per share (maximum)'), findsOneWidget);
+            expect(
+              find.text('Order value at limit before fees'),
+              findsOneWidget,
+            );
             await tester.tap(find.text('Confirm & Place All'));
           }
           await tester.pumpAndSettle();
