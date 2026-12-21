@@ -1,40 +1,42 @@
+/* WiseInvestor Flutter palette: shared/themes/app_colors.dart and AppNavGlass. */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --wi-bg: #0D1117;
-  --wi-surface: #161B22;
-  --wi-surface-alt: #1C222B;
-  --wi-surface-elevated: #212832;
-  --wi-sidebar: #090C10;
-  --wi-sidebar-border: rgba(255, 255, 255, 0.07);
-  --wi-sidebar-hover: rgba(255, 255, 255, 0.06);
-  --wi-topbar-bg: rgba(22, 27, 34, 0.94);
+  --wi-bg: #111918;
+  --wi-surface: #1B2826;
+  --wi-surface-alt: #162220;
+  --wi-surface-elevated: #283A35;
+  --wi-sidebar: #1B2826;
+  --wi-sidebar-border: #344B43;
+  --wi-sidebar-hover: #283A35;
+  --wi-topbar-bg: #1B2826;
 
-  --wi-primary: #3B82F6;
-  --wi-primary-hover: #2563EB;
-  --wi-primary-soft: rgba(59, 130, 246, 0.16);
+  --wi-primary: #78DACE;
+  --wi-primary-hover: #9CE9DC;
+  --wi-primary-soft: rgba(120, 218, 206, 0.14);
+  --wi-primary-border: rgba(120, 218, 206, 0.35);
 
-  --wi-buy: #3B82F6;
-  --wi-buy-hover: #2563EB;
-  --wi-buy-soft: rgba(59, 130, 246, 0.16);
-  --wi-sell: #F0624D;
-  --wi-sell-hover: #E04F3A;
-  --wi-sell-soft: rgba(240, 98, 77, 0.16);
+  --wi-buy: #78DACE;
+  --wi-buy-hover: #9CE9DC;
+  --wi-buy-soft: rgba(120, 218, 206, 0.14);
+  --wi-sell: #FDA49A;
+  --wi-sell-hover: #FFC1B9;
+  --wi-sell-soft: rgba(253, 164, 154, 0.13);
 
-  --wi-border-subtle: #2A3340;
-  --wi-border-strong: #394454;
+  --wi-border-subtle: #344B43;
+  --wi-border-strong: #496257;
   --wi-white: #FFFFFF;
-  --wi-glass-surface: #161B22;
-  --wi-glass-surface-strong: #1C222B;
+  --wi-glass-surface: #1B2826;
+  --wi-glass-surface-strong: #283A35;
 
-  --wi-text-primary: #E6EDF3;
-  --wi-text-secondary: #9BA7B4;
-  --wi-text-muted: #7D8590;
+  --wi-text-primary: #F0F7F4;
+  --wi-text-secondary: #B7CCC4;
+  --wi-text-muted: #91ABA0;
 
-  --wi-input-bg: #0D1117;
-  --wi-input-disabled: #1C222B;
-  --wi-table-hover: #1C222B;
-  --wi-table-head: #1C222B;
+  --wi-input-bg: #111918;
+  --wi-input-disabled: #283A35;
+  --wi-table-hover: #283A35;
+  --wi-table-head: #162220;
 
   --wi-success: #22C55E;
   --wi-success-soft: rgba(34, 197, 94, 0.16);
@@ -49,54 +51,75 @@
   --wi-radius-md: 8px;
   --wi-radius-lg: 10px;
   --wi-transition: 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+  --wi-on-primary: #172522;
+  --wi-on-sell: #341716;
+  --wi-nav-glass: linear-gradient(135deg, rgba(32, 72, 61, 0.82), rgba(27, 40, 38, 0.76) 63%, rgba(22, 34, 32, 0.91));
+  --wi-nav-highlight: rgba(173, 233, 217, 0.17);
+  --wi-kpi-glass: linear-gradient(145deg, rgba(37, 72, 62, 0.85), rgba(27, 40, 38, 0.86) 55%, rgba(27, 40, 38, 0.97));
+  --wi-kpi-highlight: rgba(173, 233, 217, 0.27);
+  --wi-ambient: radial-gradient(ellipse 45rem 27rem at 12% 0%, rgba(30, 142, 118, 0.22), transparent), radial-gradient(ellipse 55rem 30rem at 92% 3%, rgba(0, 107, 96, 0.27), transparent);
+  --wi-text-main: var(--wi-text-primary);
+  --wi-border: var(--wi-border-subtle);
+  --wi-accent: var(--wi-primary);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --wi-bg: #F4F6F9;
+  --wi-bg: #F0F4F1;
   --wi-surface: #FFFFFF;
-  --wi-surface-alt: #F8FAFC;
+  --wi-surface-alt: #F8FAF8;
   --wi-surface-elevated: #FFFFFF;
-  --wi-sidebar: #131924;
-  --wi-sidebar-border: rgba(255, 255, 255, 0.08);
-  --wi-sidebar-hover: rgba(255, 255, 255, 0.07);
-  --wi-topbar-bg: rgba(255, 255, 255, 0.94);
+  --wi-sidebar: #FFFFFF;
+  --wi-sidebar-border: #D9E5DF;
+  --wi-sidebar-hover: #E7EFEB;
+  --wi-topbar-bg: #FFFFFF;
 
-  --wi-primary: #2962FF;
-  --wi-primary-hover: #1E53E5;
-  --wi-primary-soft: rgba(41, 92, 255, 0.10);
+  --wi-primary: #006B60;
+  --wi-primary-hover: #00574D;
+  --wi-primary-soft: rgba(0, 107, 96, 0.10);
+  --wi-primary-border: rgba(0, 107, 96, 0.35);
 
-  --wi-buy: #2962FF;
-  --wi-buy-hover: #1E53E5;
-  --wi-buy-soft: rgba(41, 98, 255, 0.10);
-  --wi-sell: #E8533F;
-  --wi-sell-hover: #D24330;
-  --wi-sell-soft: rgba(232, 83, 63, 0.11);
+  --wi-buy: #006B60;
+  --wi-buy-hover: #00574D;
+  --wi-buy-soft: rgba(0, 107, 96, 0.10);
+  --wi-sell: #B83E32;
+  --wi-sell-hover: #A7372C;
+  --wi-sell-soft: rgba(184, 62, 50, 0.11);
 
-  --wi-border-subtle: #E2E8F0;
-  --wi-border-strong: #CBD5E1;
+  --wi-border-subtle: #D9E5DF;
+  --wi-border-strong: #BACCC4;
   --wi-white: #FFFFFF;
   --wi-glass-surface: #FFFFFF;
   --wi-glass-surface-strong: #FFFFFF;
 
-  --wi-text-primary: #0F172A;
-  --wi-text-secondary: #5B687A;
-  --wi-text-muted: #7B8798;
+  --wi-text-primary: #172522;
+  --wi-text-secondary: #526761;
+  --wi-text-muted: #526761;
 
   --wi-input-bg: #FFFFFF;
-  --wi-input-disabled: #F1F5F9;
-  --wi-table-hover: #F8FAFC;
-  --wi-table-head: #F8FAFC;
+  --wi-input-disabled: #E7EFEB;
+  --wi-table-hover: #F0F4F1;
+  --wi-table-head: #F8FAF8;
 
-  --wi-success: #16A34A;
+  --wi-success: #13763C;
   --wi-success-soft: rgba(22, 163, 74, 0.12);
-  --wi-warning: #D97706;
+  --wi-warning: #965800;
   --wi-warning-soft: rgba(217, 119, 6, 0.12);
   --wi-danger: #DC2626;
   --wi-danger-soft: rgba(220, 38, 38, 0.11);
 
   --wi-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
   --wi-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --wi-on-primary: #FFFFFF;
+  --wi-on-sell: #FFFFFF;
+  --wi-nav-glass: linear-gradient(135deg, rgba(222, 244, 235, 0.86), rgba(255, 255, 255, 0.76) 63%, rgba(248, 250, 248, 0.92));
+  --wi-nav-highlight: rgba(255, 255, 255, 0.86);
+  --wi-kpi-glass: linear-gradient(145deg, rgba(221, 244, 235, 0.92), rgba(255, 255, 255, 0.84) 55%, rgba(248, 250, 248, 0.96));
+  --wi-kpi-highlight: rgba(255, 255, 255, 0.96);
+  --wi-ambient: radial-gradient(ellipse 45rem 27rem at 12% 0%, rgba(120, 218, 206, 0.26), transparent), radial-gradient(ellipse 55rem 30rem at 92% 3%, rgba(132, 207, 158, 0.27), transparent);
+  --wi-text-main: var(--wi-text-primary);
+  --wi-border: var(--wi-border-subtle);
+  --wi-accent: var(--wi-primary);
 }
 
 *,
@@ -120,7 +143,7 @@ body {
 
 body.wi-ambient-bg {
   background-color: var(--wi-bg);
-  background-image: none;
+  background-image: var(--wi-ambient);
 }
 
 a {
@@ -161,4 +184,21 @@ a:hover {
 
 .wi-num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Solid navigation stays readable where backdrop-filter is unavailable. */
+@supports (backdrop-filter: blur(9px)) or (-webkit-backdrop-filter: blur(9px)) {
+  .wi-ambient-bg .wi-sidebar,
+  .wi-ambient-bg .wi-topbar,
+  .information-site .information-header {
+    background: var(--wi-nav-glass);
+    box-shadow: inset 0 1px 0 var(--wi-nav-highlight);
+    -webkit-backdrop-filter: blur(9px);
+    backdrop-filter: blur(9px);
+  }
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--wi-primary);
+  outline-offset: 2px;
 }

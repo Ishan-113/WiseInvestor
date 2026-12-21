@@ -261,14 +261,12 @@ class SuperAdminDashboardView(SuperAdminRequiredMixin, View):
                 {
                     "label": "Organizations Created",
                     "data": [org_map.get(m, 0) for m in month_labels] or [total_orgs],
-                    "borderColor": "#2563EB",
-                    "backgroundColor": "rgba(37, 99, 235, 0.14)",
+                    "tone": "primary",
                 },
                 {
                     "label": "Memberships Added",
                     "data": [mem_map.get(m, 0) for m in month_labels] or [total_memberships],
-                    "borderColor": "#16A34A",
-                    "backgroundColor": "rgba(22, 163, 74, 0.12)",
+                    "tone": "success",
                 },
             ],
         }
@@ -279,7 +277,7 @@ class SuperAdminDashboardView(SuperAdminRequiredMixin, View):
             "datasets": [
                 {
                     "data": [active_orgs, inactive_orgs, active_subscriptions],
-                    "backgroundColor": ["#16A34A", "#DC2626", "#2563EB"],
+                    "tones": ["success", "danger", "primary"],
                 }
             ],
         }

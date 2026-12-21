@@ -2,12 +2,21 @@
   const chartInstances = [];
 
   function getThemeColors() {
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const styles = getComputedStyle(document.documentElement);
+    const read = (name, fallback) => styles.getPropertyValue("--wi-" + name).trim() || fallback;
+    const primary = read("primary", "#006B60");
+    const soft = read("primary-soft", "rgba(0, 107, 96, 0.14)");
     return {
-      text: isDark ? "#E6EDF3" : "#0F172A",
-      muted: isDark ? "#9BA7B4" : "#5B687A",
-      grid: isDark ? "rgba(148, 163, 184, 0.14)" : "rgba(148, 163, 184, 0.25)",
-      surface: isDark ? "#161B22" : "#FFFFFF",
+      text: read("text-primary", "#172522"),
+      muted: read("text-secondary", "#526761"),
+      grid: read("border-subtle", "#D9E5DF"),
+      surface: read("surface", "#FFFFFF"),
+      soft,
+      tones: {
+        primary, success: read("success", "#13763C"),
+        danger: read("danger", "#DC2626"), warning: read("warning", "#965800"),
+      },
+      fills: { primary: soft, success: read("success-soft", soft) },
     };
   }
 
@@ -20,7 +29,8 @@
     }
 
     const themeColors = getThemeColors();
-    const palette = ["#2962FF", "#16A34A", "#D97706", "#E8533F", "#7C3AED", "#0EA5E9"];
+    const { tones, fills, soft } = themeColors;
+    const palette = [tones.primary, tones.success, tones.warning, tones.danger, "#8B65AA"];
 
     document.querySelectorAll("canvas[data-chart-id]").forEach(function (canvas) {
       const payloadId = canvas.getAttribute("data-chart-id");
@@ -34,22 +44,22 @@
         return;
       }
 
-      const datasets = (config.datasets || []).map(function (ds, idx) {
+      const datasets = (config.datasets || []).map(function ({ tone, tones: segments, ...ds }, idx) {
         if (config.type === "doughnut" || config.type === "pie") {
           return Object.assign(
             {
-              backgroundColor: ds.backgroundColor || palette,
+              backgroundColor: segments ? segments.map((name) => tones[name] || tones.primary) : palette,
               borderWidth: 2,
               borderColor: themeColors.surface,
             },
             ds
           );
         }
-        const color = ds.borderColor || palette[idx % palette.length];
+        const color = tones[tone] || palette[idx % palette.length];
         return Object.assign(
           {
             borderColor: color,
-            backgroundColor: ds.backgroundColor || "rgba(41, 98, 255, 0.14)",
+            backgroundColor: fills[tone] || soft,
             borderWidth: 2,
             tension: 0.35,
             fill: config.type === "line",

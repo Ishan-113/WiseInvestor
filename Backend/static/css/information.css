@@ -2,9 +2,7 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(ellipse at 12% -10%, rgba(37, 99, 235, 0.14), transparent 36rem),
-    var(--wi-bg);
+  background: var(--wi-ambient), var(--wi-bg);
 }
 
 .information-header {
@@ -16,9 +14,8 @@
   justify-content: space-between;
   gap: 24px;
   padding: 14px max(24px, calc((100vw - 1180px) / 2));
-  background: rgba(13, 27, 49, 0.94);
+  background: var(--wi-topbar-bg);
   border-bottom: 1px solid var(--wi-border-subtle);
-  backdrop-filter: blur(16px);
 }
 
 .information-brand {
@@ -39,7 +36,7 @@
   display: grid;
   place-items: center;
   border-radius: 10px;
-  color: #fff;
+  color: var(--wi-on-primary);
   background: var(--wi-primary);
   font-size: 19px;
   font-weight: 800;
@@ -57,7 +54,7 @@
 
 .information-brand small {
   margin-top: 2px;
-  color: #aab8ca;
+  color: var(--wi-text-muted);
   font-size: 11px;
 }
 
@@ -70,7 +67,7 @@
 }
 
 .information-header__nav a {
-  color: #d7e2f1;
+  color: var(--wi-text-secondary);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -267,7 +264,7 @@
   align-items: center;
   justify-content: center;
   padding: 10px 15px;
-  color: #fff;
+  color: var(--wi-on-primary);
   background: var(--wi-primary);
   border: 1px solid var(--wi-primary);
   border-radius: var(--wi-radius-sm);
@@ -276,7 +273,7 @@
 }
 
 .information-button:hover {
-  color: #fff;
+  color: var(--wi-on-primary);
   background: var(--wi-primary-hover);
 }
 
@@ -325,8 +322,8 @@
   justify-content: space-between;
   gap: 28px;
   padding: 28px max(24px, calc((100vw - 1180px) / 2));
-  color: #d7e2f1;
-  background: #0d1b31;
+  color: var(--wi-text-secondary);
+  background: var(--wi-surface-alt);
   border-top: 1px solid var(--wi-border-subtle);
 }
 
@@ -337,7 +334,7 @@
 
 .information-footer__brand span {
   margin-top: 5px;
-  color: #aab8ca;
+  color: var(--wi-text-muted);
   font-size: 12px;
 }
 
@@ -347,7 +344,7 @@
 }
 
 .information-footer__links a {
-  color: #d7e2f1;
+  color: var(--wi-text-secondary);
   font-size: 12px;
 }
 

@@ -1,0 +1,53 @@
+/* Match Flutter's graphite/teal without changing Django Admin's theme control. */
+html[data-theme="light"],
+html[data-theme="dark"],
+:root {
+  --primary: #26443D;
+  --secondary: #006B60;
+  --accent: #BDF1E5;
+  --header-color: #F0F7F4;
+  --header-link-color: #F0F7F4;
+  --header-bg: #172522;
+  --breadcrumbs-bg: #26443D;
+  --breadcrumbs-fg: #DDF3EC;
+  --breadcrumbs-link-fg: #FFFFFF;
+  --button-hover-bg: #00574D;
+  --default-button-bg: #006B60;
+  --default-button-hover-bg: #00574D;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root { color-scheme: light dark; }
+  html[data-theme="light"] { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+
+  html[data-theme="light"],
+  html[data-theme="dark"],
+  :root {
+    --body-bg: light-dark(#F0F4F1, #111918);
+    --body-fg: light-dark(#172522, #F0F7F4);
+    --body-quiet-color: light-dark(#526761, #B7CCC4);
+    --body-medium-color: var(--body-quiet-color);
+    --body-loud-color: var(--body-fg);
+    --darkened-bg: light-dark(#FFFFFF, #1B2826);
+    --selected-bg: light-dark(#E7EFEB, #283A35);
+    --selected-row: light-dark(#DDF3EC, #123D35);
+    --link-fg: light-dark(#006B60, #78DACE);
+    --link-hover-color: light-dark(#00574D, #9CE9DC);
+    --link-selected-fg: var(--link-fg);
+    --hairline-color: light-dark(#D9E5DF, #344B43);
+    --border-color: light-dark(#BACCC4, #496257);
+  }
+}
+
+#header {
+  background: #172522 radial-gradient(ellipse at top right, #225548, #172522 80%);
+}
+
+@supports (backdrop-filter: blur(9px)) or (-webkit-backdrop-filter: blur(9px)) {
+  #header {
+    background: linear-gradient(135deg, rgba(38, 68, 61, 0.96), rgba(23, 37, 34, 0.95));
+    -webkit-backdrop-filter: blur(9px);
+    backdrop-filter: blur(9px);
+  }
+}

@@ -157,7 +157,7 @@
               {% if form.expiry_date.errors %}<span class="wi-field-error">{{ form.expiry_date.errors|striptags }}</span>{% endif %}
 
               <!-- Visible Custom Calendar Popup -->
-              <div id="wi-custom-calendar" class="wi-custom-calendar" style="display:none; position:absolute; z-index:99999; top:calc(100% + 4px); left:0; width:280px; background:var(--wi-surface, #1e293b); border:1px solid var(--wi-border, rgba(255,255,255,0.15)); border-radius:var(--wi-radius-md, 10px); box-shadow:0 10px 25px rgba(0,0,0,0.4); padding:14px; color:var(--wi-text-main, #f8fafc);">
+              <div id="wi-custom-calendar" class="wi-custom-calendar" style="display:none; position:absolute; z-index:99999; top:calc(100% + 4px); left:0; width:280px; background:var(--wi-surface); border:1px solid var(--wi-border, rgba(255,255,255,0.15)); border-radius:var(--wi-radius-md, 10px); box-shadow:0 10px 25px rgba(0,0,0,0.4); padding:14px; color:var(--wi-text-main, #f8fafc);">
                 <div class="wi-cal-header" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
                   <button type="button" id="wi-cal-prev" class="wi-cal-nav-btn" style="background:none; border:none; color:var(--wi-text-muted); cursor:pointer; font-size:16px; padding:4px 8px; border-radius:4px;" title="Previous Month">&lsaquo;</button>
                   <div id="wi-cal-month-year" style="font-weight:600; font-size:13.5px;">December 2026</div>
@@ -169,7 +169,7 @@
                 <div id="wi-cal-grid" class="wi-cal-grid" style="display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; text-align:center; font-size:12.5px;"></div>
                 <div class="wi-cal-footer" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:1px solid var(--wi-border-subtle, rgba(255,255,255,0.08));">
                   <button type="button" id="wi-cal-clear" style="background:none; border:none; color:var(--wi-text-muted); font-size:11.5px; cursor:pointer;" title="Clear date">Clear</button>
-                  <button type="button" id="wi-cal-today" style="background:none; border:none; color:var(--wi-primary, #38bdf8); font-size:11.5px; font-weight:600; cursor:pointer;" title="Select today">Today</button>
+                  <button type="button" id="wi-cal-today" style="background:none; border:none; color:var(--wi-primary); font-size:11.5px; font-weight:600; cursor:pointer;" title="Select today">Today</button>
                 </div>
               </div>
             </div>

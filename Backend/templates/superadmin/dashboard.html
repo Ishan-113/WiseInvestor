@@ -4,7 +4,7 @@
 {% block title %}Super Admin Dashboard — WiseInvestor{% endblock %}
 
 {% block content %}
-  <section class="wi-kpi-grid">
+  <section class="wi-kpi-grid wi-kpi-grid--glass" aria-label="Platform at a glance">
     {% include "components/stat_card.html" with label="Total Organizations" value=stats.total_orgs badge=stats.active_orgs|stringformat:"s active" tone="success" meta=stats.inactive_orgs|stringformat:"s inactive" %}
     {% include "components/stat_card.html" with label="Platform Users & Members" value=stats.active_memberships badge=stats.total_users|stringformat:"s users" tone="info" meta=stats.total_memberships|stringformat:"s memberships" %}
     {% include "components/stat_card.html" with label="Active Subscriptions" value=stats.active_subscriptions badge=stats.total_plans|stringformat:"s plans" tone="warning" meta=stats.total_subscriptions|stringformat:"s total records" %}
@@ -101,5 +101,5 @@
 
 {% block extra_js %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
-  <script src="{% static 'js/charts.js' %}" defer></script>
+  <script src="{% static 'js/charts.js' %}?v=graphite-teal-2" defer></script>
 {% endblock %}

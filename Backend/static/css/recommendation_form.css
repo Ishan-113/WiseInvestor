@@ -47,8 +47,8 @@
 }
 
 .wi-cal-day:hover {
-  background: rgba(56, 189, 248, 0.15);
-  color: var(--wi-primary, #38bdf8);
+  background: var(--wi-primary-soft);
+  color: var(--wi-primary);
 }
 
 .wi-cal-day.is-muted {
@@ -57,13 +57,13 @@
 }
 
 .wi-cal-day.is-selected {
-  background: var(--wi-primary, #38bdf8);
-  color: #0f172a;
+  background: var(--wi-primary);
+  color: var(--wi-on-primary);
   font-weight: 600;
 }
 
 .wi-cal-day.is-today {
-  border: 1px solid var(--wi-primary, #38bdf8);
+  border: 1px solid var(--wi-primary);
 }
 
 .wi-cal-nav-btn:hover {
@@ -73,7 +73,7 @@
 
 /* Autocomplete Suggestions Dropdown */
 .wi-autocomplete-dropdown {
-  background: var(--wi-surface, #1e293b);
+  background: var(--wi-surface);
   border: 1px solid var(--wi-border, rgba(255, 255, 255, 0.15));
   border-radius: var(--wi-radius-md, 8px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
@@ -130,7 +130,7 @@
   z-index: 60;
   max-height: 250px;
   overflow-y: auto;
-  background: var(--wi-surface, #1e293b);
+  background: var(--wi-surface);
   border: 1px solid var(--wi-border-strong, rgba(255, 255, 255, 0.18));
   border-radius: var(--wi-radius-md, 8px);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
@@ -151,7 +151,7 @@
 
 .wi-inst-option:hover,
 .wi-inst-option.is-active {
-  background: var(--wi-primary-soft, rgba(37, 99, 235, 0.14));
+  background: var(--wi-primary-soft, transparent);
 }
 
 .wi-inst-option__title {
@@ -236,9 +236,9 @@
 }
 
 .wi-tab-btn.is-active {
-  background: var(--wi-surface, #1e293b);
+  background: var(--wi-surface);
   border-color: var(--wi-border, rgba(255, 255, 255, 0.15));
-  color: var(--wi-primary, #38bdf8);
+  color: var(--wi-primary);
   font-weight: 600;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
@@ -272,8 +272,8 @@
 }
 
 .wi-tab-btn.is-active .wi-tab-num {
-  background: var(--wi-primary, #38bdf8);
-  color: #0f172a;
+  background: var(--wi-primary);
+  color: var(--wi-on-primary);
 }
 
 /* Tab Panels */
