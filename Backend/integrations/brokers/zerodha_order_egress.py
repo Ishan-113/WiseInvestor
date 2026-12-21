@@ -32,17 +32,23 @@ class _AssignedProxySession(requests.Session):
 
 def assigned_egress_route(account):
     """Read the user's active assignment within their broker account's tenant."""
+    if account is None:
+        return None
+    return assigned_egress_route_for_member(account.user_id, account.organization_id)
+
+
+def assigned_egress_route_for_member(user_id, organization_id):
     from apps.organizations.models import OrganizationEgressAssignment
 
-    if account is None or not account.organization_id:
+    if not user_id or not organization_id:
         return None
     route = OrganizationEgressAssignment.objects.select_related("endpoint").filter(
-        membership__user_id=account.user_id,
+        membership__user_id=user_id,
         membership__user__is_active=True,
-        membership__organization_id=account.organization_id,
+        membership__organization_id=organization_id,
         membership__organization__is_active=True,
         membership__is_active=True,
-        endpoint__organization_id=account.organization_id,
+        endpoint__organization_id=organization_id,
         endpoint__is_active=True,
         released_at__isnull=True,
     ).first()
@@ -215,3 +221,30 @@ def _session_for_proxy(proxy_url, *, allowed_host="api.kite.trade"):
     session.trust_env = False
     session.proxies = {"https": proxy_url}
     return session
+
+
+
+def shoonya_order_session(account):
+    """Only use a separately enrolled route for this personal Shoonya account."""
+    error = BrokerConfigurationError(
+        message="Shoonya orders need a verified assigned static IP for this account.",
+        code="SHOONYA_STATIC_ROUTE_UNAVAILABLE",
+    )
+    broker = getattr(account, "broker", None)
+    if not (
+        settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
+        and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
+        and broker and broker.broker_code == "SHOONYA" and broker.is_active
+        and (broker.configuration or {}).get("personal_oauth") is True and account.is_usable
+    ):
+        raise error
+    assignment = assigned_egress_route(account)
+    if assignment is None:
+        raise error
+    try:
+        proxy_url = _database_proxy_url(account, assignment)
+    except BrokerConfigurationError:
+        raise error from None
+    if proxy_url is None:
+        raise error
+    return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")

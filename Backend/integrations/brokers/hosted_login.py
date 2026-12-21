@@ -1,5 +1,6 @@
 """Official hosted login adapters and provider session handling."""
 from datetime import datetime, time, timedelta
+import json
 from ipaddress import ip_address
 import re
 from urllib.parse import urlencode, urlsplit
@@ -8,6 +9,7 @@ from zoneinfo import ZoneInfo
 import requests
 from django.conf import settings
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from common.exceptions import BrokerIntegrationError
 from integrations.brokers.base import BrokerAdapter, BrokerAuthResult, BrokerCapabilities, BrokerProfileData
@@ -24,6 +26,7 @@ from integrations.brokers.hosted_portfolio import AngelOnePortfolio, UpstoxPortf
 from integrations.brokers.shoonya import ShoonyaFeatures
 
 
+@sensitive_variables()
 def _request_json(method, url, *, headers=None, data=None):
     try:
         response = requests.request(
@@ -177,10 +180,24 @@ class AngelOneBrokerAdapter(AngelOneOrders, AngelOnePortfolio, _HostedLoginAdapt
     login_endpoint = "https://smartapi.angelone.in/publisher-login"
     callback_field = "auth_token"
 
+    @staticmethod
+    def _personal_mode(configuration):
+        return (configuration or {}).get("personal_2fa") is True
+
+    @classmethod
+    def orders_enabled_for(cls, account):
+        if cls._personal_mode(account.broker.configuration):
+            return False  # Personal pilot proves connect and portfolio before orders.
+        return super().orders_enabled_for(account)
+
     @classmethod
     def is_configured(cls, configuration=None):
-        if not super().is_configured(configuration):
-            return False
+        if cls._personal_mode(configuration):
+            return settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
+        return super().is_configured(configuration) and cls._network_headers_configured()
+
+    @classmethod
+    def _network_headers_configured(cls):
         try:
             ip_address(cls._setting("CLIENT_LOCAL_IP"))
             ip_address(cls._setting("CLIENT_PUBLIC_IP"))
@@ -196,11 +213,16 @@ class AngelOneBrokerAdapter(AngelOneOrders, AngelOnePortfolio, _HostedLoginAdapt
         })
         return f"{cls.login_endpoint}?{query}"
 
-    def _angel_headers(self):
-        self._ensure_configured()
+    def _angel_headers(self, *, authenticated=True):
+        personal = self._personal_mode(self.configuration)
+        if personal:
+            if not self.is_configured(self.configuration) or not self.api_key or not self._network_headers_configured():
+                raise BrokerConfigurationError(message="Angel One local network settings are not configured.")
+        else:
+            self._ensure_configured()
         return {
-            **self._bearer(),
-            "X-PrivateKey": self._setting("API_KEY"),
+            **(self._bearer() if authenticated else {}),
+            "X-PrivateKey": self.api_key if personal else self._setting("API_KEY"),
             "X-UserType": "USER",
             "X-SourceID": "WEB",
             "X-ClientLocalIP": self._setting("CLIENT_LOCAL_IP"),
@@ -224,7 +246,31 @@ class AngelOneBrokerAdapter(AngelOneOrders, AngelOnePortfolio, _HostedLoginAdapt
             raise BrokerIntegrationError(message="Angel One did not return a valid profile.")
         return row
 
+    @sensitive_variables()
     def authenticate(self, user, credentials):
+        if self._personal_mode(self.configuration):
+            if not self.is_configured(self.configuration):
+                raise BrokerConfigurationError(message="Personal Angel One is restricted to local development.")
+            self.api_key = credentials["api_key"]
+            result = _request_json(
+                "POST", "https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword",
+                headers={**self._angel_headers(authenticated=False), "Content-Type": "application/json"},
+                data=json.dumps({"clientcode": credentials["client_id"], "password": credentials["broker_pin"],
+                                 "totp": credentials["otp_code"]}),
+            )
+            payload = result.get("data")
+            if result.get("status") is not True or not isinstance(payload, dict) or not _text(payload, "jwtToken"):
+                raise BrokerIntegrationError(message="Angel One rejected the sign-in. Check your PIN and current authenticator code.")
+            self.access_token = _text(payload, "jwtToken")
+            profile = self._profile()
+            expected = credentials.get("expected_client_id") or credentials["client_id"]
+            if _text(profile, "clientcode").upper() != expected.upper():
+                raise BrokerIntegrationError(message="Angel One returned a different account; nothing was linked.",
+                                             code="BROKER_IDENTITY_MISMATCH")
+            ist = ZoneInfo("Asia/Kolkata")
+            tomorrow = timezone.now().astimezone(ist).date() + timedelta(days=1)
+            return self._auth_result(profile, client_key="clientcode", token=self.access_token,
+                                     expires_at=datetime.combine(tomorrow, time.min, tzinfo=ist))
         token = credentials["request_token"]
         self.access_token = token[7:].strip() if token.lower().startswith("bearer ") else token
         return self._auth_result(self._profile(), client_key="clientcode", token=self.access_token)

@@ -1,4 +1,5 @@
 """Verify the durable live-order guard with a local test DB and fake transport."""
+import json
 from unittest.mock import Mock, patch
 
 import requests
@@ -88,3 +89,35 @@ class HostedExecutionTests(TestCase):
         self.assertEqual((order.broker_order_id, order.order_status, order.filled_quantity),
                          ("fake-broker-order", "PENDING", 0))
         post.assert_called_once()
+
+    @override_settings(
+        SHOONYA_API_KEY="fake-shoonya-app-key", SHOONYA_API_SECRET="fake-shoonya-app-secret",
+        SHOONYA_REDIRECT_URL="https://wi.example/api/v1/brokers/callback/shoonya/",
+    )
+    @patch("integrations.brokers.shoonya.requests.post")
+    def test_shoonya_day_limit_is_recorded_as_pending_without_retry(self, post):
+        broker = Broker.objects.get(broker_code="SHOONYA")
+        broker.is_active = True
+        broker.supports_orders = True
+        broker.save(update_fields=["is_active", "supports_orders"])
+        account = self.execution.user_broker_account
+        account.broker = broker
+        account.metadata = {"profile": {"account_id": "TEST-ACCOUNT"}}
+        account.save(update_fields=["broker", "metadata"])
+        self.enterContext(override_settings(SHOONYA_APPROVED_ORDER_ACCOUNT_IDS=str(account.id)))
+        BrokerInstrument.objects.create(
+            broker=broker, instrument=self.instrument, broker_trading_symbol="TEST-EQ",
+            broker_instrument_token="2885", effective_from=timezone.localdate(),
+        )
+        post.return_value = Mock(status_code=200, json=lambda: {
+            "stat": "Ok", "norenordno": "mock-shoonya-order",
+        })
+        process_assisted_execution_orders(self.execution.id)
+        process_assisted_execution_orders(self.execution.id)
+        post.assert_called_once()
+        order = self.leg.broker_orders.get()
+        self.assertEqual((order.broker_order_id, order.order_status, order.filled_quantity),
+                         ("mock-shoonya-order", "PENDING", 0))
+        body = json.loads(post.call_args.kwargs["data"]["jData"])
+        self.assertEqual((body["actid"], body["prctyp"], body["ret"]),
+                         ("TEST-ACCOUNT", "LMT", "DAY"))

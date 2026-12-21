@@ -95,6 +95,7 @@ class _SpyOrderRepository extends OrderRepository {
     String? idempotencyKey,
     int? amoLegNumber,
     String? amoLimitPrice,
+    Map<int, String>? limitPrices,
   }) async {
     executeCalls++;
     queuedAmo = (amoLegNumber, amoLimitPrice);

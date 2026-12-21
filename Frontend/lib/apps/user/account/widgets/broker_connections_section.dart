@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
@@ -119,6 +121,23 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
             ? '${connectedInFlow!.displayLabel} reconnected via backend authorization.'
             : '${connectedInFlow!.displayLabel} connected via backend authorization.';
       });
+    }
+  }
+
+  Future<void> _openUpstoxSetup(
+    BrokerProviderInfo provider, {
+    required bool canConnect,
+  }) async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _UpstoxSetupDialog(
+        executionIp: provider.executionIp,
+        canConnect: canConnect,
+        brokerAvailable: provider.isAvailableForConnection,
+      ),
+    );
+    if (proceed == true && mounted && canConnect) {
+      await _openConnectFlow(provider);
     }
   }
 
@@ -691,6 +710,17 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                     ),
             ),
             const SizedBox(height: AppSpacing.s24),
+            if (brokers.any((broker) => broker.executionIp.isNotEmpty)) ...[
+              _AssignedExecutionIpCard(
+                ip: brokers
+                    .firstWhere((broker) => broker.executionIp.isNotEmpty)
+                    .executionIp,
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ] else if (brokers.any((broker) => !broker.isSimulated)) ...[
+              const _AssignedExecutionIpCard(ip: ''),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             AppCard(
               header: const AppSectionHeader(
                 title: 'Available Brokers',
@@ -725,7 +755,16 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                           palette: palette,
                           isBusy: repo.isLoading,
                           isAccountLimitReached: !canConnectMore,
-                          onConnect: broker.isAvailableForConnection
+                          onConnect:
+                              broker.brokerCode == 'UPSTOX' &&
+                                  !broker.isSimulated
+                              ? () => _openUpstoxSetup(
+                                  broker,
+                                  canConnect:
+                                      broker.isAvailableForConnection &&
+                                      canConnectMore,
+                                )
+                              : broker.isAvailableForConnection
                               ? () => _openConnectFlow(broker)
                               : null,
                         );
@@ -735,6 +774,125 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
           ],
         );
       },
+    );
+  }
+}
+
+class _UpstoxSetupDialog extends StatelessWidget {
+  const _UpstoxSetupDialog({
+    required this.executionIp,
+    required this.canConnect,
+    required this.brokerAvailable,
+  });
+
+  final String executionIp;
+  final bool canConnect;
+  final bool brokerAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Set up Upstox'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!brokerAvailable)
+                const AppFeedbackBanner(
+                  title: 'Setup preview',
+                  message: 'Real account linking is not enabled. An approved Upstox Business API app and verified callback are required. Do not enter or send a personal app key or secret.',
+                  variant: AppFeedbackVariant.info,
+                )
+              else if (!canConnect)
+                const Text('Your broker account limit has been reached.'),
+              const SizedBox(height: AppSpacing.s12),
+              const Text('1. Configure the approved Upstox app'),
+              const Text(
+                'The organization administrator configures the app key, secret and exact WiseInvestor callback on the server. An order postback is separate from sign-in.',
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              const Text('2. Register the assigned static IP'),
+              if (executionIp.isNotEmpty) ...[
+                SelectableText(executionIp),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: executionIp));
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy Upstox IP'),
+                ),
+              ] else
+                const Text(
+                  'No IP assigned yet. Contact your organization admin.',
+                ),
+              const SizedBox(height: AppSpacing.s12),
+              const Text('3. Sign in at Upstox'),
+              const Text(
+                'Sign in on Upstox and return to WiseInvestor to sync your portfolio. Reconnect when the broker session expires.',
+              ),
+              const SizedBox(height: AppSpacing.s12),
+              const Text('4. Verify the execution route before trading'),
+              const Text(
+                'An IP shown here is not proof of broker verification. Linking alone does not enable live orders.',
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Close'),
+        ),
+        if (canConnect)
+          AppButton(
+            text: 'Continue to Upstox sign-in',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+      ],
+    );
+  }
+}
+
+class _AssignedExecutionIpCard extends StatelessWidget {
+  const _AssignedExecutionIpCard({required this.ip});
+
+  final String ip;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      header: const AppSectionHeader(title: 'Assigned Execution IP'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (ip.isEmpty)
+            const Text(
+              'No IP assigned yet. Ask your organization admin to assign one before trading.',
+            )
+          else ...[
+            SelectableText(ip),
+            TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: ip));
+                if (context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    const SnackBar(content: Text('Execution IP copied')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copy IP'),
+            ),
+            const Text(
+              'Allowlist this IP in your broker portal. An assigned IP is not a verified trading route.',
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1111,6 +1269,8 @@ class _BrokerProviderRow extends StatelessWidget {
     final theme = Theme.of(context);
     final adapterAvailable = provider.isAvailableForConnection;
     final canConnect = adapterAvailable && !isAccountLimitReached;
+    final hasSetupGuide =
+        provider.brokerCode == 'UPSTOX' && !provider.isSimulated;
     final capabilities = <String>[
       if (provider.supportsOrders)
         'Orders'
@@ -1218,7 +1378,9 @@ class _BrokerProviderRow extends StatelessWidget {
           );
 
           final trailing = AppButton(
-            text: adapterAvailable
+            text: hasSetupGuide
+                ? 'Upstox Setup'
+                : adapterAvailable
                 ? (isAccountLimitReached
                       ? 'Limit Reached'
                       : (connectedCount > 0 ? 'Add Account' : 'Connect'))
@@ -1233,8 +1395,8 @@ class _BrokerProviderRow extends StatelessWidget {
                 ? AppButtonVariant.primary
                 : AppButtonVariant.outlined,
             size: AppButtonSize.small,
-            enabled: canConnect && !isBusy,
-            onPressed: canConnect ? onConnect : null,
+            enabled: (hasSetupGuide || canConnect) && !isBusy,
+            onPressed: hasSetupGuide || canConnect ? onConnect : null,
           );
 
           if (isCompact) {
@@ -1291,6 +1453,36 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
   final Map<String, String?> _fieldErrors = <String, String?>{};
   bool _isWorking = false;
   String? _dialogError;
+
+  bool get _isShoonya =>
+      widget.provider.brokerCode.trim().toUpperCase() == 'SHOONYA';
+
+  Future<void> _openShoonyaSignIn() async {
+    final appId = _fieldControllers['api_key']?.text.trim() ?? '';
+    if (appId.isEmpty) {
+      setState(
+        () =>
+            _fieldErrors['api_key'] = 'Enter your Shoonya API client ID first.',
+      );
+      return;
+    }
+    final url = Uri.https('api.shoonya.com', '/OAuthlogin/authorize/oauth', {
+      'client_id': appId,
+    });
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Do not include the broker URL or credential values in an error.
+    }
+    if (mounted) {
+      setState(
+        () => _dialogError = 'Could not open Shoonya. Use the authorization link from your Shoonya API setup.',
+      );
+    }
+  }
+
+  bool get _isAngelOne =>
+      widget.provider.brokerCode.trim().toUpperCase() == 'ANGELONE';
 
   static const List<BrokerSetupField> _defaultCredentialFields =
       <BrokerSetupField>[
@@ -1396,13 +1588,29 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
         accountId: widget.reconnectAccountId,
         accountAlias: aliasText,
         brokerClientId: clientIdText,
+        apiKey: (_isShoonya || _isAngelOne)
+            ? _fieldControllers['api_key']?.text
+            : null,
+        brokerPin: _isAngelOne ? _fieldControllers['broker_pin']?.text : null,
+        otpCode: _isAngelOne ? _fieldControllers['otp_code']?.text : null,
+        apiSecret: _isShoonya ? _fieldControllers['api_secret']?.text : null,
+        requestToken: _isShoonya
+            ? _fieldControllers['request_token']?.text
+            : null,
       );
-      _fieldControllers['access_token']?.clear();
+      if (!mounted) return;
+      for (final field in _setupFields.where((field) => field.isSensitive)) {
+        _fieldControllers[field.key]?.clear();
+      }
       if (mounted) {
         Navigator.of(context).pop(account);
       }
     } catch (error) {
       if (!mounted) return;
+      if (_isAngelOne) {
+        _fieldControllers['broker_pin']?.clear();
+        _fieldControllers['otp_code']?.clear();
+      }
       widget.onConnectionFailed();
       setState(() {
         _isWorking = false;
@@ -1429,6 +1637,12 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
               '2. Copy your Dhan Client ID and generate a 24-hour Access Token.\n'
               '3. WiseInvestor verifies your profile live and encrypts your token server-side'
               '${widget.provider.supportsOrders ? '.' : ' (Read-only portfolio sync).'}'
+        : _isShoonya
+        ? 'Use a Shoonya personal API app with its registered redirect and required IP. Enter its client ID and secret, sign in only on Shoonya, then paste just the one-time code. WiseInvestor keeps the encrypted session, not the app secret.'
+        : _isAngelOne
+        ? 'Use your own SmartAPI app key, Angel One client ID, PIN and the current six-digit authenticator code. Do not enter your reusable TOTP secret. WiseInvestor stores the app key and session encrypted, not the PIN or code. This pilot syncs portfolio only.'
+        : widget.provider.brokerCode.toUpperCase() == 'GROWW'
+        ? 'In Groww, open Trading APIs and generate an Access Token. Enter your Groww client ID and the token here, not your password or API secret. Reconnect with a fresh token after expiry. This pilot does not send orders.'
         : 'Credentials are verified live by the WiseInvestor backend and encrypted at rest. Tokens never remain in plain text on the client.';
 
     return AlertDialog(
@@ -1457,6 +1671,14 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
               ],
               for (final field in _setupFields) ...[
                 const SizedBox(height: AppSpacing.s12),
+                if (_isShoonya && field.key == 'request_token') ...[
+                  AppButton(
+                    text: 'Open Shoonya sign-in',
+                    variant: AppButtonVariant.outlined,
+                    onPressed: _isWorking ? null : _openShoonyaSignIn,
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
+                ],
                 if (field.isSensitive ||
                     field.fieldType.trim().toLowerCase() == 'password')
                   AppPasswordTextField(

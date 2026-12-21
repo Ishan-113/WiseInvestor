@@ -325,13 +325,23 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String? accountId,
     String accountAlias = '',
     String brokerClientId = '',
+    String? apiKey,
+    String? apiSecret,
+    String? requestToken,
+    String? brokerPin,
+    String? otpCode,
   }) async {
     _beginOperation();
 
     try {
       final body = <String, dynamic>{
         'broker_code': brokerCode.trim().toUpperCase(),
-        'access_token': accessToken.trim(),
+        if (accessToken.trim().isNotEmpty) 'access_token': accessToken.trim(),
+        if (apiKey != null) 'api_key': apiKey.trim(),
+        if (apiSecret != null) 'api_secret': apiSecret.trim(),
+        if (requestToken != null) 'request_token': requestToken.trim(),
+        if (brokerPin != null) 'broker_pin': brokerPin.trim(),
+        if (otpCode != null) 'otp_code': otpCode.trim(),
       };
       final cleanAccountId = accountId?.trim() ?? '';
       if (cleanAccountId.isNotEmpty) {
@@ -740,6 +750,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       docsUrl: docsUrl,
       connectionMode: connectionMode,
       connectionModeLabel: connectionModeLabel,
+      executionIp: ApiParsing.nonEmptyString(map['execution_ip']),
       supportedExchanges: supportedExchanges,
       supportedProducts: supportedProducts,
       setupFields: setupFields,

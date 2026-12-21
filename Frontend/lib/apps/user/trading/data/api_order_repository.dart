@@ -194,6 +194,7 @@ class ApiOrderRepository extends OrderRepository {
     String? idempotencyKey,
     int? amoLegNumber,
     String? amoLimitPrice,
+    Map<int, String>? limitPrices,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -204,6 +205,21 @@ class ApiOrderRepository extends OrderRepository {
         'execution_mode': executionMode,
         'lots': lots,
       };
+      if (limitPrices != null && limitPrices.isNotEmpty) {
+        if (amoLegNumber != null || amoLimitPrice != null) {
+          throw ArgumentError(
+            'Regular limit and AMO prices cannot be combined.',
+          );
+        }
+        body['leg_overrides'] = [
+          for (final entry in limitPrices.entries)
+            {
+              'leg_number': entry.key,
+              'limit_price': entry.value,
+              'order_type': 'LIMIT',
+            },
+        ];
+      }
       if ((amoLegNumber == null) != (amoLimitPrice == null)) {
         throw ArgumentError(
           'After Market Orders require a leg and limit price.',

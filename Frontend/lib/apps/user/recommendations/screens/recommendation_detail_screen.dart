@@ -267,49 +267,68 @@ class _RecommendationDetailScreenState
         '${selectedAccount.brokerName}'
         '${alias.isEmpty ? '' : ' · $alias'}$maskedClient';
     final estimate = _recommendation.estimatedCapital;
+    final isShoonya = selectedAccount.brokerCode.toUpperCase() == 'SHOONYA';
+    final limitFormKey = GlobalKey<FormState>();
+    final limitPrices = <int, String>{};
+    final canReviewShoonya =
+        eligibleLegs.isNotEmpty &&
+        eligibleLegs.length == _recommendation.legs.length;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        title: const Text('Place All Eligible Orders'),
-        content: SizedBox(
-          width: 500,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _recommendation.displayTitle,
-                style: Theme.of(dialogContext).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppSpacing.s8),
-              AppInfoRow(
-                label: 'Selected broker account',
-                value: reviewAccount,
-              ),
-              const AppDivider(),
-              AppInfoRow(label: 'Eligible legs', value: '$legCount'),
-              const AppDivider(),
-              AppInfoRow(
-                label: 'Strategy estimate',
-                value: estimate == null
-                    ? 'Not available'
-                    : InrFormatter.format(estimate),
-              ),
-              if (estimate != null)
+        title: Text(
+          isShoonya
+              ? 'Review Shoonya Limit Orders'
+              : 'Place All Eligible Orders',
+        ),
+        content: Form(
+          key: limitFormKey,
+          child: SizedBox(
+            width: 500,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  'Researcher’s estimate for the full strategy, not a broker quote.',
-                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                  _recommendation.displayTitle,
+                  style: Theme.of(dialogContext).textTheme.titleMedium,
                 ),
-              const SizedBox(height: AppSpacing.s16),
-              if (eligibleLegs.isNotEmpty) ...[
-                Text(
-                  'Orders to review',
-                  style: Theme.of(dialogContext).textTheme.titleSmall,
+                const SizedBox(height: AppSpacing.s8),
+                AppInfoRow(
+                  label: 'Selected broker account',
+                  value: reviewAccount,
                 ),
-                const SizedBox(height: AppSpacing.s4),
-                for (final leg in eligibleLegs) ...[
+                const AppDivider(),
+                AppInfoRow(label: 'Eligible legs', value: '$legCount'),
+                const AppDivider(),
+                AppInfoRow(
+                  label: 'Strategy estimate',
+                  value: estimate == null
+                      ? 'Not available'
+                      : InrFormatter.format(estimate),
+                ),
+                if (estimate != null)
+                  Text(
+                    'Researcher’s estimate for the full strategy, not a broker quote.',
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                const SizedBox(height: AppSpacing.s16),
+                if (isShoonya)
+                  Text(
+                    canReviewShoonya
+                        ? 'Shoonya accepts day limit orders here. Enter your own limit price for each order. Orders may remain unfilled.'
+                        : 'The complete set of recommendation legs is not available for Shoonya order review.',
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                if (eligibleLegs.isNotEmpty) ...[
+                  Text(
+                    'Orders to review',
+                    style: Theme.of(dialogContext).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: AppSpacing.s4),
+                  for (final leg in eligibleLegs) ...[
                     const AppDivider(),
                     AppInfoRow(
                       label: '${leg.transactionType} ${leg.tradingSymbol}',
@@ -331,15 +350,41 @@ class _RecommendationDetailScreenState
                       label: 'Stop Loss',
                       value: _formatLegPointValue(leg.stopLossPrice),
                     ),
+                    if (isShoonya && canReviewShoonya)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+                        child: TextFormField(
+                          key: ValueKey('shoonya-limit-price-${leg.legNumber}'),
+                          decoration: InputDecoration(
+                            labelText: 'Limit price for ${leg.tradingSymbol}',
+                            prefixText: '₹ ',
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (value) =>
+                              limitPrices[leg.legNumber] = value.trim(),
+                          validator: (value) {
+                            final price = value?.trim() ?? '';
+                            if (!RegExp(r'^\d{1,10}(\.\d{1,4})?$')
+                                    .hasMatch(price) ||
+                                (double.tryParse(price) ?? 0) <= 0) {
+                              return 'Enter a positive limit price (up to 4 decimals).';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
                   ],
+                ],
+                const SizedBox(height: AppSpacing.s8),
+                Text(
+                  'Entry orders only. Take Profit and Stop Loss are reference levels. '
+                  'You must set exits separately in your broker account.',
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
               ],
-              const SizedBox(height: AppSpacing.s8),
-              Text(
-                'Entry orders only. Take Profit and Stop Loss are reference levels. '
-                'You must set exits separately in your broker account.',
-                style: Theme.of(dialogContext).textTheme.bodySmall,
-              ),
-            ],
+            ),
           ),
         ),
         actions: [
@@ -369,8 +414,8 @@ class _RecommendationDetailScreenState
                             ? 'Preview unavailable. No order was sent.'
                             : result.hasData
                             ? 'Two separate price scenarios per leg. '
-                              'Each assumes a fill at the trigger price. '
-                              'Real orders may fill differently or stay open.\n\n${result.data}'
+                                  'Each assumes a fill at the trigger price. '
+                                  'Real orders may fill differently or stay open.\n\n${result.data}'
                             : 'Testing stop loss and take profit…',
                       ),
                     ),
@@ -385,8 +430,18 @@ class _RecommendationDetailScreenState
               },
             ),
           AppButton(
-            text: 'Confirm & Place All',
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            text: isShoonya
+                ? 'Confirm & Place Limit Orders'
+                : 'Confirm & Place All',
+            onPressed: isShoonya && !canReviewShoonya
+                ? null
+                : () {
+                    if (isShoonya &&
+                        !(limitFormKey.currentState?.validate() ?? false)) {
+                      return;
+                    }
+                    Navigator.of(dialogContext).pop(true);
+                  },
           ),
         ],
       ),
@@ -412,6 +467,7 @@ class _RecommendationDetailScreenState
         expiryDate: _recommendation.expiryDate,
         lots: 1,
         idempotencyKey: _idempotencyKey,
+        limitPrices: isShoonya ? limitPrices : null,
       );
       if (!mounted) return;
       setState(() {

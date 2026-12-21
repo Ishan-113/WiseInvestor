@@ -46,6 +46,7 @@ class _FailingExecuteOrderRepository extends MockOrderRepository {
     String? idempotencyKey,
     int? amoLegNumber,
     String? amoLimitPrice,
+    Map<int, String>? limitPrices,
   }) async {
     throw StateError('Simulated order submission failure.');
   }

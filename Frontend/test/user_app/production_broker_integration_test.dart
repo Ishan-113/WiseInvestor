@@ -188,32 +188,82 @@ void main() {
       },
     );
 
-    test(
-      'MethodChannelBrokerAuthLauncher falls back on MissingPluginException and blocks unsafe URL schemes',
-      () async {
-        final launchedUris = <Uri>[];
-        final launcher = MethodChannelBrokerAuthLauncher(
-          channel: const MethodChannel('test/missing_broker_auth_channel'),
-          fallbackLauncher: (uri) async {
-            launchedUris.add(uri);
-            return true;
-          },
-        );
-        addTearDown(launcher.dispose);
+    test('MethodChannelBrokerAuthLauncher falls back on MissingPluginException and blocks unsafe URL schemes', () async {
+      final launchedUris = <Uri>[];
+      final launcher = MethodChannelBrokerAuthLauncher(
+        channel: const MethodChannel('test/missing_broker_auth_channel'),
+        fallbackLauncher: (uri) async {
+          launchedUris.add(uri);
+          return true;
+        },
+      );
+      addTearDown(launcher.dispose);
 
-        final badScheme = await launcher.launchAuthUrl('javascript:alert(1)');
-        expect(badScheme, isFalse);
-        expect(launchedUris, isEmpty);
+      final badScheme = await launcher.launchAuthUrl('javascript:alert(1)');
+      expect(badScheme, isFalse);
+      expect(launchedUris, isEmpty);
 
-        final ok = await launcher.launchAuthUrl(
-          'https://kite.zerodha.com/connect/login?v=3&api_key=k',
-        );
-        expect(ok, isTrue);
-        expect(launchedUris, hasLength(1));
-        expect(launchedUris.first.host, 'kite.zerodha.com');
-      },
-    );
+      final ok = await launcher.launchAuthUrl(
+        'https://kite.zerodha.com/connect/login?v=3&api_key=k',
+      );
+      expect(ok, isTrue);
+      expect(launchedUris, hasLength(1));
+      expect(launchedUris.first.host, 'kite.zerodha.com');
+    });
   });
+
+  testWidgets(
+    'inactive Upstox opens setup preview without auth or credential collection',
+    (tester) async {
+      var writes = 0;
+      final api = _mockApiClient((request) async {
+        if (request.method != 'GET') writes++;
+        if (request.url.path.endsWith('/brokers/')) {
+          return _json([
+            {
+              'broker_code': 'UPSTOX',
+              'broker_name': 'Upstox',
+              'adapter_ready': true,
+              'is_active': false,
+              'is_configured': false,
+              'execution_ip': '192.0.2.20',
+            },
+          ]);
+        }
+        if (request.url.path.endsWith('/brokers/accounts/')) return _json([]);
+        return _json(<String, dynamic>{}, statusCode: 404);
+      });
+      final repo = ApiBrokerConnectionRepository(apiClient: api);
+      addTearDown(repo.dispose);
+      await repo.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: BrokerConnectionsSection(brokerRepository: repo),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final setup = find.text('Upstox Setup');
+      await tester.ensureVisible(setup);
+      await tester.tap(setup);
+      await tester.pumpAndSettle();
+      expect(find.text('Set up Upstox'), findsOneWidget);
+      expect(find.text('Setup preview'), findsOneWidget);
+      expect(find.text('Copy Upstox IP'), findsOneWidget);
+      expect(find.text('Continue to Upstox sign-in'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is EditableText && !widget.readOnly,
+        ),
+        findsNothing,
+      );
+      expect(writes, 0);
+    },
+  );
 
   group('Optional Broker Onboarding', () {
     testWidgets(
@@ -332,6 +382,7 @@ void main() {
                 'adapter_ready': true,
                 'is_configured': true,
                 'is_available_for_connection': true,
+                'execution_ip': '192.0.2.10',
                 'supports_orders': false,
                 'supports_quotes': true,
                 'supports_funds': true,
@@ -366,8 +417,7 @@ void main() {
               }
             }
             return _json(<String, dynamic>{
-              'callback_url':
-                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'callback_url': 'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
               'callback_url_configured': true,
               'developer_portal_url': 'https://developers.kite.trade/',
               'docs_url': 'https://kite.trade/docs/connect/v3/',
@@ -404,8 +454,7 @@ void main() {
             accountsPayload.add(created);
             return _json(<String, dynamic>{
               'account': created,
-              'callback_url':
-                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+              'callback_url': 'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
             }, statusCode: 201);
           }
           if (path.endsWith('/brokers/connect/') && request.method == 'POST') {
@@ -417,8 +466,7 @@ void main() {
               'state': 'oauth-state-2',
               'account_id': body['account_id'],
               'credential_version': 1,
-              'authorization_url':
-                  'https://kite.zerodha.com/connect/login?api_key=user-key-2&v=3&state=oauth-state-2',
+              'authorization_url': 'https://kite.zerodha.com/connect/login?api_key=user-key-2&v=3&state=oauth-state-2',
             });
           }
           if (path.endsWith('/brokers/accounts/1/reconnect/') &&
@@ -430,8 +478,7 @@ void main() {
               'state': 'oauth-state-1',
               'account_id': 1,
               'credential_version': 1,
-              'authorization_url':
-                  'https://kite.zerodha.com/connect/login?api_key=user-key-1&v=3&state=oauth-state-1',
+              'authorization_url': 'https://kite.zerodha.com/connect/login?api_key=user-key-1&v=3&state=oauth-state-1',
             });
           }
           if (path.endsWith('/brokers/callback/')) {
@@ -481,9 +528,8 @@ void main() {
               'synced_at': '2026-12-03T10:20:00Z',
             });
           }
-          final deleteMatch = RegExp(
-            r'/brokers/accounts/([^/]+)/$',
-          ).firstMatch(path);
+          final deleteMatch = RegExp(r'/brokers/accounts/([^/]+)/$')
+              .firstMatch(path);
           if (deleteMatch != null && request.method == 'DELETE') {
             final accountId = deleteMatch.group(1)!;
             for (final acc in accountsPayload) {
@@ -523,6 +569,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+
+        expect(find.text('Assigned Execution IP'), findsOneWidget);
+        expect(find.text('192.0.2.10'), findsOneWidget);
+        expect(find.text('Copy IP'), findsOneWidget);
 
         // Expired account shows Reconnect Required, masked API key, and Reconnect action
         expect(find.text('Reconnect Required'), findsOneWidget);
@@ -704,7 +754,10 @@ void main() {
         await tester.ensureVisible(find.text('Sync Now'));
         await tester.tap(find.text('Sync Now'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('3 holding(s), 1 position(s)'), findsOneWidget);
+        expect(
+          find.textContaining('3 holding(s), 1 position(s)'),
+          findsOneWidget,
+        );
 
         // Return to BrokerConnectionsSection -> shows both accounts & never leaks secrets
         await tester.ensureVisible(find.text('Continue to Dashboard'));
@@ -742,122 +795,116 @@ void main() {
       },
     );
 
-    test(
-      'ApiBrokerConnectionRepository fetches Zerodha setup and saves/replaces per-user credentials with X-Organization-ID',
-      () async {
-        final recordedHeaders = <String, String?>{};
-        final recordedPaths = <String>[];
-        final apiClient = _mockApiClient((request) async {
-          recordedPaths.add('${request.method} ${request.url.path}');
-          recordedHeaders['${request.method} ${request.url.path}'] =
-              request.headers['X-Organization-ID'];
-          if (request.url.path.endsWith('/brokers/zerodha/setup/')) {
-            return _json(<String, dynamic>{
-              'callback_url':
-                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
-              'callback_url_configured': true,
-              'developer_portal_url': 'https://developers.kite.trade/',
-              'docs_url': 'https://kite.trade/docs/connect/v3/',
-              'accounts': const <dynamic>[],
-            });
-          }
-          if (request.url.path.endsWith('/brokers/zerodha/credentials/') &&
-              request.method == 'POST') {
-            return _json(<String, dynamic>{
-              'callback_url':
-                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
-              'account': <String, dynamic>{
-                'id': 55,
-                'broker': <String, dynamic>{
-                  'broker_code': 'ZERODHA',
-                  'broker_name': 'Zerodha Kite Connect',
-                },
-                'account_alias': 'Main Kite',
-                'broker_client_id': 'PENDING-55',
-                'status': 'PENDING',
-                'has_credentials': true,
-                'masked_api_key': 'kit****555',
-                'credential_version': 1,
+    test('ApiBrokerConnectionRepository fetches Zerodha setup and saves/replaces per-user credentials with X-Organization-ID', () async {
+      final recordedHeaders = <String, String?>{};
+      final recordedPaths = <String>[];
+      final apiClient = _mockApiClient((request) async {
+        recordedPaths.add('${request.method} ${request.url.path}');
+        recordedHeaders['${request.method} ${request.url.path}'] =
+            request.headers['X-Organization-ID'];
+        if (request.url.path.endsWith('/brokers/zerodha/setup/')) {
+          return _json(<String, dynamic>{
+            'callback_url':
+                'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+            'callback_url_configured': true,
+            'developer_portal_url': 'https://developers.kite.trade/',
+            'docs_url': 'https://kite.trade/docs/connect/v3/',
+            'accounts': const <dynamic>[],
+          });
+        }
+        if (request.url.path.endsWith('/brokers/zerodha/credentials/') &&
+            request.method == 'POST') {
+          return _json(<String, dynamic>{
+            'callback_url':
+                'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+            'account': <String, dynamic>{
+              'id': 55,
+              'broker': <String, dynamic>{
+                'broker_code': 'ZERODHA',
+                'broker_name': 'Zerodha Kite Connect',
               },
-            }, statusCode: 201);
-          }
-          if (request.url.path.endsWith('/brokers/accounts/55/credentials/') &&
-              request.method == 'PUT') {
-            return _json(<String, dynamic>{
-              'callback_url':
-                  'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
-              'account': <String, dynamic>{
-                'id': 55,
-                'broker': <String, dynamic>{
-                  'broker_code': 'ZERODHA',
-                  'broker_name': 'Zerodha Kite Connect',
-                },
-                'account_alias': 'Main Kite',
-                'broker_client_id': 'PENDING-55',
-                'status': 'PENDING',
-                'has_credentials': true,
-                'masked_api_key': 'new****999',
-                'credential_version': 2,
+              'account_alias': 'Main Kite',
+              'broker_client_id': 'PENDING-55',
+              'status': 'PENDING',
+              'has_credentials': true,
+              'masked_api_key': 'kit****555',
+              'credential_version': 1,
+            },
+          }, statusCode: 201);
+        }
+        if (request.url.path.endsWith('/brokers/accounts/55/credentials/') &&
+            request.method == 'PUT') {
+          return _json(<String, dynamic>{
+            'callback_url':
+                'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+            'account': <String, dynamic>{
+              'id': 55,
+              'broker': <String, dynamic>{
+                'broker_code': 'ZERODHA',
+                'broker_name': 'Zerodha Kite Connect',
               },
-            });
-          }
-          if (request.url.path.endsWith('/brokers/limits/')) {
-            return _json(<String, dynamic>{
-              'max_accounts': 3,
-              'used_accounts': 1,
-              'remaining_accounts': 2,
-              'can_connect': true,
-              'source': 'DEFAULT',
-            });
-          }
-          return _json(<String, dynamic>{}, statusCode: 404);
-        });
+              'account_alias': 'Main Kite',
+              'broker_client_id': 'PENDING-55',
+              'status': 'PENDING',
+              'has_credentials': true,
+              'masked_api_key': 'new****999',
+              'credential_version': 2,
+            },
+          });
+        }
+        if (request.url.path.endsWith('/brokers/limits/')) {
+          return _json(<String, dynamic>{
+            'max_accounts': 3,
+            'used_accounts': 1,
+            'remaining_accounts': 2,
+            'can_connect': true,
+            'source': 'DEFAULT',
+          });
+        }
+        return _json(<String, dynamic>{}, statusCode: 404);
+      });
 
-        final repo = ApiBrokerConnectionRepository(
-          apiClient: apiClient,
-          organizationId: 77,
-        );
-        addTearDown(repo.dispose);
+      final repo = ApiBrokerConnectionRepository(
+        apiClient: apiClient,
+        organizationId: 77,
+      );
+      addTearDown(repo.dispose);
 
-        final setup = await repo.fetchZerodhaSetup();
-        expect(setup.callbackUrlConfigured, isTrue);
-        expect(
-          setup.callbackUrl,
-          'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
-        );
-        expect(
-          recordedHeaders['GET /api/v1/brokers/zerodha/setup/'],
-          '77',
-        );
+      final setup = await repo.fetchZerodhaSetup();
+      expect(setup.callbackUrlConfigured, isTrue);
+      expect(
+        setup.callbackUrl,
+        'https://api.wiseinvestor.in/api/v1/brokers/zerodha/callback/',
+      );
+      expect(recordedHeaders['GET /api/v1/brokers/zerodha/setup/'], '77');
 
-        final created = await repo.saveZerodhaCredentials(
-          accountAlias: 'Main Kite',
-          apiKey: 'kite_key_123555',
-          apiSecret: 'kite_secret_123555',
-        );
-        expect(created.account.id, '55');
-        expect(created.account.hasCredentials, isTrue);
-        expect(created.account.maskedApiKey, 'kit****555');
-        expect(created.account.credentialVersion, 1);
-        expect(created.account.isConfiguredPendingLogin, isTrue);
-        expect(
-          recordedHeaders['POST /api/v1/brokers/zerodha/credentials/'],
-          '77',
-        );
+      final created = await repo.saveZerodhaCredentials(
+        accountAlias: 'Main Kite',
+        apiKey: 'kite_key_123555',
+        apiSecret: 'kite_secret_123555',
+      );
+      expect(created.account.id, '55');
+      expect(created.account.hasCredentials, isTrue);
+      expect(created.account.maskedApiKey, 'kit****555');
+      expect(created.account.credentialVersion, 1);
+      expect(created.account.isConfiguredPendingLogin, isTrue);
+      expect(
+        recordedHeaders['POST /api/v1/brokers/zerodha/credentials/'],
+        '77',
+      );
 
-        final replaced = await repo.saveZerodhaCredentials(
-          accountId: '55',
-          apiKey: 'new_key_999',
-          apiSecret: 'new_secret_999',
-        );
-        expect(replaced.account.credentialVersion, 2);
-        expect(replaced.account.maskedApiKey, 'new****999');
-        expect(
-          recordedPaths,
-          contains('PUT /api/v1/brokers/accounts/55/credentials/'),
-        );
-      },
-    );
+      final replaced = await repo.saveZerodhaCredentials(
+        accountId: '55',
+        apiKey: 'new_key_999',
+        apiSecret: 'new_secret_999',
+      );
+      expect(replaced.account.credentialVersion, 2);
+      expect(replaced.account.maskedApiKey, 'new****999');
+      expect(
+        recordedPaths,
+        contains('PUT /api/v1/brokers/accounts/55/credentials/'),
+      );
+    });
 
     testWidgets(
       'BrokerStatusCard renders disconnected, credentials-saved, connected, and reconnect-required states',
@@ -1185,10 +1232,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('RELIANCE'), findsOneWidget);
-        expect(
-          find.text('Simulated portfolio data'),
-          findsNothing,
-        );
+        expect(find.text('Simulated portfolio data'), findsNothing);
         expect(find.text('Funds & Margin (Demo)'), findsNothing);
         expect(
           find.descendant(
@@ -1209,246 +1253,287 @@ void main() {
   });
 
   group('Production Recommendation Execution & Dashboard Zero-Fake-Data', () {
-    testWidgets(
-      'RecommendationDetailScreen executes via backend and OrdersAndActivityWorkspace shows real orders & empty ledger notice',
-      (WidgetTester tester) async {
-        final apiClient = _mockApiClient((request) async {
-          if (request.url.path.endsWith('/brokers/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
-                'broker_code': 'ZERODHA',
-                'broker_name': 'Zerodha Kite Connect',
-                'is_active': true,
-                'adapter_ready': true,
-              },
-            ]);
-          }
-          if (request.url.path.endsWith('/brokers/accounts/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
-                'id': 30,
-                'broker': <String, dynamic>{
-                  'id': 1,
-                  'broker_code': 'ZERODHA',
-                  'broker_name': 'Zerodha Kite Connect',
+    for (final brokerCode in ['ZERODHA', 'SHOONYA']) {
+      testWidgets(
+        '$brokerCode: RecommendationDetailScreen executes via backend and OrdersAndActivityWorkspace shows real orders & empty ledger notice',
+        (WidgetTester tester) async {
+          final shoonya = brokerCode == 'SHOONYA';
+          final brokerName = shoonya ? 'Shoonya' : 'Zerodha Kite Connect';
+          var submissions = 0;
+          final apiClient = _mockApiClient((request) async {
+            if (request.url.path.endsWith('/brokers/')) {
+              return _json(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'broker_code': brokerCode,
+                  'broker_name': brokerName,
                   'is_active': true,
+                  'adapter_ready': true,
                 },
-                'account_alias': 'Main Desk',
-                'broker_client_id': 'ZD300',
-                'is_connected': true,
-                'is_token_expired': false,
-                'last_authenticated_at': '2026-12-03T09:00:00Z',
-                'last_sync_at': '2026-12-03T09:00:00Z',
-              },
-            ]);
-          }
-          if (request.url.path.endsWith('/recommendations/99/')) {
-            return _json(<String, dynamic>{
-              'id': 99,
-              'recommendation_code': 'REC-99',
-              'title': 'TCS Breakout Idea',
-              'description': 'Equity positional setup',
-              'rationale': 'Strong momentum',
-              'strategy_type': 'BULLISH',
-              'category': 'EQUITY',
-              'underlying_symbol': 'TCS',
-              'exchange_code': 'NSE',
-              'risk_level': 'LOW',
-              'validity': 'POSITIONAL',
-              'status': 'ACTIVE',
-              'published_at': '2026-12-03T09:15:00Z',
-              'legs': <Map<String, dynamic>>[
+              ]);
+            }
+            if (request.url.path.endsWith('/brokers/accounts/')) {
+              return _json(<Map<String, dynamic>>[
                 <String, dynamic>{
-                  'leg_number': 1,
-                  'trading_symbol': 'TCS',
-                  'exchange_code': 'NSE',
-                  'transaction_type': 'BUY',
-                  'product_type': 'CNC',
-                  'quantity_type': 'UNITS',
-                  'quantity_value': 10,
-                  'order_type': 'MARKET',
+                  'id': 30,
+                  'broker': <String, dynamic>{
+                    'id': 1,
+                    'broker_code': brokerCode,
+                    'broker_name': brokerName,
+                    'is_active': true,
+                  },
+                  'account_alias': 'Main Desk',
+                  'broker_client_id': 'ZD300',
+                  'is_connected': true,
+                  'supports_orders': true,
+                  'is_token_expired': false,
+                  'last_authenticated_at': '2026-12-03T09:00:00Z',
+                  'last_sync_at': '2026-12-03T09:00:00Z',
                 },
-              ],
-            });
-          }
-          if (request.url.path.endsWith('/recommendations/99/execute/') &&
-              request.method == 'POST') {
-            return _json(<String, dynamic>{
-              'id': 501,
-              'execution_code': 'EXEC-501',
-              'strategy_name': 'TCS Breakout Idea',
-              'underlying_symbol': 'TCS',
-              'status': 'SUBMITTED',
-              'legs': <Map<String, dynamic>>[
-                <String, dynamic>{
-                  'leg_number': 1,
-                  'trading_symbol': 'TCS',
-                  'exchange_code': 'NSE',
-                  'transaction_type': 'BUY',
-                  'order_type': 'MARKET',
-                  'product_type': 'CNC',
-                  'requested_quantity': 10,
-                  'filled_quantity': 10,
-                  'average_fill_price': '4100.00',
-                  'status': 'FILLED',
-                  'linked_order_id': '801',
-                },
-                <String, dynamic>{
-                  'leg_number': 2,
-                  'trading_symbol': 'RELIANCE',
-                  'requested_quantity': 1,
-                  'execution_status': 'FAILED',
-                  'remarks':
-                      'Markets are closed right now. '
-                      '[Read more.](https://example.test/help)',
-                },
-                <String, dynamic>{
-                  'leg_number': 3,
-                  'trading_symbol': 'INFY',
-                  'requested_quantity': 1,
-                  'execution_status': 'FAILED',
-                  'remarks': '   ',
-                },
-              ],
-            }, statusCode: 201);
-          }
-          if (request.url.path.endsWith('/orders/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
-                'id': 801,
-                'broker_order_id': 'ORD-801',
-                'trading_symbol': 'TCS',
+              ]);
+            }
+            if (request.url.path.endsWith('/recommendations/99/')) {
+              return _json(<String, dynamic>{
+                'id': 99,
+                'recommendation_code': 'REC-99',
+                'title': 'TCS Breakout Idea',
+                'description': 'Equity positional setup',
+                'rationale': 'Strong momentum',
+                'strategy_type': 'BULLISH',
+                'category': 'EQUITY',
+                'underlying_symbol': 'TCS',
                 'exchange_code': 'NSE',
-                'transaction_type': 'BUY',
-                'order_type': 'MARKET',
-                'product_type': 'CNC',
-                'quantity': 10,
-                'filled_quantity': 10,
-                'average_price': '4100.00',
-                'status': 'EXECUTED',
-                'created_at': '2026-12-03T10:15:00Z',
-                'updated_at': '2026-12-03T10:15:02Z',
-              },
-            ]);
-          }
-          if (request.url.path.endsWith('/executions/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
+                'risk_level': 'LOW',
+                'validity': 'POSITIONAL',
+                'status': 'ACTIVE',
+                'published_at': '2026-12-03T09:15:00Z',
+                'legs': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'leg_number': 1,
+                    'trading_symbol': 'TCS',
+                    'exchange_code': 'NSE',
+                    'transaction_type': 'BUY',
+                    'product_type': 'CNC',
+                    'quantity_type': 'UNITS',
+                    'quantity_value': 10,
+                    'order_type': 'MARKET',
+                  },
+                ],
+              });
+            }
+            if (request.url.path.endsWith('/recommendations/99/execute/') &&
+                request.method == 'POST') {
+              submissions += 1;
+              final body = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(body['user_broker_account_id'], 30);
+              if (shoonya) {
+                expect(body['leg_overrides'], [
+                  {
+                    'leg_number': 1,
+                    'order_type': 'LIMIT',
+                    'limit_price': '4100.25',
+                  },
+                ]);
+                expect(body.containsKey('order_session'), isFalse);
+              } else {
+                expect(body.containsKey('leg_overrides'), isFalse);
+              }
+              return _json(<String, dynamic>{
                 'id': 501,
                 'execution_code': 'EXEC-501',
                 'strategy_name': 'TCS Breakout Idea',
                 'underlying_symbol': 'TCS',
                 'status': 'SUBMITTED',
-                'legs': <Map<String, dynamic>>[],
-              },
-            ]);
-          }
-          return _json(<String, dynamic>{}, statusCode: 404);
-        });
+                'legs': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'leg_number': 1,
+                    'trading_symbol': 'TCS',
+                    'exchange_code': 'NSE',
+                    'transaction_type': 'BUY',
+                    'order_type': 'MARKET',
+                    'product_type': 'CNC',
+                    'requested_quantity': 10,
+                    'filled_quantity': 10,
+                    'average_fill_price': '4100.00',
+                    'status': 'FILLED',
+                    'linked_order_id': '801',
+                  },
+                  <String, dynamic>{
+                    'leg_number': 2,
+                    'trading_symbol': 'RELIANCE',
+                    'requested_quantity': 1,
+                    'execution_status': 'FAILED',
+                    'remarks':
+                        'Markets are closed right now. '
+                        '[Read more.](https://example.test/help)',
+                  },
+                  <String, dynamic>{
+                    'leg_number': 3,
+                    'trading_symbol': 'INFY',
+                    'requested_quantity': 1,
+                    'execution_status': 'FAILED',
+                    'remarks': '   ',
+                  },
+                ],
+              }, statusCode: 201);
+            }
+            if (request.url.path.endsWith('/orders/')) {
+              return _json(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 801,
+                  'broker_order_id': 'ORD-801',
+                  'trading_symbol': 'TCS',
+                  'exchange_code': 'NSE',
+                  'transaction_type': 'BUY',
+                  'order_type': 'MARKET',
+                  'product_type': 'CNC',
+                  'quantity': 10,
+                  'filled_quantity': 10,
+                  'average_price': '4100.00',
+                  'status': 'EXECUTED',
+                  'created_at': '2026-12-03T10:15:00Z',
+                  'updated_at': '2026-12-03T10:15:02Z',
+                },
+              ]);
+            }
+            if (request.url.path.endsWith('/executions/')) {
+              return _json(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 501,
+                  'execution_code': 'EXEC-501',
+                  'strategy_name': 'TCS Breakout Idea',
+                  'underlying_symbol': 'TCS',
+                  'status': 'SUBMITTED',
+                  'legs': <Map<String, dynamic>>[],
+                },
+              ]);
+            }
+            return _json(<String, dynamic>{}, statusCode: 404);
+          });
 
-        final brokerRepo = ApiBrokerConnectionRepository(apiClient: apiClient);
-        final recRepo = ApiRecommendationRepository(apiClient: apiClient);
-        final orderRepo = ApiOrderRepository(apiClient: apiClient);
-        addTearDown(brokerRepo.dispose);
-        addTearDown(recRepo.dispose);
-        addTearDown(orderRepo.dispose);
+          final brokerRepo = ApiBrokerConnectionRepository(
+            apiClient: apiClient,
+          );
+          final recRepo = ApiRecommendationRepository(apiClient: apiClient);
+          final orderRepo = ApiOrderRepository(apiClient: apiClient);
+          addTearDown(brokerRepo.dispose);
+          addTearDown(recRepo.dispose);
+          addTearDown(orderRepo.dispose);
 
-        await brokerRepo.refresh();
+          await brokerRepo.refresh();
 
-        final safeRec = WiseRecommendation(
-          id: 99,
-          recommendationCode: 'REC-99',
-          title: 'TCS Breakout Idea',
-          description: 'Equity positional setup',
-          rationale: 'Strong momentum',
-          strategyType: RecommendationStrategyType.bullish,
-          category: RecommendationCategory.equity,
-          underlyingSymbol: 'TCS',
-          exchangeCode: 'NSE',
-          riskLevel: RecommendationRiskLevel.low,
-          validity: RecommendationValidity.positional,
-          status: RecommendationStatus.active,
-          publishedAt: DateTime(2026, 12, 3, 9, 15),
-          legs: const <RecommendationLegModel>[
-            RecommendationLegModel(
-              legNumber: 1,
-              tradingSymbol: 'TCS',
-              instrumentName: 'Tata Consultancy Services Ltd.',
-              exchangeCode: 'NSE',
-              transactionType: 'BUY',
-              productType: 'CNC',
-              quantityType: 'UNITS',
-              recommendedQuantity: 10,
-              entryPriceMin: 4080,
-              entryPriceMax: 4120,
-              targetPrice: 4350,
-              stopLossPrice: 3950,
-            ),
-          ],
-          isSimulatedDemo: false,
-        );
+          final safeRec = WiseRecommendation(
+            id: 99,
+            recommendationCode: 'REC-99',
+            title: 'TCS Breakout Idea',
+            description: 'Equity positional setup',
+            rationale: 'Strong momentum',
+            strategyType: RecommendationStrategyType.bullish,
+            category: RecommendationCategory.equity,
+            underlyingSymbol: 'TCS',
+            exchangeCode: 'NSE',
+            riskLevel: RecommendationRiskLevel.low,
+            validity: RecommendationValidity.positional,
+            status: RecommendationStatus.active,
+            publishedAt: DateTime(2026, 12, 3, 9, 15),
+            legs: const <RecommendationLegModel>[
+              RecommendationLegModel(
+                legNumber: 1,
+                tradingSymbol: 'TCS',
+                instrumentName: 'Tata Consultancy Services Ltd.',
+                exchangeCode: 'NSE',
+                transactionType: 'BUY',
+                productType: 'CNC',
+                quantityType: 'UNITS',
+                recommendedQuantity: 10,
+                entryPriceMin: 4080,
+                entryPriceMax: 4120,
+                targetPrice: 4350,
+                stopLossPrice: 3950,
+              ),
+            ],
+            isSimulatedDemo: false,
+          );
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.light,
-            home: RecommendationDetailScreen(
-              recommendation: safeRec,
-              recommendationRepository: recRepo,
-              brokerRepository: brokerRepo,
-              orderRepository: orderRepo,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(
-          find.text('DEMO RESEARCH SAMPLE — NOT LIVE ADVISORY'),
-          findsNothing,
-        );
-        expect(find.text('Place All'), findsOneWidget);
-        expect(find.text('Close'), findsOneWidget);
-        expect(find.text('Preselected'), findsOneWidget);
-        expect(orderRepo.strategyExecutions, isEmpty);
-
-        await tester.ensureVisible(find.text('Place All'));
-        await tester.tap(find.text('Place All'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Confirm & Place All'));
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('EXEC-501'), findsOneWidget);
-        expect(find.textContaining('Leg #1: TCS'), findsWidgets);
-        expect(find.text('Filled'), findsWidgets);
-        expect(find.text('Markets are closed right now.'), findsOneWidget);
-        expect(find.textContaining('example.test/help'), findsNothing);
-        expect(
-          find.text(
-            'No rejection reason was provided. Check My Trades for updates.',
-          ),
-          findsOneWidget,
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            key: UniqueKey(),
-            theme: UserTheme.light,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: OrdersAndActivityWorkspace(orderRepository: orderRepo),
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: UserTheme.light,
+              home: RecommendationDetailScreen(
+                recommendation: safeRec,
+                recommendationRepository: recRepo,
+                brokerRepository: brokerRepo,
+                orderRepository: orderRepo,
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        expect(find.text('Broker Orders (1)'), findsOneWidget);
-        expect(find.text('Recommendation Executions (1)'), findsOneWidget);
-        await tester.tap(find.byType(ExpansionTile).first);
-        await tester.pumpAndSettle();
-        expect(find.text('Reconcile Status'), findsOneWidget);
-        expect(find.text('Simulated Orders Only'), findsNothing);
-      },
-    );
+          expect(
+            find.text('DEMO RESEARCH SAMPLE — NOT LIVE ADVISORY'),
+            findsNothing,
+          );
+          expect(find.text('Place All'), findsOneWidget);
+          expect(find.text('Close'), findsOneWidget);
+          expect(find.text('Preselected'), findsOneWidget);
+          expect(orderRepo.strategyExecutions, isEmpty);
+
+          await tester.ensureVisible(find.text('Place All'));
+          await tester.tap(find.text('Place All'));
+          await tester.pumpAndSettle();
+          if (shoonya) {
+            final price = find.byKey(const ValueKey('shoonya-limit-price-1'));
+            final confirm = find.text('Confirm & Place Limit Orders');
+            expect(price, findsOneWidget);
+            await tester.tap(confirm);
+            await tester.pumpAndSettle();
+            expect(submissions, 0);
+            await tester.ensureVisible(price);
+            await tester.enterText(price, '0');
+            await tester.tap(confirm);
+            await tester.pumpAndSettle();
+            expect(submissions, 0);
+            await tester.enterText(price, '4100.25');
+            await tester.pumpAndSettle();
+            await tester.tap(confirm);
+          } else {
+            await tester.tap(find.text('Confirm & Place All'));
+          }
+          await tester.pumpAndSettle();
+          expect(submissions, 1);
+
+          expect(find.textContaining('EXEC-501'), findsOneWidget);
+          expect(find.textContaining('Leg #1: TCS'), findsWidgets);
+          expect(find.text('Filled'), findsWidgets);
+          expect(find.text('Markets are closed right now.'), findsOneWidget);
+          expect(find.textContaining('example.test/help'), findsNothing);
+          expect(
+            find.text(
+              'No rejection reason was provided. Check My Trades for updates.',
+            ),
+            findsOneWidget,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              key: UniqueKey(),
+              theme: UserTheme.light,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: OrdersAndActivityWorkspace(orderRepository: orderRepo),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Broker Orders (1)'), findsOneWidget);
+          expect(find.text('Recommendation Executions (1)'), findsOneWidget);
+          await tester.tap(find.byType(ExpansionTile).first);
+          await tester.pumpAndSettle();
+          expect(find.text('Reconcile Status'), findsOneWidget);
+          expect(find.text('Simulated Orders Only'), findsNothing);
+        },
+      );
+    }
 
     testWidgets(
       'Production UserHomeScreen shows "—" and honest empty states instead of fabricated ₹11,00,000 or ₹0.00 values',
@@ -1689,7 +1774,8 @@ void main() {
               'broker_code': 'MOCK',
               'broker_name': 'Mock Sandbox Broker',
               'state': 'reconnect-13',
-              'authorization_url': 'https://sandbox.wiseinvestor.local/auth?state=reconnect-13',
+              'authorization_url':
+                  'https://sandbox.wiseinvestor.local/auth?state=reconnect-13',
             });
           }
           if (request.url.path.endsWith('/brokers/accounts/11/') &&
@@ -1759,7 +1845,10 @@ void main() {
         await tester.ensureVisible(find.text('Sync Now'));
         await tester.tap(find.text('Sync Now'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('3 holding(s), 1 position(s)'), findsOneWidget);
+        expect(
+          find.textContaining('3 holding(s), 1 position(s)'),
+          findsOneWidget,
+        );
 
         // Rename Account via Account options menu
         await tester.ensureVisible(find.byTooltip('Account options').first);
@@ -1813,213 +1902,217 @@ void main() {
       },
     );
 
-    test(
-      'parses sensitive setup_fields descriptors, scrubs sensitive defaults, and propagates X-Organization-ID across Portfolio, Dashboard, and Org switching',
-      () async {
-        final orgOne = const OrganizationSummary(
-          id: 101,
-          name: 'Alpha Advisory',
-          slug: 'alpha-advisory',
-          code: 'ALPHA',
-        );
-        final orgTwo = const OrganizationSummary(
-          id: 202,
-          name: 'Beta Advisory',
-          slug: 'beta-advisory',
-          code: 'BETA',
-        );
-        final orgController = OrganizationContextController(
-          initialOrganizations: <OrganizationSummary>[orgOne, orgTwo],
-          initialSelectedOrganization: orgOne,
-        );
-        addTearDown(orgController.dispose);
+    test('parses sensitive setup_fields descriptors, scrubs sensitive defaults, and propagates X-Organization-ID across Portfolio, Dashboard, and Org switching', () async {
+      final orgOne = const OrganizationSummary(
+        id: 101,
+        name: 'Alpha Advisory',
+        slug: 'alpha-advisory',
+        code: 'ALPHA',
+      );
+      final orgTwo = const OrganizationSummary(
+        id: 202,
+        name: 'Beta Advisory',
+        slug: 'beta-advisory',
+        code: 'BETA',
+      );
+      final orgController = OrganizationContextController(
+        initialOrganizations: <OrganizationSummary>[orgOne, orgTwo],
+        initialSelectedOrganization: orgOne,
+      );
+      addTearDown(orgController.dispose);
 
-        final recordedHeadersByEndpoint = <String, List<String?>>{};
-        final apiClient = _mockApiClient((request) async {
-          recordedHeadersByEndpoint
-              .putIfAbsent('${request.method} ${request.url.path}', () => <String?>[])
-              .add(request.headers['X-Organization-ID']);
+      final recordedHeadersByEndpoint = <String, List<String?>>{};
+      final apiClient = _mockApiClient((request) async {
+        recordedHeadersByEndpoint
+            .putIfAbsent(
+              '${request.method} ${request.url.path}',
+              () => <String?>[],
+            )
+            .add(request.headers['X-Organization-ID']);
 
-          if (request.url.path.endsWith('/brokers/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
+        if (request.url.path.endsWith('/brokers/')) {
+          return _json(<Map<String, dynamic>>[
+            <String, dynamic>{
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Sandbox Broker',
+              'is_active': true,
+              'adapter_ready': true,
+              'setup_fields': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'key': 'account_alias',
+                  'label': 'Account Alias',
+                  'field_type': 'text',
+                  'is_sensitive': false,
+                  'default_value': 'Desk',
+                },
+                <String, dynamic>{
+                  'key': 'api_secret',
+                  'label': 'API Secret',
+                  'field_type': 'password',
+                  'is_sensitive': true,
+                  'default_value': 'should-never-keep',
+                },
+                <String, dynamic>{
+                  'key': 'totp_pin',
+                  'label': 'TOTP / PIN',
+                  'field_type': 'text',
+                  'default_value': '9999',
+                },
+              ],
+            },
+          ]);
+        }
+        if (request.url.path.endsWith('/brokers/accounts/')) {
+          return _json(<Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 1,
+              'broker': <String, dynamic>{
+                'id': 1,
                 'broker_code': 'MOCK',
                 'broker_name': 'Mock Sandbox Broker',
                 'is_active': true,
-                'adapter_ready': true,
-                'setup_fields': <Map<String, dynamic>>[
-                  <String, dynamic>{
-                    'key': 'account_alias',
-                    'label': 'Account Alias',
-                    'field_type': 'text',
-                    'is_sensitive': false,
-                    'default_value': 'Desk',
-                  },
-                  <String, dynamic>{
-                    'key': 'api_secret',
-                    'label': 'API Secret',
-                    'field_type': 'password',
-                    'is_sensitive': true,
-                    'default_value': 'should-never-keep',
-                  },
-                  <String, dynamic>{
-                    'key': 'totp_pin',
-                    'label': 'TOTP / PIN',
-                    'field_type': 'text',
-                    'default_value': '9999',
-                  },
-                ],
               },
-            ]);
-          }
-          if (request.url.path.endsWith('/brokers/accounts/')) {
-            return _json(<Map<String, dynamic>>[
-              <String, dynamic>{
-                'id': 1,
-                'broker': <String, dynamic>{
-                  'id': 1,
-                  'broker_code': 'MOCK',
-                  'broker_name': 'Mock Sandbox Broker',
-                  'is_active': true,
-                },
-                'account_alias': 'Primary',
-                'broker_client_id': 'MK-1',
-                'status': 'CONNECTED',
-                'is_connected': true,
-                'last_authenticated_at': '2026-12-10T10:00:00Z',
-                'last_sync_at': '2026-12-10T10:00:00Z',
-              },
-            ]);
-          }
-          if (request.url.path.endsWith('/brokers/connect/')) {
-            return _json(<String, dynamic>{
-              'broker_code': 'MOCK',
-              'state': 'mock-state',
-              'authorization_url': 'https://example.test/broker',
-            });
-          }
-          if (request.url.path.endsWith('/brokers/limits/')) {
-            return _json(<String, dynamic>{
-              'max_accounts': 3,
-              'used_accounts': 1,
-              'remaining_accounts': 2,
-              'can_connect': true,
-              'source': 'DEFAULT',
-            });
-          }
-          if (request.url.path.endsWith('/portfolio/')) {
-            final currentOrg = request.headers['X-Organization-ID'];
-            return _json(<String, dynamic>{
-              'invested_value': currentOrg == '202' ? '25000.00' : '10000.00',
-              'current_value': currentOrg == '202' ? '27000.00' : '11000.00',
-              'connected_broker_count': 1,
-              'holdings_count': 1,
-              'positions_count': 0,
-            });
-          }
-          if (request.url.path.endsWith('/portfolio/holdings/') ||
-              request.url.path.endsWith('/portfolio/positions/') ||
-              request.url.path.endsWith('/market/indices/') ||
-              request.url.path.endsWith('/market/watchlists/') ||
-              request.url.path.endsWith('/orders/')) {
-            return _json(const <Map<String, dynamic>>[]);
-          }
-          if (request.url.path.endsWith('/portfolio/sync/')) {
-            return _json(<String, dynamic>{'synced_accounts': const <dynamic>[]});
-          }
-          if (request.url.path.endsWith('/brokers/accounts/1/funds/')) {
-            return _json(<String, dynamic>{
-              'account_id': 1,
-              'broker_code': 'MOCK',
-              'available_cash': '50000.00',
-              'utilized_margin': '0.00',
-              'total_balance': '50000.00',
-              'collateral': '0.00',
-              'currency': 'INR',
-            });
-          }
-          return _json(<String, dynamic>{}, statusCode: 404);
-        });
-
-        int? orgProvider() => orgController.selectedOrganization?.id;
-        final brokerRepo = ApiBrokerConnectionRepository(
-          apiClient: apiClient,
-          organizationIdProvider: orgProvider,
-        );
-        final portfolioRepo = ApiBrokerPortfolioRepository(
-          apiClient: apiClient,
-          organizationIdProvider: orgProvider,
-        );
-        final dashboardRepo = ApiUserDashboardRepository(
-          apiClient: apiClient,
-          organizationIdProvider: orgProvider,
-        );
-        addTearDown(brokerRepo.dispose);
-
-        await brokerRepo.refresh();
-        final fields = brokerRepo.availableBrokers.single.setupFields;
-        expect(fields.map((f) => f.key), <String>['account_alias', 'api_secret', 'totp_pin']);
-        expect(fields[0].isSensitive, isFalse);
-        expect(fields[0].defaultValue, 'Desk');
-        expect(fields[1].isSensitive, isTrue);
-        expect(fields[1].defaultValue, isEmpty);
-        expect(fields[2].isSensitive, isTrue);
-        expect(fields[2].defaultValue, isEmpty);
-
-        final account = brokerRepo.accounts.single;
-        await portfolioRepo.syncPortfolioForAccount(account);
-        expect(portfolioRepo.getSnapshotForAccount(account), isNotNull);
-
-        final snap1 = await dashboardRepo.fetchDashboard();
-        expect(snap1.summary.totalInvested, 10000.0);
-        expect(dashboardRepo.getInitialSnapshot(), isNotNull);
-
-        final sameOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
-        expect(brokerRepo.isLoading, isTrue);
-        expect(brokerRepo.hasLoaded, isTrue);
-        expect(brokerRepo.availableBrokers, isNotEmpty);
-        expect(brokerRepo.accounts, contains(account));
-        expect(brokerRepo.accountLimits, isNotNull);
-        await sameOrgConnect;
-
-        // Switch organization -> cache invalidated and new headers sent automatically.
-        await orgController.selectOrganization(orgTwo);
-        expect(portfolioRepo.getSnapshotForAccount(account), isNull);
-        expect(dashboardRepo.getInitialSnapshot(), isNull);
-
-        final newOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
-        expect(brokerRepo.isLoading, isTrue);
-        expect(brokerRepo.hasLoaded, isFalse);
-        expect(brokerRepo.availableBrokers, isEmpty);
-        expect(brokerRepo.accounts, isEmpty);
-        expect(brokerRepo.accountLimits, isNull);
-        await newOrgConnect;
-        expect(brokerRepo.isLoading, isFalse);
-
-        await brokerRepo.refresh();
-        await portfolioRepo.fetchPortfolioForAccount(account);
-        final snap2 = await dashboardRepo.fetchDashboard();
-        expect(snap2.summary.totalInvested, 25000.0);
-
-        for (final endpoint in <String>[
-          'GET /api/v1/brokers/',
-          'GET /api/v1/brokers/accounts/',
-          'GET /api/v1/brokers/limits/',
-          'POST /api/v1/brokers/connect/',
-          'GET /api/v1/brokers/accounts/1/funds/',
-          'GET /api/v1/portfolio/',
-          'GET /api/v1/portfolio/holdings/',
-          'GET /api/v1/portfolio/positions/',
-          'POST /api/v1/portfolio/sync/',
-        ]) {
-          final seen = recordedHeadersByEndpoint[endpoint] ?? const <String?>[];
-          expect(seen, contains('101'), reason: '$endpoint missed org 101');
-          if (endpoint != 'POST /api/v1/portfolio/sync/') {
-            expect(seen, contains('202'), reason: '$endpoint missed org 202');
-          }
+              'account_alias': 'Primary',
+              'broker_client_id': 'MK-1',
+              'status': 'CONNECTED',
+              'is_connected': true,
+              'last_authenticated_at': '2026-12-10T10:00:00Z',
+              'last_sync_at': '2026-12-10T10:00:00Z',
+            },
+          ]);
         }
-      },
-    );
+        if (request.url.path.endsWith('/brokers/connect/')) {
+          return _json(<String, dynamic>{
+            'broker_code': 'MOCK',
+            'state': 'mock-state',
+            'authorization_url': 'https://example.test/broker',
+          });
+        }
+        if (request.url.path.endsWith('/brokers/limits/')) {
+          return _json(<String, dynamic>{
+            'max_accounts': 3,
+            'used_accounts': 1,
+            'remaining_accounts': 2,
+            'can_connect': true,
+            'source': 'DEFAULT',
+          });
+        }
+        if (request.url.path.endsWith('/portfolio/')) {
+          final currentOrg = request.headers['X-Organization-ID'];
+          return _json(<String, dynamic>{
+            'invested_value': currentOrg == '202' ? '25000.00' : '10000.00',
+            'current_value': currentOrg == '202' ? '27000.00' : '11000.00',
+            'connected_broker_count': 1,
+            'holdings_count': 1,
+            'positions_count': 0,
+          });
+        }
+        if (request.url.path.endsWith('/portfolio/holdings/') ||
+            request.url.path.endsWith('/portfolio/positions/') ||
+            request.url.path.endsWith('/market/indices/') ||
+            request.url.path.endsWith('/market/watchlists/') ||
+            request.url.path.endsWith('/orders/')) {
+          return _json(const <Map<String, dynamic>>[]);
+        }
+        if (request.url.path.endsWith('/portfolio/sync/')) {
+          return _json(<String, dynamic>{'synced_accounts': const <dynamic>[]});
+        }
+        if (request.url.path.endsWith('/brokers/accounts/1/funds/')) {
+          return _json(<String, dynamic>{
+            'account_id': 1,
+            'broker_code': 'MOCK',
+            'available_cash': '50000.00',
+            'utilized_margin': '0.00',
+            'total_balance': '50000.00',
+            'collateral': '0.00',
+            'currency': 'INR',
+          });
+        }
+        return _json(<String, dynamic>{}, statusCode: 404);
+      });
+
+      int? orgProvider() => orgController.selectedOrganization?.id;
+      final brokerRepo = ApiBrokerConnectionRepository(
+        apiClient: apiClient,
+        organizationIdProvider: orgProvider,
+      );
+      final portfolioRepo = ApiBrokerPortfolioRepository(
+        apiClient: apiClient,
+        organizationIdProvider: orgProvider,
+      );
+      final dashboardRepo = ApiUserDashboardRepository(
+        apiClient: apiClient,
+        organizationIdProvider: orgProvider,
+      );
+      addTearDown(brokerRepo.dispose);
+
+      await brokerRepo.refresh();
+      final fields = brokerRepo.availableBrokers.single.setupFields;
+      expect(fields.map((f) => f.key), <String>[
+        'account_alias',
+        'api_secret',
+        'totp_pin',
+      ]);
+      expect(fields[0].isSensitive, isFalse);
+      expect(fields[0].defaultValue, 'Desk');
+      expect(fields[1].isSensitive, isTrue);
+      expect(fields[1].defaultValue, isEmpty);
+      expect(fields[2].isSensitive, isTrue);
+      expect(fields[2].defaultValue, isEmpty);
+
+      final account = brokerRepo.accounts.single;
+      await portfolioRepo.syncPortfolioForAccount(account);
+      expect(portfolioRepo.getSnapshotForAccount(account), isNotNull);
+
+      final snap1 = await dashboardRepo.fetchDashboard();
+      expect(snap1.summary.totalInvested, 10000.0);
+      expect(dashboardRepo.getInitialSnapshot(), isNotNull);
+
+      final sameOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
+      expect(brokerRepo.isLoading, isTrue);
+      expect(brokerRepo.hasLoaded, isTrue);
+      expect(brokerRepo.availableBrokers, isNotEmpty);
+      expect(brokerRepo.accounts, contains(account));
+      expect(brokerRepo.accountLimits, isNotNull);
+      await sameOrgConnect;
+
+      // Switch organization -> cache invalidated and new headers sent automatically.
+      await orgController.selectOrganization(orgTwo);
+      expect(portfolioRepo.getSnapshotForAccount(account), isNull);
+      expect(dashboardRepo.getInitialSnapshot(), isNull);
+
+      final newOrgConnect = brokerRepo.initiateConnection(brokerCode: 'MOCK');
+      expect(brokerRepo.isLoading, isTrue);
+      expect(brokerRepo.hasLoaded, isFalse);
+      expect(brokerRepo.availableBrokers, isEmpty);
+      expect(brokerRepo.accounts, isEmpty);
+      expect(brokerRepo.accountLimits, isNull);
+      await newOrgConnect;
+      expect(brokerRepo.isLoading, isFalse);
+
+      await brokerRepo.refresh();
+      await portfolioRepo.fetchPortfolioForAccount(account);
+      final snap2 = await dashboardRepo.fetchDashboard();
+      expect(snap2.summary.totalInvested, 25000.0);
+
+      for (final endpoint in <String>[
+        'GET /api/v1/brokers/',
+        'GET /api/v1/brokers/accounts/',
+        'GET /api/v1/brokers/limits/',
+        'POST /api/v1/brokers/connect/',
+        'GET /api/v1/brokers/accounts/1/funds/',
+        'GET /api/v1/portfolio/',
+        'GET /api/v1/portfolio/holdings/',
+        'GET /api/v1/portfolio/positions/',
+        'POST /api/v1/portfolio/sync/',
+      ]) {
+        final seen = recordedHeadersByEndpoint[endpoint] ?? const <String?>[];
+        expect(seen, contains('101'), reason: '$endpoint missed org 101');
+        if (endpoint != 'POST /api/v1/portfolio/sync/') {
+          expect(seen, contains('202'), reason: '$endpoint missed org 202');
+        }
+      }
+    });
 
     testWidgets(
       'UserHomeScreen automatically refreshes broker and portfolio repositories with new X-Organization-ID when active organization switches',
@@ -2235,10 +2328,8 @@ void main() {
           'id': 5,
           'broker_code': 'DHAN',
           'broker_name': 'DhanHQ API',
-          'tagline':
-              'Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)',
-          'description':
-              'DhanHQ v2 integration using per-user Dhan Client ID and 24-hour Access Token.',
+          'tagline': 'Portfolio holdings, positions & margins via DhanHQ v2 (Read-only)',
+          'description': 'DhanHQ v2 integration using per-user Dhan Client ID and 24-hour Access Token.',
           'docs_url': 'https://dhanhq.co/docs/v2/',
           'connection_mode': 'CREDENTIALS',
           'connection_mode_label': 'Credential exchange',
@@ -2426,7 +2517,10 @@ void main() {
 
         // Whitespace rejection in token
         await tester.enterText(
-          find.descendant(of: clientField, matching: find.byType(TextFormField)),
+          find.descendant(
+            of: clientField,
+            matching: find.byType(TextFormField),
+          ),
           '1000000001',
         );
         await tester.enterText(

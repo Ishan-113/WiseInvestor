@@ -1,4 +1,6 @@
 """Serializers for the broker catalog, connected accounts, and audit events."""
+import re
+
 from rest_framework import serializers
 
 from django.conf import settings
@@ -31,6 +33,7 @@ class BrokerSerializer(serializers.ModelSerializer):
     supports_holdings = serializers.SerializerMethodField()
     supports_positions = serializers.SerializerMethodField()
     setup_fields = serializers.SerializerMethodField()
+    execution_ip = serializers.SerializerMethodField()
 
     class Meta:
         model = Broker
@@ -49,6 +52,7 @@ class BrokerSerializer(serializers.ModelSerializer):
             "supported_exchanges",
             "supported_products",
             "setup_fields",
+            "execution_ip",
             "is_active",
             "is_public",
             "adapter_ready",
@@ -63,6 +67,11 @@ class BrokerSerializer(serializers.ModelSerializer):
             "display_order",
         ]
         read_only_fields = fields
+
+    def get_execution_ip(self, obj: Broker) -> str | None:
+        if obj.broker_code in {"ZERODHA", "DHAN", "SHOONYA", "ANGELONE", "UPSTOX", "GROWW"}:
+            return self.context.get("execution_ip")
+        return None
 
     def get_supports_orders(self, obj: Broker) -> bool:
         return obj.effective_capabilities["orders"]
@@ -163,13 +172,45 @@ class BrokerCredentialsConnectSerializer(serializers.Serializer):
         allow_blank=True,
         default="",
     )
-    access_token = serializers.CharField(
-        max_length=4096,
-        write_only=True,
-        trim_whitespace=True,
-        required=True,
-        allow_blank=False,
-    )
+    access_token = serializers.CharField(max_length=4096, write_only=True, required=False)
+    api_key = serializers.CharField(max_length=256, write_only=True, required=False)
+    api_secret = serializers.CharField(max_length=512, write_only=True, required=False)
+    request_token = serializers.CharField(max_length=2048, write_only=True, required=False)
+
+    broker_pin = serializers.CharField(max_length=4, write_only=True, required=False)
+    otp_code = serializers.CharField(max_length=6, write_only=True, required=False)
+
+    def validate(self, attrs):
+        code = attrs["broker_code"].strip().upper()
+        if code == "ANGELONE":
+            if any(field in attrs for field in ("api_secret", "access_token", "request_token")):
+                raise serializers.ValidationError("Use the current authenticator code, not a reusable secret or token.")
+            fields = {
+                "broker_pin": r"[0-9]{4}", "otp_code": r"[0-9]{6}",
+                "api_key": r"[A-Za-z0-9_-]{1,256}", "broker_client_id": r"[A-Za-z0-9_-]{1,100}",
+            }
+            for field, pattern in fields.items():
+                if not re.fullmatch(pattern, attrs.get(field, "")):
+                    raise serializers.ValidationError({field: "Enter a valid Angel One value."})
+            return attrs
+        if "broker_pin" in attrs or "otp_code" in attrs:
+            raise serializers.ValidationError("These fields are for Angel One only.")
+        if code == "SHOONYA":
+            for field in ("api_key", "api_secret", "request_token", "broker_client_id"):
+                value = attrs.get(field, "")
+                if (
+                    not value
+                    or any(c.isspace() or not c.isprintable() for c in value)
+                    or (field == "request_token" and ("://" in value or any(c in value for c in "?&#")))
+                ):
+                    raise serializers.ValidationError({field: "Enter the value from Shoonya, not a full URL."})
+            if "access_token" in attrs:
+                raise serializers.ValidationError("Use the one-time Shoonya authorization code, not an access token.")
+        elif "access_token" not in attrs:
+            raise serializers.ValidationError({"access_token": "This field is required."})
+        elif any(field in attrs for field in ("api_key", "api_secret", "request_token")):
+            raise serializers.ValidationError("These credentials are not supported for the selected broker.")
+        return attrs
 
     def validate_broker_client_id(self, value: str) -> str:
         cleaned = (value or "").strip()
@@ -280,7 +321,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         return caps
 
     def get_execution_ip(self, obj: UserBrokerAccount) -> str | None:
-        if obj.broker.broker_code not in {"ZERODHA", "DHAN"}:
+        if obj.broker.broker_code not in {"ZERODHA", "DHAN", "SHOONYA", "GROWW"}:
             return None
         endpoint = assigned_egress_endpoint(obj)
         return str(endpoint.public_ip) if endpoint else None

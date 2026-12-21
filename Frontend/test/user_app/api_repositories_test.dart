@@ -57,6 +57,50 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ApiBrokerConnectionRepository', () {
+    test('Shoonya personal credentials go only in the POST body', () async {
+      var sent = false;
+      final client = _makeApiClient((request) async {
+        if (request.url.path.endsWith('/brokers/limits/')) {
+          return _jsonResponse({'data': {}});
+        }
+        expect(request.method, 'POST');
+        expect(request.url.path, endsWith('/brokers/credentials/connect/'));
+        expect(request.url.query, isEmpty);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body, {
+          'broker_code': 'SHOONYA',
+          'broker_client_id': 'OWNER123',
+          'api_key': 'fake-app',
+          'api_secret': 'fake-secret',
+          'request_token': 'fake-code',
+        });
+        sent = true;
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'id': 123,
+            'broker': {'broker_code': 'SHOONYA', 'broker_name': 'Shoonya'},
+            'broker_client_id': 'OWNER123',
+            'is_connected': true,
+            'capabilities': {'orders': false},
+          },
+        });
+      });
+      final repo = ApiBrokerConnectionRepository(apiClient: client);
+      addTearDown(repo.dispose);
+      final account = await repo.connectWithCredentials(
+        brokerCode: 'SHOONYA',
+        accessToken: '',
+        brokerClientId: 'OWNER123',
+        apiKey: 'fake-app',
+        apiSecret: 'fake-secret',
+        requestToken: 'fake-code',
+      );
+      expect(sent, isTrue);
+      expect(account.brokerCode, 'SHOONYA');
+      expect(account.supportsOrders, isFalse);
+    });
+
     test('refresh parses active/inactive brokers and connected/expired accounts, and supports connect, callback, and disconnect', () async {
       final requests = <String>[];
       var disconnected = false;

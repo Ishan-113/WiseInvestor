@@ -1,12 +1,16 @@
 """DRF API views for broker catalog, connection lifecycle, sync, and settings."""
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
+from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils.html import escape
 from django.urls import reverse
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_post_parameters
+from rest_framework.exceptions import Throttled
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -30,12 +34,13 @@ from apps.organizations.context import (
     resolve_organization_scope,
     resolve_request_organization,
 )
-from common.exceptions import BrokerIntegrationError, ValidationError
+from common.exceptions import BrokerIntegrationError, PermissionDeniedError, ValidationError
 from common.permissions import IsAdminRole, IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
 from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
+from integrations.brokers.zerodha_order_egress import assigned_egress_route_for_member
 
 
 def _request_organization(request):
@@ -73,7 +78,16 @@ class BrokerListView(APIView):
         )
         if not is_platform_super_admin(request.user):
             brokers = [broker for broker in brokers if broker.is_public]
-        return success_response(data=BrokerSerializer(brokers, many=True).data)
+        assignment = assigned_egress_route_for_member(
+            request.user.pk, organization.pk if organization else None,
+        )
+        response = success_response(data=BrokerSerializer(
+            brokers, many=True, context={
+                "execution_ip": str(assignment.endpoint.public_ip) if assignment else None,
+            },
+        ).data)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class BrokerConnectView(APIView):
@@ -109,6 +123,7 @@ class BrokerConnectView(APIView):
         )
 
 
+@method_decorator(sensitive_post_parameters(), name="dispatch")
 class BrokerCredentialsConnectView(APIView):
     """Verify and connect a CREDENTIALS-mode broker (e.g. DhanHQ) directly."""
 
@@ -125,10 +140,33 @@ class BrokerCredentialsConnectView(APIView):
         serializer = BrokerCredentialsConnectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        code = data["broker_code"].strip().upper()
+        personal = code in {"SHOONYA", "ANGELONE"}
+        if (personal or code == "GROWW") and (
+            not settings.DEBUG
+            or settings.SETTINGS_MODULE != "config.settings.dev"
+            or request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}
+            or urlsplit("//" + request.get_host()).hostname not in {"127.0.0.1", "::1", "localhost"}
+            or request.META.get("HTTP_X_FORWARDED_FOR")
+        ):
+            raise PermissionDeniedError(
+                message="Personal broker setup is available only in local development.",
+                code=f"{code}_PERSONAL_LOCAL_ONLY",
+            )
+        if code == "ANGELONE" and not cache.add(f"angelone-login:{request.user.pk}", 1, timeout=5):
+            raise Throttled(wait=5)
+        personal_fields = {
+            "SHOONYA": ("api_key", "api_secret", "request_token"),
+            "ANGELONE": ("api_key", "broker_pin", "otp_code"),
+        }
         account = services.connect_with_credentials(
             user=request.user,
             broker_code=data["broker_code"],
-            access_token=data["access_token"],
+            access_token=data.get("access_token", ""),
+            personal_oauth=(
+                {field: data[field] for field in personal_fields[code]}
+                if personal else None
+            ),
             account_id=data.get("account_id"),
             account_alias=data.get("account_alias", ""),
             broker_client_id=data.get("broker_client_id", ""),

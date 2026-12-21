@@ -31,6 +31,33 @@ class LocalZerodhaOrderEgressTests(TestCase):
         )
         self.account = SimpleNamespace(pk=42, user_id=user.pk, organization_id=self.org.pk)
 
+    def test_catalog_shows_only_current_members_assigned_ip_before_connect(self):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+
+        user = User.objects.get(pk=self.account.user_id)
+        user.is_verified = True
+        user.is_active = True
+        user.save(update_fields=["is_verified", "is_active"])
+        client = APIClient()
+        client.force_authenticate(user)
+        url = reverse("brokers:broker-list") + "?include_inactive=true"
+        a = client.get(url, HTTP_X_ORGANIZATION_ID=str(self.org.pk))
+        self.assertEqual(a.status_code, 200)
+        self.assertEqual(a["Cache-Control"], "private, no-store")
+        rows = a.json()["data"]
+        self.assertTrue(any(row["execution_ip"] == "192.0.2.10" for row in rows))
+        self.assertNotIn("proxy.example.test", a.content.decode())
+        b = client.get(url, HTTP_X_ORGANIZATION_ID=str(self.other.pk))
+        self.assertEqual(b.status_code, 200)
+        self.assertTrue(all(row.get("execution_ip") is None for row in b.json()["data"]))
+        other = User.objects.create_user(email="unassigned@example.test", is_verified=True, is_active=True)
+        add_or_update_member(organization=self.org, user=other, role_name=Role.RoleName.ORG_MEMBER)
+        client.force_authenticate(other)
+        c = client.get(url, HTTP_X_ORGANIZATION_ID=str(self.org.pk))
+        self.assertEqual(c.status_code, 200)
+        self.assertTrue(all(row.get("execution_ip") is None for row in c.json()["data"]))
+
     def test_uses_only_pinned_proxy_and_disables_environment_and_redirects(self):
         with local_order_session(self.account) as session:
             self.assertFalse(session.trust_env)

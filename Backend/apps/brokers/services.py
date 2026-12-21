@@ -14,6 +14,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
+from django.views.decorators.debug import sensitive_variables
 
 from apps.brokers.hosted_login import redeem_receipt
 from apps.brokers.models import (
@@ -28,6 +29,7 @@ from common.exceptions import (
     PermissionDeniedError,
     ValidationError,
 )
+from common.utilities import encrypt_secret
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
     BrokerSessionExpiredError,
@@ -1348,11 +1350,13 @@ def complete_broker_callback(
     return account
 
 
+@sensitive_variables()
 def connect_with_credentials(
     *,
     user,
     broker_code: str,
     access_token: str,
+    personal_oauth: dict | None = None,
     account_id: int | None = None,
     account_alias: str = "",
     broker_client_id: str = "",
@@ -1405,8 +1409,19 @@ def connect_with_credentials(
             code="BROKER_NOT_CONFIGURED",
         )
 
+    if broker.broker_code == "GROWW" and (broker.organization_id is None or not broker_client_id.strip()):
+        raise ValidationError(message="Select an organization and enter your Groww client ID.",
+                              code="INVALID_BROKER_CREDENTIALS")
+
     cleaned_token = (access_token or "").strip()
-    if not cleaned_token or any(ch.isspace() for ch in cleaned_token):
+    mode_flag = {"SHOONYA": "personal_oauth", "ANGELONE": "personal_2fa"}.get(broker.broker_code)
+    personal = mode_flag is not None
+    if personal != bool(personal_oauth) or (
+        personal and ((broker.configuration or {}).get(mode_flag) is not True
+                      or (broker.broker_code == "ANGELONE" and broker.organization_id is None))
+    ):
+        raise ValidationError(message="Invalid broker credentials flow.", code="INVALID_BROKER_CREDENTIALS")
+    if not personal and (not cleaned_token or any(ch.isspace() for ch in cleaned_token)):
         raise ValidationError(
             message="Access token must be non-empty and contain no whitespace.",
             code="INVALID_BROKER_CREDENTIALS",
@@ -1425,7 +1440,10 @@ def connect_with_credentials(
             include_unscoped=include_unscoped,
             standalone_only=standalone_only,
         )
-        if reconnect_target.broker.broker_code.upper() != broker.broker_code.upper():
+        if (
+            reconnect_target.broker.broker_code.upper() != broker.broker_code.upper()
+            or (broker.broker_code == "ANGELONE" and reconnect_target.broker_id != broker.pk)
+        ):
             raise ValidationError(
                 message="Selected broker account does not match the requested broker.",
                 code="INVALID_BROKER_ACCOUNT",
@@ -1475,9 +1493,10 @@ def connect_with_credentials(
                 "client_id": clean_client_id,
                 "expected_client_id": expected_client_id,
                 "access_token": cleaned_token,
+                **(personal_oauth or {}),
             },
         )
-    except BrokerIntegrationError as exc:
+    except (BrokerIntegrationError, ValidationError) as exc:
         _log_event(
             event_type=BrokerConnectionEvent.EventType.CALLBACK_FAILED,
             user=user,
@@ -1637,6 +1656,10 @@ def connect_with_credentials(
             expires_at=auth_result.expires_at,
             account_alias=effective_alias,
         )
+        if broker.broker_code == "ANGELONE":
+            # SmartAPI requires this app key on portfolio requests. Never keep the PIN or OTP.
+            account.api_key_encrypted = encrypt_secret(personal_oauth["api_key"])
+            account.api_secret_encrypted = ""
         account.sync_enabled = True
         if auth_result.profile_metadata:
             existing_meta = dict(account.metadata or {})

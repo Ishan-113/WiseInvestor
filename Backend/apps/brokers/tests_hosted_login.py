@@ -96,6 +96,51 @@ class HostedBrokerLoginTests(TestCase):
         account = UserBrokerAccount.objects.get(user=self.user, broker_client_id="ANGEL123")
         self.assertEqual(account.get_access_token(), "angel-test-access")
 
+    @override_settings(
+        SHOONYA_API_KEY="shoonya-test-vendor-key",
+        SHOONYA_API_SECRET="shoonya-test-vendor-secret",
+        SHOONYA_REDIRECT_URL="https://wi.example/api/v1/brokers/callback/shoonya/",
+        SHOONYA_APPROVED_ORDER_ACCOUNT_IDS="",
+    )
+    @patch("integrations.brokers.shoonya.requests.post")
+    def test_shoonya_vendor_login_and_portfolio_sync_without_orders(self, post):
+        payloads = {
+            "GenAcsTok": {"stat": "Ok", "uid": "SHOO123", "actid": "ACCOUNT123", "susertoken": "shoonya-test-session"},
+            "Limits": {"stat": "Ok", "actid": "ACCOUNT123", "cash": "1250", "marginused": "50"},
+            "Holdings": [{"stat": "Ok", "holdqty": "2", "upldprc": "100",
+                          "exch_tsym": [{"exch": "NSE", "token": "2885", "tsym": "RELIANCE-EQ"}]}],
+            "GetQuotes": {"stat": "Ok", "lp": "110"},
+            "PositionBook": [{"stat": "Ok", "exch": "NSE", "tsym": "RELIANCE-EQ",
+                              "prd": "I", "netqty": "1", "lp": "110"}],
+        }
+        def provider_reply(url, **kwargs):
+            operation = url.rsplit("/", 1)[-1]
+            return Mock(status_code=200, json=lambda: payloads[operation])
+
+        post.side_effect = provider_reply
+        call_command("broker_catalog_rollout", "SHOONYA", "--apply", stdout=StringIO())
+        start = self.start("SHOONYA")
+        url = urlsplit(start["authorization_url"])
+        self.assertEqual(url.hostname, "api.shoonya.com")
+        self.assertEqual(parse_qs(url.query)["state"], [start["state"]])
+        response = self.relay("SHOONYA", start["state"], code="shoonya-one-time-code")
+        self.assertEqual(response.status_code, 303)
+        self.assertNotIn("shoonya-one-time-code", response["Location"])
+        receipt = parse_qs(urlsplit(response["Location"]).query)["request_token"][0]
+        result = self.finish(start["state"], receipt)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertNotContains(result, "shoonya-test-session")
+        account = UserBrokerAccount.objects.get(user=self.user, broker_client_id="SHOO123")
+        self.assertEqual(account.get_access_token(), "shoonya-test-session")
+        self.assertFalse(account.broker.supports_orders)
+
+        result = self.api.post(reverse("brokers:account-sync", kwargs={"account_id": account.pk}))
+        self.assertEqual(result.status_code, 200, result.data)
+        operations = [call.args[0].rsplit("/", 1)[-1] for call in post.call_args_list]
+        self.assertEqual(operations.count("GenAcsTok"), 1)
+        self.assertEqual(set(operations), set(payloads))
+        self.assertNotEqual(self.finish(start["state"], receipt).status_code, 200)
+
     def test_direct_token_and_wrong_provider_are_rejected(self):
         start = self.start("ANGELONE")
         self.assertEqual(self.relay("UPSTOX", start["state"], code="invalid").status_code, 400)

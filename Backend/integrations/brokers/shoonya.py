@@ -7,15 +7,19 @@ from datetime import timedelta
 from urllib.parse import urlencode
 
 import requests
+from django.conf import settings
 from django.utils import timezone
 
-from common.exceptions import BrokerIntegrationError
+from common.exceptions import BrokerIntegrationError, ValidationError
 from integrations.brokers.base import BrokerProfileData, FundsData, HoldingData, OrderBookEntry, PositionData, TradeBookEntry
-from integrations.brokers.exceptions import BrokerOperationNotSupportedError, BrokerRateLimitError, BrokerSessionExpiredError
+from integrations.brokers.exceptions import BrokerConfigurationError, BrokerOperationNotSupportedError, BrokerRateLimitError, BrokerSessionExpiredError
 from integrations.brokers.hosted_orders import (
     BrokerOrderSubmissionUnknown, HostedOrders, _ack, _date, _status, _tag,
 )
 from integrations.brokers.hosted_portfolio import _invalid, _number, _quantity, _rows, _symbol
+
+
+from integrations.brokers.zerodha_order_egress import shoonya_order_session
 
 
 class ShoonyaFeatures(HostedOrders):
@@ -23,9 +27,35 @@ class ShoonyaFeatures(HostedOrders):
     login_endpoint = "https://api.shoonya.com/OAuthlogin/authorize/oauth"
     callback_field = "code"
 
+    @staticmethod
+    def _personal_mode(configuration):
+        return isinstance(configuration, dict) and configuration.get("personal_oauth") is True
+
     @classmethod
     def is_configured(cls, configuration=None):
+        if cls._personal_mode(configuration):
+            return settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
         return super().is_configured(configuration) and bool(cls._setting("API_SECRET"))
+
+    @classmethod
+    def orders_enabled_for(cls, account):
+        configuration = account.broker.configuration
+        if not cls._personal_mode(configuration):
+            return super().orders_enabled_for(account)
+        allowed = bool(
+            cls.is_configured(configuration)
+            and configuration.get("personal_orders_enabled") is True
+            and str(account.id) in cls._approved_accounts()
+            and account.broker.is_active and account.broker.supports_orders and account.is_usable
+        )
+
+        if not allowed:
+            return False
+        try:
+            with shoonya_order_session(account):
+                return True
+        except BrokerConfigurationError:
+            return False
 
     @classmethod
     def build_authorization_url(cls, *, state, **kwargs):
@@ -34,6 +64,7 @@ class ShoonyaFeatures(HostedOrders):
         return f"{cls.login_endpoint}?{query}"
 
     def bind_order_account(self, account):
+        self._order_account = account
         super().bind_order_account(account)
         self._noren_actid = str(((account.metadata or {}).get("profile") or {}).get("account_id") or "")
 
@@ -43,16 +74,34 @@ class ShoonyaFeatures(HostedOrders):
         return {"uid": self.client_id, "actid": getattr(self, "_noren_actid", "") or self.client_id}
 
     def _noren(self, operation, payload, *, authenticated=True, placing=False):
-        data = {"jData": json.dumps(payload, separators=(",", ":"))}
+        body = json.dumps(payload, separators=(",", ":"))
+        request = {"timeout": 10, "allow_redirects": False}
         if authenticated:
             if not self.access_token:
                 raise BrokerSessionExpiredError()
-            data["jKey"] = self.access_token
+            if self._personal_mode(self.configuration):
+                if not self.is_configured(self.configuration):
+                    raise BrokerOperationNotSupportedError(message="Personal Shoonya is not enabled in this environment.")
+                request["data"] = f"jData={body}"
+                request["headers"] = {
+                    "Content-Type": "text/plain", "Accept": "application/json", **self._bearer(),
+                }
+            else:
+                request["data"] = {"jData": body, "jKey": self.access_token}
+        else:
+            # Vendor OAuth's GenAcsTok documents a literal jData text body.
+            request["data"] = f"jData={body}"
+            request["headers"] = {"Content-Type": "text/plain", "Accept": "application/json"}
         try:
-            response = requests.post(
-                f"https://api.shoonya.com/NorenWClientAPI/{operation}",
-                data=data, timeout=10, allow_redirects=False,
+            url = f"https://api.shoonya.com/NorenWClientAPI/{operation}"
+            routed = self._personal_mode(self.configuration) and (
+                placing or (self._approved_to_submit and operation in {"OrderBook", "TradeBook"})
             )
+            if routed:
+                with shoonya_order_session(self._order_account) as session:
+                    response = session.post(url, **request)
+            else:
+                response = requests.post(url, **request)
             if response.status_code == 429:
                 raise BrokerRateLimitError()
             if response.status_code in (401, 403):
@@ -84,9 +133,16 @@ class ShoonyaFeatures(HostedOrders):
         raise BrokerIntegrationError(message="Shoonya returned an invalid response.")
 
     def authenticate(self, user, credentials):
-        self._ensure_configured()
+        personal = self._personal_mode(self.configuration)
+        if personal:
+            if not self.is_configured(self.configuration):
+                raise BrokerOperationNotSupportedError(message="Personal Shoonya is not enabled in this environment.")
+            key, secret = credentials["api_key"], credentials["api_secret"]
+        else:
+            self._ensure_configured()
+            key, secret = self._setting("API_KEY"), self._setting("API_SECRET")
         code = credentials["request_token"]
-        checksum = hashlib.sha256((self._setting("API_KEY") + self._setting("API_SECRET") + code).encode()).hexdigest()
+        checksum = hashlib.sha256((key + secret + code).encode()).hexdigest()
         result = self._noren("GenAcsTok", {"code": code, "checksum": checksum}, authenticated=False)
         if not isinstance(result, dict):
             raise BrokerIntegrationError(message="Shoonya did not return an account.")
@@ -94,6 +150,13 @@ class ShoonyaFeatures(HostedOrders):
             result, client_key="uid", token=str(result.get("susertoken") or ""),
             expires_at=timezone.now() + timedelta(hours=24),
         )
+        if personal:
+            expected = credentials.get("expected_client_id") or credentials.get("client_id")
+            if not expected or auth.client_id.upper() != expected.upper():
+                raise ValidationError(
+                    message="Shoonya signed in to a different account. No account was linked.",
+                    code="BROKER_IDENTITY_MISMATCH",
+                )
         actid = result.get("actid") or auth.client_id
         if not isinstance(actid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", actid):
             raise BrokerIntegrationError(message="Shoonya returned an invalid account ID.")

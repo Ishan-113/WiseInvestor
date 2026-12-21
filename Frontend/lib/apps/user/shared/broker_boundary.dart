@@ -155,6 +155,7 @@ class BrokerProviderInfo {
     this.docsUrl = '',
     this.connectionMode = '',
     this.connectionModeLabel = '',
+    this.executionIp = '',
     this.supportedExchanges = const <String>[],
     this.supportedProducts = const <String>[],
     this.setupFields = const <BrokerSetupField>[],
@@ -182,6 +183,7 @@ class BrokerProviderInfo {
   final String docsUrl;
   final String connectionMode;
   final String connectionModeLabel;
+  final String executionIp;
   final List<String> supportedExchanges;
   final List<String> supportedProducts;
   final List<BrokerSetupField> setupFields;
@@ -657,6 +659,11 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     String? accountId,
     String accountAlias = '',
     String brokerClientId = '',
+    String? apiKey,
+    String? apiSecret,
+    String? requestToken,
+    String? brokerPin,
+    String? otpCode,
   }) {
     throw UnsupportedError(
       'Direct credential broker connection is not implemented in this repository.',

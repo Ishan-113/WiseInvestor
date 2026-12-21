@@ -24,10 +24,16 @@ class ShoonyaTests(SimpleTestCase):
         result = adapter.authenticate(None, {"request_token": "test-code"})
         self.assertEqual((result.client_id, result.access_token), ("TEST7", "fake"))
         self.assertEqual(result.profile_metadata["account_id"], "ACCOUNT7")
-        body = json.loads(post.call_args.kwargs["data"]["jData"])
+        request = post.call_args.kwargs
+        self.assertEqual(request["headers"]["Content-Type"], "text/plain")
+        self.assertNotIn("Authorization", request["headers"])
+        self.assertFalse(request["allow_redirects"])
+        self.assertTrue(request["data"].startswith("jData="))
+        body = json.loads(request["data"].removeprefix("jData="))
         self.assertEqual(set(body), {"code", "checksum"})
-        self.assertNotIn("test-secret", json.dumps(body))
-        self.assertNotIn("jKey", post.call_args.kwargs["data"])
+        self.assertEqual(body["code"], "test-code")
+        self.assertNotIn("test-secret", request["data"])
+        self.assertNotIn("jKey", request["data"])
 
     @patch("integrations.brokers.shoonya.requests.post")
     def test_holding_valuation_uses_quote_and_does_not_double_count_bse(self, post):
