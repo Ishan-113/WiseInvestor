@@ -690,8 +690,8 @@ Back up the database. From `Backend/` with the project environment active, run `
 
 - Subscribers can place a paper trade in one or all eligible virtual wallets (₹20,000, ₹1 lakh, ₹3 lakh or ₹5 lakh). Each wallet sizes independently using a 0.5% risk budget, available cash, a 0.2% estimated round-trip cost and a three-entry daily limit.
 - The worker tracks subscriber fills separately from the strategy position, including partial exits and final net P&L. Keep the backend running until settlement. Interrupted tracking can leave exits unconfirmed.
-- After connecting Kite and starting the worker before 09:30 IST, V55 screens NSE equities and monitors qualifying candidates for entries until 09:40 IST. A completed session can have zero trades. The waiting-for-candle message can still appear after completion.
-- To verify a session on Windows, inspect `%LOCALAPPDATA%/WiseInvestor/V55/<organization-id>/<YYYY-MM-DD>.json`. Check `complete`, `asof`, `missing_quotes`, `trades` and both balances. Compare with PaperCall and PaperFill records for the same organization and date. The journal omits the watchlist and individual rejection reasons. Capture the worker console during the scan for the universe count and watchlist.
+- After connecting Kite and starting the worker before 09:30 IST, V55 screens NSE equities and monitors qualifying candidates for entries until 09:40 IST. A completed session can have zero trades, which the V55 panel reports explicitly.
+- To verify a session on Windows, inspect `%LOCALAPPDATA%/WiseInvestor/V55/<organization-id>/<YYYY-MM-DD>.json`. Check `complete`, `asof`, `missing_quotes`, `trades` and both balances. Compare with PaperCall and PaperFill records for the same organization and date. New snapshots also include scanner totals and grouped symbol outcomes under `scanner`. Older snapshots may not have this section.
 
 ### Analyst and subscriber changes
 
@@ -705,3 +705,13 @@ Back up the database. From `Backend/` with the project environment active, run `
 ### Verification
 
 The final catalog checks passed 16 focused Flutter tests and local sorting and search checks. The wider Flutter run ran out of memory. Live broker exits remain unverified.
+
+## 21 December 2026 - V55 scanner report and Zerodha entry limits
+
+Changes in [70c7cb3](https://github.com/Ishan-113/WiseInvestor/commit/70c7cb3).
+
+- **V55 scanner:** The analyst dashboard shows scan totals and links to a searchable, filterable report in V55 Paper Trader. New journal snapshots record symbol outcomes and reasons, including missing data, rejected setups and paper entries. Completed zero-trade sessions now show an explicit result instead of a waiting message.
+- **Zerodha equity entries:** Regular-session assisted entries use a limit based on the published recommendation range: the lower bound for buys, the upper bound for sells, or the only bound available. The backend rechecks the limit and tick size before submission. The confirmation screen shows the limit and order value before fees, disables confirmation if an entry price is missing, and warns that orders can remain open or fill partially.
+- **Recommendation version:** The Flutter order request now passes the recommendation version when available, and the backend serializer accepts it.
+
+**Verification:** Python syntax checks passed for all 10 changed Python files. The commit adds regression cases for the scanner and order handling; the full app test suite and live broker execution were not run for this push.
