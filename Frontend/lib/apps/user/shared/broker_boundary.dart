@@ -653,6 +653,30 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     );
   }
 
+  Future<ConnectedBrokerAccount> connectGrowwApproval(
+    Map<String, dynamic> details,
+  ) {
+    throw UnsupportedError(
+      'Groww daily approval requires the WiseInvestor backend.',
+    );
+  }
+
+  Future<Map<String, dynamic>> checkGrowwApiIp() {
+    throw UnsupportedError(
+      'Groww API IP check requires the WiseInvestor backend.',
+    );
+  }
+
+  Future<Map<String, dynamic>> startDhanConsent(Map<String, dynamic> details) {
+    throw UnsupportedError('Dhan sign-in requires the WiseInvestor backend.');
+  }
+
+  Future<ConnectedBrokerAccount> finishDhanConsent(
+    Map<String, dynamic> details,
+  ) {
+    throw UnsupportedError('Dhan sign-in requires the WiseInvestor backend.');
+  }
+
   Future<ConnectedBrokerAccount> connectWithCredentials({
     required String brokerCode,
     required String accessToken,

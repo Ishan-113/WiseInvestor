@@ -364,6 +364,9 @@ class DhanBrokerAdapter(BrokerAdapter):
         expires_at = parse_dhan_token_validity(
             profile_payload.get("tokenValidity"), now=now
         )
+        consent_expiry = credentials.get("dhan_consent_expires_at")
+        if isinstance(consent_expiry, datetime):
+            expires_at = min(expires_at, consent_expiry)
         if expires_at <= now:
             raise BrokerIntegrationError(
                 message="The supplied Dhan access token has already expired. Generate a fresh token from Dhan Web.",

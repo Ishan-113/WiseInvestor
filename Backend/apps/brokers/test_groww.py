@@ -13,6 +13,23 @@ class GrowwAdapterTests(SimpleTestCase):
         self.adapter = GrowwBrokerAdapter(configuration={"local_token": True})
         self.credentials = {"client_id": "G1234", "access_token": "mock-groww-token"}
 
+    @patch("apps.brokers.groww_approval.requests.get")
+    @patch("apps.brokers.groww_approval.assigned_egress_route_for_member")
+    def test_ip_probe_compares_only_the_requested_org_assignment(self, route, get):
+        from apps.brokers.groww_approval import check_api_ip
+
+        user, org = Mock(pk=17), Mock(pk=42)
+        route.return_value = None
+        self.assertEqual(check_api_ip(user, org), {"state": "unassigned"})
+        route.assert_called_with(17, 42)
+        get.assert_not_called()
+        route.return_value = Mock(endpoint=Mock(public_ip="203.0.113.42"))
+        get.return_value = Mock(status_code=200, text="203.0.113.42")
+        self.assertEqual(check_api_ip(user, org)["state"], "match")
+        get.assert_called_once_with("https://api.ipify.org", timeout=8, allow_redirects=False)
+        get.return_value.text = "203.0.113.43"
+        self.assertEqual(check_api_ip(user, org)["state"], "mismatch")
+
     @patch("integrations.brokers.groww.requests.get")
     def test_client_code_funds_and_read_only(self, get):
         def response(url, **kwargs):
@@ -46,6 +63,57 @@ class GrowwAdapterTests(SimpleTestCase):
 
 @override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.dev")
 class GrowwConnectionTests(TestCase):
+    @patch("integrations.brokers.groww.requests.get")
+    @patch("apps.brokers.groww_approval.requests.post")
+    def test_approval_links_checks_identity_and_reconnects_with_encrypted_details(self, post, get):
+        from datetime import timedelta
+        from django.core.cache import cache
+        from django.core.management import call_command
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+        from apps.accounts.models import Role, User
+        from apps.accounts.services import assign_role
+        from apps.brokers.models import UserBrokerAccount
+        from apps.organizations.models import Organization
+        from apps.organizations.services import add_or_update_member
+
+        cache.clear()
+        org = Organization.objects.create(name="Approval Pilot", slug="approval-pilot", code="APPROVAL-PILOT")
+        user = User.objects.create_user(email="approval-pilot@example.invalid", is_active=True, is_verified=True)
+        assign_role(user, Role.RoleName.USER)
+        add_or_update_member(organization=org, user=user, role_name=Role.RoleName.ORG_MEMBER)
+        call_command("configure_groww_personal_catalog", organization=org.slug, apply=True)
+        expires_at = timezone.now() + timedelta(minutes=10)
+        post.return_value = Mock(status_code=200, json=lambda: {
+            "token": "issued-token", "expiry": expires_at.isoformat(), "isActive": True,
+        })
+        get.return_value = Mock(status_code=200, json=lambda: {
+            "status": "SUCCESS", "payload": {"ucc": "G1234", "nse_enabled": True},
+        })
+        client = APIClient()
+        client.force_authenticate(user)
+        path = "/api/v1/brokers/groww/approval/connect/"
+        headers = dict(HTTP_HOST="localhost", HTTP_X_ORGANIZATION_ID=str(org.pk))
+        result = client.post(path, {
+            "broker_client_id": "G1234", "api_key": "mock-api-key", "api_secret": "mock-api-secret",
+        }, format="json", **headers)
+        self.assertEqual(result.status_code, 200)
+        for secret in (b"mock-api-key", b"mock-api-secret", b"issued-token"):
+            self.assertNotIn(secret, result.content)
+        account = UserBrokerAccount.objects.get(user=user, organization=org)
+        self.assertEqual(account.get_api_key(), "mock-api-key")
+        self.assertEqual(account.get_api_secret(), "mock-api-secret")
+        self.assertLessEqual(account.token_expiry, expires_at)
+        self.assertFalse(result.json()["data"]["capabilities"]["orders"])
+        self.assertEqual(post.call_args.args[0], "https://api.groww.in/v1/token/api/access")
+        self.assertEqual(post.call_args.kwargs["json"]["key_type"], "approval")
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])
+        cache.clear()
+        result = client.post(path, {"account_id": account.pk}, format="json", **headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(UserBrokerAccount.objects.filter(user=user).count(), 1)
+
     @patch("integrations.brokers.groww.requests.get")
     def test_local_groww_links_and_syncs_without_order_permission(self, get):
         from django.core.management import call_command

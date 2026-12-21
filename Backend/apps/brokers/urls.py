@@ -1,6 +1,9 @@
 """URL routing for `/api/v1/brokers/`."""
 from django.urls import path
 
+from apps.brokers.dhan_consent import DhanConsentView
+from apps.brokers.groww_approval import GrowwApprovalView
+
 from apps.brokers.views import (
     AdminBrokerListCreateView,
     BrokerAccountLimitView,
@@ -23,6 +26,8 @@ from apps.brokers.views import (
 app_name = "brokers"
 
 urlpatterns = [
+    path("groww/approval/<str:stage>/", GrowwApprovalView.as_view(), name="groww-approval"),
+    path("dhan/consent/<str:stage>/", DhanConsentView.as_view(), name="dhan-consent"),
     path("", BrokerListView.as_view(), name="broker-list"),
     path("connect/", BrokerConnectView.as_view(), name="broker-connect"),
     path(

@@ -1,5 +1,7 @@
 import 'dart:convert';
-import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, SingleChildScrollView;
+
+import 'package:material_ui/material_ui.dart'
+    show MaterialApp, Scaffold, SingleChildScrollView;
 import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +59,59 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ApiBrokerConnectionRepository', () {
+    test(
+      'Groww approval sends app details only in the scoped POST body',
+      () async {
+        final calls = <String>[];
+        final client = _makeApiClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.queryParameters, isEmpty);
+          expect(request.headers['X-Organization-ID'], '42');
+          calls.add(request.url.path);
+          if (request.url.path.endsWith('/ip/')) {
+            expect(jsonDecode(request.body), isEmpty);
+            return _jsonResponse({
+              'success': true,
+              'data': {'state': 'match'},
+            });
+          }
+          expect(jsonDecode(request.body), {
+            'broker_client_id': 'G1234',
+            'api_key': 'fake-key',
+            'api_secret': 'fake-secret',
+          });
+          return _jsonResponse({
+            'success': true,
+            'data': {
+              'id': 37,
+              'broker': {'broker_code': 'GROWW', 'broker_name': 'Groww'},
+              'broker_client_id': 'G1234',
+              'has_credentials': true,
+              'capabilities': {'orders': false},
+            },
+          });
+        });
+        final repo = ApiBrokerConnectionRepository(
+          apiClient: client,
+          organizationId: 42,
+        );
+        addTearDown(repo.dispose);
+        final account = await repo.connectGrowwApproval({
+          'broker_client_id': 'G1234',
+          'api_key': 'fake-key',
+          'api_secret': 'fake-secret',
+        });
+        expect(account.brokerCode, 'GROWW');
+        expect(account.hasCredentials, isTrue);
+        expect(account.supportsOrders, isFalse);
+        expect((await repo.checkGrowwApiIp())['state'], 'match');
+        expect(calls, [
+          '/api/v1/brokers/groww/approval/connect/',
+          '/api/v1/brokers/groww/approval/ip/',
+        ]);
+      },
+    );
+
     test('Shoonya personal credentials go only in the POST body', () async {
       var sent = false;
       final client = _makeApiClient((request) async {
@@ -266,28 +321,40 @@ void main() {
         if (request.url.path.endsWith('/users/profile/') &&
             request.method == 'GET') {
           return _jsonResponse(<String, dynamic>{
-            'id': 7,
-            'first_name': 'Aarav',
-            'last_name': 'Mehta',
-            'email': 'aarav@example.com',
-            'mobile': '+919876543210',
-            'is_verified': true,
-            'is_active': true,
-            'roles': <String>['USER'],
+            'success': true,
+            'data': {
+              'id': 51,
+              'user': <String, dynamic>{
+                'id': 7,
+                'first_name': 'Aarav',
+                'last_name': 'Mehta',
+                'email': 'aarav@example.com',
+                'mobile': '+919876543210',
+                'is_verified': true,
+                'is_active': true,
+                'roles': <String>['USER'],
+              },
+            },
           });
         }
         if (request.url.path.endsWith('/users/profile/') &&
             request.method == 'PATCH') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           return _jsonResponse(<String, dynamic>{
-            'id': 7,
-            'first_name': body['first_name'],
-            'last_name': body['last_name'],
-            'email': 'aarav@example.com',
-            'mobile': body['mobile'],
-            'is_verified': true,
-            'is_active': true,
-            'roles': <String>['USER'],
+            'success': true,
+            'data': {
+              'id': 51,
+              'user': <String, dynamic>{
+                'id': 7,
+                'first_name': body['first_name'],
+                'last_name': body['last_name'],
+                'email': 'aarav@example.com',
+                'mobile': body['mobile'],
+                'is_verified': true,
+                'is_active': true,
+                'roles': <String>['USER'],
+              },
+            },
           });
         }
         return _jsonResponse(<String, dynamic>{}, statusCode: 404);
@@ -301,6 +368,7 @@ void main() {
       final fetched = await repo.fetchProfile();
       expect(fetched.displayName, 'Aarav Mehta');
       expect(fetched.mobile, '+919876543210');
+      expect(auth.session.user?['id'], 7);
 
       final updated = await repo.updateProfile(
         firstName: 'Rohan',
@@ -436,54 +504,69 @@ void main() {
   });
 
   group('ApiMarketRepository & ApiWatchlistRepository', () {
-testWidgets('Catalog and search only request instruments', (tester) async {
-final paths=<String>[];
-final client = _makeApiClient((request) async {
-paths.add(request.url.path);
+    testWidgets('Catalog and search only request instruments', (tester) async {
+      final paths = <String>[];
+      final client = _makeApiClient((request) async {
+        paths.add(request.url.path);
         return _jsonResponse({
           'success': true,
           'count': 10388,
-          'results': [{'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'}],
+          'results': [
+            {'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'},
+          ],
         });
       });
       final repo = ApiMarketRepository(apiClient: client);
       final overview = await repo.fetchOverview();
-await repo.searchRemote(query:'RELIANCE');
+      await repo.searchRemote(query: 'RELIANCE');
       expect(overview.instruments.single.tradingSymbol, 'RELIANCE');
       expect(overview.instruments.single.hasQuote, isFalse);
-expect(paths,hasLength(2));expect(paths,everyElement(endsWith('/instruments/')));
-      final watchlist = ApiWatchlistRepository(apiClient: client, marketRepository: repo);
+      expect(paths, hasLength(2));
+      expect(paths, everyElement(endsWith('/instruments/')));
+      final watchlist = ApiWatchlistRepository(
+        apiClient: client,
+        marketRepository: repo,
+      );
       addTearDown(watchlist.dispose);
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: MarketsWorkspace(
-          marketRepository: repo,
-          watchlistRepository: watchlist,
-          onOpenInstrument: (_) {},
-        ))),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MarketsWorkspace(
+                marketRepository: repo,
+                watchlistRepository: watchlist,
+                onOpenInstrument: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-expect(find.text('Market catalog'), findsOneWidget);
+      expect(find.text('Market catalog'), findsOneWidget);
       expect(find.text('RELIANCE'), findsWidgets);
       expect(find.text('Retry'), findsNothing);
       expect(find.text('Refresh Unavailable'), findsNothing);
     });
 
-test('failed catalog refresh recovers', () async {
-var fail=true;
-final client=_makeApiClient((request) async {
-if(fail)return _jsonResponse({'message':'Unavailable'}, statusCode:503);
+    test('failed catalog refresh recovers', () async {
+      var fail = true;
+      final client = _makeApiClient((request) async {
+        if (fail)
+          return _jsonResponse({'message': 'Unavailable'}, statusCode: 503);
         if (request.url.path.endsWith('/instruments/')) {
-          return _jsonResponse([{'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'}]);
+          return _jsonResponse([
+            {'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'},
+          ]);
         }
         return _jsonResponse([]);
       });
       final repo = ApiMarketRepository(apiClient: client);
       final offline = await repo.fetchOverview();
-expect(offline.instruments,isEmpty);
+      expect(offline.instruments, isEmpty);
       expect(offline.errorMessage, isNotNull);
       fail = false;
       final online = await repo.fetchOverview();
-expect(online.instruments,hasLength(1));
+      expect(online.instruments, hasLength(1));
       expect(online.errorMessage, isNull);
     });
 
@@ -602,16 +685,13 @@ expect(online.instruments,hasLength(1));
               request.method == 'DELETE') {
             if (failNextRemoval) {
               failNextRemoval = false;
-              return _jsonResponse(
-                <String, dynamic>{
-                  'success': false,
-                  'error': <String, dynamic>{
-                    'code': 'INTERNAL_ERROR',
-                    'message': 'Removal failed.',
-                  },
+              return _jsonResponse(<String, dynamic>{
+                'success': false,
+                'error': <String, dynamic>{
+                  'code': 'INTERNAL_ERROR',
+                  'message': 'Removal failed.',
                 },
-                statusCode: 500,
-              );
+              }, statusCode: 500);
             }
             watchlistItems.removeWhere((item) => item['instrument'] == 11);
             return _jsonResponse(<String, dynamic>{'removed': true});
@@ -624,11 +704,11 @@ expect(online.instruments,hasLength(1));
 
         final overview = await marketRepo.fetchOverview();
         expect(overview.isSimulated, isFalse);
-expect(overview.indices,isEmpty);
+        expect(overview.indices, isEmpty);
 
         final reliance = marketRepo.findBySymbol('RELIANCE')!;
         final tcs = marketRepo.findBySymbol('TCS')!;
-expect(reliance.hasQuote,isFalse);
+        expect(reliance.hasQuote, isFalse);
         expect(tcs.hasQuote, isFalse);
 
         final chart = await marketRepo.fetchChartData(

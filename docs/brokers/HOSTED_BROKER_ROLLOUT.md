@@ -33,6 +33,13 @@ From Backend: manage.py configure_shoonya_personal_catalog --organization <slug>
 
 The personal flow uses the documented bearer-header transport. Check actual portfolio responses with an approved account before going live. Day limit order review is implemented, but actual order submission additionally requires an approved routed account, broker mapping, the catalog order flag, the server-operator personal_orders_enabled setting on that catalog row, and SHOONYA_APPROVED_ORDER_ACCOUNT_IDS. No automatic exits, GTT or AMO were added. Start with a mock and never use real market data in a mock trading workflow.
 
+
+### Register the local personal callback first
+
+In **Account & Settings → Connected Brokers → Shoonya → Connect**, use **Copy callback URL** before creating the personal API app. With the frontend running at `http://127.0.0.1:5173/`, the exact URL is `http://127.0.0.1:5173/shoonya-callback.html`. Keep the same origin and port after registration. Do not use the vendor callback. This return page is for a browser on the same computer; acceptance of HTTP loopback by the personal app portal must be confirmed before using real credentials. If the portal rejects the URL, stop rather than substituting a public relay. After hosted sign-in, copy only the one-time code into the original setup form. The page clears the callback parameters from the address bar and does not submit them automatically. The API server's actual sign-in and portfolio egress must be whitelisted separately from any order proxy.
+
+Offline callback check (from Frontend): `node --test test/shoonya_callback.test.cjs`.
+
 ## Preparing local Shoonya NSE equity orders
 
 From Backend, run `python manage.py import_shoonya_equity_mappings --organization <slug> --settings=config.settings.dev` to preview exact matches from the public NSE symbol master. Add `--apply` to create mappings for the current local trading date. Run it again on the date of the test. It adds only regular NSE equity mappings for the named local organization; it does not overwrite existing mappings, read account secrets, enable orders, or submit a trade.
@@ -49,7 +56,7 @@ No automated test talks to a live broker or sends a real order.
 
 ## Local Angel One personal sign-in
 
-The local organization pilot uses the user's own SmartAPI app key and the documented one-time 2FA login. No Publisher redirect is required by this WiseInvestor path; do not add a placeholder redirect in the broker portal. In Backend run `python manage.py configure_angelone_personal_catalog --organization <slug> --settings=config.settings.dev`; append `--apply` to expose the form for that organization only.
+The local organization pilot uses the user's own SmartAPI app key and the documented one-time 2FA login. The personal PIN + TOTP request does not use a Publisher callback. If SmartAPI asks for a Redirect URL during local app registration, Angel One recommends http://127.0.0.1 in its SmartAPI key setup guide. Do not reuse that value for a hosted Publisher integration. In Backend run `python manage.py configure_angelone_personal_catalog --organization <slug> --settings=config.settings.dev`; append `--apply` to expose the form for that organization only.
 
 The backend requires real SmartAPI network header values (`ANGELONE_CLIENT_LOCAL_IP`, `ANGELONE_CLIENT_PUBLIC_IP`, `ANGELONE_MAC_ADDRESS`). Do not use fake values or assume the assigned order IP is already used by this sign-in path. Verify the app type and broker-accepted network before testing against a real account. The four-digit PIN and current six-digit code are processed only for sign-in and never persisted. Only the required app key and session are stored encrypted; refresh/feed tokens and the reusable authenticator setup secret are not retained. Sign in again after expiry.
 

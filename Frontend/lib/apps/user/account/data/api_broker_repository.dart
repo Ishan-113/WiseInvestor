@@ -319,6 +319,60 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<ConnectedBrokerAccount> connectGrowwApproval(
+    Map<String, dynamic> details,
+  ) async {
+    final raw = await _apiClient.post(
+      'brokers/groww/approval/connect/',
+      body: details,
+      headers: _organizationHeaders,
+    );
+    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+    _upsertAccount(account);
+    _hasLoaded = true;
+    notifyListeners();
+    return account;
+  }
+
+  @override
+  Future<Map<String, dynamic>> checkGrowwApiIp() async {
+    final raw = await _apiClient.post(
+      'brokers/groww/approval/ip/',
+      body: const <String, dynamic>{},
+      headers: _organizationHeaders,
+    );
+    return ApiParsing.asMap(raw);
+  }
+
+  @override
+  Future<Map<String, dynamic>> startDhanConsent(
+    Map<String, dynamic> details,
+  ) async {
+    final raw = await _apiClient.post(
+      'brokers/dhan/consent/start/',
+      body: details,
+      headers: _organizationHeaders,
+    );
+    return ApiParsing.asMap(raw);
+  }
+
+  @override
+  Future<ConnectedBrokerAccount> finishDhanConsent(
+    Map<String, dynamic> details,
+  ) async {
+    final raw = await _apiClient.post(
+      'brokers/dhan/consent/finish/',
+      body: details,
+      headers: _organizationHeaders,
+    );
+    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+    _upsertAccount(account);
+    _hasLoaded = true;
+    notifyListeners();
+    return account;
+  }
+
+  @override
   Future<ConnectedBrokerAccount> connectWithCredentials({
     required String brokerCode,
     required String accessToken,

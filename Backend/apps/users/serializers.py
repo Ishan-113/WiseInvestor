@@ -1,4 +1,5 @@
 """Serializers for user profile and admin user management."""
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.accounts.serializers import UserSerializer
@@ -7,12 +8,32 @@ from apps.users.models import UserProfile
 
 class UserProfileSerializer(serializers.ModelSerializer):
     user = UserSerializer(read_only=True)
+    first_name = serializers.CharField(source="user.first_name", max_length=100, required=False, write_only=True)
+    last_name = serializers.CharField(source="user.last_name", max_length=100, required=False, allow_blank=True, write_only=True)
+    mobile = serializers.RegexField(
+        r"\A\+?[1-9][0-9]{6,14}\Z", source="user.mobile", required=False,
+        max_length=20, allow_blank=True, allow_null=True, write_only=True,
+    )
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        identity = validated_data.pop("user", {})
+        profile = super().update(instance, validated_data)
+        if identity:
+            user = profile.user
+            for field, value in identity.items():
+                setattr(user, field, value)
+            user.save(update_fields=[*identity, "updated_at"])
+        return profile
 
     class Meta:
         model = UserProfile
         fields = [
             "id",
             "user",
+            "first_name",
+            "last_name",
+            "mobile",
             "date_of_birth",
             "profile_photo",
             "address",

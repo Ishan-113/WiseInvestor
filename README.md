@@ -4,6 +4,8 @@ WiseInvestor is a **multi-tenant investment advisory and trade-recommendation pl
 
 > **Documentation Scope & Verification:** This README reflects the current repository source code as the source of truth and explicitly distinguishes implemented capabilities from simulated/mocked adapters and planned features.
 
+**Pulling onto another machine?** Start with the [local developer handoff](docs/brokers/LOCAL_DEV_HANDOFF.md). It covers one-time per-organization broker setup, fixed localhost ports, callbacks, and offline tests. A Git pull does not migrate your database or copy any broker accounts or credentials.
+
 ---
 
 ## Table of Contents
@@ -64,7 +66,7 @@ WiseInvestor is a multi-tenant platform separating **advisory research publishin
 | **FREE / PREMIUM / PLAN visibility & entitlement** | Backend & API Implemented; Frontend Checkout Placeholder | Backend enforces `user_has_entitlement()` on recommendation detail (`RecommendationDetailView`), execution (`initiate_execution`), and premium research (`ResearchArticleDetailView`). Flutter shows entitlement lock/preview state, while `SubscriptionScreen` (`Frontend/lib/apps/user/account/screens/subscription_screen.dart`) is currently a "Coming Soon" placeholder. |
 | **User Dashboard, Markets, Watchlists, Recommendations & Account** | Implemented | Flutter User App (`UserDashboardScaffold`) connects to Django APIs via `ApiClient` for dashboard snapshots, indices, quotes, candles, watchlists, recommendations, orders, portfolio, notifications, and profile. Local suggestion accept/reject decisions persist in `SharedPreferences` (`LocalSuggestionDecisionRepository`). |
 | **Information Hub & Organization Portal CMS** | Implemented | Organization-scoped 11-page catalog, FAQs, announcements, and immutable risk disclosures managed in `/o/<slug>/information/` with a rich-text editor (`Backend/apps/information/editor.py`) and consumed publicly via `/information/`, `/api/v1/information/`, and Flutter `InformationHubScreen`. |
-| **Brokers, Market Data, Orders, Executions & Portfolio** | Implemented with Mock, Zerodha, and Dhan Broker Adapters | Multi-leg execution batches (`ASSISTED` mode), idempotency keys, tick/lot validation, order-book reconciliation, Django Channels order WebSocket (`/ws/orders/`), and portfolio views work end-to-end against `MockBrokerAdapter` (`MOCK`), `ZerodhaBrokerAdapter` (`ZERODHA`), and `DhanBrokerAdapter` (`DHAN`). Market data uses `MockMarketDataProvider` (`MOCK_FEED`). |
+| **Brokers, Market Data, Orders, Executions & Portfolio** | Mock workflows and broker-specific adapters / local pilots | Confirmed-order workflow, portfolio sync and broker catalog are implemented. Broker capabilities, sessions, tenant configuration and IP routing all affect readiness. See the [local handoff](docs/brokers/LOCAL_DEV_HANDOFF.md) for per-broker setup and verification limits. |
 | **Payments & Subscriptions** | Sandbox / Mock Only | Backend includes `SubscriptionPlan`, `UserSubscription`, `Payment`, `PaymentWebhookEvent`, and `MockPaymentGatewayAdapter` (`MOCK_PAY`). Live payment gateway adapters and Flutter checkout flows are not yet implemented. |
 
 ---
@@ -492,6 +494,21 @@ All commands below assume **Windows PowerShell** from the repository root (`F:\W
 
 ---
 
+### Local broker pilots and UI verification
+
+Use the [local handoff](docs/brokers/LOCAL_DEV_HANDOFF.md) for per-organization setup and the fixed **[frontend](http://127.0.0.1:5173/)** and **[backend health](http://127.0.0.1:8000/api/v1/health/)** addresses.
+
+- **Zerodha:** Kite app setup and sign-in; use the redirect URL shown by WiseInvestor for the intended environment.
+- **Dhan:** Local personal app uses the Redirect URL, API Key and Secret, Dhan-hosted consent, and the returned one-time Token ID. Legacy access-token API remains compatible.
+- **Shoonya:** Local personal sign-in shows a copyable callback URL and accepts the returned one-time code. The vendor integration is separate.
+- **Angel One:** Local personal SmartAPI requires the current six-digit TOTP. The displayed localhost URL is for app registration if the portal asks, not the callback used by the PIN + TOTP flow.
+- **Groww:** API Key and Secret with daily Groww approval, verified account identity and encrypted saved credentials. The optional local redirect page is not part of sign-in. The Execution IP check compares the current API server's public IP to the assigned IP; it does not confirm broker allowlisting or enable orders.
+- **Upstox:** Setup guidance only in local development unless an approved hosted integration is configured.
+
+No broker postback receiver is provided. Local and mocked verification do not imply a live session, order authorization, or fill. The Investor Profile reads identity from the signed-in account and saves name/mobile changes; the dashboard keeps the portfolio first with frosted cards and solid high-contrast alternatives.
+
+---
+
 ## 14. Environment Configuration
 
 ### Backend Environment (`Backend/.env` -> `Backend/config/settings/base.py`)
@@ -587,7 +604,7 @@ WiseInvestor integrates **Graphify** workspace rules, workflows, and skills to a
 | **Information Hub (CMS + Public Web/API/Flutter)** | Implemented | 11-page catalog with rich-text editor, FAQs, announcements, and immutable risk disclosures across Backend and Flutter. |
 | **Recommendations, History & Deterministic Workbench** | Implemented (Mock Market Feed) | Authoring, `REC-*` code generation, review/publish workflow, versioning, bulk CSV/XLSX import, and technical/payoff/deterministic AI summary workbench. |
 | **Market Data Provider** | **Mocked** | `get_market_data_provider()` (`Backend/integrations/marketdata/mock.py`) returns `MockMarketDataProvider` (`MOCK_FEED`). No live market data vendor feed is integrated yet. |
-| **Broker Execution & Portfolio Sync** | Implemented (Mock, Zerodha & Dhan Adapters) | `BrokerAdapterFactory` (`Backend/integrations/brokers/factory.py`) registers `MOCK`, `ZERODHA`, and `DHAN` broker adapters. Supports broker connection onboarding, token encryption, order synchronization, and assisted execution (`AUTOMATED_EXECUTION_ENABLED` defaults to `False`). Zerodha live connection readiness is documented in [`docs/brokers/ZERODHA_LIVE_CONNECTION_READINESS.md`](docs/brokers/ZERODHA_LIVE_CONNECTION_READINESS.md). |
+| **Broker Execution & Portfolio Sync** | Mock workflows, implemented Zerodha/Dhan adapters, and local account pilots | Shoonya, Angel One and Groww personal flows have local requirements; Upstox stays setup-only without an authorized hosted app. Mock tests do not prove live account or order readiness. See the [setup comparison](docs/brokers/BROKER_SETUP_COMPARISON.md). |
 | **Subscriptions & Payments** | **Backend Mock / Frontend Placeholder** | Backend provides entitlement checking (`user_has_entitlement`), plan/subscription models, and `MockPaymentGatewayAdapter` (`MOCK_PAY`). Flutter `SubscriptionScreen` is currently a **"Coming Soon"** placeholder with no active checkout/gateway integration. |
 | **Flutter Admin App** | **Not Implemented (Planned/Partial Enum)** | `AppFlavor.admin` exists in `app_environment.dart`, but no admin Flutter app exists; admin workflows are served by Django web portals. |
 

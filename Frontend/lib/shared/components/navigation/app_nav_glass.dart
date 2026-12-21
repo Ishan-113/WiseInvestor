@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../themes/app_colors.dart';
 
-/// Frosted navigation only; reading and order surfaces remain opaque.
+/// Frosted navigation with a restrained silver edge light.
 class AppNavGlass extends StatelessWidget {
   const AppNavGlass({super.key, required this.child, this.border});
 
@@ -16,7 +16,7 @@ class AppNavGlass extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final reflectedTint = Color.alphaBlend(
-      palette.interactiveLink.withValues(alpha: isDark ? 0.14 : 0.08),
+      const Color(0xFFCDD8D4).withValues(alpha: isDark ? 0.20 : 0.09),
       palette.surface,
     );
     return ClipRect(

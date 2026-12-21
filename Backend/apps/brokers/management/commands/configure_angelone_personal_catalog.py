@@ -29,8 +29,8 @@ class Command(BaseCommand):
             {"key": "broker_client_id", "label": "Angel One client ID", "required": True},
             {"key": "api_key", "label": "SmartAPI app key", "required": True, "is_sensitive": True},
             {"key": "broker_pin", "label": "Broker PIN (not saved)", "required": True, "field_type": "password"},
-            {"key": "otp_code", "label": "Current six-digit authenticator code", "required": True,
-             "field_type": "password", "help_text": "Use the changing code, never the reusable setup secret."},
+            {"key": "otp_code", "label": "TOTP code (6 digits)", "required": True,
+             "field_type": "password", "help_text": "Enter the current code shown by your authenticator app, not the setup key or QR code."},
         ]
         defaults = next(row for row in DEFAULT_BROKER_CATALOG if row["broker_code"] == "ANGELONE")
         with transaction.atomic():

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Dhan sign-in return | WiseInvestor</title>
+  <style>
+    body { margin: 3rem auto; padding: 0 1.25rem; max-width: 36rem; font: 1rem/1.55 system-ui, sans-serif; color: #172b2a; }
+    input { box-sizing: border-box; width: 100%; padding: .75rem; font: 1rem monospace; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Dhan sign-in return</h1>
+    <p id="message">No Token ID received. Return to the WiseInvestor tab to restart sign-in.</p>
+    <input id="code" aria-label="One-time Token ID" type="text" readonly hidden
+           autocomplete="off" spellcheck="false">
+  </main>
+  <script>
+    (() => {
+      const url = new URL(location.href);
+      const codes = url.searchParams.getAll('tokenId');
+      const message = document.getElementById('message');
+      const field = document.getElementById('code');
+      history.replaceState(null, '', url.pathname);
+      if (!['http:', 'https:'].includes(url.protocol)
+          || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        message.textContent = 'This callback is available only for the local WiseInvestor pilot.';
+        return;
+      }
+      if (url.searchParams.has('error')
+          || /^(cancelled|canceled|error|failed|failure)$/i.test(url.searchParams.get('status') || '')) {
+        message.textContent = 'Sign-in was not completed. Return to the WiseInvestor tab to try again.';
+        return;
+      }
+      const code = codes.length === 1 ? codes[0] : '';
+      if (!code || code.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(code)) return;
+      field.value = code;
+      field.hidden = false;
+      message.textContent = 'Copy the one-time Token ID below, paste it into the open WiseInvestor setup form, then close this tab.';
+    })();
+  </script>
+</body>
+</html>

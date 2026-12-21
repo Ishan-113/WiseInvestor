@@ -1,5 +1,15 @@
 # Local Dhan order pilot
 
+## Connect with Dhan sign-in (local pilot)
+
+1. Start Django with `config.settings.dev` and open the local Flutter web app. In **Connected Brokers → DhanHQ API → Connect**, copy the displayed Redirect URL. On the standard local server it is `http://127.0.0.1:5173/dhan-callback.html`.
+2. On Dhan Web, open **My Profile → Get Trading & Data APIs → API Key**, register that exact URL, and generate your personal app key and secret. Postback is optional for sign-in; WiseInvestor does not provide a Dhan postback receiver here. If Dhan rejects HTTP loopback, stop rather than using an unrelated callback.
+3. In WiseInvestor enter your **Dhan Client ID, API Key and API Secret**, prepare the sign-in, then choose **Open Dhan sign-in**. Enter passwords and OTPs only on Dhan.
+4. Copy only the returned **Token ID** into the original setup form and select **Verify & Connect**. The backend checks the returned Client ID and saves the encrypted access token, not the app key/secret. Use **Sync Portfolio** after connection. A new Dhan sign-in is required when the session expires.
+
+A callback loading locally does not verify that Dhan accepted its registration, that live portfolio data is accessible, or that Dhan accepted the assigned order IP. This flow does not activate trading or change the existing order checks. No local database or credentials are included when you pull the code. The existing direct-token API remains for compatibility, but the normal Connect dialog does not ask customers for an access token.
+
+
 Regular single-leg NSE/BSE cash-equity orders only. GTT, AMO and multi-leg orders are not enabled. An acknowledgment is not a fill.
 
 1. In Dhan Web, register the IP shown in your organization’s **Users IP** tab: **My Profile → Get Trading & Data APIs → Add Static IP**. Generate a fresh token after registering the IP.

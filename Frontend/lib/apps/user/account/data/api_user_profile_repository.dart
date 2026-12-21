@@ -25,7 +25,7 @@ class ApiUserProfileRepository implements UserProfileRepository {
   @override
   Future<UserDisplayProfile> fetchProfile() async {
     final raw = await _apiClient.get('users/profile/');
-    final userMap = ApiParsing.asMap(raw);
+    final userMap = _profileUser(raw);
     _syncAuthSession(userMap);
     return _toProfile(userMap);
   }
@@ -42,9 +42,23 @@ class ApiUserProfileRepository implements UserProfileRepository {
       'mobile': mobile.trim(),
     };
     final raw = await _apiClient.patch('users/profile/', body: payload);
-    final userMap = ApiParsing.asMap(raw);
+    final userMap = _profileUser(raw);
     _syncAuthSession(userMap);
     return _toProfile(userMap);
+  }
+
+  static Map<String, dynamic> _profileUser(dynamic raw) {
+    final body = ApiParsing.asMap(raw);
+    final account = body.containsKey('user')
+        ? ApiParsing.asMap(body['user'])
+        : body;
+    if (account['id'] == null ||
+        ApiParsing.nonEmptyString(account['email']).isEmpty) {
+      throw const FormatException(
+        'The server did not return a valid account profile.',
+      );
+    }
+    return account;
   }
 
   void _syncAuthSession(Map<String, dynamic> userMap) {

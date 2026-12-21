@@ -71,6 +71,9 @@ class GrowwBrokerAdapter(BrokerAdapter):
         now = timezone.now().astimezone(self.ist)
         cutoff = datetime.combine(now.date(), time(6), tzinfo=self.ist)
         expiry = cutoff if now < cutoff else cutoff + timedelta(days=1)
+        approved_expiry = credentials.get("groww_approval_expires_at")
+        if isinstance(approved_expiry, datetime):
+            expiry = min(expiry, approved_expiry)
         return BrokerAuthResult(client_id=profile.client_id, access_token=self.access_token, expires_at=expiry)
 
     def _profile(self):

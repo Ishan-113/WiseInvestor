@@ -86,6 +86,27 @@ abstract final class AppColors {
     brandTeal,
   );
 
+  /// Silver edge light over a dense, quiet reading surface.
+  /// Painted once per card without backdrops, animation or noise textures.
+  static LinearGradient frostedCardGradient(bool isDark) => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    stops: const [0, 0.34, 0.76, 1],
+    colors: isDark
+        ? const [
+            Color(0xF04A5653),
+            Color(0xF0283532),
+            Color(0xFA1A2724),
+            Color(0xF5223530),
+          ]
+        : const [
+            Color(0xFFFFFFFF),
+            Color(0xF7FFFFFF),
+            Color(0xF5F1F6F4),
+            Color(0xF8E4ECE8),
+          ],
+  );
+
   /// Light mode neutral and interactive palette.
   static final AppColorPalette light = AppColorPalette(
     background: const Color(0xFFF0F4F1),

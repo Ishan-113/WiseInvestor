@@ -1253,10 +1253,15 @@ void main() {
   });
 
   group('Production Recommendation Execution & Dashboard Zero-Fake-Data', () {
-    for (final brokerCode in ['ZERODHA', 'SHOONYA']) {
+    for (final variant in ['ZERODHA', 'SHOONYA', 'refresh']) {
+      final changedDuringReview = variant == 'refresh';
+      final brokerCode = changedDuringReview ? 'ZERODHA' : variant;
       testWidgets(
-        '$brokerCode: RecommendationDetailScreen executes via backend and OrdersAndActivityWorkspace shows real orders & empty ledger notice',
+        changedDuringReview
+            ? 'Refreshing order review blocks a stale confirmation'
+            : '$brokerCode: RecommendationDetailScreen executes via backend and OrdersAndActivityWorkspace shows real orders & empty ledger notice',
         (WidgetTester tester) async {
+          final detailGate = Completer<void>();
           final shoonya = brokerCode == 'SHOONYA';
           final brokerName = shoonya ? 'Shoonya' : 'Zerodha Kite Connect';
           var submissions = 0;
@@ -1292,8 +1297,10 @@ void main() {
               ]);
             }
             if (request.url.path.endsWith('/recommendations/99/')) {
+              if (changedDuringReview) await detailGate.future;
               return _json(<String, dynamic>{
                 'id': 99,
+                'version': changedDuringReview ? 2 : 1,
                 'recommendation_code': 'REC-99',
                 'title': 'TCS Breakout Idea',
                 'description': 'Equity positional setup',
@@ -1316,7 +1323,9 @@ void main() {
                     'quantity_type': 'UNITS',
                     'quantity_value': 10,
                     'order_type': shoonya ? 'MARKET' : 'LIMIT',
-                    'entry_price_min': '4080.00',
+                    'entry_price_min': changedDuringReview
+                        ? '4100.00'
+                        : '4080.00',
                     'entry_price_max': '4120.00',
                     'recommended_quantity': 10,
                   },
@@ -1328,6 +1337,8 @@ void main() {
               submissions += 1;
               final body = jsonDecode(request.body) as Map<String, dynamic>;
               expect(body['user_broker_account_id'], 30);
+              if (!changedDuringReview)
+                expect(body['recommendation_version'], 1);
               if (shoonya) {
                 expect(body['leg_overrides'], [
                   {
@@ -1468,7 +1479,11 @@ void main() {
               ),
             ),
           );
-          await tester.pumpAndSettle();
+          if (changedDuringReview) {
+            await tester.pump(const Duration(milliseconds: 350));
+          } else {
+            await tester.pumpAndSettle();
+          }
 
           expect(
             find.text('DEMO RESEARCH SAMPLE — NOT LIVE ADVISORY'),
@@ -1481,6 +1496,22 @@ void main() {
 
           await tester.ensureVisible(find.text('Place All'));
           await tester.tap(find.text('Place All'));
+          if (changedDuringReview) {
+            await tester.pump(const Duration(milliseconds: 350));
+            expect(find.text('Buy limit per share (maximum)'), findsOneWidget);
+            detailGate.complete();
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Confirm & Place All'));
+            await tester.pumpAndSettle();
+            expect(submissions, 0);
+            expect(
+              find.text(
+                'Recommendation changed. Review the updated order before confirming.',
+              ),
+              findsOneWidget,
+            );
+            return;
+          }
           await tester.pumpAndSettle();
           if (shoonya) {
             final price = find.byKey(const ValueKey('shoonya-limit-price-1'));
@@ -2325,7 +2356,7 @@ void main() {
     );
 
     testWidgets(
-      'DhanHQ CREDENTIALS flow validates fields, connects via credentials endpoint, syncs, and reconnects without leaking tokens',
+      'Dhan hosted flow uses tenant-scoped consent, syncs and reconnects without exposing secrets',
       (WidgetTester tester) async {
         final accountsPayload = <Map<String, dynamic>>[];
         final connectRequests = <Map<String, dynamic>>[];
@@ -2399,7 +2430,20 @@ void main() {
               'source': 'DEFAULT',
             });
           }
-          if (path.endsWith('/brokers/credentials/connect/') &&
+          if (path.endsWith('/brokers/dhan/consent/start/') &&
+              request.method == 'POST') {
+            expect(request.headers['X-Organization-ID'], '42');
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body['broker_client_id'], '1000000001');
+            expect(body['api_key'], 'dhan-app');
+            expect(body['api_secret'], 'dhan-secret');
+            expect(body.containsKey('access_token'), isFalse);
+            return _json(<String, dynamic>{
+              'attempt_id': 'a' * 43,
+              'login_url': 'https://auth.dhan.co/login/consentApp-login?consentAppId=fake',
+            });
+          }
+          if (path.endsWith('/brokers/dhan/consent/finish/') &&
               request.method == 'POST') {
             orgHeaders.add(request.headers['X-Organization-ID']);
             final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -2475,7 +2519,10 @@ void main() {
             theme: UserTheme.light,
             home: Scaffold(
               body: SingleChildScrollView(
-                child: BrokerConnectionsSection(brokerRepository: repo),
+                child: BrokerConnectionsSection(
+                  brokerRepository: repo,
+                  localWebOrigin: Uri.parse('http://127.0.0.1:5173/'),
+                ),
               ),
             ),
           ),
@@ -2500,63 +2547,56 @@ void main() {
         expect(find.text('How to connect DhanHQ'), findsOneWidget);
         expect(find.text('Continue to Broker Login'), findsNothing);
 
-        // Required field validation
-        await tester.tap(find.text('Verify & Connect'));
-        await tester.pumpAndSettle();
-        expect(find.text('Dhan Client ID is required.'), findsOneWidget);
+        expect(find.text('Copy Redirect URL'), findsOneWidget);
         expect(
-          find.text('Dhan Access Token (24h) is required.'),
+          find.text('http://127.0.0.1:5173/dhan-callback.html'),
           findsOneWidget,
         );
-
-        final clientField = find.ancestor(
-          of: find.text('Dhan Client ID'),
-          matching: find.byType(AppTextField),
-        );
-        final tokenField = find.ancestor(
-          of: find.text('Dhan Access Token (24h)'),
-          matching: find.byType(AppPasswordTextField),
-        );
-        final tokenEditable = find.descendant(
-          of: tokenField,
-          matching: find.byType(EditableText),
-        );
-        expect(tester.widget<EditableText>(tokenEditable).obscureText, isTrue);
-
-        // Whitespace rejection in token
-        await tester.enterText(
-          find.descendant(
-            of: clientField,
+        expect(find.text('Dhan Access Token (24h)'), findsNothing);
+        Future<void> enter(
+          String label,
+          String value, {
+          bool sensitive = true,
+        }) async {
+          final field = find.ancestor(
+            of: find.text(label),
+            matching: sensitive
+                ? find.byType(AppPasswordTextField)
+                : find.byType(AppTextField),
+          );
+          final input = find.descendant(
+            of: field,
             matching: find.byType(TextFormField),
-          ),
-          '1000000001',
-        );
-        await tester.enterText(
-          find.descendant(of: tokenField, matching: find.byType(TextFormField)),
-          'bad token with spaces',
-        );
-        await tester.tap(find.text('Verify & Connect'));
+          );
+          await tester.ensureVisible(input);
+          await tester.enterText(input, value);
+        }
+
+        Future<void> complete(String token) async {
+          await enter('Dhan API Key', 'dhan-app');
+          await enter('Dhan API Secret', 'dhan-secret');
+          await tester.tap(find.text('Prepare Dhan sign-in'));
+          await tester.pumpAndSettle();
+          expect(find.text('Open Dhan sign-in'), findsOneWidget);
+          await enter('One-time Token ID', token);
+          await tester.tap(find.text('Verify & Connect'));
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.text('Prepare Dhan sign-in'));
         await tester.pumpAndSettle();
         expect(
-          find.text('Dhan Access Token (24h) must not contain whitespace.'),
+          find.text('Enter your Dhan Client ID, API Key and API Secret first.'),
           findsOneWidget,
         );
-
-        // Valid submit connects via credentials/connect/
-        const jwtSecret = 'eyJhbGciOiJIUzI1NiJ9.dhan-widget-secret';
-        await tester.enterText(
-          find.descendant(of: tokenField, matching: find.byType(TextFormField)),
-          jwtSecret,
-        );
-        await tester.tap(find.text('Verify & Connect'));
-        await tester.pumpAndSettle();
-
+        await enter('Dhan Client ID', '1000000001', sensitive: false);
+        await complete('callback-token-id');
         expect(connectRequests, hasLength(1));
-        expect(connectRequests.single['broker_code'], 'DHAN');
         expect(connectRequests.single['broker_client_id'], '1000000001');
-        expect(connectRequests.single['access_token'], jwtSecret);
+        expect(connectRequests.single['token_id'], 'callback-token-id');
+        expect(connectRequests.single.containsKey('access_token'), isFalse);
         expect(orgHeaders.single, '42');
-        expect(find.textContaining(jwtSecret), findsNothing);
+        expect(find.textContaining('dhan-secret'), findsNothing);
         expect(find.textContaining('Client ID: 1000000001'), findsOneWidget);
         expect(find.text('Read-Only'), findsWidgets);
 
@@ -2581,20 +2621,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Reconnect DhanHQ API'), findsOneWidget);
 
-        final reconnectTokenField = find.ancestor(
-          of: find.text('Dhan Access Token (24h)'),
-          matching: find.byType(AppPasswordTextField),
-        );
-        await tester.enterText(
-          find.descendant(
-            of: reconnectTokenField,
-            matching: find.byType(TextFormField),
-          ),
-          'eyJhbGciOiJIUzI1NiJ9.dhan-refreshed-jwt',
-        );
-        await tester.tap(find.text('Verify & Reconnect'));
-        await tester.pumpAndSettle();
-
+        await complete('second-callback-token');
         expect(connectRequests, hasLength(2));
         expect(connectRequests.last['account_id'], 91);
         expect(

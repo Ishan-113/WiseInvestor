@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -24,6 +25,7 @@ class BrokerConnectionsSection extends StatefulWidget {
     this.onAccountConnected,
     this.onDashboard,
     this.onOpenPortfolio,
+    this.localWebOrigin,
   });
 
   final BrokerConnectionRepository brokerRepository;
@@ -31,6 +33,7 @@ class BrokerConnectionsSection extends StatefulWidget {
   final ValueChanged<ConnectedBrokerAccount>? onAccountConnected;
   final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
+  final Uri? localWebOrigin;
 
   @override
   State<BrokerConnectionsSection> createState() =>
@@ -186,6 +189,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => _BackendCredentialsDialog(
+          localWebOrigin: widget.localWebOrigin,
           provider: provider,
           brokerRepository: widget.brokerRepository,
           initialAlias: initialAlias ?? _suggestedAlias(),
@@ -1326,7 +1330,11 @@ class _BrokerProviderRow extends StatelessWidget {
                         ),
                         if (provider.connectionModeLabel.trim().isNotEmpty)
                           AppStatusBadge(
-                            label: provider.connectionModeLabel,
+                            label:
+                                provider.brokerCode.trim().toUpperCase() ==
+                                    'GROWW'
+                                ? 'Daily approval'
+                                : provider.connectionModeLabel,
                             variant: AppStatusVariant.neutral,
                           ),
                         if (connectedCount > 0)
@@ -1338,7 +1346,9 @@ class _BrokerProviderRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      provider.tagline,
+                      provider.brokerCode.trim().toUpperCase() == 'GROWW'
+                          ? 'Connect with Groww API details'
+                          : provider.tagline,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: palette.textSecondary,
                       ),
@@ -1432,6 +1442,7 @@ class _BackendCredentialsDialog extends StatefulWidget {
     this.reconnectAccountId,
     required this.isReconnect,
     required this.onConnectionFailed,
+    this.localWebOrigin,
   });
 
   final BrokerProviderInfo provider;
@@ -1441,6 +1452,7 @@ class _BackendCredentialsDialog extends StatefulWidget {
   final String? reconnectAccountId;
   final bool isReconnect;
   final VoidCallback onConnectionFailed;
+  final Uri? localWebOrigin;
 
   @override
   State<_BackendCredentialsDialog> createState() =>
@@ -1484,6 +1496,225 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
   bool get _isAngelOne =>
       widget.provider.brokerCode.trim().toUpperCase() == 'ANGELONE';
 
+  bool get _isDhan => widget.provider.brokerCode.trim().toUpperCase() == 'DHAN';
+  String? _dhanAttempt;
+  Uri? _dhanLoginUrl;
+
+  Map<String, dynamic> get _dhanDetails => {
+    for (final key in [
+      'broker_client_id',
+      'api_key',
+      'api_secret',
+      'account_alias',
+    ])
+      key: _fieldControllers[key]?.text.trim() ?? '',
+    if (widget.reconnectAccountId != null)
+      'account_id': int.parse(widget.reconnectAccountId!),
+  };
+
+  Future<void> _startDhanSignIn() async {
+    if (_isWorking) return;
+    final details = _dhanDetails;
+    if ([
+      'broker_client_id',
+      'api_key',
+      'api_secret',
+    ].any((key) => details[key] == '')) {
+      setState(
+        () => _dialogError =
+            'Enter your Dhan Client ID, API Key and API Secret first.',
+      );
+      return;
+    }
+    setState(() {
+      _isWorking = true;
+      _dialogError = null;
+      _dhanAttempt = null;
+      _dhanLoginUrl = null;
+      _fieldControllers['request_token']?.clear();
+    });
+    try {
+      final response = await widget.brokerRepository.startDhanConsent(details);
+      final attempt = response['attempt_id'];
+      final url = Uri.tryParse(response['login_url']?.toString() ?? '');
+      if (attempt is! String ||
+          !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(attempt) ||
+          url == null ||
+          url.scheme != 'https' ||
+          url.host != 'auth.dhan.co' ||
+          url.port != 443 ||
+          url.userInfo.isNotEmpty ||
+          url.path != '/login/consentApp-login') {
+        throw const FormatException('Dhan sign-in could not be prepared.');
+      }
+      if (mounted)
+        setState(() {
+          _dhanAttempt = attempt;
+          _dhanLoginUrl = url;
+        });
+    } catch (error) {
+      if (mounted)
+        setState(
+          () => _dialogError = ApiParsing.friendlyError(
+            error,
+            fallback: 'Dhan sign-in could not be prepared.',
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _isWorking = false);
+    }
+  }
+
+  Future<void> _openDhanSignIn() async {
+    final url = _dhanLoginUrl;
+    if (url == null || _isWorking) return;
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Do not put broker identifiers in error messages.
+    }
+    if (mounted)
+      setState(
+        () => _dialogError = 'Could not open Dhan. Check your browser pop-up settings, then retry.',
+      );
+  }
+
+  static const _dhanFields = <BrokerSetupField>[
+    BrokerSetupField(
+      key: 'account_alias',
+      label: 'Account Alias',
+      required: false,
+    ),
+    BrokerSetupField(
+      key: 'broker_client_id',
+      label: 'Dhan Client ID',
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'api_key',
+      label: 'Dhan API Key',
+      isSensitive: true,
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'api_secret',
+      label: 'Dhan API Secret',
+      isSensitive: true,
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'request_token',
+      label: 'One-time Token ID',
+      isSensitive: true,
+      required: true,
+    ),
+  ];
+
+  bool get _isGroww =>
+      widget.provider.brokerCode.trim().toUpperCase() == 'GROWW';
+  bool get _hasSavedGroww =>
+      _isGroww &&
+      widget.reconnectAccountId != null &&
+      widget.brokerRepository.accounts.any(
+        (a) => a.id == widget.reconnectAccountId && a.hasCredentials,
+      );
+  bool _growwManual = false;
+  bool _useSavedGroww = false;
+  bool _checkingGrowwIp = false;
+  String? _growwIpResult;
+
+  static const _growwFields = <BrokerSetupField>[
+    BrokerSetupField(
+      key: 'account_alias',
+      label: 'Account alias',
+      required: false,
+    ),
+    BrokerSetupField(
+      key: 'broker_client_id',
+      label: 'Groww Client ID (UCC)',
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'api_key',
+      label: 'Groww API Key',
+      isSensitive: true,
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'api_secret',
+      label: 'Groww API Secret',
+      isSensitive: true,
+      required: true,
+    ),
+    BrokerSetupField(
+      key: 'access_token',
+      label: 'Groww access token',
+      isSensitive: true,
+      required: true,
+    ),
+  ];
+
+  bool _showSetupField(BrokerSetupField field) {
+    if (_isDhan && field.key == 'request_token') return _dhanAttempt != null;
+    if (!_isGroww) return true;
+    if (field.key == 'access_token') return _growwManual;
+    if (field.key == 'api_key' || field.key == 'api_secret') {
+      return !_growwManual && !_useSavedGroww;
+    }
+    return true;
+  }
+
+  void _setGrowwManual(bool selected) {
+    setState(() {
+      _growwManual = selected;
+      _useSavedGroww = !selected && _hasSavedGroww;
+      _dialogError = null;
+      _fieldErrors.clear();
+      for (final key in ['api_key', 'api_secret', 'access_token']) {
+        _fieldControllers[key]?.clear();
+      }
+    });
+  }
+
+  Future<void> _openGrowwApiPage() async {
+    final url = Uri.https('groww.in', '/trade-api/api-keys');
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Keep errors independent of broker credentials.
+    }
+    if (mounted)
+      setState(() => _dialogError = 'Could not open Groww API Keys.');
+  }
+
+  Future<void> _verifyGrowwIp() async {
+    if (_checkingGrowwIp) return;
+    setState(() {
+      _checkingGrowwIp = true;
+      _growwIpResult = null;
+    });
+    try {
+      final result = await widget.brokerRepository.checkGrowwApiIp();
+      if (!mounted) return;
+      setState(
+        () => _growwIpResult = switch (result['state']) {
+          'match' => 'The API server’s public IP matches the assignment. Groww allowlisting and order routing are not verified.',
+          'mismatch' => 'The API server’s public IP does not match the assigned IP. No trading route was enabled.',
+          'unassigned' =>
+            'No execution IP is assigned to your account in this organization.',
+          _ => 'Could not check the API server’s public IP. The assignment is not verified.',
+        },
+      );
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _growwIpResult = 'Could not check the API server’s public IP.',
+        );
+    } finally {
+      if (mounted) setState(() => _checkingGrowwIp = false);
+    }
+  }
+
   static const List<BrokerSetupField> _defaultCredentialFields =
       <BrokerSetupField>[
         BrokerSetupField(
@@ -1512,7 +1743,12 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
   @override
   void initState() {
     super.initState();
-    _setupFields = widget.provider.setupFields.isNotEmpty
+    _useSavedGroww = _hasSavedGroww;
+    _setupFields = _isGroww
+        ? _growwFields
+        : _isDhan
+        ? _dhanFields
+        : widget.provider.setupFields.isNotEmpty
         ? widget.provider.setupFields
         : _defaultCredentialFields;
     _fieldControllers = <String, TextEditingController>{};
@@ -1543,13 +1779,18 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
     super.dispose();
   }
 
+  String _fieldLabel(BrokerSetupField field) =>
+      _isAngelOne && field.key == 'otp_code'
+      ? 'TOTP code (6 digits)'
+      : field.label;
+
   Future<void> _submit() async {
     if (_isWorking) return;
     final errors = <String, String?>{};
-    for (final field in _setupFields) {
+    for (final field in _setupFields.where(_showSetupField)) {
       final val = (_fieldControllers[field.key]?.text ?? '').trim();
       if (field.required && val.isEmpty) {
-        errors[field.key] = '${field.label} is required.';
+        errors[field.key] = '${_fieldLabel(field)} is required.';
       } else if (field.key == 'access_token' &&
           val.isNotEmpty &&
           RegExp(r'\s').hasMatch(val)) {
@@ -1582,22 +1823,46 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
     final tokenText = (_fieldControllers['access_token']?.text ?? '').trim();
 
     try {
-      final account = await widget.brokerRepository.connectWithCredentials(
-        brokerCode: widget.provider.brokerCode,
-        accessToken: tokenText,
-        accountId: widget.reconnectAccountId,
-        accountAlias: aliasText,
-        brokerClientId: clientIdText,
-        apiKey: (_isShoonya || _isAngelOne)
-            ? _fieldControllers['api_key']?.text
-            : null,
-        brokerPin: _isAngelOne ? _fieldControllers['broker_pin']?.text : null,
-        otpCode: _isAngelOne ? _fieldControllers['otp_code']?.text : null,
-        apiSecret: _isShoonya ? _fieldControllers['api_secret']?.text : null,
-        requestToken: _isShoonya
-            ? _fieldControllers['request_token']?.text
-            : null,
-      );
+      final attempt = _dhanAttempt;
+      if (_isDhan && attempt == null)
+        throw StateError('Start Dhan sign-in first.');
+      final account = _isGroww && !_growwManual
+          ? await widget.brokerRepository.connectGrowwApproval({
+              'broker_client_id': clientIdText,
+              'account_alias': aliasText,
+              if (widget.reconnectAccountId != null)
+                'account_id': int.parse(widget.reconnectAccountId!),
+              if (!_useSavedGroww) ...{
+                'api_key': _fieldControllers['api_key']?.text.trim(),
+                'api_secret': _fieldControllers['api_secret']?.text.trim(),
+              },
+            })
+          : _isDhan
+          ? await widget.brokerRepository.finishDhanConsent({
+              ..._dhanDetails,
+              'attempt_id': attempt,
+              'token_id': _fieldControllers['request_token']?.text.trim(),
+            })
+          : await widget.brokerRepository.connectWithCredentials(
+              brokerCode: widget.provider.brokerCode,
+              accessToken: tokenText,
+              accountId: widget.reconnectAccountId,
+              accountAlias: aliasText,
+              brokerClientId: clientIdText,
+              apiKey: (_isShoonya || _isAngelOne)
+                  ? _fieldControllers['api_key']?.text
+                  : null,
+              brokerPin: _isAngelOne
+                  ? _fieldControllers['broker_pin']?.text
+                  : null,
+              otpCode: _isAngelOne ? _fieldControllers['otp_code']?.text : null,
+              apiSecret: _isShoonya
+                  ? _fieldControllers['api_secret']?.text
+                  : null,
+              requestToken: _isShoonya
+                  ? _fieldControllers['request_token']?.text
+                  : null,
+            );
       if (!mounted) return;
       for (final field in _setupFields.where((field) => field.isSensitive)) {
         _fieldControllers[field.key]?.clear();
@@ -1607,6 +1872,11 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
       }
     } catch (error) {
       if (!mounted) return;
+      if (_isDhan) {
+        _dhanAttempt = null;
+        _dhanLoginUrl = null;
+        _fieldControllers['request_token']?.clear();
+      }
       if (_isAngelOne) {
         _fieldControllers['broker_pin']?.clear();
         _fieldControllers['otp_code']?.clear();
@@ -1628,21 +1898,42 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
       260.0,
       480.0,
     );
-    final isDhan = widget.provider.brokerCode.trim().toUpperCase() == 'DHAN';
+    final origin = Uri.base;
+    final shoonyaCallback =
+        _isShoonya &&
+            kIsWeb &&
+            {'http', 'https'}.contains(origin.scheme) &&
+            {'localhost', '127.0.0.1', '::1'}.contains(origin.host)
+        ? origin.resolve('/shoonya-callback.html').toString()
+        : null;
+    final isDhan = _isDhan;
+    final browserOrigin = widget.localWebOrigin ?? (kIsWeb ? origin : null);
+    final growwLocal =
+        browserOrigin != null &&
+        {'http', 'https'}.contains(browserOrigin.scheme) &&
+        {'localhost', '127.0.0.1', '::1'}.contains(browserOrigin.host);
+    final dhanCallback =
+        isDhan &&
+            browserOrigin != null &&
+            {'http', 'https'}.contains(browserOrigin.scheme) &&
+            {'localhost', '127.0.0.1', '::1'}.contains(browserOrigin.host)
+        ? browserOrigin.resolve('/dhan-callback.html').toString()
+        : null;
     final title = widget.isReconnect
         ? 'Reconnect ${widget.provider.brokerName}'
         : 'Connect ${widget.provider.brokerName}';
     final instructions = isDhan
-        ? '1. Log in to web.dhan.co -> My Profile -> DhanHQ Trading APIs.\n'
-              '2. Copy your Dhan Client ID and generate a 24-hour Access Token.\n'
-              '3. WiseInvestor verifies your profile live and encrypts your token server-side'
-              '${widget.provider.supportsOrders ? '.' : ' (Read-only portfolio sync).'}'
+        ? 'In Dhan Web, open My Profile → Get Trading & Data APIs and choose API Key. '
+              'Register the Redirect URL below. Postback is optional for sign-in. '
+              'Enter the app details here, then sign in on Dhan and copy the returned Token ID.'
         : _isShoonya
-        ? 'Use a Shoonya personal API app with its registered redirect and required IP. Enter its client ID and secret, sign in only on Shoonya, then paste just the one-time code. WiseInvestor keeps the encrypted session, not the app secret.'
+        ? 'Step 2: Enter the Client ID and Secret Code from the Shoonya app. Step 3: Sign in on Shoonya, then paste only the one-time code shown by the return page. Shoonya also requires the actual API server egress IP to be whitelisted.'
         : _isAngelOne
-        ? 'Use your own SmartAPI app key, Angel One client ID, PIN and the current six-digit authenticator code. Do not enter your reusable TOTP secret. WiseInvestor stores the app key and session encrypted, not the PIN or code. This pilot syncs portfolio only.'
-        : widget.provider.brokerCode.toUpperCase() == 'GROWW'
-        ? 'In Groww, open Trading APIs and generate an Access Token. Enter your Groww client ID and the token here, not your password or API secret. Reconnect with a fresh token after expiry. This pilot does not send orders.'
+        ? 'Use your own SmartAPI app key, Angel One client ID, PIN and the current TOTP code (six digits) from your authenticator app. Do not enter the reusable setup key or QR code. WiseInvestor stores the app key and session encrypted, not the PIN or code. This pilot syncs portfolio only.'
+        : _isGroww
+        ? (_growwManual
+              ? 'Paste a Groww access token if you generated one on Groww. This pilot syncs your portfolio only.'
+              : 'Generate an API key on Groww, approve access there for today, then return and save the Groww details. No callback or postback is needed.')
         : 'Credentials are verified live by the WiseInvestor backend and encrypted at rest. Tokens never remain in plain text on the client.';
 
     return AlertDialog(
@@ -1654,6 +1945,39 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_isShoonya) ...[
+                Text(
+                  'Step 1: Register the callback URL',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                if (shoonyaCallback != null) ...[
+                  SelectableText(shoonyaCallback),
+                  AppButton(
+                    text: 'Copy callback URL',
+                    variant: AppButtonVariant.outlined,
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: shoonyaCallback),
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        const SnackBar(content: Text('Callback URL copied.')),
+                      );
+                    },
+                  ),
+                  const Text(
+                    'Paste this exact URL into your Shoonya personal API app. '
+                    'Use it only on this computer. If Shoonya rejects the '
+                    'local URL, stop before creating the app.',
+                  ),
+                ] else
+                  const Text(
+                    'Open this pilot in WiseInvestor on localhost or '
+                    '127.0.0.1 to get its callback URL.',
+                  ),
+                const SizedBox(height: AppSpacing.s12),
+              ],
               AppFeedbackBanner(
                 title: isDhan
                     ? 'How to connect DhanHQ'
@@ -1661,6 +1985,121 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
                 message: instructions,
                 variant: AppFeedbackVariant.info,
               ),
+              if (isDhan && dhanCallback != null) ...[
+                const SizedBox(height: AppSpacing.s12),
+                const Text('Step 1: Register the Dhan Redirect URL'),
+                SelectableText(dhanCallback),
+                AppButton(
+                  text: 'Copy Redirect URL',
+                  variant: AppButtonVariant.outlined,
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: dhanCallback)),
+                ),
+              ] else if (isDhan)
+                const Text(
+                  'Open WiseInvestor on localhost for this local Dhan pilot.',
+                ),
+              if (_isAngelOne && growwLocal) ...[
+                const SizedBox(height: AppSpacing.s8),
+                const Text(
+                  'If SmartAPI asks for a Redirect URL when you create the local '
+                  'app, use the value below. PIN + TOTP sign-in does not use a callback.',
+                ),
+                const SelectableText('http://127.0.0.1'),
+                AppButton(
+                  text: 'Copy SmartAPI registration URL',
+                  variant: AppButtonVariant.outlined,
+                  onPressed: () => Clipboard.setData(
+                    const ClipboardData(text: 'http://127.0.0.1'),
+                  ),
+                ),
+              ],
+              if (_isGroww) ...[
+                if (growwLocal && browserOrigin != null) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  ExpansionTile(
+                    title: const Text('Redirect URL (optional)'),
+                    children: [
+                      const Text(
+                        'Groww daily approval does not use a redirect. '
+                        'Use this local URL only if the API setup form asks for one.',
+                      ),
+                      SelectableText(
+                        browserOrigin
+                            .resolve('/groww-callback.html')
+                            .toString(),
+                      ),
+                      AppButton(
+                        text: 'Copy Groww Redirect URL',
+                        variant: AppButtonVariant.outlined,
+                        onPressed: () => Clipboard.setData(
+                          ClipboardData(
+                            text: browserOrigin
+                                .resolve('/groww-callback.html')
+                                .toString(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.s8),
+                AppButton(
+                  text: 'Open Groww API page',
+                  variant: AppButtonVariant.outlined,
+                  onPressed: _openGrowwApiPage,
+                ),
+                if (!growwLocal)
+                  const Text(
+                    'Open WiseInvestor on localhost for this local Groww pilot.',
+                  ),
+                TextButton(
+                  onPressed: _isWorking
+                      ? null
+                      : () => _setGrowwManual(!_growwManual),
+                  child: Text(
+                    _growwManual
+                        ? 'Use API Key and Secret'
+                        : 'Use a manually generated token instead',
+                  ),
+                ),
+                if (!_growwManual && _hasSavedGroww)
+                  TextButton(
+                    onPressed: _isWorking
+                        ? null
+                        : () => setState(() {
+                            _useSavedGroww = !_useSavedGroww;
+                            _dialogError = null;
+                          }),
+                    child: Text(
+                      _useSavedGroww
+                          ? 'Replace saved API key and secret'
+                          : 'Use saved API key and secret',
+                    ),
+                  ),
+                const SizedBox(height: AppSpacing.s8),
+                const Text('Execution IP'),
+                if (widget.provider.executionIp.isNotEmpty) ...[
+                  SelectableText(widget.provider.executionIp),
+                  AppButton(
+                    text: 'Copy assigned IP',
+                    variant: AppButtonVariant.outlined,
+                    onPressed: () => Clipboard.setData(
+                      ClipboardData(text: widget.provider.executionIp),
+                    ),
+                  ),
+                  AppButton(
+                    text: 'Check API server IP',
+                    variant: AppButtonVariant.outlined,
+                    isLoading: _checkingGrowwIp,
+                    onPressed: _checkingGrowwIp || !growwLocal
+                        ? null
+                        : _verifyGrowwIp,
+                  ),
+                ] else
+                  const Text('No execution IP is assigned for your account.'),
+                if (_growwIpResult != null) Text(_growwIpResult!),
+              ],
               if (_dialogError != null) ...[
                 const SizedBox(height: AppSpacing.s12),
                 AppFeedbackBanner(
@@ -1669,68 +2108,79 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
                   variant: AppFeedbackVariant.error,
                 ),
               ],
-              for (final field in _setupFields) ...[
-                const SizedBox(height: AppSpacing.s12),
-                if (_isShoonya && field.key == 'request_token') ...[
-                  AppButton(
-                    text: 'Open Shoonya sign-in',
-                    variant: AppButtonVariant.outlined,
-                    onPressed: _isWorking ? null : _openShoonyaSignIn,
-                  ),
-                  const SizedBox(height: AppSpacing.s8),
+              for (final field in _setupFields)
+                if (_showSetupField(field)) ...[
+                  const SizedBox(height: AppSpacing.s12),
+                  if (isDhan && field.key == 'request_token') ...[
+                    AppButton(
+                      text: 'Open Dhan sign-in',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: _isWorking ? null : _openDhanSignIn,
+                    ),
+                    const SizedBox(height: AppSpacing.s8),
+                  ],
+                  if (_isShoonya && field.key == 'request_token') ...[
+                    AppButton(
+                      text: 'Open Shoonya sign-in',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: _isWorking ? null : _openShoonyaSignIn,
+                    ),
+                    const SizedBox(height: AppSpacing.s8),
+                  ],
+                  if (field.isSensitive ||
+                      field.fieldType.trim().toLowerCase() == 'password')
+                    AppPasswordTextField(
+                      controller: _fieldControllers[field.key],
+                      label: _fieldLabel(field),
+                      isRequired: field.required,
+                      isOptional: !field.required,
+                      hintText: field.hintText.isNotEmpty
+                          ? field.hintText
+                          : 'Enter ${field.label}',
+                      helperText: field.helpText.isNotEmpty
+                          ? field.helpText
+                          : null,
+                      errorText: _fieldErrors[field.key],
+                      enabled: !_isWorking,
+                      onChanged: (_) {
+                        if (_fieldErrors[field.key] != null ||
+                            _dialogError != null) {
+                          setState(() {
+                            _fieldErrors[field.key] = null;
+                            _dialogError = null;
+                          });
+                        }
+                      },
+                    )
+                  else
+                    AppTextField(
+                      controller: _fieldControllers[field.key],
+                      label: _fieldLabel(field),
+                      isRequired: field.required,
+                      isOptional: !field.required,
+                      hintText: field.hintText.isNotEmpty
+                          ? field.hintText
+                          : null,
+                      helperText: field.helpText.isNotEmpty
+                          ? field.helpText
+                          : null,
+                      errorText: _fieldErrors[field.key],
+                      enabled:
+                          !_isWorking &&
+                          !(widget.isReconnect &&
+                              field.key == 'broker_client_id' &&
+                              widget.initialClientId.trim().isNotEmpty),
+                      onChanged: (_) {
+                        if (_fieldErrors[field.key] != null ||
+                            _dialogError != null) {
+                          setState(() {
+                            _fieldErrors[field.key] = null;
+                            _dialogError = null;
+                          });
+                        }
+                      },
+                    ),
                 ],
-                if (field.isSensitive ||
-                    field.fieldType.trim().toLowerCase() == 'password')
-                  AppPasswordTextField(
-                    controller: _fieldControllers[field.key],
-                    label: field.label,
-                    isRequired: field.required,
-                    isOptional: !field.required,
-                    hintText: field.hintText.isNotEmpty
-                        ? field.hintText
-                        : 'Enter ${field.label}',
-                    helperText: field.helpText.isNotEmpty
-                        ? field.helpText
-                        : null,
-                    errorText: _fieldErrors[field.key],
-                    enabled: !_isWorking,
-                    onChanged: (_) {
-                      if (_fieldErrors[field.key] != null ||
-                          _dialogError != null) {
-                        setState(() {
-                          _fieldErrors[field.key] = null;
-                          _dialogError = null;
-                        });
-                      }
-                    },
-                  )
-                else
-                  AppTextField(
-                    controller: _fieldControllers[field.key],
-                    label: field.label,
-                    isRequired: field.required,
-                    isOptional: !field.required,
-                    hintText: field.hintText.isNotEmpty ? field.hintText : null,
-                    helperText: field.helpText.isNotEmpty
-                        ? field.helpText
-                        : null,
-                    errorText: _fieldErrors[field.key],
-                    enabled:
-                        !_isWorking &&
-                        !(widget.isReconnect &&
-                            field.key == 'broker_client_id' &&
-                            widget.initialClientId.trim().isNotEmpty),
-                    onChanged: (_) {
-                      if (_fieldErrors[field.key] != null ||
-                          _dialogError != null) {
-                        setState(() {
-                          _fieldErrors[field.key] = null;
-                          _dialogError = null;
-                        });
-                      }
-                    },
-                  ),
-              ],
               if (widget.provider.docsUrl.trim().isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.s8),
                 Text(
@@ -1750,10 +2200,25 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         AppButton(
-          text: widget.isReconnect ? 'Verify & Reconnect' : 'Verify & Connect',
+          text: _isGroww && !_growwManual
+              ? (_useSavedGroww
+                    ? 'Connect after daily approval'
+                    : 'Save Groww details & connect')
+              : isDhan
+              ? (_dhanAttempt == null
+                    ? 'Prepare Dhan sign-in'
+                    : 'Verify & Connect')
+              : (widget.isReconnect
+                    ? 'Verify & Reconnect'
+                    : 'Verify & Connect'),
           isLoading: _isWorking,
-          enabled: !_isWorking,
-          onPressed: _submit,
+          enabled:
+              !_isWorking &&
+              (!isDhan || dhanCallback != null) &&
+              (!_isGroww || growwLocal),
+          onPressed: isDhan && _dhanAttempt == null
+              ? _startDhanSignIn
+              : _submit,
         ),
       ],
     );

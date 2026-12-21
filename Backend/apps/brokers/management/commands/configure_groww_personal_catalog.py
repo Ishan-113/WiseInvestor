@@ -8,7 +8,7 @@ from apps.organizations.models import Organization
 
 
 class Command(BaseCommand):
-    help = "Enable the local Groww token Connect form; portfolio only, no orders."
+    help = "Enable the local Groww Connect form; portfolio only, no orders."
 
     def add_arguments(self, parser):
         parser.add_argument("--organization", required=True)
@@ -37,7 +37,7 @@ class Command(BaseCommand):
             row.supports_funds = row.supports_holdings = row.supports_positions = True
             row.connection_mode = Broker.ConnectionMode.CREDENTIALS
             row.docs_url = "https://groww.in/trade-api/docs/curl"
-            row.tagline = "Connect with a Groww Trading API access token"
+            row.tagline = "Connect with Groww API details and daily approval"
             row.description = "Local portfolio pilot. Live order placement is not available."
             row.configuration = {
                 **(row.configuration or {}),

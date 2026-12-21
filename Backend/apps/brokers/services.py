@@ -1357,6 +1357,8 @@ def connect_with_credentials(
     broker_code: str,
     access_token: str,
     personal_oauth: dict | None = None,
+    dhan_consent_expires_at: datetime | None = None,
+    groww_approval: tuple[str, str, datetime] | None = None,
     account_id: int | None = None,
     account_alias: str = "",
     broker_client_id: str = "",
@@ -1494,6 +1496,8 @@ def connect_with_credentials(
                 "expected_client_id": expected_client_id,
                 "access_token": cleaned_token,
                 **(personal_oauth or {}),
+                "dhan_consent_expires_at": dhan_consent_expires_at,
+                "groww_approval_expires_at": groww_approval[2] if groww_approval else None,
             },
         )
     except (BrokerIntegrationError, ValidationError) as exc:
@@ -1580,6 +1584,15 @@ def connect_with_credentials(
                 )
                 .first()
             )
+        if (
+            dhan_consent_expires_at is not None
+            and account is not None
+            and account.organization_id != getattr(organization, "pk", None)
+        ):
+            raise PermissionDeniedError(
+                message="Switch to the workspace where this Dhan account was originally linked.",
+                code="BROKER_ORGANIZATION_MISMATCH",
+            )
         if account is None or account.status == UserBrokerAccount.Status.DISCONNECTED:
             limit = get_account_limit(user)
             if not limit["can_connect"]:
@@ -1650,6 +1663,8 @@ def connect_with_credentials(
         if not effective_alias:
             effective_alias = f"{broker.broker_code}-{resolved_client_id}"[:100]
 
+        if broker.broker_code == "GROWW" and groww_approval:
+            account.set_encrypted_credentials(api_key=groww_approval[0], api_secret=groww_approval[1])
         account.mark_connected(
             access_token=auth_result.access_token,
             refresh_token=auth_result.refresh_token,
@@ -1810,6 +1825,10 @@ def disconnect_broker_account(
             except Exception:
                 pass
         account.mark_disconnected()
+        if account.broker.broker_code == "GROWW":
+            account.api_key_encrypted = ""
+            account.api_secret_encrypted = ""
+            account.credentials_configured_at = None
         account.save()
 
         if was_primary:

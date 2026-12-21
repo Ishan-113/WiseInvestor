@@ -255,9 +255,15 @@ class _RecommendationDetailScreenState
       return;
     }
 
-    final legCount = eligibleLegs.isNotEmpty
-        ? eligibleLegs.length
-        : _recommendation.resolvedLegCount;
+    final reviewed = _recommendation;
+    final reviewedLegs = List<RecommendationLegModel>.unmodifiable(
+      eligibleLegs,
+    );
+    final reviewedIdempotencyKey = _idempotencyKey;
+
+    final legCount = reviewedLegs.isNotEmpty
+        ? reviewedLegs.length
+        : reviewed.resolvedLegCount;
     final client = selectedAccount.displayClientId;
     final maskedClient = client.isEmpty
         ? ''
@@ -266,16 +272,15 @@ class _RecommendationDetailScreenState
     final reviewAccount =
         '${selectedAccount.brokerName}'
         '${alias.isEmpty ? '' : ' · $alias'}$maskedClient';
-    final estimate = _recommendation.estimatedCapital;
+    final estimate = reviewed.estimatedCapital;
     final isShoonya = selectedAccount.brokerCode.toUpperCase() == 'SHOONYA';
     final limitFormKey = GlobalKey<FormState>();
     final limitPrices = <int, String>{};
     final canReviewShoonya =
-        eligibleLegs.isNotEmpty &&
-        eligibleLegs.length == _recommendation.legs.length;
+        reviewedLegs.isNotEmpty && reviewedLegs.length == reviewed.legs.length;
     final kiteEquity =
         selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
-        _recommendation.category == RecommendationCategory.equity;
+        reviewed.category == RecommendationCategory.equity;
     double? entryLimit(RecommendationLegModel leg) {
       final value = leg.transactionType.toUpperCase() == 'BUY'
           ? leg.entryPriceMin ?? leg.entryPriceMax
@@ -285,8 +290,8 @@ class _RecommendationDetailScreenState
 
     final missingLimit =
         kiteEquity &&
-        (eligibleLegs.isEmpty ||
-            eligibleLegs.any((leg) => entryLimit(leg) == null));
+        (reviewedLegs.isEmpty ||
+            reviewedLegs.any((leg) => entryLimit(leg) == null));
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -306,7 +311,7 @@ class _RecommendationDetailScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  _recommendation.displayTitle,
+                  reviewed.displayTitle,
                   style: Theme.of(dialogContext).textTheme.titleMedium,
                 ),
                 const SizedBox(height: AppSpacing.s8),
@@ -336,19 +341,17 @@ class _RecommendationDetailScreenState
                         : 'The complete set of recommendation legs is not available for Shoonya order review.',
                     style: Theme.of(dialogContext).textTheme.bodySmall,
                   ),
-                if (eligibleLegs.isNotEmpty) ...[
+                if (reviewedLegs.isNotEmpty) ...[
                   Text(
                     'Orders to review',
                     style: Theme.of(dialogContext).textTheme.titleSmall,
                   ),
                   const SizedBox(height: AppSpacing.s4),
-                  for (final leg in eligibleLegs) ...[
+                  for (final leg in reviewedLegs) ...[
                     const AppDivider(),
                     AppInfoRow(
                       label: '${leg.transactionType} ${leg.tradingSymbol}',
-                      value:
-                          _recommendation.category ==
-                              RecommendationCategory.equity
+                      value: reviewed.category == RecommendationCategory.equity
                           ? '${leg.recommendedQuantity} shares · ${leg.productType}'
                           : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
                     ),
@@ -432,13 +435,13 @@ class _RecommendationDetailScreenState
           ),
           if (orderRepo is ApiOrderRepository &&
               selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
-              _recommendation.category == RecommendationCategory.equity)
+              reviewed.category == RecommendationCategory.equity)
             AppButton(
               text: 'Test exits (mock)',
               variant: AppButtonVariant.outlined,
               onPressed: () {
                 Navigator.of(dialogContext).pop(false);
-                final preview = orderRepo.previewKiteExits(_recommendation.id);
+                final preview = orderRepo.previewKiteExits(reviewed.id);
                 showDialog<void>(
                   context: context,
                   builder: (previewContext) => AlertDialog(
@@ -484,6 +487,20 @@ class _RecommendationDetailScreenState
       ),
     );
     if (confirmed != true || !mounted) return;
+    // Never attach a new recommendation version or account to an old review.
+    if (!identical(_recommendation, reviewed) ||
+        widget.orderRepository != orderRepo ||
+        _selectedAccountId != selectedAccount.id ||
+        _idempotencyKey != reviewedIdempotencyKey ||
+        !reviewed.isActionableAt((widget.clock ?? DateTime.now)()) ||
+        reviewed.isLocked ||
+        _isPlacingAll ||
+        _executionResult != null) {
+      setState(() {
+        _executionError = 'Recommendation changed. Review the updated order before confirming.';
+      });
+      return;
+    }
 
     setState(() {
       _isPlacingAll = true;
@@ -492,18 +509,18 @@ class _RecommendationDetailScreenState
 
     try {
       final execution = await orderRepo.executeRecommendation(
-        recommendationId: _recommendation.id,
+        recommendationId: reviewed.id,
         executionMode: 'ASSISTED',
         brokerAccountId: selectedAccount.id,
         brokerAccountLabel: selectedAccount.displayLabel,
         brokerName: selectedAccount.brokerName,
-        recommendationCode: _recommendation.recommendationCode,
-        recommendationVersion: _recommendation.version,
-        strategyName: _recommendation.title,
-        underlyingSymbol: _recommendation.underlyingSymbol,
-        expiryDate: _recommendation.expiryDate,
+        recommendationCode: reviewed.recommendationCode,
+        recommendationVersion: reviewed.version,
+        strategyName: reviewed.title,
+        underlyingSymbol: reviewed.underlyingSymbol,
+        expiryDate: reviewed.expiryDate,
         lots: 1,
-        idempotencyKey: _idempotencyKey,
+        idempotencyKey: reviewedIdempotencyKey,
         limitPrices: isShoonya ? limitPrices : null,
       );
       if (!mounted) return;

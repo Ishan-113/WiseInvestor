@@ -155,6 +155,50 @@ class DhanBrokerTests(TestCase):
             )
         return res, mock_req
 
+    @override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.dev")
+    def test_personal_consent_connects_same_account_and_rejects_replay(self):
+        credentials = {
+            "broker_client_id": "1000000001",
+            "api_key": "app-key-test",
+            "api_secret": "app-secret-test",
+            "account_alias": "Dhan pilot",
+        }
+        profile = {
+            "dhanClientId": "1000000001",
+            "tokenValidity": _future_dhan_validity_str(),
+            "activeSegment": "Equity",
+        }
+        with patch("requests.Session.request", side_effect=[
+            _mock_response(200, {"status": "success", "consentAppId": "consent-test"}),
+            _mock_response(200, {
+                "dhanClientId": "1000000001",
+                "accessToken": "issued-dhan-token",
+                "expiryTime": (datetime.now(IST) + timedelta(hours=1)).isoformat(),
+            }),
+            _mock_response(200, profile),
+        ]) as request:
+            start = self.client.post("/api/v1/brokers/dhan/consent/start/", credentials,
+                                     format="json", HTTP_HOST="localhost")
+            self.assertEqual(start.status_code, 200)
+            data = start.data["data"]
+            self.assertEqual(data["login_url"],
+                             "https://auth.dhan.co/login/consentApp-login?consentAppId=consent-test")
+            payload = dict(credentials, attempt_id=data["attempt_id"], token_id="return-token-id")
+            wrong = self.client.post("/api/v1/brokers/dhan/consent/finish/",
+                                     dict(payload, api_key="other-app"), format="json",
+                                     HTTP_HOST="localhost")
+            self.assertEqual(wrong.status_code, 400)
+            result = self.client.post("/api/v1/brokers/dhan/consent/finish/", payload,
+                                      format="json", HTTP_HOST="localhost")
+            self.assertEqual(result.status_code, 200)
+            self.assertNotIn("issued-dhan-token", result.content.decode())
+            self.assertNotIn("app-secret-test", result.content.decode())
+            replay = self.client.post("/api/v1/brokers/dhan/consent/finish/", payload,
+                                      format="json", HTTP_HOST="localhost")
+            self.assertEqual(replay.status_code, 400)
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(UserBrokerAccount.objects.filter(user=self.user, broker=self.dhan_broker).count(), 1)
+
     def test_dhan_catalog_metadata_and_factory_registration(self):
         self.assertTrue(BrokerAdapterFactory.is_registered("DHAN"))
         self.assertTrue(DhanBrokerAdapter.is_configured())
