@@ -23,7 +23,7 @@ from apps.accounts.models import Role
 from apps.marketdata.local_kite_quotes import read_local_kite_session, LOOPBACK
 from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from ..models import PaperCall
-from . import paper
+from . import paper, settlement
 
 
 def journal(org):
@@ -49,7 +49,11 @@ def snapshot(folder, day):
 
 def worker(folder, lock, org, analyst):
     try:
-        paper.main(folder, lambda state: publish_pending(state, lock, org, analyst))
+        def update(state, pool, first_by_symbol):
+            publish_pending(state, lock, org, analyst)
+            return settlement.reconcile(org, paper.dt.date.fromisoformat(lock.stem), pool, first_by_symbol)
+
+        paper.main(folder, update)
     except Exception as exc:
         lock.with_suffix(".error").write_text(type(exc).__name__)
     finally:

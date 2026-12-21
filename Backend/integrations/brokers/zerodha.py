@@ -839,6 +839,17 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             result[sym] = quote
         return result
 
+    def place_delivery_exit(self, entry, quantity, stop, target, last_price):
+        instrument = {"exchange": entry.exchange, "tradingsymbol": entry.trading_symbol}
+        levels = [float(stop), float(target)]
+        with self._order_client() as client:
+            return client.place_exit_gtt(
+                access_token=self._require_access_token(),
+                condition={**instrument, "trigger_values": levels, "last_price": float(last_price)},
+                orders=[{**instrument, "transaction_type": "SELL", "quantity": quantity,
+                         "product": "CNC", "order_type": "LIMIT", "price": price} for price in levels],
+            )
+
     def place_order(self, order_data: OrderRequest) -> OrderResponse:
         token = self._require_access_token()
         params = {

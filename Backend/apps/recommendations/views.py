@@ -144,6 +144,9 @@ class RecommendationDetailView(APIView):
                 code="PREMIUM_SUBSCRIPTION_REQUIRED",
             )
 
+        if request.query_params.get("preview") == "kite-exits":
+            from apps.executions.kite_replay import preview
+            return success_response(data={"preview": "\n\n".join(preview(leg) for leg in rec.legs.all())})
         return success_response(data=RecommendationDetailSerializer(rec).data)
 
 

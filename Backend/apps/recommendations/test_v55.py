@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 from apps.organizations import test_researcher_workflow as fixtures
 from .models import PaperCall, PaperFill
-from .v55 import api, paper, portal
+from .v55 import api, paper, portal, settlement
 
 
 @override_settings(DEBUG=True, OTP_USE_DJANGO_CACHE=True, CELERY_TASK_ALWAYS_EAGER=True)
@@ -20,10 +20,10 @@ class PaperTests(TestCase):
         trade = dict(ticker="DEMO",entry=500,target=520,stop=490,reason="pending")
         state = dict(trades=[trade, dict(trade,ticker="DONE",reason="stop")],asof=clock.isoformat())
         def replay(folder, emit):
-            emit(dict(state,asof=clock.replace(minute=30).isoformat()))
+            emit(dict(state,asof=clock.replace(minute=30).isoformat()), {}, {})
             self.assertFalse(PaperCall.objects.exists())
-            emit(state)
-            emit(state)
+            emit(state, {}, {})
+            emit(state, {}, {})
         with TemporaryDirectory() as tmp, patch.object(paper,"now",return_value=clock), patch.object(paper,"main",side_effect=replay):
             lock = Path(tmp)/"2026-12-21.lock"
             lock.touch()
@@ -33,6 +33,184 @@ class PaperTests(TestCase):
             self.assertEqual((call.symbol,call.entry_min,call.entry_max,call.stop,call.target),
                              ("DEMO",500,505,490,Decimal("530.25")))
             self.assertFalse(PaperFill.objects.exists())
+
+    def test_worker_tracks_subscriber_after_model_target(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 10, tzinfo=paper.IST)
+        symbols = ["DEMO"] + [f"T{i}" for i in range(999)]
+        master = "tradingsymbol,instrument_token,segment,instrument_type\n" + "".join(
+            f"{s},{k},NSE,EQ\n" for k,s in enumerate(symbols))
+        universe = "SYMBOL,SERIES\n" + "".join(f"{s},EQ\n" for s in symbols)
+        def read(name, **kwargs):
+            if name == "instruments/NSE":
+                return master
+            return {"NSE:DEMO":dict(timestamp=str(clock),ohlc=dict(close=95,high=101),volume=200000)}
+
+        def candles(read, token, start, limit, step=1):
+            if step == 5:
+                return {start.date():{k:[100]*5 for k in range(3)}}
+            bars = {k:[100,101,99.5,100] for k in range(15,limit)}
+            # V55 exits at its own target before the subscriber's higher target.
+            if limit > 18:
+                bars[18] = [100,107.1,100,107]
+            if limit > 26:
+                bars[26] = [107,115,106,110]
+            return {start.date():bars}
+
+        def wait(start, k):
+            nonlocal clock
+            clock = start + paper.dt.timedelta(minutes=k, seconds=4)
+            if k == 17:
+                call = PaperCall.objects.get()
+                PaperCall.objects.filter(pk=call.pk).update(target=110)
+                with patch.object(api, "journal", return_value=folder), patch.object(
+                    api, "quote", return_value=Decimal("100.00")) as quote:
+                    for _ in range(2):
+                        req = APIRequestFactory().post("/", {"id":call.pk,"wallet":"all"}, format="json")
+                        force_authenticate(req, self.analyst_b)
+                        res = api.PaperFeed.as_view()(req)
+                        self.assertEqual(res.status_code,200,res.data)
+                    quote.assert_called_once()
+                self.assertEqual(set(PaperFill.objects.values_list("placed_at", flat=True)), {clock})
+                call.refresh_from_db()
+                self.assertEqual(PaperFill.objects.count(),4)
+                for fill in PaperFill.objects.all():
+                    expected = int(Decimal(fill.wallet)*Decimal("0.005")/(Decimal("100.20")-call.stop))
+                    self.assertEqual(fill.quantity,expected)
+
+        event = dict(d=1,s="DEMO", bars={}, h=99.99, m=98, t=105, gain=.06,
+                     body=.8, wick=.1, vol=600000, hist=[96]*9, base=True, repeat=False, ma=True)
+        with TemporaryDirectory() as tmp, patch.object(paper,"now",side_effect=lambda:clock), patch.object(
+            paper,"connect",return_value=read), patch.object(paper.requests,"get") as get, patch.object(
+            paper,"candidate",return_value=event), patch.object(paper,"candles",side_effect=candles), patch.object(
+            paper,"wait",side_effect=wait):
+            get.return_value.content = universe.encode()
+            folder = Path(tmp)/str(self.org_alpha.pk)
+            folder.mkdir()
+            lock = folder/f"{clock.date()}.lock"
+            lock.touch()
+            portal.worker(folder,lock,self.org_alpha,self.analyst_a)
+            self.assertFalse(lock.with_suffix(".error").exists())
+            self.assertTrue(portal.snapshot(folder,clock.date())["complete"])
+            req = APIRequestFactory().get("/")
+            force_authenticate(req,self.analyst_b)
+            wallets = api.PaperFeed.as_view()(req).data["data"][0]["wallets"]
+            self.assertEqual([w["wallet"] for w in wallets], [20000,100000,300000,500000])
+            for w in wallets:
+                result = w["settlement"]
+                self.assertEqual((result["exit_time"],result["reason"]),("09:41","target"))
+                net = Decimal("9.80") * result["exit_qty"]
+                self.assertEqual(Decimal(result["net"]),net)
+                self.assertEqual(Decimal(w["cash"]),w["wallet"]+net)
+                self.assertEqual(w["cash"],w["balance"])
+                self.assertEqual(w["deployed"],"0.00")
+                self.assertEqual(w["day_summary"]["closed"],1)
+            from .v55.wallets import balances
+            accounts, today = balances(self.analyst_b,self.org_alpha.pk,clock.date()+paper.dt.timedelta(days=1))
+            self.assertFalse(today)
+            for w in wallets:
+                self.assertEqual(accounts[w["wallet"]]["cash"],Decimal(w["cash"]))
+                self.assertEqual(accounts[w["wallet"]]["closed"],0)
+
+    def test_wallet_sizing_and_limits(self):
+        from .v55.wallets import balances, size_for
+        day = paper.now().date()
+        accounts, _ = balances(self.analyst_a,self.org_alpha.pk,day)
+        self.assertEqual([size_for(a,Decimal(500),Decimal(490)) for a in accounts.values()],
+                         [9,45,136,227])
+        for i in range(3):
+            call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
+                day=day, symbol=f"W{i}", entry_min=500, entry_max=505, stop=490, target=540)
+            PaperFill.objects.create(user=self.analyst_a,call=call,wallet=20000,quantity=9,price=500,
+                settlement={"net":"-99.00"} if i else {"partial_qty":7,"partial_price":"515.00"})
+        accounts,_ = balances(self.analyst_a,self.org_alpha.pk,day)
+        a=accounts[20000]
+        self.assertEqual(a["cash"],20000+105-198-1000-9)
+        self.assertEqual(size_for(a,Decimal(500),Decimal(490)),0)
+        self.assertEqual(size_for(accounts[100000],Decimal(500),Decimal(499)),199)
+        other,_=balances(self.analyst_b,self.org_alpha.pk,day)
+        self.assertEqual(other[20000]["cash"],20000)
+        later,_=balances(self.analyst_a,self.org_alpha.pk,day+paper.dt.timedelta(days=1))
+        self.assertTrue(later[20000]["blocked"])
+
+    def test_four_wallet_reconciliation_at_500(self):
+        clock = paper.dt.datetime(2026,12,21,9,32,tzinfo=paper.IST)
+        call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
+            day=clock.date(),symbol="DEMO",entry_min=500,entry_max=505,stop=490,target=Decimal("530.25"))
+        event = dict(d=1,s="DEMO",h=499.99,m=490,t=530.25,gain=.06,body=.8,wick=.1,
+                     vol=600000,hist=[480]*9,base=True,repeat=False,ma=True,
+                     bars={15:[500]*4,16:[500]*4,17:[500]*4,18:[500,531,499,530]})
+        def submit(choice):
+            req=APIRequestFactory().post("/",{"id":call.pk,"wallet":choice},format="json")
+            force_authenticate(req,self.analyst_b)
+            return api.PaperFeed.as_view()(req)
+        with patch.object(paper,"now",return_value=clock), patch.object(api,"available",return_value=True), patch.object(
+                api,"quote",return_value=Decimal("500.00")):
+            self.assertEqual(submit(12345).status_code,400)
+            self.assertEqual(submit(20000).data["data"]["quantity"],9)
+            self.assertEqual(submit("all").status_code,200)
+            self.assertFalse(settlement.reconcile(self.org_alpha,call.day,{"DEMO":event},{"DEMO":True}))
+            req=APIRequestFactory().get("/")
+            force_authenticate(req,self.analyst_b)
+            rows=api.PaperFeed.as_view()(req).data["data"][0]["wallets"]
+            for w,qty in zip(rows,[9,45,136,227],strict=True):
+                result=w["settlement"]
+                self.assertEqual(result["exit_qty"],qty)
+                self.assertEqual(Decimal(result["costs"]),qty)
+                self.assertEqual(Decimal(w["cash"]),w["wallet"]+qty*Decimal("29.25"))
+                self.assertEqual(result["reason"],"target")
+
+    def test_independent_subscriber_exits(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, 15, tzinfo=paper.IST)
+        call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
+            day=clock.date(), symbol="DEMO", entry_min=100, entry_max=101, stop=98, target=110)
+        bars = {15: [100, 101, 99, 100], 16: [100, 100, 100, 100],
+                17: [100, 120, 90, 101], 18: [101, 103.5, 100, 103]}
+        event = dict(s="DEMO", bars=bars, h=99.99, m=98, t=110, gain=.08,
+                     body=.8, wick=.1, vol=600000, hist=[96]*9, base=True, repeat=False, ma=True)
+        def reconcile():
+            return settlement.reconcile(self.org_alpha, call.day, {"DEMO": event}, {"DEMO": True})
+
+        with TemporaryDirectory() as tmp, patch.object(paper, "now", return_value=clock), patch.object(api, "journal", return_value=Path(tmp)):
+            (Path(tmp)/"2026-12-21.lock").touch()
+            (Path(tmp)/"2026-12-21.json").write_text(json.dumps(dict(asof=clock.isoformat(),
+                trades=[dict(ticker="DEMO", reason="pending", entry=100, stop=98, target=110)])))
+            def request(user, method):
+                req = getattr(APIRequestFactory(), method)("/", {"id":call.pk}, format="json")
+                force_authenticate(req,user)
+                res = api.PaperFeed.as_view()(req)
+                self.assertEqual(res.status_code, 200, res.data)
+                return res.data["data"]
+
+            for user, price in [(self.analyst_a, "100"), (self.analyst_b, "101")]:
+                with patch.object(api,"quote",return_value=Decimal(price)):
+                    request(user, "post")
+            self.assertEqual(reconcile(), {"DEMO"})
+            a = PaperFill.objects.get(user=self.analyst_a)
+            b = PaperFill.objects.get(user=self.analyst_b)
+            self.assertEqual(a.settlement["partial_qty"], a.quantity*4//5)
+            self.assertNotIn("partial_qty", b.settlement)
+            self.assertNotIn("net", a.settlement)
+            bars[19] = [102, 102, 99, 100]
+            self.assertEqual(reconcile(), {"DEMO"})
+            a.refresh_from_db()
+            self.assertEqual(a.settlement["reason"], "breakeven")
+            self.assertEqual(Decimal(a.settlement["net"]), Decimal("2.80")*(a.quantity*4//5))
+            bars[20] = [97, 98, 96, 97]
+            self.assertFalse(reconcile())
+            self.assertFalse(reconcile())
+            row = request(self.analyst_b, "get")[0]
+            self.assertEqual(row["settlement"]["exit_price"], "97.00")
+            self.assertEqual(row["settlement"]["reason"], "stop")
+            expected = settlement.money(Decimal("-4.202") * b.quantity)
+            self.assertEqual(row["day_summary"], {"net":str(expected),"open":0,"closed":1})
+            self.assertEqual(request(self.analyst_a,"get")[0]["settlement"]["net"], a.settlement["net"])
+            self.assertEqual(PaperFill.objects.count(), 2)
+            event["gain"] = .06
+            bars[18] = [101, 111, 100, 110]
+            self.assertEqual(settlement.evaluate(b, event, True)["reason"], "target")
+            event["bars"] = {k:[100,101,99,100] for k in range(15,361)}
+            end = settlement.evaluate(b, event, True)
+            self.assertEqual((end["reason"], end["exit_time"]), ("time", "15:15"))
 
     def test_publish_and_place(self):
         clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)

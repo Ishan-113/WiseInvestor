@@ -132,6 +132,30 @@ class Recommendation(models.Model):
         return f"{self.recommendation_code} - {self.title}"
 
 
+CATEGORY_EXCHANGES = {
+    "EQUITY": ("NSE", "BSE"),
+    "FUTURES": ("NFO", "BFO", "MCX", "CDS", "BCD"),
+    "OPTIONS": ("NFO", "BFO", "MCX", "CDS", "BCD"),
+}
+
+
+def product_error(product, instrument):
+    if instrument.instrument_type == "EQ" and product not in ("MIS", "CNC"):
+        return "Equities require MIS for intraday or CNC for delivery."
+    if instrument.instrument_type in ("FUT", "CE", "PE") and product not in ("MIS", "NRML"):
+        return "Futures and options require MIS for intraday or NRML for overnight."
+    return ""
+
+
+def equity_product(product, instrument, validity):
+    if product == "NRML" and instrument.instrument_type == "EQ":
+        if validity == "INTRADAY":
+            return "MIS"
+        if validity in ("POSITIONAL", "SWING"):
+            return "CNC"
+    return product
+
+
 class RecommendationLeg(models.Model):
     class TransactionType(models.TextChoices):
         BUY = "BUY", "Buy"
@@ -331,6 +355,8 @@ class PaperCall(models.Model):
 
 
 class PaperFill(models.Model):
+    wallet = models.PositiveIntegerField(default=100000)
+    settlement = models.JSONField(default=dict, blank=True)
     call = models.ForeignKey(PaperCall, on_delete=models.CASCADE)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     price = models.DecimalField(max_digits=16, decimal_places=2)
@@ -338,4 +364,4 @@ class PaperFill(models.Model):
     placed_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ("call", "user")
+        unique_together = ("call", "user", "wallet")

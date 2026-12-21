@@ -3,25 +3,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
-import '../../../../shared/themes/app_typography.dart';
-import '../../dashboard/utils/inr_formatter.dart';
 import '../../recommendations/data/recommendation_repository.dart';
 import '../../recommendations/data/suggestion_decision_repository.dart';
 import '../../recommendations/models/recommendation_models.dart';
 import '../../recommendations/widgets/related_recommendations_card.dart';
 import '../../watchlist/data/watchlist_repository.dart';
-import '../data/market_repository.dart';
 import '../models/market_models.dart';
-import '../widgets/candlestick_chart.dart';
 
-/// Read-only Market Details screen with LTP, OHLC, Volume, Previous close,
-/// candlestick charts across timeframes, Watchlist toggle, and Related
-/// Researcher Suggestions.
 class InstrumentDetailScreen extends StatefulWidget {
   const InstrumentDetailScreen({
     super.key,
     required this.instrument,
-    required this.marketRepository,
     required this.watchlistRepository,
     required this.recommendationRepository,
     required this.onSelectRecommendation,
@@ -30,7 +22,6 @@ class InstrumentDetailScreen extends StatefulWidget {
   });
 
   final MarketInstrument instrument;
-  final MarketRepository marketRepository;
   final WatchlistRepository watchlistRepository;
   final RecommendationRepository recommendationRepository;
   final ValueChanged<WiseRecommendation> onSelectRecommendation;
@@ -42,54 +33,6 @@ class InstrumentDetailScreen extends StatefulWidget {
 }
 
 class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
-  ChartTimeframe _timeframe = ChartTimeframe.oneMonth;
-  late InstrumentChartData _chartData;
-  bool _isLoadingChart = false;
-  int _chartRequestToken = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _chartData = widget.marketRepository.getChartData(
-      widget.instrument.tradingSymbol,
-      _timeframe,
-    );
-    _loadChartData(_timeframe);
-  }
-
-  Future<void> _loadChartData(ChartTimeframe timeframe) async {
-    final token = ++_chartRequestToken;
-    if (_chartData.candles.isEmpty) {
-      setState(() => _isLoadingChart = true);
-    }
-    try {
-      final fetched = await widget.marketRepository.fetchChartData(
-        widget.instrument.tradingSymbol,
-        timeframe,
-      );
-      if (!mounted || token != _chartRequestToken) return;
-      setState(() {
-        _chartData = fetched;
-        _isLoadingChart = false;
-      });
-    } catch (_) {
-      if (!mounted || token != _chartRequestToken) return;
-      setState(() => _isLoadingChart = false);
-    }
-  }
-
-  void _selectTimeframe(ChartTimeframe timeframe) {
-    if (_timeframe == timeframe) return;
-    setState(() {
-      _timeframe = timeframe;
-      _chartData = widget.marketRepository.getChartData(
-        widget.instrument.tradingSymbol,
-        timeframe,
-      );
-    });
-    _loadChartData(timeframe);
-  }
-
   Future<void> _toggleWatchlist() async {
     try {
       await widget.watchlistRepository.toggleInstrument(
@@ -115,10 +58,6 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
               inst.tradingSymbol.toUpperCase())
         ...widget.recommendationRepository.forInstrument(inst.underlyingSymbol),
     ].where((rec) => seenRecIds.add(rec.id)).toList(growable: false);
-    final indicators = _chartData.indicators;
-
-    final changeText =
-        '${InrFormatter.format(inst.changeAmount, signed: true)} (${InrFormatter.formatPercent(inst.changePercent)})';
 
     return Scaffold(
       appBar: AppBar(
@@ -178,9 +117,8 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                   },
                 ),
                 AppCard(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isCompact = constraints.maxWidth < 600;
+                  child: Builder(
+                    builder: (context) {
                       final titleBlock = Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -196,21 +134,6 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                                 label: inst.category.label,
                                 variant: AppStatusVariant.neutral,
                               ),
-                              if (inst.isSimulated)
-                                const AppStatusBadge(
-                                  label: 'Simulated quote',
-                                  variant: AppStatusVariant.warning,
-                                )
-                              else if (inst.provider != null)
-                                AppStatusBadge(
-                                  label: 'Feed: ${inst.provider}',
-                                  variant: AppStatusVariant.info,
-                                ),
-                              if (inst.quoteStale)
-                                const AppStatusBadge(
-                                  label: 'Stale quote',
-                                  variant: AppStatusVariant.warning,
-                                ),
                             ],
                           ),
                           const SizedBox(height: AppSpacing.s8),
@@ -230,40 +153,6 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                               color: palette.textSecondary,
                             ),
                           ),
-                        ],
-                      );
-
-                      final priceBlock = Column(
-                        crossAxisAlignment: isCompact
-                            ? CrossAxisAlignment.start
-                            : CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            inst.hasQuote
-                                ? InrFormatter.format(inst.lastPrice)
-                                : InrFormatter.formatOrUnavailable(null),
-                            style: AppTypography.financialNumber(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w700,
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          if (inst.hasDayChange)
-                            AppGainLossIndicator(
-                              text: changeText,
-                              direction: inst.isPositive
-                                  ? AppGainLossDirection.positive
-                                  : AppGainLossDirection.negative,
-                              fontSize: 13,
-                            )
-                          else if (!inst.hasQuote)
-                            Text(
-                              'Quote unavailable',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: palette.textSecondary,
-                              ),
-                            ),
                         ],
                       );
 
@@ -297,19 +186,7 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (isCompact) ...[
-                            titleBlock,
-                            const SizedBox(height: AppSpacing.s12),
-                            priceBlock,
-                          ] else
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: titleBlock),
-                                const SizedBox(width: AppSpacing.s16),
-                                priceBlock,
-                              ],
-                            ),
+                          titleBlock,
                           const SizedBox(height: AppSpacing.s16),
                           actionButtons,
                         ],
@@ -317,103 +194,6 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
                     },
                   ),
                 ),
-                const SizedBox(height: AppSpacing.s16),
-                CandlestickChartWidget(
-                  chartData: _chartData,
-                  selectedTimeframe: _timeframe,
-                  onTimeframeChanged: _selectTimeframe,
-                  isLoading: _isLoadingChart,
-                ),
-                const SizedBox(height: AppSpacing.s16),
-                AppCard(
-                  header: const AppSectionHeader(
-                    title: 'Session OHLC & Volume Summary',
-                  ),
-                  child: Wrap(
-                    spacing: AppSpacing.s24,
-                    runSpacing: AppSpacing.s12,
-                    children: [
-                      _DetailMetric(
-                        label: 'LTP',
-                        value: inst.hasQuote
-                            ? InrFormatter.format(inst.lastPrice)
-                            : '—',
-                      ),
-                      _DetailMetric(
-                        label: 'Open',
-                        value: inst.hasQuote
-                            ? InrFormatter.format(inst.openPrice)
-                            : '—',
-                      ),
-                      _DetailMetric(
-                        label: 'High',
-                        value: inst.hasQuote
-                            ? InrFormatter.format(inst.highPrice)
-                            : '—',
-                      ),
-                      _DetailMetric(
-                        label: 'Low',
-                        value: inst.hasQuote
-                            ? InrFormatter.format(inst.lowPrice)
-                            : '—',
-                      ),
-                      _DetailMetric(
-                        label: 'Prev. Close',
-                        value: inst.hasQuote
-                            ? InrFormatter.format(inst.previousClose)
-                            : '—',
-                      ),
-                      if (inst.hasQuote && inst.volume > 0)
-                        _DetailMetric(
-                          label: 'Volume',
-                          value: _formatVolume(inst.volume),
-                        ),
-                      if (inst.week52High != null)
-                        _DetailMetric(
-                          label: '52W High',
-                          value: InrFormatter.format(inst.week52High!),
-                        ),
-                      if (inst.week52Low != null)
-                        _DetailMetric(
-                          label: '52W Low',
-                          value: InrFormatter.format(inst.week52Low!),
-                        ),
-                    ],
-                  ),
-                ),
-                if (indicators != null) ...[
-                  const SizedBox(height: AppSpacing.s16),
-                  AppCard(
-                    header: AppSectionHeader(
-                      title: 'Technical Indicators',
-                      subtitle:
-                          'Calculated from ${indicators.timeframe.label} closing series',
-                      trailing: const AppStatusBadge(
-                        label: '14-Period',
-                        variant: AppStatusVariant.neutral,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        AppInfoRow(
-                          label: 'SMA (14)',
-                          value: InrFormatter.format(indicators.sma14),
-                        ),
-                        const AppDivider(),
-                        AppInfoRow(
-                          label: 'EMA (14)',
-                          value: InrFormatter.format(indicators.ema14),
-                        ),
-                        const AppDivider(),
-                        AppInfoRow(
-                          label: 'RSI (14)',
-                          value:
-                              '${indicators.rsi14.toStringAsFixed(2)} • ${indicators.rsiInterpretation}',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: AppSpacing.s16),
                 RelatedRecommendationsCard(
                   title: 'Related Researcher Recommendations',
@@ -428,58 +208,6 @@ class _InstrumentDetailScreenState extends State<InstrumentDetailScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  String _formatVolume(int vol) {
-    if (vol >= 10000000) {
-      return '${(vol / 10000000).toStringAsFixed(2)} Cr';
-    }
-    if (vol >= 100000) {
-      return '${(vol / 100000).toStringAsFixed(2)} L';
-    }
-    if (vol >= 1000) {
-      return '${(vol / 1000).toStringAsFixed(1)} K';
-    }
-    return '$vol';
-  }
-}
-
-class _DetailMetric extends StatelessWidget {
-  const _DetailMetric({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
-
-    return SizedBox(
-      width: 130,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: palette.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: AppTypography.financialNumber(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: palette.textPrimary,
-            ),
-          ),
-        ],
       ),
     );
   }

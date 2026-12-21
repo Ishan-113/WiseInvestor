@@ -259,7 +259,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(MarketsWorkspace), findsOneWidget);
-        expect(find.text('Market Indices & Status'), findsOneWidget);
+        expect(find.text('Market catalog'), findsOneWidget);
       },
     );
   });
@@ -291,7 +291,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final refreshButton = find.byTooltip('Refresh simulated quotes');
+      final refreshButton = find.byTooltip('Refresh catalog');
       await tester.tap(refreshButton);
       await tester.pumpAndSettle();
 

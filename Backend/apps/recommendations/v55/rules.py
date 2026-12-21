@@ -4,6 +4,9 @@ import statistics as st
 core=lambda x:x['gain']>=.05-1e-9 and x['room']>=.015
 def trade(x,goal,fail,stop=1):
     y=dict(x,stop=max(x['stop'],x['e']*(1-stop)),t=max(x['t'],x['e']*(1+goal)))
+    if x.get('subscriber'):
+        # Respect the stop and target shown on the published card.
+        y = dict(x)
     b=y['bars']
     ex=exit_trade(y,fail=fail)
     if not ex:return None
@@ -115,7 +118,7 @@ def manage(x,stage,rule,first):
         if filters[tag](x):y=protect(y,trigger,lock)
     return finish(y)
 
-def run(events,eq=100000,cost=.002):
+def run(events,eq=100000,cost=.002,first_by_symbol=None):
     initial=eq
     weights=(.005,)*3
     filter_name=('second35','third36')
@@ -124,6 +127,8 @@ def run(events,eq=100000,cost=.002):
         match=classify(x)
         if match:
             group=groups.setdefault(x['d'],[])
+            if first_by_symbol is not None:
+                first_by_symbol[x['s']] = not group
             group.append(manage(x,*match,not group))
     days=groups.values()
     rows=[]

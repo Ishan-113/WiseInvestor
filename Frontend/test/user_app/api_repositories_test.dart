@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, SingleChildScrollView;
+import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -390,6 +392,57 @@ void main() {
   });
 
   group('ApiMarketRepository & ApiWatchlistRepository', () {
+testWidgets('Catalog and search only request instruments', (tester) async {
+final paths=<String>[];
+final client = _makeApiClient((request) async {
+paths.add(request.url.path);
+        return _jsonResponse({
+          'success': true,
+          'count': 10388,
+          'results': [{'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'}],
+        });
+      });
+      final repo = ApiMarketRepository(apiClient: client);
+      final overview = await repo.fetchOverview();
+await repo.searchRemote(query:'RELIANCE');
+      expect(overview.instruments.single.tradingSymbol, 'RELIANCE');
+      expect(overview.instruments.single.hasQuote, isFalse);
+expect(paths,hasLength(2));expect(paths,everyElement(endsWith('/instruments/')));
+      final watchlist = ApiWatchlistRepository(apiClient: client, marketRepository: repo);
+      addTearDown(watchlist.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: MarketsWorkspace(
+          marketRepository: repo,
+          watchlistRepository: watchlist,
+          onOpenInstrument: (_) {},
+        ))),
+      ));
+      await tester.pumpAndSettle();
+expect(find.text('Market catalog'), findsOneWidget);
+      expect(find.text('RELIANCE'), findsWidgets);
+      expect(find.text('Retry'), findsNothing);
+      expect(find.text('Refresh Unavailable'), findsNothing);
+    });
+
+test('failed catalog refresh recovers', () async {
+var fail=true;
+final client=_makeApiClient((request) async {
+if(fail)return _jsonResponse({'message':'Unavailable'}, statusCode:503);
+        if (request.url.path.endsWith('/instruments/')) {
+          return _jsonResponse([{'id': 10, 'trading_symbol': 'RELIANCE', 'exchange_code': 'NSE'}]);
+        }
+        return _jsonResponse([]);
+      });
+      final repo = ApiMarketRepository(apiClient: client);
+      final offline = await repo.fetchOverview();
+expect(offline.instruments,isEmpty);
+      expect(offline.errorMessage, isNotNull);
+      fail = false;
+      final online = await repo.fetchOverview();
+expect(online.instruments,hasLength(1));
+      expect(online.errorMessage, isNull);
+    });
+
     test(
       'parses indices, instruments, quotes, candles, and watchlist operations',
       () async {
@@ -527,19 +580,11 @@ void main() {
 
         final overview = await marketRepo.fetchOverview();
         expect(overview.isSimulated, isFalse);
-        expect(overview.indices.single.symbol, 'NIFTY 50');
-        expect(overview.indices.single.lastValue, 24350.25);
+expect(overview.indices,isEmpty);
 
         final reliance = marketRepo.findBySymbol('RELIANCE')!;
         final tcs = marketRepo.findBySymbol('TCS')!;
-        expect(reliance.hasQuote, isTrue);
-        expect(reliance.lastPrice, 2945.00);
-        expect(reliance.provider, 'Kite Connect (local)');
-        expect(
-          reliance.quoteTimestamp?.toUtc(),
-          DateTime.parse('2026-12-18T15:59:08+05:30'),
-        );
-        expect(reliance.quoteStale, isTrue);
+expect(reliance.hasQuote,isFalse);
         expect(tcs.hasQuote, isFalse);
 
         final chart = await marketRepo.fetchChartData(
@@ -771,6 +816,9 @@ void main() {
     test('ApiUserDashboardRepository distinguishes unavailable vs genuine portfolio values', () async {
       var connectedCount = 0;
       final apiClient = _makeApiClient((request) async {
+        if (request.url.path.endsWith('/market/indices/')) {
+          return _jsonResponse({'message': 'No quote access'}, statusCode: 403);
+        }
         if (request.url.path.endsWith('/portfolio/')) {
           return _jsonResponse(<String, dynamic>{
             'invested_value': '0.00',

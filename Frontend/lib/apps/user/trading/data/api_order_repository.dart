@@ -15,6 +15,15 @@ class ApiOrderRepository extends OrderRepository {
     : _clock = clock ?? DateTime.now;
 
   final ApiClient _apiClient;
+
+  Future<String> previewKiteExits(int id) async {
+    final result = await _apiClient.get(
+      'recommendations/$id/',
+      queryParameters: {'preview': 'kite-exits'},
+    );
+    return ApiParsing.asMap(result)['preview'] as String;
+  }
+
   final DateTime Function() _clock;
 
   final List<SimulatedOrderRecord> _orders = <SimulatedOrderRecord>[];

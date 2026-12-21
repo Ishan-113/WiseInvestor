@@ -1,4 +1,5 @@
 """Views for searching and inspecting exchanges and instruments."""
+from django.db.models import Case, When
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.views import APIView
@@ -39,6 +40,17 @@ class InstrumentListView(APIView):
             qs = qs.filter(underlying_symbol__iexact=underlying.strip())
         if search:
             qs = qs.filter(trading_symbol__icontains=search.strip())
+
+        if request.query_params.get("catalog") == "1":
+            featured = ("RELIANCE", "HDFCBANK", "ICICIBANK", "TCS", "INFY", "SBIN",
+                        "BHARTIARTL", "ITC", "LT", "AXISBANK", "TATAMOTORS", "MARUTI")
+            priority = Case(
+                When(exchange__exchange_code="NSE", instrument_type="EQ",
+                     trading_symbol__in=featured, then=0),
+                When(trading_symbol__regex=r"^[0-9]", then=2),
+                default=1,
+            )
+            qs = qs.order_by(priority, "trading_symbol", "pk")
 
         paginator = StandardPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)

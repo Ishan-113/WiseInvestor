@@ -17,6 +17,7 @@ class BrokerStatusCard extends StatefulWidget {
     required this.brokerRepository,
     this.authLauncher,
     this.onOpenBrokers,
+    this.onPortfolioChanged,
     this.onOpenPortfolio,
     this.compactWhenConnected = false,
   });
@@ -24,6 +25,7 @@ class BrokerStatusCard extends StatefulWidget {
   final BrokerConnectionRepository brokerRepository;
   final BrokerAuthLauncher? authLauncher;
   final VoidCallback? onOpenBrokers;
+  final VoidCallback? onPortfolioChanged;
   final VoidCallback? onOpenPortfolio;
   final bool compactWhenConnected;
 
@@ -85,17 +87,19 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
     return '${InrFormatter.formatDate(dt)}, $hour:$min';
   }
 
-  void _openZerodhaSetup({String? accountId}) {
-    Navigator.of(context).push<void>(
+  Future<void> _openZerodhaSetup({String? accountId}) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ZerodhaSetupScreen(
           brokerRepository: widget.brokerRepository,
           authLauncher: widget.authLauncher,
           initialAccountId: accountId,
+          onDashboard: () {},
           onOpenPortfolio: widget.onOpenPortfolio,
         ),
       ),
     );
+    if (mounted) widget.onPortfolioChanged?.call();
   }
 
   Future<void> _syncAccount(ConnectedBrokerAccount account) async {
@@ -108,6 +112,7 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
     try {
       final result = await widget.brokerRepository.syncAccount(account.id);
       if (!mounted) return;
+      widget.onPortfolioChanged?.call();
       final balance = result.totalBalance ?? result.availableCash;
       setState(() {
         _isSyncing = false;

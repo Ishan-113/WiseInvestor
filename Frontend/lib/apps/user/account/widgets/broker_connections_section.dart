@@ -20,12 +20,14 @@ class BrokerConnectionsSection extends StatefulWidget {
     required this.brokerRepository,
     this.authLauncher,
     this.onAccountConnected,
+    this.onDashboard,
     this.onOpenPortfolio,
   });
 
   final BrokerConnectionRepository brokerRepository;
   final BrokerAuthLauncher? authLauncher;
   final ValueChanged<ConnectedBrokerAccount>? onAccountConnected;
+  final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
 
   @override
@@ -103,6 +105,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
             connectedInFlow = account;
             widget.onAccountConnected?.call(account);
           },
+          onDashboard: widget.onDashboard,
           onOpenPortfolio: widget.onOpenPortfolio,
         ),
       ),

@@ -28,7 +28,7 @@ from apps.brokers.models import UserBrokerAccount
 from apps.executions.models import TradeExecution, TradeExecutionLeg
 from apps.instruments.models import BrokerInstrument, Instrument
 from apps.orders.models import BrokerOrder, BrokerOrderEvent, BrokerOrderFill
-from apps.recommendations.models import Recommendation
+from apps.recommendations.models import Recommendation, equity_product, product_error
 from apps.recommendations.services import serialize_recommendation_snapshot
 from apps.subscriptions.services import ensure_user_entitlement
 from common.exceptions import (
@@ -342,7 +342,12 @@ def initiate_execution(
                 message="This broker only accepts day limit orders through WiseInvestor.",
                 code="BROKER_LIMIT_ORDER_REQUIRED",
             )
-        product_type = override.get("product_type", leg.product_type)
+        product_type = override.get("product_type") or equity_product(leg.product_type, inst, recommendation.validity)
+        error = product_error(product_type, inst)
+        if error:
+            raise ValidationError(message=error, code="INVALID_ORDER_PRODUCT")
+        if product_type != leg.product_type and leg.product_type == "NRML" and inst.instrument_type == "EQ":
+            snapshot_legs_by_num.setdefault(leg.leg_number, {})["product_type"] = product_type
         limit_price = (
             Decimal(str(override["limit_price"]))
             if override.get("limit_price") is not None
@@ -604,6 +609,9 @@ def process_assisted_execution_orders(
         acknowledged = False
         try:
             inst = exec_leg.instrument
+            error = product_error(exec_leg.product_type, inst)
+            if error:
+                raise ValidationError(message=error, code="INVALID_ORDER_PRODUCT")
             if dhan:
                 if len(execution.legs.all()) != 1:
                     raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
@@ -636,7 +644,11 @@ def process_assisted_execution_orders(
             )
 
             try:
-                resp = adapter.place_order(order_req)
+                from .kite_replay import ReplayAdapter
+                if type(adapter) is ReplayAdapter:
+                    resp = adapter.submit_mock_leg(order_req, exec_leg)
+                else:
+                    resp = adapter.place_order(order_req)
             except BrokerIntegrationError as exc:
                 if (after_market or dhan) and exc.code not in {
                     "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED",

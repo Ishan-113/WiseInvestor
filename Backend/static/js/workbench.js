@@ -338,7 +338,9 @@
     });
 
     let totalEstVal = 0;
-    let hasPrice = false;
+    let priced = 0;
+    let stale = false;
+    let manual = false;
     let totalLots = 0;
     let totalUnits = 0;
     let lotsModeCount = 0;
@@ -368,7 +370,9 @@
 
         if (legPrice !== null && !isNaN(legPrice) && m.units > 0) {
           totalEstVal += legPrice * m.units;
-          hasPrice = true;
+          priced += 1;
+          if (pMin !== null || pMax !== null) manual = true;
+          else if (quote?.stale) stale = true;
         }
       }
     });
@@ -392,8 +396,13 @@
     }
 
     if (strategyTotalValueEl) {
-      if (hasPrice && totalEstVal > 0) {
-        strategyTotalValueEl.textContent = formatINR(totalEstVal);
+      if (priced === legRows.length && totalEstVal > 0) {
+        strategyTotalValueEl.textContent = formatINR(totalEstVal) +
+          (stale ? " · Last known price (not live)" : manual ? " · Uses entry price" : "");
+        if (stale) {
+          delete strategyTotalValueEl.dataset.rawTotal;
+          return;
+        }
         strategyTotalValueEl.dataset.rawTotal = totalEstVal.toFixed(2);
       } else {
         strategyTotalValueEl.textContent = "—";
@@ -502,7 +511,25 @@
     }
   }
 
+  const exchangeRules = JSON.parse(document.getElementById("wi-category-exchanges")?.textContent || "{}");
+
+  function syncExchangeOptions() {
+    const allowed = exchangeRules[getSelectedCategory()];
+    if (!exchangeSelect || !allowed) return;
+    const options = Array.from(exchangeSelect.options);
+    const current = getSelectedExchangeCode();
+    for (const option of options) {
+      option.hidden = option.disabled = !!option.value && !allowed.includes(option.text.trim().toUpperCase());
+    }
+    if (!allowed.includes(current)) {
+      const next = allowed.map(code => options.find(o => o.text.trim().toUpperCase() === code)).find(Boolean);
+      exchangeSelect.value = next?.value || "";
+      exchangeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+
   function syncCategoryFields(selectedInstHasExpiry) {
+    syncExchangeOptions();
     if (!categorySelect) return;
     const cat = getSelectedCategory();
     const isEquity = cat === "EQUITY";
@@ -577,6 +604,22 @@
     const company = targetRow.querySelector("[data-leg-quote-company]");
     const price = targetRow.querySelector("[data-leg-market-size]");
     const meta = targetRow.querySelector("[data-leg-quote-meta]");
+    function showRetry(message, connect) {
+      if (!meta) return;
+      meta.textContent = message + " ";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "wi-btn wi-btn--ghost wi-btn--sm";
+      if (connect && document.getElementById("wi-quote-login")) {
+        const login = retry.cloneNode();
+        login.textContent = "Connect Kite";
+        login.onclick = () => document.getElementById("wi-quote-login").requestSubmit();
+        meta.appendChild(login);
+      }
+      retry.textContent = "Retry quote";
+      retry.onclick = () => fetchMarketQuote(instrumentId, targetRow);
+      meta.appendChild(retry);
+    }
     if (company) company.textContent = "";
     if (price) price.textContent = "Loading quote...";
     if (meta) meta.textContent = "";
@@ -586,7 +629,7 @@
       const url = quoteUrlTpl.replace("/0/quote/", "/" + state.id + "/quote/");
       const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
       if (!res.ok) throw new Error("Quote fetch failed");
-      const { instrument: inst, quote } = await res.json();
+      const { instrument: inst, quote, can_connect_kite } = await res.json();
       if (!isCurrent()) return;
       if (String(inst.id) !== state.id) throw new Error("Quote symbol mismatch");
       const previous = instrumentCache.get(state.id) || {};
@@ -598,22 +641,35 @@
         : "Lot/Unit Size: " + (inst.lot_size || 1);
       const latest = quote ? Number(quote.last_price) : NaN;
       if (Number.isFinite(latest) && latest > 0) {
-        if (!quote.stale) state.price = latest;
+        state.price = latest;
+        state.stale = quote.stale !== false || !Number.isFinite(Date.parse(quote.timestamp));
+        if (!state.stale) {
+          setTimeout(function () {
+            if (!isCurrent()) return;
+            state.stale = true;
+            if (meta) meta.textContent = meta.textContent.replace("Last traded price", "Last known price");
+            updateEstimatedTotal();
+          }, Math.max(0, Date.parse(quote.timestamp) + 120000 - Date.now()));
+        }
         if (price) price.textContent = formatINR(latest) + " · " + units;
         if (meta) {
           const time = new Date(quote.timestamp).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-          meta.textContent = (quote.stale ? "Last known price" : "Last traded price") +
+          meta.textContent = (state.stale ? "Last known price" : "Last traded price") +
             " · " + time + " IST · " + quote.provider;
         }
       } else {
         if (price) price.textContent = units;
-        if (meta) meta.textContent = "Market price unavailable";
+        if (meta) {
+          showRetry(can_connect_kite
+            ? "No analyst quote. Connect Kite in a new tab, then return and retry."
+            : "No quote. Enter an entry price to estimate.", can_connect_kite);
+        }
       }
       updateEstimatedTotal();
     } catch (err) {
       if (!isCurrent()) return;
       if (price) price.textContent = "—";
-      if (meta) meta.textContent = "Unable to load the market price";
+      showRetry("Unable to load the market price.", false);
       updateEstimatedTotal();
     }
   }
@@ -716,6 +772,7 @@
       if (!searchUrl) return;
       const category = getSelectedCategory();
       const exchange = getSelectedExchangeCode();
+      if (!exchange) return;
       dropdown.innerHTML = '<div class="wi-inst-state">Searching ' + category.toLowerCase() + ' instruments...</div>';
       dropdown.style.display = "block";
       searchInput.setAttribute("aria-expanded", "true");
@@ -731,6 +788,7 @@
         const res = await fetch(url, { credentials: "same-origin" });
         if (!res.ok) throw new Error("Search failed");
         const data = await res.json();
+        if (category !== getSelectedCategory() || exchange !== getSelectedExchangeCode()) return;
         lastResults = data.results || [];
         activeIdx = -1;
         dropdown.innerHTML = "";
@@ -868,6 +926,10 @@
   if (exchangeSelect) {
     exchangeSelect.addEventListener("change", function () {
       document.querySelectorAll("[data-leg-row]").forEach(function (row) {
+        const selected = row.querySelector('select[name$="-instrument"]');
+        if (selected?.value && instrumentCache.get(selected.value)?.exchange_code !== getSelectedExchangeCode()) {
+          clearLegInstrument(row, "Exchange changed. Select a matching instrument.");
+        }
         const dropdown = row.querySelector(".wi-inst-dropdown");
         if (dropdown) dropdown.style.display = "none";
       });

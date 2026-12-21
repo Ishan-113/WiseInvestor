@@ -124,7 +124,8 @@ def main(folder, on_snapshot=None):
             for k in range(15,limit):
                 if k not in data:raise ValueError(f'{s} missing minute {k}. Session incomplete')
                 event['bars'].setdefault(k,data[k][:4])
-        net,n,rows=run(all_events,balance)
+        first_by_symbol = {}
+        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol)
         active=set()
         for row in rows:
             s=row['ticker']
@@ -135,15 +136,17 @@ def main(folder, on_snapshot=None):
             if row['reason']=='pending':
                 active.add(s)
                 for key in ('exit_time','exit','net'):row[key]=None
-        if limit>=25 or n==3:pool={s:pool[s] for s in active}
+        if on_snapshot and rows:
+            # Keep collecting bars even if the original strategy position has exited.
+            active.update(on_snapshot(dict(complete=False, asof=session_timestamp(start,limit,now()),
+                                           trades=rows), pool, first_by_symbol))
+        if limit>=25:pool={s:pool[s] for s in active}
         complete=not pool
         state=dict(complete=complete,asof=session_timestamp(start,limit,now()),missing_quotes=missing,starting=balance,
                    balance=round(balance+net,2) if complete else None,trades=rows)
         tmp=path.with_suffix('.tmp')
         tmp.write_text(json.dumps(state,indent=2))
         tmp.replace(path)
-        if on_snapshot and not complete:
-            on_snapshot(state)
         if complete:
             print('Paper trades',n,'net INR',net,path)
             return

@@ -12,7 +12,8 @@ from django.views import View
 
 from apps.accounts.models import Role
 from apps.instruments.models import Instrument
-from apps.marketdata.local_kite_quotes import get_local_kite_quote
+from apps.recommendations.models import CATEGORY_EXCHANGES
+from apps.marketdata.local_kite_quotes import get_local_kite_quote, local_session_path, LOOPBACK
 from apps.marketdata.models import MarketQuote
 from apps.organizations.portal_utils import OrganizationPortalMixin
 from apps.recommendations.analysis_engine import (
@@ -93,6 +94,8 @@ class WorkbenchInstrumentMetaView(_WorkbenchAPIBaseView):
                 instrument_type__in=CATEGORY_TO_TYPES[category]
             )
 
+        if category in CATEGORY_EXCHANGES:
+            exchanges_qs = exchanges_qs.filter(exchange__exchange_code__in=CATEGORY_EXCHANGES[category])
         exchanges = list(
             exchanges_qs.values("exchange__exchange_code", "exchange__exchange_name")
             .annotate(count=Count("id"))
@@ -138,6 +141,8 @@ class WorkbenchInstrumentSearchView(_WorkbenchAPIBaseView):
 
         if category in CATEGORY_TO_TYPES:
             qs = qs.filter(instrument_type__in=CATEGORY_TO_TYPES[category])
+        if category in CATEGORY_EXCHANGES:
+            qs = qs.filter(exchange__exchange_code__in=CATEGORY_EXCHANGES[category])
         if exchange:
             qs = qs.filter(exchange__exchange_code__iexact=exchange)
         if underlying:
@@ -196,8 +201,10 @@ class WorkbenchInstrumentQuoteView(_WorkbenchAPIBaseView):
                     "stale": now - stored.quote_timestamp > timedelta(minutes=2),
                 }
         if not provider:
-            quote = get_local_kite_quote(request, instrument)
-        result = JsonResponse({"instrument": serialize_instrument_meta(instrument), "quote": quote})
+            quote = get_local_kite_quote(request, instrument, org_id=self.organization.pk)
+        local_login = not provider and bool(local_session_path()) and request.META.get("REMOTE_ADDR") in LOOPBACK
+        result = JsonResponse({"instrument": serialize_instrument_meta(instrument), "quote": quote,
+                               "can_connect_kite": local_login and not quote})
         result["Cache-Control"] = "private, no-store"
         return result
 

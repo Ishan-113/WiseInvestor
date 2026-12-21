@@ -41,6 +41,14 @@ class RecommendationLegSerializer(serializers.ModelSerializer):
             "notes",
         ]
 
+    def validate(self, attrs):
+        from .models import product_error
+        if attrs.get("instrument") and attrs.get("product_type"):
+            error = product_error(attrs["product_type"], attrs["instrument"])
+            if error:
+                raise serializers.ValidationError({"product_type": error})
+        return attrs
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         is_equity = False
@@ -50,6 +58,9 @@ class RecommendationLegSerializer(serializers.ModelSerializer):
             is_equity = True
         elif inst is not None and inst.instrument_type == "EQ":
             is_equity = True
+        if inst is not None and rec is not None:
+            from .models import equity_product
+            data["product_type"] = equity_product(instance.product_type, inst, rec.validity)
         if is_equity:
             data["quantity_type"] = RecommendationLeg.QuantityType.UNITS
             data["lot_size"] = 1
@@ -194,6 +205,18 @@ class RecommendationDetailSerializer(serializers.ModelSerializer):
 
 
 class AdminRecommendationWriteSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        from .models import CATEGORY_EXCHANGES
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        exchange = attrs.get("exchange", getattr(self.instance, "exchange", None))
+        if exchange and category in CATEGORY_EXCHANGES:
+            if exchange.exchange_code not in CATEGORY_EXCHANGES[category]:
+                raise serializers.ValidationError({"exchange": "Choose an exchange compatible with this category."})
+            for leg in attrs.get("legs", []):
+                if leg.get("instrument") and leg["instrument"].exchange_id != exchange.pk:
+                    raise serializers.ValidationError({"legs": "Select instruments from the chosen exchange."})
+        return attrs
+
     legs = RecommendationLegSerializer(many=True)
     change_reason = serializers.CharField(
         required=False, allow_blank=True, default="", write_only=True

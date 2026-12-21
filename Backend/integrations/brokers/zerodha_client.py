@@ -209,6 +209,8 @@ class ZerodhaKiteClient:
         msg = str(raw_message or "").strip()
         if not msg:
             return fallback
+        if msg.startswith("Trading in ") and "is not allowed using " in msg and "CNC/MIS" in msg:
+            return "Invalid equity product. Use MIS for intraday or CNC for delivery."
         return sanitize_sensitive_log_text(
             msg,
             secrets=(self.api_key, self.api_secret, *extra_secrets),
@@ -388,6 +390,16 @@ class ZerodhaKiteClient:
             )
 
         return payload["data"]
+
+    def place_exit_gtt(self, *, access_token, condition, orders):
+        import json
+        result = self._request(
+            "POST", "/gtt/triggers", access_token=access_token,
+            data={"type": "two-leg", "condition": json.dumps(condition), "orders": json.dumps(orders)},
+        )
+        if not isinstance(result, dict) or not result.get("trigger_id"):
+            raise BrokerIntegrationError(message="Check Kite for trigger status.", code="GTT_UNKNOWN")
+        return str(result["trigger_id"])
 
     def place_order(
         self, *, access_token: str, order_params: dict[str, Any], variety: str = "regular"

@@ -34,6 +34,7 @@ class AccountWorkspace extends StatelessWidget {
     this.onProfileDraftSaved,
     this.onProfileDraftReset,
     this.onSaveLocalProfileDraft,
+    this.onDashboard,
     this.onOpenPortfolio,
   });
 
@@ -50,6 +51,7 @@ class AccountWorkspace extends StatelessWidget {
   final VoidCallback? onProfileDraftReset;
   final Future<void> Function(UserDisplayProfile updated)?
   onSaveLocalProfileDraft;
+  final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
 
   @override
@@ -169,6 +171,7 @@ class AccountWorkspace extends StatelessWidget {
             BrokerConnectionsSection(
               brokerRepository: brokerRepository,
               authLauncher: authLauncher,
+              onDashboard: onDashboard,
               onOpenPortfolio: onOpenPortfolio,
             ),
           ],

@@ -66,6 +66,17 @@ class IntelligentWorkbenchTests(TestCase):
             is_active=True,
         )
 
+    def test_category_exchange_mismatch(self):
+        from apps.organizations.forms import RecommendationAuthoringForm
+        from apps.recommendations.serializers import AdminRecommendationWriteSerializer
+        from rest_framework.exceptions import ValidationError
+        for category, code in (("EQUITY", "NFO"), ("OPTIONS", "NSE"), ("FUTURES", "BSE")):
+            exchange = Exchange.objects.get(exchange_code=code)
+            form = RecommendationAuthoringForm(data={"category": category, "exchange": exchange.pk})
+            self.assertIn("compatible", str(form.errors["exchange"]))
+            with self.assertRaises(ValidationError):
+                AdminRecommendationWriteSerializer().validate({"category": category, "exchange": exchange})
+
     def _login_alpha(self, user: User) -> Client:
         client = Client()
         res = client.post(
@@ -213,8 +224,12 @@ class IntelligentWorkbenchTests(TestCase):
             "organization_slug": self.org_alpha.slug, "instrument_id": stock.pk,
         })
         analyst = self._login_alpha(self.analyst)
+        with patch("apps.marketdata.local_kite_quotes.read_local_kite_session", return_value=None):
+            offline = analyst.get(url, HTTP_HOST="127.0.0.1").json()
+            self.assertTrue(offline["can_connect_kite"])
+            self.assertIsNone(offline["quote"])
         with patch("apps.marketdata.local_kite_quotes.read_local_kite_session",
-                   return_value=("fixture-id", "fixture-token")), patch(
+                   return_value=("fixture-id", "fixture-token")) as login, patch(
             "requests.Session.request",
         ) as http:
             response = http.return_value
@@ -231,6 +246,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(first.json()["quote"]["last_price"], "172.35")
         self.assertFalse(first.json()["quote"]["stale"])
         self.assertNotIn("last_price", first.json()["instrument"])
+        login.assert_called_with(org_id=self.org_alpha.pk)
         http.assert_called_once()
         self.assertEqual(http.call_args.kwargs["params"], {"i": ["NSE:ONDEMAND"]})
         self.assertFalse(any(
@@ -514,7 +530,10 @@ class IntelligentWorkbenchTests(TestCase):
         nse = Exchange.objects.get(exchange_code="NSE")
         rel = Instrument.objects.get(exchange=nse, trading_symbol="RELIANCE")
         nifty = Instrument.objects.get(exchange=nse, trading_symbol="NIFTY")
+        nfo = Exchange.objects.get(exchange_code="NFO")
         rel_fut = Instrument.objects.get(exchange=nse, trading_symbol="RELIANCE-DEC-26-FUT")
+        rel_fut.exchange = nfo
+        rel_fut.save()
 
         create_url = reverse(
             "org_portal:recommendation_create",
@@ -569,7 +588,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "strategy_type": "BULLISH",
                 "category": "FUTURES",
                 "underlying_symbol": "RELIANCE",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "risk_level": "MEDIUM",
                 "recommendation_type": "LIVE",
                 "visibility": "FREE",
@@ -597,7 +616,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "strategy_type": "BULLISH",
                 "category": "FUTURES",
                 "underlying_symbol": "RELIANCE",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "POSITIONAL",
                 "expiry_date": "2026-12-31",
                 "risk_level": "MEDIUM",
@@ -627,7 +646,7 @@ class IntelligentWorkbenchTests(TestCase):
 
         # 4. Options: submits with OPTIONS category, validity, expiry_date
         opt_ce = Instrument.objects.create(
-            exchange=nse,
+            exchange=nfo,
             trading_symbol="NIFTY26DEC24500CE",
             underlying_symbol="NIFTY",
             company_name="NIFTY 50",
@@ -644,7 +663,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "strategy_type": "BULLISH",
                 "category": "OPTIONS",
                 "underlying_symbol": "NIFTY",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "INTRADAY",
                 "expiry_date": "2026-12-31",
                 "risk_level": "HIGH",
@@ -713,8 +732,9 @@ class IntelligentWorkbenchTests(TestCase):
                 "is_active": True,
             },
         )
+        nfo = Exchange.objects.get(exchange_code="NFO")
         fut_rel, _ = Instrument.objects.get_or_create(
-            exchange=nse,
+            exchange=nfo,
             trading_symbol="RELIANCE-DEC-26-FUT",
             defaults={
                 "underlying_symbol": "RELIANCE",
@@ -726,7 +746,7 @@ class IntelligentWorkbenchTests(TestCase):
             },
         )
         opt_ce = Instrument.objects.create(
-            exchange=nse,
+            exchange=nfo,
             trading_symbol="NIFTY26DEC24500CE",
             underlying_symbol="NIFTY",
             company_name="NIFTY 50",
@@ -748,11 +768,11 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertTrue(any(r["id"] == eq_rel.id for r in eq_search["results"]))
         self.assertTrue(all(r["instrument_type"] == "EQ" for r in eq_search["results"]))
 
-        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NSE&q=RELIANCE").json()
+        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NFO&q=RELIANCE").json()
         self.assertTrue(any(r["id"] == fut_rel.id for r in fut_search["results"]))
         self.assertTrue(all(r["instrument_type"] == "FUT" for r in fut_search["results"]))
 
-        opt_search = client.get(f"{search_url}?category=OPTIONS&exchange=NSE&q=NIFTY").json()
+        opt_search = client.get(f"{search_url}?category=OPTIONS&exchange=NFO&q=NIFTY").json()
         self.assertTrue(any(r["id"] == opt_ce.id for r in opt_search["results"]))
         self.assertTrue(all(r["instrument_type"] in ("CE", "PE") for r in opt_search["results"]))
 
@@ -807,7 +827,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "title": "Invalid Equity Under Futures",
                 "strategy_type": "BULLISH",
                 "category": "FUTURES",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "INTRADAY",
                 "risk_level": "MEDIUM",
                 "recommendation_type": "LIVE",
@@ -836,7 +856,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "title": "Invalid Futures Under Options",
                 "strategy_type": "BULLISH",
                 "category": "OPTIONS",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "INTRADAY",
                 "risk_level": "MEDIUM",
                 "recommendation_type": "LIVE",
@@ -1108,8 +1128,9 @@ class IntelligentWorkbenchTests(TestCase):
                 "is_active": True,
             },
         )
+        nfo = Exchange.objects.get(exchange_code="NFO")
         fut_nifty, _ = Instrument.objects.get_or_create(
-            exchange=nse,
+            exchange=nfo,
             trading_symbol="NIFTY26DECFUT",
             defaults={
                 "underlying_symbol": "NIFTY",
@@ -1210,7 +1231,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "title": "Nifty Fut Units",
                 "strategy_type": "BULLISH",
                 "category": "FUTURES",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "INTRADAY",
                 "expiry_date": "31-Dec-2026",
                 "risk_level": "HIGH",
@@ -1272,7 +1293,7 @@ class IntelligentWorkbenchTests(TestCase):
         self.assertEqual(eq_item["quantity_unit"], "shares")
         self.assertFalse(eq_item["requires_whole_lots"])
 
-        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NSE&q=NIFTY").json()
+        fut_search = client.get(f"{search_url}?category=FUTURES&exchange=NFO&q=NIFTY").json()
         fut_item = next(r for r in fut_search["results"] if r["id"] == fut_nifty.id)
         self.assertEqual(fut_item["lot_size"], 75)
         self.assertEqual(fut_item["quantity_unit"], "units")
@@ -1285,7 +1306,7 @@ class IntelligentWorkbenchTests(TestCase):
                 "title": "Invalid Fractional Lot Units",
                 "strategy_type": "BULLISH",
                 "category": "FUTURES",
-                "exchange": nse.id,
+                "exchange": nfo.id,
                 "validity": "INTRADAY",
                 "expiry_date": "31-Dec-2026",
                 "risk_level": "HIGH",

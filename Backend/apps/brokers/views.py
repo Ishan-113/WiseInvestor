@@ -442,11 +442,6 @@ class BrokerCallbackRelayView(APIView):
         has_error = bool(cb_error) or cb_status in {"error", "failed", "failure"}
 
         query_string = urlencode(relay_params)
-        deep_link_url = (
-            f"wiseinvestor://broker-callback?{query_string}"
-            if query_string
-            else "wiseinvestor://broker-callback"
-        )
         callback_url = request.build_absolute_uri(request.path + (f"?{query_string}" if query_string else ""))
 
         if is_cancelled:
@@ -466,8 +461,8 @@ class BrokerCallbackRelayView(APIView):
         elif request_token:
             heading = "Return to WiseInvestor to Complete Connection"
             subtitle = (
-                "Your broker authorization returned safely. Tap below to open "
-                "WiseInvestor or paste the callback URL into the completion dialog."
+                "On the web, copy the callback and return to WiseInvestor. "
+                "Paste it into the callback field and select Verify Callback. Keep this link private."
             )
             badge = "READY"
         else:
@@ -478,7 +473,6 @@ class BrokerCallbackRelayView(APIView):
             )
             badge = "INCOMPLETE"
 
-        escaped_deep_link = escape(deep_link_url)
         escaped_callback_url = escape(callback_url)
         escaped_token = escape(request_token)
 
@@ -518,27 +512,38 @@ class BrokerCallbackRelayView(APIView):
     <span class="badge">{escape(badge)}</span>
     <h1>{escape(heading)}</h1>
     <p>{escape(subtitle)}</p>
-    <a class="btn" href="{escaped_deep_link}">Open in WiseInvestor App</a>
     <div class="field">
-      <label for="wi-callback-url">Callback URL (paste into WiseInvestor on Web/Desktop)</label>
+      <label for="wi-callback-url">Callback URL</label>
       <input id="wi-callback-url" type="text" readonly value="{escaped_callback_url}" />
-      <button type="button" class="secondary" data-copy-target="wi-callback-url">Copy Callback URL</button>
+      <button type="button" class="btn" data-copy-target="wi-callback-url">Copy Callback URL</button>
     </div>
+    <p role="status" id="wi-status"></p>
     {token_block}
     <p class="note">Security notice: close this browser tab once WiseInvestor confirms your broker connection.</p>
   </main>
   <script>
     document.querySelectorAll('[data-copy-target]').forEach(function(btn) {{
-      btn.addEventListener('click', function() {{
-        var targetId = btn.getAttribute('data-copy-target');
-        var el = targetId ? document.getElementById(targetId) : null;
-        if (!el) return;
+      btn.addEventListener('click', async function() {{
+        const el = document.getElementById(btn.dataset.copyTarget);
+        const status = document.getElementById('wi-status');
+        el.focus();
         el.select();
-        if (navigator.clipboard && navigator.clipboard.writeText) {{
-          navigator.clipboard.writeText(el.value).catch(function() {{}});
-        }} else {{
-          try {{ document.execCommand('copy'); }} catch (e) {{}}
+        status.textContent = 'Copying…';
+        let copied = false;
+        try {{
+          await navigator.clipboard.writeText(el.value);
+          copied = true;
+        }} catch (error) {{
+          try {{ copied = document.execCommand('copy'); }} catch (_) {{}}
         }}
+        if (!copied) {{
+          el.focus();
+          el.select();
+          status.textContent = 'Copy blocked. The text is selected. Press Ctrl+C (Mac: ⌘C), then paste in WiseInvestor.';
+          return;
+        }}
+        status.textContent = (el.id === 'wi-token' ? 'Token copied.' : 'Callback URL copied.') +
+          ' Switch to WiseInvestor, paste into the callback field and select Verify Callback.';
       }});
     }});
   </script>

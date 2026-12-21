@@ -7,6 +7,7 @@ import '../../account/screens/broker_connections_screen.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../shared/api_parsing.dart';
 import '../../shared/broker_boundary.dart';
+import '../../trading/data/api_order_repository.dart';
 import '../../trading/data/order_repository.dart';
 import '../../trading/models/trading_models.dart';
 import '../../trading/widgets/broker_account_selector.dart';
@@ -308,19 +309,34 @@ class _RecommendationDetailScreenState
                   style: Theme.of(dialogContext).textTheme.titleSmall,
                 ),
                 const SizedBox(height: AppSpacing.s4),
-                for (final leg in eligibleLegs)
-                  AppInfoRow(
-                    label: '${leg.transactionType} ${leg.tradingSymbol}',
-                    value:
-                        _recommendation.category ==
-                            RecommendationCategory.equity
-                        ? '${leg.recommendedQuantity} shares · ${leg.productType}'
-                        : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
-                  ),
+                for (final leg in eligibleLegs) ...[
+                    const AppDivider(),
+                    AppInfoRow(
+                      label: '${leg.transactionType} ${leg.tradingSymbol}',
+                      value:
+                          _recommendation.category ==
+                              RecommendationCategory.equity
+                          ? '${leg.recommendedQuantity} shares · ${leg.productType}'
+                          : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
+                    ),
+                    AppInfoRow(
+                      label: 'Entry Range',
+                      value: _formatLegEntryRangeValue(leg),
+                    ),
+                    AppInfoRow(
+                      label: 'Take Profit',
+                      value: _formatLegPointValue(leg.targetPrice),
+                    ),
+                    AppInfoRow(
+                      label: 'Stop Loss',
+                      value: _formatLegPointValue(leg.stopLossPrice),
+                    ),
+                  ],
               ],
               const SizedBox(height: AppSpacing.s8),
               Text(
-                'Nothing is sent to your broker until you confirm.',
+                'Entry orders only. Take Profit and Stop Loss are reference levels. '
+                'You must set exits separately in your broker account.',
                 style: Theme.of(dialogContext).textTheme.bodySmall,
               ),
             ],
@@ -332,6 +348,42 @@ class _RecommendationDetailScreenState
             variant: AppButtonVariant.outlined,
             onPressed: () => Navigator.of(dialogContext).pop(false),
           ),
+          if (orderRepo is ApiOrderRepository &&
+              selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
+              _recommendation.category == RecommendationCategory.equity)
+            AppButton(
+              text: 'Test exits (mock)',
+              variant: AppButtonVariant.outlined,
+              onPressed: () {
+                Navigator.of(dialogContext).pop(false);
+                final preview = orderRepo.previewKiteExits(_recommendation.id);
+                showDialog<void>(
+                  context: context,
+                  builder: (previewContext) => AlertDialog(
+                    scrollable: true,
+                    title: const Text('Mock exits · No orders sent'),
+                    content: FutureBuilder<String>(
+                      future: preview,
+                      builder: (_, result) => Text(
+                        result.hasError
+                            ? 'Preview unavailable. No order was sent.'
+                            : result.hasData
+                            ? 'Two separate price scenarios per leg. '
+                              'Each assumes a fill at the trigger price. '
+                              'Real orders may fill differently or stay open.\n\n${result.data}'
+                            : 'Testing stop loss and take profit…',
+                      ),
+                    ),
+                    actions: [
+                      AppButton(
+                        text: 'Done',
+                        onPressed: () => Navigator.of(previewContext).pop(),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           AppButton(
             text: 'Confirm & Place All',
             onPressed: () => Navigator.of(dialogContext).pop(true),

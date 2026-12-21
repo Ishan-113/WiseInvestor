@@ -315,6 +315,13 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Place All Eligible Orders'), findsOneWidget);
+        for (final label in ['Entry Range', 'Take Profit', 'Stop Loss']) {
+          expect(
+            find.descendant(of: find.byType(AlertDialog), matching: find.text(label)),
+            findsNWidgets(2),
+          );
+        }
+        expect(find.textContaining('Entry orders only.'), findsOneWidget);
         await tester.tap(find.text('Confirm & Place All'));
         await tester.pumpAndSettle();
 
@@ -748,7 +755,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Market Indices & Status'), findsOneWidget);
+        expect(find.text('Market catalog'), findsOneWidget);
 
         await tester.tap(
           find.descendant(

@@ -643,7 +643,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Market Indices & Status'), findsOneWidget);
+      expect(find.text('Market catalog'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(

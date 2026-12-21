@@ -22,6 +22,7 @@ class ZerodhaSetupScreen extends StatefulWidget {
     this.initialAlias,
     this.startNewAccount = false,
     this.onAccountConnected,
+    this.onDashboard,
     this.onOpenPortfolio,
   });
 
@@ -31,6 +32,7 @@ class ZerodhaSetupScreen extends StatefulWidget {
   final String? initialAlias;
   final bool startNewAccount;
   final ValueChanged<ConnectedBrokerAccount>? onAccountConnected;
+  final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
 
   @override
@@ -993,6 +995,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                         onSync: account != null && account.canSync
                             ? () => _syncAccount(account)
                             : null,
+                        onDashboard: widget.onDashboard,
                         onOpenPortfolio:
                             account != null &&
                                 account.canSync &&
@@ -1037,6 +1040,7 @@ class _ConnectedAccountSection extends StatelessWidget {
     required this.isSyncing,
     required this.isDisconnecting,
     required this.formatDateTime,
+    this.onDashboard,
     this.onSync,
     this.onOpenPortfolio,
     this.onReconnect,
@@ -1049,6 +1053,7 @@ class _ConnectedAccountSection extends StatelessWidget {
   final bool isSyncing;
   final bool isDisconnecting;
   final String Function(DateTime) formatDateTime;
+  final VoidCallback? onDashboard;
   final VoidCallback? onSync;
   final VoidCallback? onOpenPortfolio;
   final VoidCallback? onReconnect;
@@ -1153,9 +1158,22 @@ class _ConnectedAccountSection extends StatelessWidget {
                   spacing: AppSpacing.s8,
                   runSpacing: AppSpacing.s8,
                   children: [
+                    if (acc.status == BrokerAccountStatus.connected)
+                      AppButton(
+                        text: onDashboard == null
+                            ? 'Back to broker connections'
+                            : 'Continue to Dashboard',
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                        enabled: !isBusy,
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          onDashboard?.call();
+                        },
+                      ),
                     if (onSync != null)
                       AppButton(
                         text: 'Sync Now',
+                        variant: AppButtonVariant.outlined,
                         icon: const Icon(Icons.sync_rounded),
                         isLoading: isSyncing,
                         enabled: !isBusy,

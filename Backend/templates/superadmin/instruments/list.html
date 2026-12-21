@@ -80,7 +80,6 @@
               <th>Symbol</th>
               <th>Underlying</th>
               <th>Exchange</th>
-              <th>Kite Dump Price</th>
               <th>Type</th>
               <th>Segment</th>
               <th>Organization</th>
@@ -94,11 +93,6 @@
                 <td style="font-weight:700;">{{ inst.trading_symbol }}</td>
                 <td>{{ inst.underlying_symbol }}</td>
                 <td class="wi-font-mono">{{ inst.exchange.exchange_code }}</td>
-                {% for mapping in inst.zerodha_mappings %}
-                  <td class="wi-font-mono">{{ mapping.last_price|default_if_none:"—" }}</td>
-                {% empty %}
-                  <td class="wi-font-mono">—</td>
-                {% endfor %}
                 <td>{{ inst.instrument_type }}</td>
                 <td>{{ inst.segment }}</td>
                 <td>{% if inst.organization %}{{ inst.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>

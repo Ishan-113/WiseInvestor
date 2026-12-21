@@ -3,6 +3,8 @@
 .v55 h1,.v55 h2,.v55 p{margin:0 0 8px}.v55 h1{font-size:27px;letter-spacing:-.8px}.v55 h2{font-size:18px}
 .v55 section{padding:24px;border:1px solid #8797ad55;border-radius:18px;margin:16px 0}
 .v55 header,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.v55 .v55-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.v55 .v55-actions form{margin:0}
 .v55 small{display:block;opacity:.76;font-size:13px}.v55 strong{font-size:18px}
 .v55 .pill{color:#087660;background:#d6f7eb;display:inline-block;font-weight:700;font-size:11px;letter-spacing:1px;border-radius:16px;padding:5px 11px;margin-bottom:8px}
 .v55 button,.v55 .action{background:#076857;color:white;border:0;border-radius:10px;font:600 14px system-ui;padding:12px 17px;text-decoration:none;cursor:pointer}
@@ -14,10 +16,11 @@
 <div class="v55">
 <header><div><span class="pill">PAPER ONLY · NSE</span><h1>V55 Paper Trader</h1>
 <small>09:30–09:40 IST · 0.5% risk per trade · Up to 3 entries</small></div>
+<div class="v55-actions">
 {% if local and not running %}<form method="post">{% csrf_token %}
 <button name="action" value="connect">{% if ready %}Reconnect Kite{% else %}Connect Kite{% endif %}</button></form>{% endif %}
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete %}
-<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Run Paper Trader</button></form>{% endif %}</header>
+<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Run Paper Trader</button></form>{% endif %}</div></header>
 <section>
 <h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Connect Kite to start{% else %}Kite connected{% endif %}</h2>
 <p>{% if failed %}Check the local worker and journal before restarting.{% elif not ready %}Click Connect Kite and sign in with Zerodha in this browser. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>

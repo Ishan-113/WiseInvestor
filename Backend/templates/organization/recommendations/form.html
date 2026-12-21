@@ -56,6 +56,13 @@
     {% endif %}
 
     <!-- Single Form Container preserving all field states across tabs -->
+    {% if organization.slug %}
+    <form id="wi-quote-login" method="post" target="_blank" rel="noopener"
+          action="{% url 'org_portal:v55' organization_slug=organization.slug %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="connect">
+    </form>
+    {% endif %}
     <form
       method="post"
       id="wi-rec-authoring-form"
@@ -103,6 +110,7 @@
             <div class="wi-form-group">
               <label class="wi-label" for="{{ form.exchange.id_for_label }}">{{ form.exchange.label }}</label>
               {{ form.exchange }}
+              {{ form.category_exchanges|json_script:"wi-category-exchanges" }}
               {% if form.exchange.errors %}<span class="wi-field-error">{{ form.exchange.errors|striptags }}</span>{% endif %}
             </div>
 
@@ -184,7 +192,7 @@
                 <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
               </div>
               <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-                Configure each execution leg independently: side, product (default NRML), quantity, entry range, and leg notes.
+                Configure each execution leg independently: side, product, quantity, entry range, and leg notes.
               </p>
             </div>
             <div class="wi-table-actions">
@@ -203,7 +211,7 @@
             </div>
             <div style="text-align:right;">
               <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Estimated Strategy Total Value</div>
-              <strong id="wi-strategy-total-value" class="wi-font-mono" style="font-size:16px;color:var(--wi-primary);">—</strong>
+              <strong aria-live="polite" id="wi-strategy-total-value" class="wi-font-mono" style="font-size:16px;color:var(--wi-primary);">—</strong>
             </div>
           </div>
 
@@ -342,7 +350,7 @@
                       <strong data-leg-quote-company style="font-size:13px;">Select an instrument</strong>
                     </div>
                     <div>
-                      <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market Size</div>
+                      <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market price &amp; unit</div>
                       <strong data-leg-market-size class="wi-font-mono" style="font-size:13px;">—</strong>
                       <div data-leg-quote-meta class="wi-text-muted" style="font-size:10.5px;"></div>
                     </div>
@@ -471,7 +479,7 @@
                     <strong data-leg-quote-company style="font-size:13px;">Select an instrument</strong>
                   </div>
                   <div>
-                    <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market Size</div>
+                    <div class="wi-text-muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Market price &amp; unit</div>
                     <strong data-leg-market-size class="wi-font-mono" style="font-size:13px;">—</strong>
                     <div data-leg-quote-meta class="wi-text-muted" style="font-size:10.5px;"></div>
                   </div>
@@ -1165,9 +1173,23 @@
     const maxInput = row.querySelector('input[name$="-entry_price_max"]');
 
     const side = sideSel ? sideSel.value : "BUY";
-    const prod = prodSel ? prodSel.value : "NRML";
+
     const catSel = document.getElementById("id_category");
-    const isEquityCat = (catSel && catSel.value === "EQUITY") || row.dataset.qtyUnit === "shares";
+    const category = catSel?.value;
+    const isEquityCat = category === "EQUITY";
+    const excluded = isEquityCat ? "NRML" :
+      (category === "FUTURES" || category === "OPTIONS") ? "CNC" : null;
+    if (prodSel) {
+      for (const option of prodSel.options) {
+        option.hidden = option.disabled = option.value === excluded;
+      }
+      row.querySelectorAll('[data-seg-for="product_type"] [data-seg-val]').forEach(function (btn) {
+        btn.hidden = btn.disabled = btn.dataset.segVal === excluded;
+        btn.style.display = btn.hidden ? "none" : "";
+      });
+      if (prodSel.value === excluded) prodSel.value = isEquityCat ? "CNC" : "NRML";
+    }
+    const prod = prodSel ? prodSel.value : "NRML";
     const qtyType = isEquityCat ? "UNITS" : (qtyTypeSel ? qtyTypeSel.value : "LOTS");
     if (isEquityCat && qtyTypeSel && qtyTypeSel.value !== "UNITS") {
       qtyTypeSel.value = "UNITS";
@@ -1226,6 +1248,10 @@
     }
   }
 
+  document.getElementById("id_category")?.addEventListener("change", function () {
+    document.querySelectorAll("[data-leg-row]").forEach(syncLegVisuals);
+  });
+
   function initLegTicket(row) {
     if (!row || row.dataset.ticketWired) return;
     row.dataset.ticketWired = "1";
@@ -1237,6 +1263,7 @@
       if (!sel) return;
       group.querySelectorAll("[data-seg-val]").forEach(function (btn) {
         btn.addEventListener("click", function () {
+          if (btn.disabled) return;
           sel.value = btn.getAttribute("data-seg-val");
           sel.dispatchEvent(new Event("change", { bubbles: true }));
           syncLegVisuals(row);
@@ -1318,5 +1345,5 @@
 })();
 </script>
 {{ leg_instrument_meta|json_script:"wi-leg-instrument-meta" }}
-<script src="{% static 'js/workbench.js' %}?v=10" defer></script>
+<script src="{% static 'js/workbench.js' %}?v=13" defer></script>
 {% endblock %}

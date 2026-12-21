@@ -212,7 +212,7 @@ class ZerodhaInstrumentSyncTests(TestCase):
         self.assertEqual(sync_state.get_access_token(), "private_access_token")
         self.assertEqual(sync_state.zerodha_user_id, "AB1234")
 
-    def test_superadmin_master_displays_synced_kite_dump_price(self):
+    def test_superadmin_master_hides_synced_kite_dump_price(self):
         exchange, _ = Exchange.objects.get_or_create(
             exchange_code="NSE",
             defaults={"exchange_name": "National Stock Exchange"},
@@ -244,4 +244,7 @@ class ZerodhaInstrumentSyncTests(TestCase):
         response = client.get(reverse("superadmin:instrument_list"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Kite Dump Price")
+        self.assertContains(response, "WI_TEST_KITE")
+        self.assertNotContains(response, "Kite Dump Price")
+        self.assertNotContains(response, "LTP")
+        self.assertNotContains(response, "102.0000")

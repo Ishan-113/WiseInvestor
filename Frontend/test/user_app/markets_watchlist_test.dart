@@ -128,7 +128,6 @@ void main() {
                         MaterialPageRoute<void>(
                           builder: (_) => InstrumentDetailScreen(
                             instrument: inst,
-                            marketRepository: marketRepo,
                             watchlistRepository: watchlistRepo,
                             recommendationRepository: recRepo,
                             onSelectRecommendation: (_) {},
@@ -144,11 +143,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Market Indices & Status'), findsOneWidget);
+        expect(find.text('Market catalog'), findsOneWidget);
         expect(find.text('NIFTY 50'), findsWidgets);
         expect(find.text('SENSEX'), findsWidgets);
         expect(find.text('NIFTY BANK'), findsWidgets);
-        expect(find.text('Simulated Quotes'), findsOneWidget);
+expect(find.text('LTP'), findsNothing);expect(find.text('1D Change'), findsNothing);
 
         // No manual trade entry buttons on Markets
         expect(find.text('Trade'), findsNothing);
@@ -175,45 +174,17 @@ void main() {
         await tester.tap(find.text('Reset filters'));
         await tester.pumpAndSettle();
 
-        // Filter by Top Losers
-        await tester.ensureVisible(find.text('Top Losers'));
-        await tester.tap(find.text('Top Losers'));
-        await tester.pumpAndSettle();
-        expect(find.text('HDFCBANK'), findsOneWidget);
-
-        // Switch back to All Instruments and open RELIANCE detail
-        await tester.ensureVisible(find.text('All Instruments'));
-        await tester.tap(find.text('All Instruments'));
-        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Reliance Industries Ltd.'));
         await tester.tap(find.text('Reliance Industries Ltd.'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Simulated quote'), findsOneWidget);
-        expect(find.text('SMA (14)'), findsOneWidget);
-        expect(find.text('EMA (14)'), findsOneWidget);
-        expect(find.text('RSI (14)'), findsOneWidget);
+expect(find.text('Price & OHLC Chart'), findsNothing);expect(find.text('Session OHLC & Volume Summary'), findsNothing);
         expect(find.text('Related Researcher Recommendations'), findsOneWidget);
 
         // Read-only Market Details: no manual Buy/Sell buttons
         expect(find.text('Buy (Demo)'), findsNothing);
         expect(find.text('Sell (Demo)'), findsNothing);
 
-        // Switch timeframe to 1Y and toggle Line chart
-        await tester.ensureVisible(find.text('1Y'));
-        await tester.tap(find.text('1Y'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Past 1 year (daily simulated candles)'),
-          findsOneWidget,
-        );
-
-        await tester.ensureVisible(find.text('Line'));
-        await tester.tap(find.text('Line'));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Candles'));
-        await tester.tap(find.text('Candles'));
-        await tester.pumpAndSettle();
       },
     );
   });

@@ -10,6 +10,8 @@ from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 from ..models import PaperCall, PaperFill
 from . import paper
+from .settlement import money
+from .wallets import SIZES, balances, size_for
 from .portal import journal, snapshot, fresh
 
 
@@ -51,12 +53,37 @@ class PaperFeed(APIView):
 
     def get(self, request):
         rows = []
+        ledgers = {}
         for call in feed(request).select_related("organization"):
-            fill = PaperFill.objects.filter(call=call, user=request.user).first()
-            rows.append(dict(id=call.pk, symbol=call.symbol, organization=call.organization.name,
+            if call.organization_id not in ledgers:
+                ledgers[call.organization_id] = balances(request.user, call.organization_id, call.day)
+            accounts, fills = ledgers[call.organization_id]
+            active = available(call)
+            folder = journal(call.organization)
+            stale = not ((folder / f"{call.day}.lock").exists()
+                         and fresh(snapshot(folder, call.day), paper.now()))
+            wallets = []
+            for size, account in accounts.items():
+                fill = fills.get((call.pk, size))
+                result = None
+                if fill:
+                    result = dict(fill.settlement)
+                    if "net" not in result:
+                        result["stale"] = stale
+                    result["entry_time"] = fill.placed_at.astimezone(paper.IST).strftime("%H:%M:%S")
+                summary = dict(closed=account["closed"], open=account["open"], net=str(money(account["net"])))
+                wallets.append(dict(wallet=size, balance=str(money(account["balance"])),
+                    cash=str(money(account["cash"])), risk=str(money(account["risk"])),
+                    deployed=str(money(account["deployed"])), blocked=account["blocked"],
+                    preview=size_for(account, call.entry_max, call.stop) if not fill else 0,
+                    day_summary=summary, settlement=result,
+                    fill=f"{fill.quantity} @ ₹{fill.price}" if fill else None))
+            # Existing clients use the original one-lakh account.
+            default = next(w for w in wallets if w["wallet"] == 100000)
+            rows.append(dict(id=call.pk, **default, wallets=wallets, window_open=active,
+                symbol=call.symbol, organization=call.organization.name,
                 entry_min=str(call.entry_min), entry_max=str(call.entry_max), stop=str(call.stop),
-                target=str(call.target), note=call.note, active=not fill and available(call),
-                fill=f"{fill.quantity} @ ₹{fill.price}" if fill else None))
+                target=str(call.target), note=call.note, active=not default["fill"] and active))
         return success_response(data=rows)
 
     @transaction.atomic
@@ -68,19 +95,36 @@ class PaperFeed(APIView):
         call = feed(request).filter(pk=ident).first() if type(ident) is int and 0 < ident < 2**63 else None
         if not call:
             raise ValidationError("Paper recommendation unavailable.")
-        fill = PaperFill.objects.filter(call=call, user=request.user).first()
-        if not fill:
+        choice = request.data.get("wallet", 100000)
+        if choice != "all" and (type(choice) is not int or choice not in SIZES):
+            raise ValidationError("Invalid virtual wallet.")
+        sizes = SIZES if choice == "all" else (choice,)
+        accounts, fills = balances(request.user, call.organization_id, call.day)
+        pending = [size for size in sizes if (call.pk, size) not in fills]
+        if pending:
             if not available(call):
                 raise ValidationError("Entry closed.")
             price = quote(call.symbol, call.organization_id)
             if not call.entry_min <= price <= call.entry_max or not available(call):
                 raise ValidationError("Outside entry range or window.")
-            # Subscriber simulation uses a fixed INR 100,000 account with V55 costs.
-            prior = PaperFill.objects.filter(user=request.user, call__day=call.day, call__organization=call.organization)
-            cash = 100000 - sum(f.price*f.quantity*Decimal("1.002") for f in prior)
-            qty = int(min(cash/(price*Decimal("1.002")), 500/(price*Decimal("1.002")-call.stop)))
-            if qty < 1 or prior.count() >= 3:
-                raise ValidationError("Paper limit reached.")
-            fill, _ = PaperFill.objects.get_or_create(user=request.user, call=call,
-                defaults=dict(price=price, quantity=qty))
-        return success_response(data=dict(paper=True, quantity=fill.quantity, price=str(fill.price)))
+            placed_at = paper.now()
+            if placed_at.date() != call.day or not 15 <= paper.offset(placed_at) < 25:
+                raise ValidationError("Entry closed.")
+            created_ids = []
+            for size in pending:
+                qty = size_for(accounts[size], price, call.stop)
+                if qty:
+                    fills[call.pk, size], created = PaperFill.objects.get_or_create(
+                        user=request.user, call=call, wallet=size, defaults=dict(price=price, quantity=qty))
+                    if created:
+                        created_ids.append(fills[call.pk, size].pk)
+            # All wallets filled from this quote share one candle boundary.
+            PaperFill.objects.filter(pk__in=created_ids).update(placed_at=placed_at)
+        placed = [dict(paper=True, wallet=size, quantity=f.quantity, price=str(f.price))
+                  for size in sizes if (f := fills.get((call.pk, size)))]
+        if not placed:
+            raise ValidationError("Insufficient buying power, unresolved session or daily limit.")
+        if choice == "all":
+            skipped = [size for size in sizes if (call.pk, size) not in fills]
+            return success_response(data=dict(paper=True, fills=placed, skipped=skipped))
+        return success_response(data=placed[0])

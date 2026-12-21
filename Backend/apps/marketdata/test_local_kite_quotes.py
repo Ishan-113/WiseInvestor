@@ -15,6 +15,35 @@ from apps.marketdata import local_kite_quotes as quotes
 @override_settings(DEBUG=True, INSTRUMENT_API_KEY="demo-key", INSTRUMENT_API_SECRET="demo-secret",
                    ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
 class LocalKiteQuoteTests(TestCase):
+    def test_rejected_token_requires_reconnect_and_retry_uses_new_login(self):
+        from apps.accounts.models import User
+        from apps.brokers.models import Broker, UserBrokerAccount
+        from apps.marketdata.views import MarketIndicesView
+        from integrations.brokers.exceptions import BrokerSessionExpiredError
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        user = User.objects.create_user(email="quotes@example.test", is_verified=True)
+        broker = Broker.objects.get(broker_code="ZERODHA", organization=None)
+        broker.supports_quotes = True
+        broker.save()
+        account = UserBrokerAccount.objects.create(user=user, broker=broker, is_connected=True,
+            status="CONNECTED", access_token_encrypted="fixture")
+        request = APIRequestFactory().get("/api/v1/market/indices/")
+        force_authenticate(request, user=user)
+        view = MarketIndicesView.as_view()
+        with patch("apps.marketdata.views.BrokerAdapterFactory.get_adapter_for_account") as factory:
+            adapter = factory.return_value
+            adapter.get_quotes.side_effect = BrokerSessionExpiredError(message="expired", code="BROKER_RECONNECT_REQUIRED")
+            self.assertEqual(view(request).status_code, 403)
+            account.refresh_from_db()
+            self.assertEqual(account.status, "RECONNECT_REQUIRED")
+            account.status = "CONNECTED"
+            account.access_token_encrypted = "new-fixture"
+            account.save()
+            adapter.get_quotes.side_effect = None
+            adapter.get_quotes.return_value = {"NSE:NIFTY 50": Mock(last_price=100, close_price=90, provider="ZERODHA")}
+            self.assertEqual(view(request).data["data"][0]["last_value"], "100")
+
     def test_one_login_imports_and_serves_quotes_only_on_loopback_until_expiry(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "session"

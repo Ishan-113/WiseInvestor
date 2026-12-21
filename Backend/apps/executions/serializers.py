@@ -45,6 +45,13 @@ class ExecuteRecommendationSerializer(serializers.Serializer):
 
 
 class TradeExecutionLegSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        reason = data.get("remarks") or ""
+        if "Trading in REDACTED is not allowed using REDACTED" in reason and "CNC/MIS" in reason:
+            data["remarks"] = "Invalid equity product. Use MIS for intraday or CNC for delivery."
+        return data
+
     trading_symbol = serializers.CharField(source="instrument.trading_symbol", read_only=True)
     exchange_code = serializers.CharField(
         source="instrument.exchange.exchange_code", read_only=True

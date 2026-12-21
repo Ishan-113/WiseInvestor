@@ -1526,10 +1526,12 @@ class ZerodhaBrokerTests(TestCase):
         self.assertEqual(relay_ok["X-Content-Type-Options"], "nosniff")
         self.assertEqual(relay_ok["X-Frame-Options"], "DENY")
         body = relay_ok.content.decode("utf-8")
-        self.assertIn("wiseinvestor://broker-callback?", body)
+        self.assertNotIn("wiseinvestor://", body)
         self.assertIn("req_relay_ok_123", body)
         self.assertIn("st_relay_456", body)
         self.assertIn("READY", body)
+        self.assertEqual(body.count('data-copy-target="wi-callback-url"'), 1)
+        self.assertNotIn("window.close()", body)
 
         relay_cancel = anon.get(
             reverse("brokers:broker-callback-relay"),

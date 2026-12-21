@@ -466,20 +466,23 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     super.dispose();
   }
 
+  int _dashboardRequest = 0;
+
   Future<void> _loadInitialDashboard() async {
+    final request = ++_dashboardRequest;
     setState(() {
       _isInitialLoading = true;
       _loadError = null;
     });
     try {
       final snapshot = await _repository.fetchDashboard();
-      if (!mounted) return;
+      if (!mounted || request != _dashboardRequest) return;
       setState(() {
         _snapshot = snapshot;
         _isInitialLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _dashboardRequest) return;
       setState(() {
         _loadError = error;
         _isInitialLoading = false;
@@ -495,7 +498,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     });
     try {
       final results = await Future.wait<dynamic>(<Future<dynamic>>[
-        _repository.fetchDashboard(),
+        _loadInitialDashboard(),
         _brokerRepository.refresh(),
         _recommendationRepository.fetchRecommendations(),
         _orderRepository.refresh(),
@@ -504,7 +507,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       ]);
       if (!mounted) return;
       setState(() {
-        _snapshot = results[0] as UserDashboardSnapshot;
         _recommendations = results[2] as List<WiseRecommendation>;
         _isRefreshing = false;
       });
@@ -517,7 +519,17 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     }
   }
 
+  void _reloadBrokerData() {
+    _loadInitialDashboard();
+    if (_marketRepository is ApiMarketRepository) {
+      _marketRepository.fetchOverview();
+    }
+  }
+
   void _selectNav(String navId) {
+    if (navId == _navDashboard && _selectedNavId == _navAccount) {
+      _reloadBrokerData();
+    }
     setState(() {
       _selectedNavId = navId;
       if (navId == _navMyTrades) {
@@ -531,7 +543,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       MaterialPageRoute<void>(
         builder: (context) => InstrumentDetailScreen(
           instrument: instrument,
-          marketRepository: _marketRepository,
           watchlistRepository: _watchlistRepository,
           recommendationRepository: _recommendationRepository,
           decisionRepository: _decisionRepository,
@@ -1183,6 +1194,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         onProfileDraftReset: () {
           setState(() => _localProfileDraft = null);
         },
+        onDashboard: () => _selectNav(_navDashboard),
         onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
       ),
       _navHelpSupport => const HelpSupportScreen(),
@@ -1336,6 +1348,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   Widget _buildBrokerStatus(UserDashboardSnapshot snapshot) {
     return BrokerStatusCard(
       compactWhenConnected: true,
+      onPortfolioChanged: _reloadBrokerData,
       brokerRepository: _brokerRepository,
       authLauncher: widget.authLauncher,
       onOpenBrokers: () => _selectNav(_navAccount),

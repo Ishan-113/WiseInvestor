@@ -965,7 +965,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             prefix="legs",
         )
 
-        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):
+        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset, form.cleaned_data["exchange"]):
             payload = _form_payload_to_serializer_dict(form, leg_formset)
             payload["status"] = Recommendation.Status.DRAFT
             serializer = AdminRecommendationWriteSerializer(data=payload)
@@ -1238,7 +1238,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
             prefix="legs",
         )
 
-        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset):
+        if form.is_valid() and leg_formset.is_valid() and validate_leg_instruments_for_category(form.cleaned_data["category"], leg_formset, form.cleaned_data["exchange"]):
             payload = _form_payload_to_serializer_dict(form, leg_formset)
             payload["status"] = rec.status
             serializer = AdminRecommendationWriteSerializer(rec, data=payload, partial=True)

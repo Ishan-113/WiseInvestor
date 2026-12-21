@@ -27,12 +27,11 @@ from common.utilities import success_response
 from integrations.brokers.factory import BrokerAdapterFactory
 
 
-def _zerodha_quote_adapter(request, organization):
+def _zerodha_quote_account(request, organization):
     accounts = UserBrokerAccount.objects.filter(
         user=request.user,
         broker__broker_code__iexact="ZERODHA",
-        broker__supports_quotes=True,
-        status=UserBrokerAccount.Status.CONNECTED,
+        status__in=[UserBrokerAccount.Status.CONNECTED, UserBrokerAccount.Status.RECONNECT_REQUIRED],
         is_connected=True,
     ).select_related("broker")
     if organization is None:
@@ -42,13 +41,31 @@ def _zerodha_quote_adapter(request, organization):
             Q(organization=organization) | Q(organization__isnull=True)
         )
 
+    reason = None
     for account in accounts.order_by("-is_primary", "-last_authenticated_at"):
-        if account.is_usable and account.broker.effective_capabilities["quotes"]:
-            return BrokerAdapterFactory.get_adapter_for_account(account)
+        if not account.is_usable:
+            reason = reason or "Reconnect Zerodha in Dashboard → Manage Setup, then retry market data."
+        elif not account.broker.effective_capabilities["quotes"]:
+            reason = "Zerodha quotes are disabled for this broker. Ask your administrator to enable quotes."
+        else:
+            return account
+    if reason:
+        raise PermissionDeniedError(message=reason, code="MARKET_DATA_UNAVAILABLE")
     return None
 
 
-def _raise_market_data_error(error):
+def _raise_market_data_error(error, account):
+    if getattr(error, "code", "") == "BROKER_RECONNECT_REQUIRED":
+        from django.db import transaction
+        from apps.brokers.services import mark_account_session_expired
+        with transaction.atomic():
+            current = UserBrokerAccount.objects.select_for_update().get(pk=account.pk)
+            if current.is_usable and current.access_token_encrypted == account.access_token_encrypted:
+                mark_account_session_expired(current)
+        raise PermissionDeniedError(
+            message="Kite rejected the API session. Reconnect Zerodha in Dashboard → Manage Setup, then retry.",
+            code="BROKER_RECONNECT_REQUIRED",
+        ) from error
     if getattr(error, "code", "") == "BROKER_PERMISSION_DENIED":
         raise PermissionDeniedError(
             message=(
@@ -82,8 +99,8 @@ class MarketIndicesView(APIView):
     @extend_schema(tags=["Market Data"], summary="Get major market indices")
     def get(self, request):
         organization, _ = resolve_organization_scope(request)
-        adapter = _zerodha_quote_adapter(request, organization)
-        if adapter is None:
+        account = _zerodha_quote_account(request, organization)
+        if account is None:
             raise PermissionDeniedError(
                 message="Connect a Zerodha account to load live market index quotes.",
                 code="MARKET_DATA_ACCOUNT_REQUIRED",
@@ -95,14 +112,14 @@ class MarketIndicesView(APIView):
             ("SENSEX", "SENSEX", "BSE"),
         ]
         try:
-            quotes = adapter.get_quotes(
+            quotes = BrokerAdapterFactory.get_adapter_for_account(account).get_quotes(
                 [
                     {"exchange": exchange, "trading_symbol": broker_symbol}
                     for _, broker_symbol, exchange in index_instruments
                 ]
             )
         except BrokerIntegrationError as error:
-            _raise_market_data_error(error)
+            _raise_market_data_error(error, account)
 
         now = timezone.now().isoformat()
         results = []
@@ -152,8 +169,8 @@ class MarketQuotesView(APIView):
         elif symbols:
             instruments = instruments.filter(trading_symbol__in=[s.upper() for s in symbols[:50]])
         instruments = list(instruments.order_by("id")[:50])
-        adapter = _zerodha_quote_adapter(request, organization)
-        if adapter is None:
+        account = _zerodha_quote_account(request, organization)
+        if account is None:
             quotes = get_local_kite_quotes(request, instruments)
         else:
             payload = [
@@ -164,9 +181,9 @@ class MarketQuotesView(APIView):
                 for instrument in instruments
             ]
             try:
-                provider_quotes = adapter.get_quotes(payload)
+                provider_quotes = BrokerAdapterFactory.get_adapter_for_account(account).get_quotes(payload)
             except BrokerIntegrationError as error:
-                _raise_market_data_error(error)
+                _raise_market_data_error(error, account)
             quotes = {}
             for instrument in instruments:
                 key = (

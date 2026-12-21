@@ -564,14 +564,14 @@ class RecommendationAuthoringForm(forms.Form):
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Target Point",
+        label="Take Profit (price)",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     stop_loss_value = forms.DecimalField(
         max_digits=14,
         decimal_places=4,
         required=False,
-        label="Stop-Loss Point",
+        label="Stop Loss (price)",
         widget=forms.NumberInput(attrs={"class": "wi-input", "step": "any", "min": "0"}),
     )
     risk_level = forms.ChoiceField(
@@ -633,6 +633,8 @@ class RecommendationAuthoringForm(forms.Form):
         self.organization = organization
         self.is_edit = is_edit
         super().__init__(*args, **kwargs)
+        from apps.recommendations.models import CATEGORY_EXCHANGES
+        self.category_exchanges = CATEGORY_EXCHANGES
         exchanges_qs = Exchange.objects.filter(is_active=True)
         if organization is not None:
             exchanges_qs = exchanges_qs.filter(
@@ -731,6 +733,10 @@ class RecommendationAuthoringForm(forms.Form):
             val = cleaned.get(field_name)
             if val is not None and val < 0:
                 self.add_error(field_name, "Value cannot be negative.")
+
+        allowed = self.category_exchanges.get(cleaned.get("category"))
+        if allowed and cleaned.get("exchange") and cleaned["exchange"].exchange_code not in allowed:
+            self.add_error("exchange", "Choose an exchange compatible with this category.")
 
         if cleaned.get("category") == Recommendation.Category.EQUITY:
             cleaned["expiry_date"] = None
@@ -992,7 +998,7 @@ CATEGORY_ALLOWED_INSTRUMENT_TYPES = {
 }
 
 
-def validate_leg_instruments_for_category(category: str, leg_formset) -> bool:
+def validate_leg_instruments_for_category(category: str, leg_formset, exchange) -> bool:
     """Validate that every active leg's instrument matches the selected recommendation category."""
     allowed = CATEGORY_ALLOWED_INSTRUMENT_TYPES.get(category)
     if not allowed:
@@ -1003,6 +1009,15 @@ def validate_leg_instruments_for_category(category: str, leg_formset) -> bool:
         if not lcd or lcd.get("DELETE"):
             continue
         inst = lcd.get("instrument")
+        if inst is not None and lcd.get("product_type"):
+            from apps.recommendations.models import product_error
+            error = product_error(lcd["product_type"], inst)
+            if error:
+                leg_form.add_error("product_type", error)
+                all_valid = False
+        if inst is not None and inst.exchange_id != exchange.pk:
+            leg_form.add_error("instrument", "Select an instrument from the chosen exchange.")
+            all_valid = False
         if inst is not None and inst.instrument_type not in allowed:
             leg_form.add_error(
                 "instrument",

@@ -9,6 +9,7 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   final old = Completer<List<Map<String, dynamic>>>();
   int reads = 0;
   int orders = 0;
+  Object? selected;
   final row = <String, dynamic>{
     'symbol': 'DEMO',
     'organization': 'Test',
@@ -30,12 +31,106 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   }
 
   @override
-  Future<void> placePaper(int id) async {
+  Future<void> placePaper(int id, {Object wallet = 100000}) async {
+    selected = wallet;
     orders++;
   }
 }
 
 void main() {
+  testWidgets(
+    'One tap sends all four virtual wallets and displays net results',
+    (tester) async {
+      final repo = _PaperRepo();
+      final wallets = [
+        for (final size in [20000, 100000, 300000, 500000])
+          {
+            'wallet': size,
+            'cash': '$size',
+            'balance': '$size',
+            'deployed': '0',
+            'risk': size * .005,
+            'preview': 9,
+            'day_summary': {'closed': 0, 'open': 0, 'net': '0.00'},
+          },
+      ];
+      repo.row.addAll({'wallets': wallets, 'window_open': true});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paper trade in 4 wallets'));
+      repo.old.complete([
+        {
+          ...repo.row,
+          'wallets': [
+            for (final w in wallets)
+              {
+                ...w,
+                'fill': '9 @ ₹500',
+                'settlement': {'net': '90.00', 'reason': 'target'},
+              },
+          ],
+        },
+      ]);
+      await tester.pumpAndSettle();
+      expect(repo.selected, 'all');
+      expect(repo.orders, 1);
+      expect(find.text('Closed · Net ₹90.00'), findsNWidgets(4));
+      expect(find.text('Paper trade in 4 wallets'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('Subscriber sees partial and final net after automatic refresh', (
+    tester,
+  ) async {
+    final repo = _PaperRepo();
+    repo.row.addAll({
+      'fill': '10 @ ₹100',
+      'active': false,
+      'settlement': {
+        'partial_qty': 8,
+        'partial_price': '103.00',
+        'partial_time': '09:45',
+        'remaining': 2,
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PaperCalls(repo: repo)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('8 @ ₹103.00'), findsOneWidget);
+    expect(find.textContaining('2 shares'), findsOneWidget);
+    expect(find.text('Place paper trade'), findsNothing);
+    repo.old.complete([
+      {
+        ...repo.row,
+        'settlement': {
+          ...repo.row['settlement'] as Map,
+          'net': '22.40',
+          'gross': '24.40',
+          'costs': '2.00',
+          'exit_qty': 2,
+          'exit_price': '100.20',
+          'exit_time': '10:00',
+          'reason': 'breakeven',
+        },
+        'day_summary': {'closed': 1, 'open': 0, 'net': '22.40'},
+      },
+    ]);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(find.text('Net P&L ₹22.40'), findsOneWidget);
+    expect(find.textContaining('Closed trades net ₹22.40'), findsOneWidget);
+    expect(find.textContaining('Estimated costs ₹2.00'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Phone shows the paper terms and disables closed entries', (
     tester,
   ) async {

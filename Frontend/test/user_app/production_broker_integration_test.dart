@@ -506,6 +506,7 @@ void main() {
         addTearDown(launcher.dispose);
 
         await brokerRepo.refresh();
+        var continued = false;
 
         await tester.pumpWidget(
           MaterialApp(
@@ -513,6 +514,7 @@ void main() {
             home: Scaffold(
               body: SingleChildScrollView(
                 child: BrokerConnectionsSection(
+                  onDashboard: () => continued = true,
                   brokerRepository: brokerRepo,
                   authLauncher: launcher,
                 ),
@@ -705,8 +707,10 @@ void main() {
         expect(find.textContaining('3 holding(s), 1 position(s)'), findsOneWidget);
 
         // Return to BrokerConnectionsSection -> shows both accounts & never leaks secrets
-        await tester.pageBack();
+        await tester.ensureVisible(find.text('Continue to Dashboard'));
+        await tester.tap(find.text('Continue to Dashboard'));
         await tester.pumpAndSettle();
+        expect(continued, isTrue);
 
         expect(find.text('Connected Broker Accounts (2)'), findsOneWidget);
         expect(find.textContaining('Client ID: ZD101'), findsOneWidget);

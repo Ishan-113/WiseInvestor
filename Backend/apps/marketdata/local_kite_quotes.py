@@ -71,7 +71,7 @@ def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
     return key, token
 
 
-def get_local_kite_quotes(request, instruments):
+def get_local_kite_quotes(request, instruments, *, org_id=None):
     """Fetch the last actual trades for visible instruments, fetching only cache misses."""
     if (
         local_session_path() is None
@@ -90,7 +90,11 @@ def get_local_kite_quotes(request, instruments):
         if (inst.exchange.exchange_code in {"NSE", "BSE"} and inst.instrument_type == "EQ")
         or (inst.exchange.exchange_code == "NFO" and inst.instrument_type in {"FUT", "CE", "PE"})
     }
-    auth = read_local_kite_session() if symbols else None
+    if not symbols:
+        return {}
+    auth = read_local_kite_session(org_id=org_id) if org_id is not None else None
+    if not auth:
+        auth = read_local_kite_session()
     if auth is None:
         return {}
     key, token = auth
@@ -164,5 +168,5 @@ def _fetch_last_trades(key, token, symbols):
     return quotes
 
 
-def get_local_kite_quote(request, instrument):
-    return get_local_kite_quotes(request, (instrument,)).get(instrument.pk)
+def get_local_kite_quote(request, instrument, *, org_id=None):
+    return get_local_kite_quotes(request, (instrument,), org_id=org_id).get(instrument.pk)

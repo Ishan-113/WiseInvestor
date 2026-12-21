@@ -174,7 +174,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         BrokerConnectionsSection(
                           brokerRepository: _brokerRepository,
                           authLauncher: widget.authLauncher,
-                          onAccountConnected: (_) {},
+                          onDashboard: _skipOnboarding,
                         ),
                       ],
                     ),
