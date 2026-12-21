@@ -679,3 +679,29 @@ See the [detailed bug log](docs/bug-log-2026-12-20.md) for regression coverage a
 
 - 22 targeted Django tests and two Flutter widget tests passed. Browser checks covered 1440 px and 390 px layouts and both time fields.
 - The local RELIANCE demo used a separate paper call. An isolated subscriber preview simulated 09:34 IST and confirmed 41 shares at ₹501. The original live record remained in review. No live execution was tested.
+
+## 21 December 2026 — V55 wallets, order checks and market catalog
+
+Changes in [016db8e](https://github.com/Ishan-113/WiseInvestor/commit/016db8e) build on the Dhan and analyst quote work through `c5a0861`. See the [review notes](LOCAL_REVIEW_2026-12-21.md) for setup and test history.
+
+### Upgrade and paper trading
+
+Back up the database. From `Backend/` with the project environment active, run `python manage.py migrate --settings=config.settings.dev` for local development. This applies pending migrations including `0005_subscriber_settlement` and `0006_virtual_wallets`. Broker sessions and local instrument imports stay on each machine.
+
+- Subscribers can place a paper trade in one or all eligible virtual wallets (₹20,000, ₹1 lakh, ₹3 lakh or ₹5 lakh). Each wallet sizes independently using a 0.5% risk budget, available cash, a 0.2% estimated round-trip cost and a three-entry daily limit.
+- The worker tracks subscriber fills separately from the strategy position, including partial exits and final net P&L. Keep the backend running until settlement. Interrupted tracking can leave exits unconfirmed.
+- After connecting Kite and starting the worker before 09:30 IST, V55 screens NSE equities and monitors qualifying candidates for entries until 09:40 IST. A completed session can have zero trades. The waiting-for-candle message can still appear after completion.
+- To verify a session on Windows, inspect `%LOCALAPPDATA%/WiseInvestor/V55/<organization-id>/<YYYY-MM-DD>.json`. Check `complete`, `asof`, `missing_quotes`, `trades` and both balances. Compare with PaperCall and PaperFill records for the same organization and date. The journal omits the watchlist and individual rejection reasons. Capture the worker console during the scan for the universe count and watchlist.
+
+### Analyst and subscriber changes
+
+- The Super Admin master is reference-only. The analyst form supports Kite reconnection, quote retry, stale labels and entry-based estimates. Take profit and stop loss use absolute prices.
+- Equity uses NSE/BSE and MIS/CNC. Futures and options use compatible derivative exchanges and MIS/NRML. Server checks reject incompatible combinations and legacy NRML equity legs are mapped by validity.
+- Improved callback copying, return-to-dashboard navigation, portfolio refresh and error handling for expired sessions and quote permissions.
+- The Market catalog and search use instrument metadata. Featured NSE stocks appear first. Numeric prefixes remain searchable. Benchmark labels are references only. Price columns, movers, charts and session indicators were removed from these screens.
+
+**Live order warning.** Confirm & Place All can submit real entries. The MIS and CNC exit preview and offline replay are mock tests only. Automatic live exit protection is not active. Set exits separately at the broker.
+
+### Verification
+
+The final catalog checks passed 16 focused Flutter tests and local sorting and search checks. The wider Flutter run ran out of memory. Live broker exits remain unverified.
