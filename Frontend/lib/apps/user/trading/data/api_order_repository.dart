@@ -203,6 +203,7 @@ class ApiOrderRepository extends OrderRepository {
       final body = <String, dynamic>{
         'execution_mode': executionMode,
         'lots': lots,
+        if (recommendationVersion != null) 'recommendation_version': recommendationVersion,
       };
       if ((amoLegNumber == null) != (amoLimitPrice == null)) {
         throw ArgumentError(

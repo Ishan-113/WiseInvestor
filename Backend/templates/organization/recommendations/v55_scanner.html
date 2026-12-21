@@ -1,0 +1,42 @@
+<style>
+#scanner .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:16px 0}
+#scanner .metrics div{background:#7997bd12;border-radius:10px;padding:12px}
+#scanner .metrics strong{font-size:22px;font-variant-numeric:tabular-nums}
+#scanner form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:16px 0}
+#scanner label{flex:1 1 160px}
+#scanner select{display:block;width:100%;margin-top:5px;font:inherit;padding:11px;border:1px solid #8797ad99;border-radius:8px;background:inherit;color:inherit}
+#scanner option{color:#152235;background:white}
+#scanner table{width:100%;border-collapse:collapse;font-size:14px}
+#scanner th,#scanner td{padding:10px 6px;border-bottom:1px solid #8797ad44;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#scanner nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
+</style>
+<section id="scanner">
+<h2>V55 Scanner Report</h2>
+{% if report %}
+<small>Today’s NSE scan · Counts show successive filters. Each stock shows its first failed check or current status.</small>
+<div class="metrics">{% for label,count in report.counts.items %}
+<div><small>{{ label }}</small><strong>{{ count }}</strong></div>
+{% endfor %}</div>
+<small>Missing or outdated quotes · {{ state.missing_quotes }}</small>
+<form method="get" action="#scanner">
+<label>Stock symbol<input type="search" name="stock" value="{{ report.query }}" placeholder="Search NSE symbols" maxlength="50"></label>
+<label>Outcome<select name="stage"><option value="">All outcomes</option>
+{% for stage,total in report.stages %}<option value="{{ stage }}"{% if report.selected == stage %} selected{% endif %}>{{ stage }} ({{ total }})</option>{% endfor %}
+</select></label>
+<button type="submit">Filter</button><a href="?stock=#scanner">Reset</a>
+</form>
+<table aria-label="Scanner decisions"><thead><tr><th>Stock</th><th>Outcome</th><th>Reason</th></tr></thead>
+<tbody>{% for symbol,stage,reason in report.page %}
+<tr><th scope="row">{{ symbol }}</th><td>{{ stage }}</td><td>{{ reason }}</td></tr>
+{% empty %}<tr><td colspan="3">No matching stocks. Try another symbol or outcome.</td></tr>{% endfor %}</tbody></table>
+<nav aria-label="Scanner pages">
+{% if report.page.has_previous %}<a href="?stock={{ report.query|urlencode }}&amp;stage={{ report.selected|urlencode }}&amp;page={{ report.page.previous_page_number }}#scanner">Previous</a>{% endif %}
+<span>{{ report.page.start_index }}–{{ report.page.end_index }} of {{ report.page.paginator.count }}</span>
+{% if report.page.has_next %}<a href="?stock={{ report.query|urlencode }}&amp;stage={{ report.selected|urlencode }}&amp;page={{ report.page.next_page_number }}#scanner">Next</a>{% endif %}
+</nav>
+{% elif state.asof %}
+<p>Paper entries · {{ state.trades|length }} &nbsp; Missing quotes · {{ state.missing_quotes|default_if_none:"—" }}</p>
+<small>This session did not record individual stock decisions. The next scan will include them.</small>
+{% elif failed %}<small>The session stopped before the first report was saved.</small>
+{% else %}<small>Stock decisions will appear after the first scan.</small>{% endif %}
+</section>

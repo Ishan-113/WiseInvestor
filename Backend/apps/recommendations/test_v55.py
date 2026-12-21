@@ -90,7 +90,13 @@ class PaperTests(TestCase):
             lock.touch()
             portal.worker(folder,lock,self.org_alpha,self.analyst_a)
             self.assertFalse(lock.with_suffix(".error").exists())
-            self.assertTrue(portal.snapshot(folder,clock.date())["complete"])
+            saved = portal.snapshot(folder, clock.date())
+            self.assertTrue(saved["complete"])
+            report = portal.scanner_report(saved, {"stock": "demo"})
+            self.assertEqual(list(report["counts"].values()), [1000, 1, 1, 1, 1, 1])
+            self.assertEqual(report["page"][0][:2], ("DEMO", "Entered"))
+            gaps = portal.scanner_report(saved, {"stage": "Data gap", "page":"2"})["page"]
+            self.assertEqual((gaps.paginator.count, gaps.start_index()), (999, 21))
             req = APIRequestFactory().get("/")
             force_authenticate(req,self.analyst_b)
             wallets = api.PaperFeed.as_view()(req).data["data"][0]["wallets"]
@@ -309,3 +315,34 @@ class PaperTests(TestCase):
         request = APIRequestFactory().post("/api/v1/recommendations/paper/", [], format="json")
         force_authenticate(request, self.member_user)
         self.assertEqual(api.PaperFeed.as_view()(request).status_code, 400)
+
+    def test_empty_scanner_and_legacy_journal(self):
+        from django.template.loader import render_to_string
+        from .v55 import rules
+        decisions = {}
+        event = dict(d=1,s="TEST",bars={},h=100,m=98,t=105,gain=.06,body=.8,wick=.1,
+                     vol=600000,hist=[96]*9,base=True,repeat=False,ma=True)
+        for bars, expected in [({}, "Watching"), ({15:[98]*4}, "Breakout"),
+                               ({15:[100,101,99,100]}, "Entered"),
+                               ({i:[99]*4 for i in range(15,25)}, "Breakout")]:
+            event["bars"] = bars
+            self.assertEqual(rules.run([event]), rules.run([event], decisions=decisions))
+            self.assertEqual(decisions["TEST"][0], expected)
+        state = dict(complete=True, trades=[], asof="09:40", missing_quotes=1)
+        template = "organization/recommendations/v55_panel.html"
+        html = render_to_string(template, {"state":state})
+        self.assertIn("did not record", html)
+        self.assertNotIn("Waiting for", html)
+        state["scanner"] = dict(counts={"Scanned":1}, groups=[[*decisions["TEST"], ["TEST"]]])
+        report = portal.scanner_report(state, {"stock":"test"})
+        html = render_to_string(template, dict(state=state,report=report))
+        self.assertIn("No breakout by 09:40", html)
+        client, _ = self._login_web(self.org_alpha.slug, self.analyst_a.email, "AnalystAPassword!123")
+        with patch.object(portal, "snapshot", return_value=state):
+            dashboard = client.get("/o/alpha-advisory/dashboard/")
+            self.assertContains(dashboard, "V55 Scanner Report")
+            self.assertContains(dashboard, "Scanned")
+            self.assertContains(dashboard, "/workspace/v55/#scanner")
+            self.assertContains(client.get("/o/alpha-advisory/workspace/v55/?stock=test"), "No breakout by 09:40")
+        self.assertIn("Scan complete", html)
+        self.assertNotIn("Waiting for", html)

@@ -176,6 +176,9 @@ class RecommendationExecuteView(APIView):
             request.headers.get("Idempotency-Key") or data.get("idempotency_key") or ""
         ).strip()
 
+        if data.get("recommendation_version", rec.version) != rec.version:
+            raise ValidationError(message="The recommendation changed. Refresh and review the new prices.",
+                                  code="RECOMMENDATION_CHANGED")
         execution, created = execution_services.initiate_execution(
             user=request.user,
             recommendation=rec,

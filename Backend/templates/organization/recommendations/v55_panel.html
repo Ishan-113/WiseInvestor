@@ -23,14 +23,20 @@
 <form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Run Paper Trader</button></form>{% endif %}</div></header>
 <section>
 <h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Connect Kite to start{% else %}Kite connected{% endif %}</h2>
-<p>{% if failed %}Check the local worker and journal before restarting.{% elif not ready %}Click Connect Kite and sign in with Zerodha in this browser. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>
+<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.complete %}Updated {{ state.asof }}{% elif not ready %}Click Connect Kite and sign in with Zerodha in this browser. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>
 {% for t in state.trades %}<div class="row">
 <div><small>NSE · BUY</small><strong>{{ t.ticker }}</strong></div>
 <div><small>Signal time</small>{{ t.entry_time }}</div><div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>
 <div><small>Stop loss</small>₹{{ t.stop|floatformat:2 }}</div><div><small>Target</small>₹{{ t.target|floatformat:2 }}</div>
 {% if t.reason == 'pending' %}<a class="action" href="?symbol={{ t.ticker|urlencode }}">Review signal</a>{% else %}Closed · {{ t.reason }}{% endif %}</div>
-{% empty %}<small>No signals yet. V55 waits for the first 15-minute candle to close.</small>{% endfor %}
+{% empty %}
+{% if failed %}<small>No entries recorded before the interruption.</small>
+{% elif state.complete %}<small>Scan complete. No paper trades were entered today.</small>
+{% elif running and before_opening_close %}<small>Waiting for the opening candle to close at 09:30 IST.</small>
+{% elif running %}<small>Scanning for entries. No trades recorded yet.</small>{% endif %}
+{% endfor %}
 </section>
+{% include "organization/recommendations/v55_scanner.html" %}
 {% if form %}<section><h2>New Recommendation · BUY {{ chosen.ticker }}</h2>
 <p>Submitting approves this paper recommendation immediately and makes it visible to members.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="symbol" value="{{ chosen.ticker }}">
@@ -56,4 +62,4 @@
 {% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">APPROVED</span></div>
 {% empty %}<small>No paper recommendations published.</small>{% endfor %}</section>
 <small>Simulation only. No orders are sent to a broker.</small></div>
-{% if running and not form %}<script>setTimeout(()=>location.reload(),15000)</script>{% endif %}
+{% if running and not form %}<script>setInterval(()=>{if(!document.activeElement.closest("#scanner")) location.reload()},15000)</script>{% endif %}

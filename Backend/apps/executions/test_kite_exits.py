@@ -54,6 +54,34 @@ class ExitTests(TestCase):
         self.assertIn("Invalid equity product", TradeExecutionLegSerializer(leg).data["remarks"])
         return adapter.results[0]
 
+    def test_digitide_default_entry_is_a_capped_limit(self):
+        self.inst.tick_size = D("0.01")
+        self.inst.trading_symbol = "DIGITIDE"
+        self.inst.save()
+        self.leg.entry_price_min, self.leg.entry_price_max = D("57.50"), D("58.50")
+        self.leg.target_price, self.leg.stop_loss_price = D("62"), D("56.31")
+        self.leg.recommended_quantity = 10
+        self.leg.save()
+        adapter = ReplayAdapter([D("59.80")])
+        with patch.object(services.BrokerAdapterFactory, "get_adapter_for_account", return_value=adapter):
+            execution, _ = services.initiate_execution(
+                user=self.user, recommendation=self.rec, user_broker_account_id=self.account.pk)
+            leg = execution.legs.get()
+            self.assertEqual((leg.order_type, leg.limit_price), ("LIMIT", D("57.50")))
+            services.process_assisted_execution_orders(execution.pk)
+            payload = adapter.client.requests[0][2]
+            self.assertEqual((payload["order_type"], D(payload["price"])), ("LIMIT", D("57.50")))
+            self.assertNotIn("market_protection", payload)
+
+    def test_kite_price_guards(self):
+        from common.exceptions import ValidationError
+        self.assertEqual(services._kite_entry_limit({"entry_price_min":"57.5","entry_price_max":"58.5"}, "SELL", 1), D("58.5"))
+        with self.assertRaises(ValidationError):
+            services._kite_entry_limit({}, "BUY", 1)
+        with self.assertRaises(ValidationError):
+            services.initiate_execution(user=self.user, recommendation=self.rec, user_broker_account_id=self.account.pk,
+                leg_overrides=[{"leg_number":1,"order_type":"LIMIT","limit_price":"101"}])
+
     def test_preview_does_not_write_orders(self):
         from django.urls import reverse
         from rest_framework.test import APIClient

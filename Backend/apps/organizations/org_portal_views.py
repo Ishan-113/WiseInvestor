@@ -429,6 +429,10 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             kwargs={"organization_slug": self.organization.slug},
         )
 
+        if ctx.get("is_research_analyst") and ctx.get("can_add_recommendation"):
+            from apps.recommendations.v55 import portal
+            ctx["v55_today"] = portal.snapshot(portal.journal(self.organization), portal.paper.now().date())
+
         workspace_ctx = {"show_researcher_workspace": False}
         can_review_recommendations = (
             ctx.get("is_org_admin") and ctx.get("can_view_recommendation")

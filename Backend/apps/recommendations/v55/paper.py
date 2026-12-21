@@ -45,7 +45,7 @@ def candles(read,token,start,limit,step=1):
         days[t.date()][k//step]=[o,h,l,c,v]
     return days
 
-def candidate(symbol,prev,date,opening,history):
+def candidate(symbol,prev,date,opening,history,decisions=None):
     days,hours,closes=[],[],[]
     for day,d in sorted(history.items()):
         if day>=date:continue
@@ -58,7 +58,7 @@ def candidate(symbol,prev,date,opening,history):
         days.append(bar(b))
         hours.extend(bar(b[k:k+12]) for k in range(0,75,12))
         closes.extend(b[k][3] for k in range(2,75,3))
-    info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev)
+    info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev,decisions=decisions)
     if info:
         return dict(zip('d base repeat h m t hist gain ma body wick vol'.split(),info[0]),s=symbol,bars={})
 
@@ -93,29 +93,50 @@ def main(folder, on_snapshot=None):
     candles(read,stocks[symbols[0]],start,0,5)
     print('PAPER ONLY |',len(symbols),'NSE equities | starting INR',balance,'| waiting for 09:30 IST',flush=True)
     wait(start,15)
+    decisions = {}
+    counts = {"Scanned": len(symbols), "Price passed": 0, "Volume passed": 0, "Gain passed": 0}
     watch={}
     missing=0
     for i in range(0,len(symbols),300):
         batch=['NSE:'+s for s in symbols[i:i+300]]
         quotes=read('quote',i=batch)
         for name in batch:
+            s = name[4:]
             q=quotes.get(name)
             if not q or not str(q.get('timestamp')).startswith(str(date)):
+                decisions[s] = ("Data gap", "Quote missing or dated another day")
                 missing+=1
                 continue
             prev=q['ohlc']['close']
-            if prev>0 and q['ohlc']['high']>=max(100,1.04*prev) and q['volume']>100000:
-                watch[name[4:]]=prev
+            if not prev>0:
+                decisions[s] = ("Data gap", "Invalid previous close")
+                continue
+            high = q['ohlc']['high']
+            if not high>=max(100,1.04*prev):
+                decisions[s] = ("Price", "High below ₹100" if high<100 else "High below 4% gain")
+                continue
+            counts["Price passed"] += 1
+            if not q['volume']>100000:
+                decisions[s] = ("Volume", "Volume at or below 1 lakh shares")
+                continue
+            counts["Volume passed"] += 1
+            watch[s] = prev
     if missing==len(symbols):raise ValueError('No quotes today')
     pool={}
     for s,prev in watch.items():
         d=candles(read,stocks[s],start,15,5)[date]
-        if len(d)!=3:continue
-        if not 1.04<=d[2][3]/prev<=1.10:continue
-        event=candidate(s,prev,date,[d[k] for k in range(3)],candles(read,stocks[s],start,0,5))
+        if len(d)!=3:
+            decisions[s] = ("Data gap", "Incomplete opening candles")
+            continue
+        if not 1.04<=d[2][3]/prev<=1.10:
+            decisions[s] = ("Opening range", "Opening gain outside 4–10%")
+            continue
+        counts["Gain passed"] += 1
+        event=candidate(s,prev,date,[d[k] for k in range(3)],candles(read,stocks[s],start,0,5), decisions=decisions)
         if event:pool[s]=event
     print('Missing quotes',missing,'| watching',list(pool),flush=True)
     all_events=list(pool.values())
+    counts["Shortlisted"] = len(pool)
     seen={}
     for limit in range(16,362):
         if pool:wait(start,limit)
@@ -125,7 +146,7 @@ def main(folder, on_snapshot=None):
                 if k not in data:raise ValueError(f'{s} missing minute {k}. Session incomplete')
                 event['bars'].setdefault(k,data[k][:4])
         first_by_symbol = {}
-        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol)
+        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol, decisions=decisions)
         active=set()
         for row in rows:
             s=row['ticker']
@@ -144,6 +165,14 @@ def main(folder, on_snapshot=None):
         complete=not pool
         state=dict(complete=complete,asof=session_timestamp(start,limit,now()),missing_quotes=missing,starting=balance,
                    balance=round(balance+net,2) if complete else None,trades=rows)
+        # Group symbols by outcome so the journal stores each explanation only once.
+        groups = collections.defaultdict(list)
+        for symbol, outcome in decisions.items():
+            groups[outcome].append(symbol)
+        state["scanner"] = {
+            "counts": dict(counts, Entered=n),
+            "groups": [[stage, reason, names] for (stage, reason), names in groups.items()],
+        }
         tmp=path.with_suffix('.tmp')
         tmp.write_text(json.dumps(state,indent=2))
         tmp.replace(path)

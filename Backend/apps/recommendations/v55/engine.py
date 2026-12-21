@@ -16,17 +16,24 @@ def events(file='../v13/minutes.gz'):
     for line in gzip.open(ROOT/file,'rt'):
         s,(d,base,repeat,h,m,t,seq,gain,ma,body,wick,vol),bars=json.loads(line)
         yield dict(s=s,d=d,base=base,repeat=repeat,h=h,m=m,t=t,hist=seq,gain=gain,ma=ma,body=body,wick=wick,vol=vol,bars={int(i):x for i,x in bars.items()})
-def signal(r,tick=.01):
+def signal(r,tick=.01,decisions=None):
+    def record(stage, reason):
+        if decisions is not None:
+            decisions[r['s']] = (stage, reason)
+    record("Breakout", "No breakout by 09:40 IST")
     h,m,t,b=r['h'],r['m'],r['t'],r['bars']
     for i in range(15,25):
-        if i not in b or b[i][0]<=m:break
+        if i not in b:
+            return record("Watching", "Waiting for a breakout")
+        if b[i][0]<=m:
+            return record("Breakout", "Minute opened at or below the midpoint")
         op,hi,lo,cl=b[i]
         if hi<h+tick:
-            if lo<=m:break
+            if lo<=m:return record("Breakout", "Midpoint reached before breakout")
             continue
         e=max(op,h+tick)
         if t==0:t=e*1.03
-        if t<e*1.01:break
+        if t<e*1.01:return record("Breakout", "Less than 1% room to target at entry")
         return dict(r,t=t,i=i,e=e,stop=.999*m,room=t/e-1,risk=1-.999*m/e,amb=lo<=m)
 def exit_trade(x,protect=0,cap=0,buffer=0,fail=0,lock=.002):
     b,i,e,stop,t=x['bars'],x['i'],x['e'],x['stop'],x['t']

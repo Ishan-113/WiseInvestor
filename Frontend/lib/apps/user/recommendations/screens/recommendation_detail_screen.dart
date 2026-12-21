@@ -267,6 +267,16 @@ class _RecommendationDetailScreenState
         '${selectedAccount.brokerName}'
         '${alias.isEmpty ? '' : ' · $alias'}$maskedClient';
     final estimate = _recommendation.estimatedCapital;
+    final kiteEquity = selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
+        _recommendation.category == RecommendationCategory.equity;
+    double? entryLimit(RecommendationLegModel leg) {
+      final value = leg.transactionType.toUpperCase() == 'BUY'
+          ? leg.entryPriceMin ?? leg.entryPriceMax
+          : leg.entryPriceMax ?? leg.entryPriceMin;
+      return value != null && value.isFinite && value > 0 ? value : null;
+    }
+    final missingLimit = kiteEquity &&
+        (eligibleLegs.isEmpty || eligibleLegs.any((leg) => entryLimit(leg) == null));
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -299,7 +309,7 @@ class _RecommendationDetailScreenState
               ),
               if (estimate != null)
                 Text(
-                  'Researcher’s estimate for the full strategy, not a broker quote.',
+                  'Analyst estimate only. Broker margin may differ.',
                   style: Theme.of(dialogContext).textTheme.bodySmall,
                 ),
               const SizedBox(height: AppSpacing.s16),
@@ -323,6 +333,21 @@ class _RecommendationDetailScreenState
                       label: 'Entry Range',
                       value: _formatLegEntryRangeValue(leg),
                     ),
+                    if (kiteEquity) ...[
+                      if (entryLimit(leg) case final double price) ...[
+                        AppInfoRow(
+                          label: leg.transactionType.toUpperCase() == 'BUY'
+                              ? 'Buy limit per share (maximum)'
+                              : 'Sell limit per share (minimum)',
+                          value: InrFormatter.format(price),
+                        ),
+                        AppInfoRow(
+                          label: 'Order value at limit before fees',
+                          value: InrFormatter.format(price * leg.recommendedQuantity),
+                        ),
+                      ] else
+                        const Text('Entry price missing. Ask the analyst to update this leg.'),
+                    ],
                     AppInfoRow(
                       label: 'Take Profit',
                       value: _formatLegPointValue(leg.targetPrice),
@@ -333,6 +358,8 @@ class _RecommendationDetailScreenState
                     ),
                   ],
               ],
+              if (kiteEquity)
+                const Text('Day limit orders can remain open or fill partially. Check Kite before retrying.'),
               const SizedBox(height: AppSpacing.s8),
               Text(
                 'Entry orders only. Take Profit and Stop Loss are reference levels. '
@@ -386,7 +413,7 @@ class _RecommendationDetailScreenState
             ),
           AppButton(
             text: 'Confirm & Place All',
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: missingLimit ? null : () => Navigator.of(dialogContext).pop(true),
           ),
         ],
       ),
@@ -561,7 +588,7 @@ class _RecommendationDetailScreenState
                     '${rec.entryStart != null ? InrFormatter.formatIstTimestamp(rec.entryStart!) : 'Open'} – ${rec.entryEnd != null ? InrFormatter.formatIstTimestamp(rec.entryEnd!) : 'Ongoing'}',
               ),
             AppInfoRow(
-              label: 'Estimated Capital / Margin',
+              label: 'Analyst estimate (not broker margin)',
               value: rec.estimatedCapital != null
                   ? InrFormatter.format(rec.estimatedCapital!)
                   : 'Not available',
