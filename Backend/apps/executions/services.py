@@ -67,7 +67,8 @@ def _broadcast_order_event(user_id: int, payload: dict) -> None:
 
 def _kite_entry_limit(snapshot, side, leg_number):
     low, high = snapshot.get("entry_price_min"), snapshot.get("entry_price_max")
-    value = (low if low is not None else high) if side == "BUY" else (high if high is not None else low)
+    # Use the band edge that permits a fill without exceeding the recommendation's price cap/floor.
+    value = (high if high is not None else low) if side == "BUY" else (low if low is not None else high)
     if value is None:
         raise ValidationError(message=f"Leg {leg_number}: an entry price is required for Zerodha equity orders.",
                               code="ENTRY_PRICE_REQUIRED")

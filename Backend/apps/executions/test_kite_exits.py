@@ -43,7 +43,7 @@ class ExitTests(TestCase):
         self.assertEqual(RecommendationLegSerializer(self.leg).data["product_type"], product)
         execution, _ = services.initiate_execution(
             user=self.user, recommendation=self.rec, user_broker_account_id=self.account.id,
-            leg_overrides=[{"leg_number": 1, "order_type": "LIMIT", "limit_price": "100"}])
+            leg_overrides=[{"leg_number": 1, "order_type": "LIMIT", "limit_price": "101"}])
         res = services.process_assisted_execution_orders(execution.pk)
         self.assertEqual(len(adapter.results), 1, res)
         services.process_assisted_execution_orders(execution.pk)
@@ -54,7 +54,7 @@ class ExitTests(TestCase):
         self.assertIn("Invalid equity product", TradeExecutionLegSerializer(leg).data["remarks"])
         return adapter.results[0]
 
-    def test_digitide_default_entry_is_a_capped_limit(self):
+    def test_digitide_default_entry_uses_the_favorable_edge_of_the_range(self):
         self.inst.tick_size = D("0.01")
         self.inst.trading_symbol = "DIGITIDE"
         self.inst.save()
@@ -67,20 +67,22 @@ class ExitTests(TestCase):
             execution, _ = services.initiate_execution(
                 user=self.user, recommendation=self.rec, user_broker_account_id=self.account.pk)
             leg = execution.legs.get()
-            self.assertEqual((leg.order_type, leg.limit_price), ("LIMIT", D("57.50")))
+            self.assertEqual((leg.order_type, leg.limit_price), ("LIMIT", D("58.50")))
             services.process_assisted_execution_orders(execution.pk)
             payload = adapter.client.requests[0][2]
-            self.assertEqual((payload["order_type"], D(payload["price"])), ("LIMIT", D("57.50")))
+            self.assertEqual((payload["order_type"], D(payload["price"])), ("LIMIT", D("58.50")))
             self.assertNotIn("market_protection", payload)
 
     def test_kite_price_guards(self):
         from common.exceptions import ValidationError
-        self.assertEqual(services._kite_entry_limit({"entry_price_min":"57.5","entry_price_max":"58.5"}, "SELL", 1), D("58.5"))
+        band = {"entry_price_min":"57.5", "entry_price_max":"58.5"}
+        self.assertEqual(services._kite_entry_limit(band, "BUY", 1), D("58.5"))
+        self.assertEqual(services._kite_entry_limit(band, "SELL", 1), D("57.5"))
         with self.assertRaises(ValidationError):
             services._kite_entry_limit({}, "BUY", 1)
         with self.assertRaises(ValidationError):
             services.initiate_execution(user=self.user, recommendation=self.rec, user_broker_account_id=self.account.pk,
-                leg_overrides=[{"leg_number":1,"order_type":"LIMIT","limit_price":"101"}])
+                leg_overrides=[{"leg_number":1,"order_type":"LIMIT","limit_price":"100"}])
 
     def test_preview_does_not_write_orders(self):
         from django.urls import reverse
