@@ -82,11 +82,21 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('AuthService Complete Lifecycle Tests', () {
-    test('successful login persists tokens and updates session', () async {
+    test('only the OTP step persists tokens and updates the session', () async {
       final secureStorage = SecureStorageService(storage: MockSecureStorage());
       final authService = AuthService(secureStorage: secureStorage);
 
       final mockClient = MockHttpClient((request) async {
+        if (request.url.path.endsWith('/auth/login/')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'challenge': 'test-challenge'},
+            }),
+            200,
+          );
+        }
+        expect(jsonDecode((request as http.Request).body)['challenge'], 'test-challenge');
         return http.Response(
           jsonEncode({
             'success': true,
@@ -120,9 +130,16 @@ void main() {
       final authApiService = AuthApiService(apiClient: apiClient);
       authService.setAuthApiService(authApiService);
 
-      await authService.login(
+      final challenge = await authService.login(
         email: 'investor@wiseinvestor.com',
         password: 'Password123!',
+      );
+      expect(authService.isAuthenticated, isFalse);
+      expect(await secureStorage.getAccessToken(), isNull);
+      await authService.verifyLoginOtp(
+        email: 'investor@wiseinvestor.com',
+        challenge: challenge,
+        otp: '123456',
       );
 
       expect(authService.isAuthenticated, isTrue);
@@ -331,7 +348,11 @@ void main() {
         );
         service.setAuthApiService(AuthApiService(apiClient: api));
 
-        await service.verifyLoginOtp(email: 'otp@example.com', otp: '123456');
+        await service.verifyLoginOtp(
+          email: 'otp@example.com',
+          challenge: 'test-challenge',
+          otp: '123456',
+        );
 
         expect(service.accessToken, 'otp-access');
         expect(service.session.roles, ['BROKER']);
@@ -355,7 +376,9 @@ void main() {
             (request) async => http.Response(
               jsonEncode({
                 'success': true,
-                'data': {'user': {'email': 'otp@example.com'}},
+                'data': {
+                  'user': {'email': 'otp@example.com'},
+                },
               }),
               200,
             ),

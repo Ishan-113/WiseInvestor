@@ -125,12 +125,16 @@ void main() {
     });
 
     test('requestLoginOtp and verifyLoginOtp call correct endpoints', () async {
-      await authApiService.requestLoginOtp(email: 'rahul@example.com');
+      await authApiService.requestLoginOtp(
+        email: 'rahul@example.com',
+        challenge: 'test-challenge',
+      );
       expect(lastPath, '/api/v1/auth/login-otp/request/');
 
       await authApiService.verifyLoginOtp(
         email: 'rahul@example.com',
         otp: '654321',
+        challenge: 'test-challenge',
       );
       expect(lastPath, '/api/v1/auth/login-otp/verify/');
     });

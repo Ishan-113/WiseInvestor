@@ -120,3 +120,36 @@ class OrganizationEgressPortalTests(TestCase):
         self.assertEqual(response.status_code, 302)
         endpoint = OrganizationEgressEndpoint.objects.get(public_ip="192.0.2.25")
         self.assertEqual((endpoint.proxy_scheme, endpoint.proxy_port), ("https", 443))
+
+    def test_pending_requests_surface_only_for_the_current_org_and_preselect(self):
+        from django.utils import timezone
+
+        self.member.first_name = "Pending Investor"
+        self.member.save(update_fields=["first_name"])
+        for member in (self.a_mem, self.b_mem):
+            member.static_ip_requested_at = timezone.now()
+            member.save(update_fields=["static_ip_requested_at"])
+        dashboard = reverse("org_portal:dashboard", kwargs={"organization_slug": self.alpha.slug})
+        pending_link = f"{self.url}?tab=users&amp;member={self.a_mem.pk}#assign-ip"
+        for url in (dashboard, self.url + "?tab=add", self.url + "?tab=users"):
+            response = self.client.get(url)
+            self.assertContains(response, "Pending static IP requests")
+            self.assertContains(response, "Pending Investor")
+            self.assertContains(response, pending_link)
+            self.assertNotContains(response, f"member={self.b_mem.pk}#assign-ip")
+        selected = self.client.get(self.url, {"tab": "users", "member": self.a_mem.pk})
+        self.assertEqual(selected.context["assignment_form"].initial["membership"], self.a_mem.pk)
+        foreign = self.client.get(self.url, {"tab": "users", "member": self.b_mem.pk})
+        self.assertNotIn("membership", foreign.context["assignment_form"].initial)
+
+    def test_assignment_removes_pending_alert_from_both_pages(self):
+        from django.utils import timezone
+
+        self.a_mem.static_ip_requested_at = timezone.now()
+        self.a_mem.save(update_fields=["static_ip_requested_at"])
+        self.assertRedirects(self.client.post(self.url, {
+            "action": "assign", "endpoint": self.a_ip.pk, "membership": self.a_mem.pk,
+        }), self.url + "?tab=users")
+        dashboard = reverse("org_portal:dashboard", kwargs={"organization_slug": self.alpha.slug})
+        for url in (dashboard, self.url + "?tab=users"):
+            self.assertNotContains(self.client.get(url), "Pending static IP requests")

@@ -11,6 +11,7 @@ import '../../../../shared/themes/theme_scope.dart';
 import '../../account/data/api_broker_repository.dart';
 import '../../account/data/api_user_profile_repository.dart';
 import '../../account/screens/account_workspace.dart';
+import '../../account/screens/broker_connections_screen.dart';
 import '../../account/screens/help_support_screen.dart';
 import '../../account/screens/subscription_screen.dart';
 import '../../notifications/data/notification_repository.dart';
@@ -72,7 +73,33 @@ class UserDashboardScaffold extends StatefulWidget {
     this.appBarActions,
     this.topBanner,
     this.sidebarFooterLabel = 'WiseInvestor Account',
-  });
+  }) : guestPreview = false;
+
+  /// Guest data cannot be supplied by an authenticated caller or a live API.
+  const UserDashboardScaffold.guest({
+    super.key,
+    this.appBarActions,
+    this.topBanner,
+  }) : guestPreview = true,
+       profile = const UserDisplayProfile(),
+       environmentLabel = 'preview',
+       repository = const MockUserDashboardRepository(),
+       recommendationRepository = const MockRecommendationRepository(),
+       apiClient = null,
+       orderRepository = null,
+       decisionRepository = null,
+       notificationRepository = null,
+       brokerGateway = null,
+       brokerRepository = null,
+       authLauncher = null,
+       portfolioRepository = null,
+       userProfileRepository = null,
+       organizationContext = null,
+       authService = null,
+       clock = null,
+       sidebarFooterLabel = null;
+
+  final bool guestPreview;
 
   final UserDisplayProfile profile;
   final String environmentLabel;
@@ -462,6 +489,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   void _selectNav(String navId) {
+    if (widget.guestPreview) return;
     if (navId == _navDashboard && _selectedNavId == _navAccount) {
       _reloadBrokerData();
     }
@@ -474,6 +502,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   void _openRecommendationDetail(WiseRecommendation recommendation) {
+    if (widget.guestPreview) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => RecommendationDetailScreen(
@@ -514,6 +543,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   void _openNotificationsScreen() {
+    if (widget.guestPreview) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => NotificationsScreen(
@@ -527,7 +557,21 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     );
   }
 
+  Future<void> _openBrokerConnections() async {
+    if (widget.guestPreview) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => BrokerConnectionsScreen(
+          brokerRepository: _brokerRepository,
+          authLauncher: widget.authLauncher,
+        ),
+      ),
+    );
+    if (mounted) _reloadBrokerData();
+  }
+
   void _openBrokerPortfolioScreen(UserDashboardSnapshot snapshot) {
+    if (widget.guestPreview) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => Scaffold(
@@ -572,6 +616,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   void _openActivityOrders(ActivityWorkspaceTab tab) {
+    if (widget.guestPreview) return;
     setState(() {
       _selectedNavId = _navMyTrades;
       _activityTab = tab;
@@ -715,63 +760,64 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                   )
                 : const Icon(Icons.refresh_rounded),
           ),
-        notificationBell,
+        if (!widget.guestPreview) notificationBell,
         ...?widget.appBarActions,
-        Padding(
-          padding: const EdgeInsets.only(right: AppSpacing.s8),
-          child: Semantics(
-            button: true,
-            label: 'Account menu',
-            child: PopupMenuButton<String>(
-              tooltip: 'Account menu',
-              offset: const Offset(0, 44),
-              icon: const Icon(Icons.account_circle_outlined),
-              onSelected: (value) {
-                switch (value) {
-                  case 'account_settings':
-                    _selectNav(_navAccount);
-                    break;
-                  case 'sign_out':
-                    widget.authService?.logout();
-                    break;
-                }
-              },
-              itemBuilder: (context) => <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(
-                  value: 'account_settings',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.manage_accounts_outlined,
-                        size: 18,
-                        color: palette.textPrimary,
-                      ),
-                      const SizedBox(width: AppSpacing.s12),
-                      const Text('Account Settings'),
-                    ],
-                  ),
-                ),
-                if (widget.authService != null)
+        if (!widget.guestPreview)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.s8),
+            child: Semantics(
+              button: true,
+              label: 'Account menu',
+              child: PopupMenuButton<String>(
+                tooltip: 'Account menu',
+                offset: const Offset(0, 44),
+                icon: const Icon(Icons.account_circle_outlined),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'account_settings':
+                      _selectNav(_navAccount);
+                      break;
+                    case 'sign_out':
+                      widget.authService?.logout();
+                      break;
+                  }
+                },
+                itemBuilder: (context) => <PopupMenuEntry<String>>[
                   PopupMenuItem<String>(
-                    value: 'sign_out',
+                    value: 'account_settings',
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.logout_outlined,
+                          Icons.manage_accounts_outlined,
                           size: 18,
                           color: palette.textPrimary,
                         ),
                         const SizedBox(width: AppSpacing.s12),
-                        const Text('Sign Out'),
+                        const Text('Account Settings'),
                       ],
                     ),
                   ),
-              ],
+                  if (widget.authService != null)
+                    PopupMenuItem<String>(
+                      value: 'sign_out',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.logout_outlined,
+                            size: 18,
+                            color: palette.textPrimary,
+                          ),
+                          const SizedBox(width: AppSpacing.s12),
+                          const Text('Sign Out'),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
 
@@ -817,9 +863,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         final screenType = AppBreakpoints.getScreenType(constraints.maxWidth);
         final isDesktop = screenType == AppScreenType.desktop;
 
+        if (widget.guestPreview && !isDesktop) {
+          return Scaffold(appBar: appBar, body: _buildBody(context));
+        }
         return AppResponsiveNav(
           appBar: appBar,
-          items: _navItems,
+          items: widget.guestPreview ? _navItems.take(1).toList() : _navItems,
           selectedId: _selectedNavId,
           onItemSelected: _selectNav,
           mobilePrimaryIds: _mobilePrimaryNavIds,
@@ -830,6 +879,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       },
     );
   }
+
+  String? get _selectedSignupTier => widget.authService?.session
+      .signupPlanTierFor(widget.organizationContext?.selectedSlug);
 
   Widget _buildBody(BuildContext context) {
     final snapshot = _snapshot;
@@ -858,7 +910,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     }
 
     if (_selectedNavId == _navSubscription) {
-      return const SubscriptionScreen(embedded: true);
+      return SubscriptionScreen(
+        embedded: true,
+        selectedTier: _selectedSignupTier,
+      );
     }
 
     return LayoutBuilder(
@@ -937,6 +992,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final showDemoNotice =
+        !widget.guestPreview &&
         snapshot != null &&
         snapshot.isDemo &&
         !_demoNoticeDismissed &&
@@ -979,6 +1035,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         clock: widget.clock,
       ),
       _navAccount => AccountWorkspace(
+        selectedSignupTier: _selectedSignupTier,
         profile: _localProfileDraft ?? widget.profile,
         environmentLabel: widget.environmentLabel,
         brokerRepository: _brokerRepository,
@@ -986,6 +1043,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         profileRepository: _profileRepository,
         authLauncher: widget.authLauncher,
         authService: widget.authService,
+        apiClient: widget.apiClient,
+        organizationContext: widget.organizationContext,
         themeController: ThemeScope.maybeOf(context),
         hasLocalProfileDraft: _localProfileDraft != null,
         onProfileDraftSaved: (updated) {
@@ -1089,8 +1148,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           const SizedBox(height: AppDensity.sectionGap),
           _buildPortfolioSummary(snapshot),
           const SizedBox(height: AppDensity.sectionGap),
-          _buildBrokerStatus(snapshot),
-          const SizedBox(height: AppSpacing.s12),
+          if (!widget.guestPreview) ...[
+            _buildBrokerStatus(snapshot),
+            const SizedBox(height: AppSpacing.s12),
+          ],
           if (isWideDesktop)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1142,7 +1203,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   Widget _buildPortfolioSummary(UserDashboardSnapshot snapshot) {
     return PortfolioOverviewSection(
       summary: snapshot.summary,
-      onOpenBrokerPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+      onOpenBrokerPortfolio: widget.guestPreview
+          ? null
+          : () => _openBrokerPortfolioScreen(snapshot),
     );
   }
 
@@ -1152,7 +1215,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       onPortfolioChanged: _reloadBrokerData,
       brokerRepository: _brokerRepository,
       authLauncher: widget.authLauncher,
-      onOpenBrokers: () => _selectNav(_navAccount),
+      onOpenBrokers: _openBrokerConnections,
       onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
     );
   }
@@ -1169,8 +1232,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                   AppScreenType.mobile
               ? 2
               : 5,
-          onSelectRecommendation: _openRecommendationDetail,
-          onViewAll: () => _selectNav(_navSuggestions),
+          onSelectRecommendation: widget.guestPreview
+              ? null
+              : _openRecommendationDetail,
+          onViewAll: widget.guestPreview
+              ? null
+              : () => _selectNav(_navSuggestions),
           clock: widget.clock,
         );
       },
@@ -1183,8 +1250,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       builder: (context, _) {
         return ActiveExecutionsSection(
           executions: _orderRepository.strategyExecutions,
-          onViewMyTrades: () =>
-              _openActivityOrders(ActivityWorkspaceTab.active),
+          onViewMyTrades: widget.guestPreview
+              ? null
+              : () => _openActivityOrders(ActivityWorkspaceTab.active),
         );
       },
     );
@@ -1197,8 +1265,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         return MyPositionsSection(
           positions: snapshot.positions,
           connectedBrokerCount: _brokerRepository.usableAccounts.length,
-          onOpenBrokers: () => _selectNav(_navAccount),
-          onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+          onOpenBrokers: widget.guestPreview
+              ? null
+              : () => _selectNav(_navAccount),
+          onOpenPortfolio: widget.guestPreview
+              ? null
+              : () => _openBrokerPortfolioScreen(snapshot),
         );
       },
     );
@@ -1221,7 +1293,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           activities: _buildMergedRecentActivity(snapshot),
           isLoading: _isRefreshing,
           maxItems: 5,
-          onViewAll: () => _selectNav(_navMyTrades),
+          onViewAll: widget.guestPreview
+              ? null
+              : () => _selectNav(_navMyTrades),
         );
       },
     );

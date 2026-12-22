@@ -670,6 +670,7 @@ class OrganizationMembershipAdmin(admin.ModelAdmin):
         "user_name",
         "organization",
         "role",
+        "signup_plan",
         "is_active",
         "is_default",
         "created_at",
@@ -691,10 +692,10 @@ class OrganizationMembershipAdmin(admin.ModelAdmin):
     ordering = ("organization__name", "user__email")
     list_select_related = ("organization", "user", "role")
     autocomplete_fields = ["organization", "user", "invited_by"]
-    readonly_fields = ["created_at", "updated_at"]
+    readonly_fields = ["signup_plan", "created_at", "updated_at"]
     fieldsets = (
         ("Membership", {"fields": ("organization", "user", "role")}),
-        ("Status", {"fields": ("is_active", "is_default", "invited_by")}),
+        ("Status", {"fields": ("is_active", "is_default", "invited_by", "signup_plan")}),
         ("Timestamps", {"fields": ("created_at", "updated_at")}),
     )
 

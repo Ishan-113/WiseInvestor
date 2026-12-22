@@ -11,12 +11,14 @@ class SubscriptionEntrySection extends StatelessWidget {
   const SubscriptionEntrySection({
     super.key,
     this.compact = false,
+    this.selectedTier,
     this.onOpenSubscription,
   });
 
   /// Renders a restrained single-card summary suitable for the Dashboard when
   /// true; renders the Account workspace section when false.
   final bool compact;
+  final String? selectedTier;
 
   /// Optional override for opening [SubscriptionScreen]. Defaults to pushing
   /// [SubscriptionScreen] via [Navigator].
@@ -27,9 +29,11 @@ class SubscriptionEntrySection extends StatelessWidget {
       onOpenSubscription!();
       return;
     }
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SubscriptionScreen()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SubscriptionScreen(selectedTier: selectedTier),
+      ),
+    );
   }
 
   @override
@@ -141,9 +145,11 @@ class SubscriptionEntrySection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AppInfoRow(
+          AppInfoRow(
             label: 'Current Subscription',
-            value: 'Not Yet Available',
+            value:
+                SubscriptionScreen.tierLabel(selectedTier) ??
+                'Not Yet Available',
           ),
           const AppDivider(),
           const AppInfoRow(

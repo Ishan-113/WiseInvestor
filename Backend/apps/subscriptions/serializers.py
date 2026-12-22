@@ -1,6 +1,7 @@
 """Serializers for subscription plans and user subscriptions."""
 from rest_framework import serializers
 
+from apps.organizations.models import OrganizationMembership
 from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 
 
@@ -48,3 +49,12 @@ class UserSubscriptionSerializer(serializers.ModelSerializer):
 class SubscribeSerializer(serializers.Serializer):
     plan_code = serializers.CharField(max_length=50)
     gateway = serializers.CharField(max_length=32, default="MOCK_PAY", required=False)
+
+
+class SignupPlanSerializer(serializers.Serializer):
+    organization_slug = serializers.SlugField(max_length=80)
+    tier = serializers.ChoiceField(choices=[
+        OrganizationMembership.SignupPlan.SILVER,
+        OrganizationMembership.SignupPlan.GOLD,
+        OrganizationMembership.SignupPlan.PLATINUM,
+    ])

@@ -23,8 +23,10 @@ import '../screens/auth/user_login_screen.dart';
 import '../screens/auth/user_password_recovery_screen.dart';
 import '../screens/auth/user_registration_otp_screen.dart';
 import '../screens/auth/user_registration_screen.dart';
+import '../screens/user_guest_preview_screen.dart';
 import '../screens/user_home_screen.dart';
 import '../shared/broker_onboarding_gate.dart';
+import '../shared/signup_plan_gate.dart';
 import 'user_routes.dart';
 
 class UserRouter {
@@ -90,15 +92,24 @@ class UserRouter {
           organizationContext: organizationContext,
         ),
       ),
-      UserRoutes.loginOtp => _gatedRoute(
+      UserRoutes.guestPreview => _publicRoute(
         settings,
-        (_) => UserLoginOtpScreen(
-          authService: authService,
-          environmentLabel: environmentLabel,
-          initialEmail: emailFrom(settings.arguments) ?? '',
-          organizationContext: organizationContext,
-        ),
+        (_) => const UserGuestPreviewScreen(),
       ),
+      UserRoutes.loginOtp => _gatedRoute(settings, (context) {
+        final arguments = settings.arguments;
+        if (arguments
+            is! ({String email, String challenge, String? organizationSlug})) {
+          return buildLogin(context);
+        }
+        return UserLoginOtpScreen(
+          authService: authService,
+          email: arguments.email,
+          challenge: arguments.challenge,
+          organizationSlug: arguments.organizationSlug,
+          organizationContext: organizationContext,
+        );
+      }),
       UserRoutes.passwordRecovery => _gatedRoute(
         settings,
         (_) => UserPasswordRecoveryScreen(
@@ -118,9 +129,8 @@ class UserRouter {
           organization: orgArg,
           allowOrganizationChange: allowChange,
           onSelectOrganization: allowChange
-              ? () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              ? () => Navigator.of(context)
+                    .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
@@ -142,9 +152,8 @@ class UserRouter {
           organization: arguments.organization,
           allowOrganizationChange: allowChange,
           onSelectOrganization: allowChange
-              ? () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              ? () => Navigator.of(context)
+                    .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
@@ -157,9 +166,8 @@ class UserRouter {
           organization: orgArg,
           allowOrganizationChange: allowChange,
           onSelectOrganization: allowChange
-              ? () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              ? () => Navigator.of(context)
+                    .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
@@ -172,9 +180,8 @@ class UserRouter {
           organization: orgArg,
           allowOrganizationChange: allowChange,
           onSelectOrganization: allowChange
-              ? () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              ? () => Navigator.of(context)
+                    .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
@@ -201,9 +208,8 @@ class UserRouter {
           organization: orgArg,
           allowOrganizationChange: allowChange,
           onSelectOrganization: allowChange
-              ? () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
+              ? () => Navigator.of(context)
+                    .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
@@ -255,16 +261,21 @@ class UserRouter {
       settings: settings,
       builder: (_) => AuthGate(
         authService: authService,
-        builder: (_) => BrokerOnboardingGate(
+        builder: (_) => SignupPlanGate(
           authService: authService,
-          environmentLabel: environmentLabel,
           apiClient: apiClient,
           organizationContext: organizationContext,
-          builder: (_) => UserHomeScreen(
+          builder: (_) => BrokerOnboardingGate(
             authService: authService,
             environmentLabel: environmentLabel,
             apiClient: apiClient,
             organizationContext: organizationContext,
+            builder: (_) => UserHomeScreen(
+              authService: authService,
+              environmentLabel: environmentLabel,
+              apiClient: apiClient,
+              organizationContext: organizationContext,
+            ),
           ),
         ),
         restoringBuilder: (_) => RestoringSessionScreen(

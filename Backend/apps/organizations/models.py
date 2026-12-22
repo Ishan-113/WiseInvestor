@@ -50,6 +50,17 @@ class OrganizationMembership(models.Model):
     A user can belong to multiple organizations with different roles in each.
     """
 
+    class SignupPlan(models.TextChoices):
+        PENDING = "PENDING", "Plan choice pending"
+        SILVER = "SILVER", "Silver"
+        GOLD = "GOLD", "Gold"
+        PLATINUM = "PLATINUM", "Platinum"
+
+    # Blank means this membership predates signup plan selection or was invited.
+    static_ip_requested_at = models.DateTimeField(null=True, blank=True)
+    signup_plan = models.CharField(
+        max_length=12, choices=SignupPlan.choices, blank=True, default="",
+    )
     id = models.BigAutoField(primary_key=True)
     organization = models.ForeignKey(
         Organization,

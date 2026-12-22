@@ -66,8 +66,13 @@ class UserSerializer(serializers.ModelSerializer):
             .select_related("organization", "role")
             .order_by("-is_default", "organization__name")
         )
+        from apps.organizations.models import OrganizationMembership
+
+        pending = OrganizationMembership.SignupPlan.PENDING
         return [
             {
+                "signup_plan_required": m.signup_plan == pending,
+                "signup_plan_tier": m.signup_plan if m.signup_plan and m.signup_plan != pending else None,
                 "organization_id": m.organization_id,
                 "organization_name": m.organization.name,
                 "organization_slug": m.organization.slug,
@@ -126,7 +131,7 @@ class VerifyOTPSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     otp = serializers.CharField(max_length=10)
     purpose = serializers.ChoiceField(
-        choices=[OTPPurpose.REGISTER_VERIFY, OTPPurpose.LOGIN_OTP],
+        choices=[OTPPurpose.REGISTER_VERIFY],
         default=OTPPurpose.REGISTER_VERIFY,
         required=False,
     )
@@ -144,7 +149,7 @@ class VerifyOTPSerializer(serializers.Serializer):
 class ResendOTPSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     purpose = serializers.ChoiceField(
-        choices=OTPPurpose.choices,
+        choices=[OTPPurpose.REGISTER_VERIFY, OTPPurpose.PASSWORD_RESET],
         default=OTPPurpose.REGISTER_VERIFY,
         required=False,
     )
@@ -162,6 +167,7 @@ class LoginSerializer(serializers.Serializer):
 
 
 class LoginOTPRequestSerializer(serializers.Serializer):
+    challenge = serializers.RegexField(r"^[a-zA-Z0-9_-]{43}$", write_only=True)
     email = serializers.EmailField(max_length=255)
     organization_id = serializers.IntegerField(
         min_value=1, required=False, allow_null=True, default=None
@@ -172,6 +178,7 @@ class LoginOTPRequestSerializer(serializers.Serializer):
 
 
 class LoginOTPVerifySerializer(serializers.Serializer):
+    challenge = serializers.RegexField(r"^[a-zA-Z0-9_-]{43}$", write_only=True)
     email = serializers.EmailField(max_length=255)
     otp = serializers.CharField(max_length=10)
     organization_id = serializers.IntegerField(

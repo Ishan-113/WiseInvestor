@@ -152,18 +152,21 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login({
+  Future<String> login({
     required String email,
     required String password,
     String? organizationSlug,
   }) async {
-    final generation = ++_generation;
     final response = await _api.login(
       email: email,
       password: password,
       organizationSlug: organizationSlug,
     );
-    await _acceptAuthResponse(response, generation);
+    final challenge = response['challenge'];
+    if (challenge is! String || challenge.isEmpty) {
+      throw const FormatException('Missing sign-in challenge.');
+    }
+    return challenge;
   }
 
   Future<Map<String, dynamic>> register({
@@ -200,17 +203,24 @@ class AuthService extends ChangeNotifier {
 
   Future<void> requestLoginOtp({
     required String email,
+    required String challenge,
     String? organizationSlug,
-  }) => _api.requestLoginOtp(email: email, organizationSlug: organizationSlug);
+  }) => _api.requestLoginOtp(
+    email: email,
+    challenge: challenge,
+    organizationSlug: organizationSlug,
+  );
 
   Future<void> verifyLoginOtp({
     required String email,
+    required String challenge,
     required String otp,
     String? organizationSlug,
   }) async {
     final generation = ++_generation;
     final response = await _api.verifyLoginOtp(
       email: email,
+      challenge: challenge,
       otp: otp,
       organizationSlug: organizationSlug,
     );

@@ -135,23 +135,23 @@ class ResendOTPView(APIView):
 
 
 class LoginView(APIView):
-    """Authenticate a verified user using email and password."""
+    """Check the password and send the second-step sign-in code."""
 
     permission_classes = [AllowAny]
     throttle_scope = "auth_login"
 
     @extend_schema(
         tags=["Auth"],
-        summary="Email & password login",
+        summary="Check email and password, then send OTP",
         request=LoginSerializer,
-        responses={200: AuthSuccessPayloadSerializer},
+        responses={200: OpenApiResponse(description="Password checked; OTP challenge issued.")},
     )
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        user, tokens = services.login_with_password(
+        challenge = services.login_with_password(
             email=data["email"],
             password=data["password"],
             request=request,
@@ -159,23 +159,20 @@ class LoginView(APIView):
             organization_id=data.get("organization_id"),
         )
         return success_response(
-            data={
-                "user": UserSerializer(user).data,
-                "tokens": tokens,
-            },
-            message="Login successful.",
+            data=challenge,
+            message="Enter the sign-in code sent to your email.",
         )
 
 
 class LoginOTPRequestView(APIView):
-    """Request a passwordless login OTP sent via Gmail SMTP."""
+    """Resend the second-step sign-in code."""
 
     permission_classes = [AllowAny]
     throttle_scope = "otp_request"
 
     @extend_schema(
         tags=["Auth"],
-        summary="Request passwordless login OTP",
+        summary="Resend sign-in OTP",
         request=LoginOTPRequestSerializer,
         responses={200: OpenApiResponse(description="Login OTP sent if eligible.")},
     )
@@ -183,27 +180,28 @@ class LoginOTPRequestView(APIView):
         serializer = LoginOTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        expiry_seconds = services.request_login_otp(
+        challenge = services.request_login_otp(
+            challenge=data["challenge"],
             email=data["email"],
             request=request,
             organization_slug=data.get("organization_slug") or None,
             organization_id=data.get("organization_id"),
         )
         return success_response(
-            data={"otp_expires_in_seconds": expiry_seconds},
-            message="If a verified account exists, a login OTP has been sent.",
+            data=challenge,
+            message="A fresh sign-in code has been sent.",
         )
 
 
 class LoginOTPVerifyView(APIView):
-    """Verify a passwordless login OTP and return JWT tokens."""
+    """Verify both the challenge and the code before returning tokens."""
 
     permission_classes = [AllowAny]
     throttle_scope = "otp_verify"
 
     @extend_schema(
         tags=["Auth"],
-        summary="Verify passwordless login OTP",
+        summary="Verify sign-in code",
         request=LoginOTPVerifySerializer,
         responses={200: AuthSuccessPayloadSerializer},
     )
@@ -213,6 +211,7 @@ class LoginOTPVerifyView(APIView):
         data = serializer.validated_data
 
         user, tokens = services.verify_login_otp(
+            challenge=data["challenge"],
             email=data["email"],
             otp=data["otp"],
             request=request,

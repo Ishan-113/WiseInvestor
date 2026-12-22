@@ -26,6 +26,8 @@
     </div>
   </section>
 
+  {% include "organization/brokers/_pending_static_ip_requests.html" %}
+
   <section class="wi-kpi-grid wi-kpi-grid--glass" aria-label="Organization at a glance">
     {% include "components/stat_card.html" with label="Active Members" value=org_stats.active_members badge=org_stats.total_members|stringformat:"s total" tone="info" %}
     {% include "components/stat_card.html" with label="Organization Brokers" value=org_stats.broker_count badge="Active" tone="success" %}

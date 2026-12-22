@@ -61,7 +61,7 @@ def _get_otp_policy() -> tuple[int, int, int, int]:
     )
 
 
-def create_otp(email: str, purpose: str) -> tuple[str, int]:
+def create_otp(email: str, purpose: str, *, binding: str | None = None) -> tuple[str, int]:
     """
     Generate and store a hashed OTP in Redis while enforcing resend cooldown.
     Returns `(plaintext_otp, expiry_seconds)`.
@@ -74,6 +74,7 @@ def create_otp(email: str, purpose: str) -> tuple[str, int]:
     otp_code = generate_numeric_otp(otp_len)
     payload = {
         "otp_hash": hash_otp(otp_code, purpose, normalized_email),
+        "binding": binding,
         "attempts": 0,
         "max_attempts": max_attempts,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -124,7 +125,7 @@ def create_otp(email: str, purpose: str) -> tuple[str, int]:
     return otp_code, expiry_seconds
 
 
-def verify_otp(email: str, purpose: str, otp_code: str) -> bool:
+def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None = None) -> bool:
     """
     Atomically verify `otp_code` against the hashed OTP stored in Redis.
     Increments attempt counter on failure and invalidates immediately on success.
@@ -142,6 +143,7 @@ def verify_otp(email: str, purpose: str, otp_code: str) -> bool:
             candidate_hash,
             expiry_seconds,
             max_attempts_default,
+            binding,
         )
 
     client = get_otp_redis_client()
@@ -159,6 +161,7 @@ def verify_otp(email: str, purpose: str, otp_code: str) -> bool:
                         )
 
                     payload = json.loads(raw)
+                    _check_binding(payload, binding)
                     attempts = int(payload.get("attempts", 0))
                     max_attempts = int(
                         payload.get("max_attempts", max_attempts_default)
@@ -236,12 +239,21 @@ def verify_otp(email: str, purpose: str, otp_code: str) -> bool:
     )
 
 
+def _check_binding(payload, binding):
+    if payload.get("binding") != binding:
+        raise ValidationError(
+            message="This sign-in attempt has expired. Sign in again.",
+            code="LOGIN_CHALLENGE_EXPIRED",
+        )
+
+
 def _verify_otp_django_cache(
     otp_key: str,
     cooldown_key: str,
     candidate_hash: str,
     expiry_seconds: int,
     max_attempts_default: int,
+    binding: str | None,
 ) -> bool:
     """Django cache fallback used strictly when `OTP_USE_DJANGO_CACHE=True` in tests."""
     raw = cache.get(otp_key)
@@ -252,6 +264,7 @@ def _verify_otp_django_cache(
         )
 
     payload = json.loads(raw)
+    _check_binding(payload, binding)
     attempts = int(payload.get("attempts", 0))
     max_attempts = int(payload.get("max_attempts", max_attempts_default))
 

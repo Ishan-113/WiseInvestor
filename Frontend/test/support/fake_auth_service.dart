@@ -123,7 +123,7 @@ class FakeAuthService extends AuthService {
   }
 
   @override
-  Future<void> login({
+  Future<String> login({
     required String email,
     required String password,
     String? organizationSlug,
@@ -134,7 +134,7 @@ class FakeAuthService extends AuthService {
       'organizationSlug': organizationSlug,
     });
     await _maybeFail('login');
-    updateSession(await _sessionForEmail(email));
+    return 'test-login-challenge';
   }
 
   @override
@@ -181,10 +181,12 @@ class FakeAuthService extends AuthService {
   @override
   Future<void> requestLoginOtp({
     required String email,
+    required String challenge,
     String? organizationSlug,
   }) async {
     _record('requestLoginOtp', <String, Object?>{
       'email': email,
+      'challenge': challenge,
       'organizationSlug': organizationSlug,
     });
     await _maybeFail('requestLoginOtp');
@@ -193,11 +195,13 @@ class FakeAuthService extends AuthService {
   @override
   Future<void> verifyLoginOtp({
     required String email,
+    required String challenge,
     required String otp,
     String? organizationSlug,
   }) async {
     _record('verifyLoginOtp', <String, Object?>{
       'email': email,
+      'challenge': challenge,
       'otp': otp,
       'organizationSlug': organizationSlug,
     });

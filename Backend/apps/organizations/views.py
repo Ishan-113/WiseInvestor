@@ -1,4 +1,5 @@
 """API views for organization management and multi-tenant memberships."""
+from django.db import transaction
 from django.db.models import Count, Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -6,8 +7,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from apps.accounts.services import resolve_auth_organization
 from apps.audit.services import log_admin_action
 from apps.organizations import services
+from apps.organizations.ip_allocation import static_ip_status
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.serializers import (
     OrganizationCreateSerializer,
@@ -484,3 +487,27 @@ class SetDefaultOrganizationView(APIView):
             message=f"Default organization set to {org.name}.",
         )
 
+
+
+class MemberExecutionIPView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    def _member(self, request, *, for_update=False):
+        organization = resolve_auth_organization(request=request)
+        if organization is None:
+            return None
+        memberships = OrganizationMembership.objects.filter(
+            organization=organization, user=request.user, is_active=True,
+        )
+        if for_update:
+            memberships = memberships.select_for_update()
+        return memberships.first()
+
+    def get(self, request):
+        return success_response(data=static_ip_status(self._member(request)))
+
+    @transaction.atomic
+    def post(self, request):
+        return success_response(data=static_ip_status(
+            self._member(request, for_update=True), request_ip=True,
+        ))

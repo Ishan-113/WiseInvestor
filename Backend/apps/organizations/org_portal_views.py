@@ -30,6 +30,7 @@ from apps.organizations.forms import (
     PortalEmailLoginForm,
     PortalPasswordResetRequestForm,
 )
+from apps.organizations.ip_allocation import pending_static_ip_requests
 from apps.organizations.models import OrganizationMembership
 from apps.organizations.portal_utils import (
     ORG_PORTAL_PERMISSION_FILTER,
@@ -407,6 +408,9 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             )
             response["Cache-Control"] = "no-store"
             return response
+
+        if ctx["is_org_admin"] and ctx["can_toggle_broker"]:
+            ctx["pending_static_ip_requests"] = pending_static_ip_requests(self.organization)
 
         published_articles_count = org_articles.filter(
             status=ResearchArticle.Status.PUBLISHED

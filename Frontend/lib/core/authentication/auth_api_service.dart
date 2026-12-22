@@ -111,14 +111,16 @@ class AuthApiService {
     return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }
 
-  /// Request passwordless login OTP.
+  /// Resend a code for a password-verified challenge.
   Future<Map<String, dynamic>> requestLoginOtp({
     required String email,
+    required String challenge,
     String? organizationSlug,
   }) async {
     final normalizedOrgSlug = organizationSlug?.trim();
     final body = <String, dynamic>{
       'email': email,
+      'challenge': challenge,
       if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
         'organization_slug': normalizedOrgSlug,
     };
@@ -132,15 +134,17 @@ class AuthApiService {
     return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }
 
-  /// Verify passwordless login OTP.
+  /// Complete a password-verified login challenge.
   Future<Map<String, dynamic>> verifyLoginOtp({
     required String email,
+    required String challenge,
     required String otp,
     String? organizationSlug,
   }) async {
     final normalizedOrgSlug = organizationSlug?.trim();
     final body = <String, dynamic>{
       'email': email,
+      'challenge': challenge,
       'otp': otp,
       if (normalizedOrgSlug != null && normalizedOrgSlug.isNotEmpty)
         'organization_slug': normalizedOrgSlug,

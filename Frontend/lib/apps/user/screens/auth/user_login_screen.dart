@@ -108,9 +108,27 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
     final colorScheme = theme.colorScheme;
 
     return AppResponsiveLayout(
-      mobileBuilder: (_) => _signInContent(context, colorScheme, orgContext, 520, isDesktop: false),
-      tabletBuilder: (_) => _signInContent(context, colorScheme, orgContext, 640, isDesktop: false),
-      desktopBuilder: (_) => _signInContent(context, colorScheme, orgContext, 1140, isDesktop: true),
+      mobileBuilder: (_) => _signInContent(
+        context,
+        colorScheme,
+        orgContext,
+        520,
+        isDesktop: false,
+      ),
+      tabletBuilder: (_) => _signInContent(
+        context,
+        colorScheme,
+        orgContext,
+        640,
+        isDesktop: false,
+      ),
+      desktopBuilder: (_) => _signInContent(
+        context,
+        colorScheme,
+        orgContext,
+        1140,
+        isDesktop: true,
+      ),
     );
   }
 
@@ -170,28 +188,36 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                 ? null
                 : OrganizationSelectorField(controller: orgContext),
             onSubmit: (email, password) async {
-              await widget.authService.login(
+              final organizationSlug = orgContext?.selectedSlug;
+              final challenge = await widget.authService.login(
                 email: email,
                 password: password,
-                organizationSlug: orgContext?.selectedSlug,
+                organizationSlug: organizationSlug,
               );
-              orgContext?.syncFromAuthenticatedSession(
-                widget.authService.session,
+              if (!context.mounted) return;
+              Navigator.of(context).pushNamed(
+                UserRoutes.loginOtp,
+                arguments: (
+                  email: email,
+                  challenge: challenge,
+                  organizationSlug: organizationSlug,
+                ),
               );
             },
             onForgotPassword: () => Navigator.of(context).pushNamed(
               UserRoutes.passwordRecovery,
               arguments: widget.initialEmail,
             ),
-            onOtpLogin: () => Navigator.of(context).pushNamed(
-              UserRoutes.loginOtp,
-              arguments: widget.initialEmail,
-            ),
-            onRegister: () => Navigator.of(
-              context,
-            ).pushNamed(UserRoutes.register),
+            onRegister: () =>
+                Navigator.of(context).pushNamed(UserRoutes.register),
           ),
           const SizedBox(height: AppSpacing.s12),
+          OutlinedButton.icon(
+            onPressed: () =>
+                Navigator.of(context).pushNamed(UserRoutes.guestPreview),
+            icon: const Icon(Icons.explore_outlined),
+            label: const Text('Explore as guest'),
+          ),
           Align(
             alignment: Alignment.center,
             child: TextButton.icon(
@@ -200,9 +226,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                     orgContext != null) {
                   setState(() => _selectedTab = 1);
                 } else {
-                  Navigator.of(
-                    context,
-                  ).pushNamed(UserRoutes.informationHub);
+                  Navigator.of(context).pushNamed(UserRoutes.informationHub);
                 }
               },
               icon: const Icon(Icons.info_outline_rounded),
@@ -287,10 +311,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
 }
 
 class _LoginTabBar extends StatelessWidget {
-  const _LoginTabBar({
-    required this.selectedIndex,
-    required this.onSelected,
-  });
+  const _LoginTabBar({required this.selectedIndex, required this.onSelected});
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;

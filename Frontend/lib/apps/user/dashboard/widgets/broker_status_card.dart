@@ -70,17 +70,6 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
     return accounts.first;
   }
 
-  BrokerProviderInfo? _resolveZerodhaProvider(
-    List<BrokerProviderInfo> brokers,
-  ) {
-    for (final broker in brokers) {
-      if (broker.brokerCode.trim().toUpperCase() == 'ZERODHA') {
-        return broker;
-      }
-    }
-    return null;
-  }
-
   String _formatDateTime(DateTime dt) {
     final hour = dt.hour.toString().padLeft(2, '0');
     final min = dt.minute.toString().padLeft(2, '0');
@@ -145,8 +134,6 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
         final repo = widget.brokerRepository;
         final isSimulated = repo.isSimulatedMode;
         final account = _resolvePrimaryAccount(repo.accounts);
-        final zerodhaProvider = _resolveZerodhaProvider(repo.availableBrokers);
-        final zerodhaReady = zerodhaProvider?.isAvailableForConnection ?? false;
         final hasActiveAccount =
             account != null &&
             account.status != BrokerAccountStatus.disconnected;
@@ -189,8 +176,8 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
         final String detailLine;
         if (!hasActiveAccount) {
           detailLine = isSimulated
-              ? 'Optional: link a simulated Zerodha account in Broker Connections to test order and portfolio workflows.'
-              : 'Connect Zerodha Kite or DhanHQ in Broker Connections to sync holdings, positions, and funds.';
+              ? 'Connect a demo broker to try order and portfolio workflows.'
+              : 'Choose a broker to sync your holdings, positions, and funds.';
         } else if (account.isConfiguredPendingLogin) {
           detailLine =
               'API Key ${account.maskedApiKey.isEmpty ? 'saved' : account.maskedApiKey} saved. Complete Zerodha login to finish connecting.';
@@ -221,21 +208,12 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
         ];
 
         final actions = <Widget>[
-          if (!isSimulated && !hasActiveAccount) ...[
-            if (zerodhaReady)
-              AppButton(
-                text: 'Connect Zerodha',
-                size: AppButtonSize.small,
-                icon: const Icon(Icons.add_link_rounded),
-                onPressed: () => _openZerodhaSetup(),
-              ),
+          if (!hasActiveAccount) ...[
             if (widget.onOpenBrokers != null)
               AppButton(
-                text: 'Broker Connections',
-                variant: zerodhaReady
-                    ? AppButtonVariant.outlined
-                    : AppButtonVariant.primary,
+                text: 'Connect Broker',
                 size: AppButtonSize.small,
+                icon: const Icon(Icons.add_link_rounded),
                 onPressed: widget.onOpenBrokers,
               ),
           ] else if (!isSimulated &&

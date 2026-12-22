@@ -486,7 +486,8 @@ class MultiOrganizationAdminTests(TestCase):
             format="json",
         )
         self.assertEqual(jwt_res.status_code, status.HTTP_200_OK)
-        self.assertIn("access", jwt_res.data["data"]["tokens"])
+        self.assertNotIn("tokens", jwt_res.data["data"])
+        self.assertIn("challenge", jwt_res.data["data"])
 
         # Gamma Admin accesses Gamma via API but CANNOT access SuperAdmin org creation or Delta
         self.client.force_authenticate(user=gamma_admin)
@@ -767,7 +768,8 @@ class MultiTenantDjangoPortalTests(TestCase):
             format="json",
         )
         self.assertEqual(api_ok.status_code, status.HTTP_200_OK)
-        self.assertIn("access", api_ok.data["data"]["tokens"])
+        self.assertNotIn("tokens", api_ok.data["data"])
+        self.assertIn("challenge", api_ok.data["data"])
         api_cross = api_client.post(
             reverse("accounts:login"),
             {

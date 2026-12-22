@@ -1,214 +1,265 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/network/api_exception.dart';
 import '../../../../shared/components/components.dart';
-import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 
-/// Dedicated placeholder screen for upcoming Subscription management and
-/// Payment Gateway integration.
-///
-/// Explicitly avoids inventing plans, pricing, billing periods, benefits,
-/// limits, payment providers, or functional checkout controls.
-class SubscriptionScreen extends StatelessWidget {
-  const SubscriptionScreen({super.key, this.embedded = false});
+/// A display-only preview unless used as the plan selection step of signup.
+class SubscriptionScreen extends StatefulWidget {
+  const SubscriptionScreen({
+    super.key,
+    this.embedded = false,
+    this.organizationName,
+    this.selectedTier,
+    this.onSelectTier,
+    this.onSignOut,
+  });
 
   final bool embedded;
+  final String? organizationName;
+  final String? selectedTier;
 
-  static const List<String> _paymentGatewayRoadmap = <String>[
-    'Payment gateway integration',
-    'Secure payment processing',
-    'Payment success and failure handling',
-    'Transaction history and receipts',
-    'Subscription payment verification',
-    'Payment status synchronization with the backend',
+  static String? tierLabel(String? tier) => switch (tier) {
+    'SILVER' => 'Silver',
+    'GOLD' => 'Gold',
+    'PLATINUM' => 'Platinum',
+    _ => null,
+  };
+  final Future<void> Function(String tier)? onSelectTier;
+  final VoidCallback? onSignOut;
+
+  @override
+  State<SubscriptionScreen> createState() => _SubscriptionScreenState();
+}
+
+class _SubscriptionScreenState extends State<SubscriptionScreen> {
+  String? _submittingTier;
+  String? _error;
+
+  Future<void> _select(String tier) async {
+    if (_submittingTier != null) return;
+    setState(() {
+      _submittingTier = tier;
+      _error = null;
+    });
+    try {
+      await widget.onSelectTier!(tier.toUpperCase());
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is ApiException
+              ? error.message
+              : 'Could not save your plan. Please try again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _submittingTier = null);
+    }
+  }
+
+  static const _tiers = <(String, Color, Color)>[
+    ('Silver', Color(0xFF627083), Color(0xFFBAC6D6)),
+    ('Gold', Color(0xFF8E5F12), Color(0xFFF2CE7E)),
+    ('Platinum', Color(0xFF336B6E), Color(0xFFA2DFDB)),
   ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final isSignup = widget.onSelectTier != null;
+    final selectedName = SubscriptionScreen.tierLabel(widget.selectedTier);
 
     return Scaffold(
-      appBar: embedded ? null : AppBar(title: const Text('Subscription')),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final screenType = AppBreakpoints.getScreenType(
-            MediaQuery.sizeOf(context).width,
-          );
-          final hPad = screenType == AppScreenType.mobile
-              ? AppSpacing.s16
-              : AppSpacing.s24;
-
-          return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: hPad,
-              vertical: AppSpacing.s24,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              automaticallyImplyLeading: !isSignup,
+              title: const Text('Subscription'),
+              actions: [
+                if (widget.onSignOut != null)
+                  TextButton(
+                    onPressed: widget.onSignOut,
+                    child: const Text('Sign out'),
+                  ),
+              ],
             ),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                child: Column(
+      body: SingleChildScrollView(
+        padding: AppSpacing.pagePadding,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cards = [
+                  for (final (name, light, dark) in _tiers)
+                    _PlanCard(
+                      key: ValueKey('subscription-$name'),
+                      name: name,
+                      selectionMode: isSignup,
+                      isSelected: name == selectedName,
+                      isLoading: _submittingTier == name,
+                      onSelect: isSignup && _submittingTier == null
+                          ? () => _select(name)
+                          : null,
+                      accent: theme.brightness == Brightness.dark
+                          ? dark
+                          : light,
+                    ),
+                ];
+                final wide = constraints.maxWidth >= 720;
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const AppFeedbackBanner(
-                      title: 'Subscription Management — Coming Soon',
-                      message: 'Subscription management is planned for a future WiseInvestor release. No plans, pricing, billing cycles, or payment flows are active yet.',
-                      variant: AppFeedbackVariant.info,
+                    Text(
+                      isSignup
+                          ? 'Choose your subscription'
+                          : 'Subscription plans',
+                      style: theme.textTheme.headlineSmall,
                     ),
-                    const SizedBox(height: AppSpacing.s24),
-                    AppCard(
-                      header: const AppSectionHeader(
-                        title: 'Subscription',
-                        subtitle: 'Planned membership status, plan details, and billing history',
-                        trailing: AppStatusBadge(
-                          label: 'Coming Soon',
-                          variant: AppStatusVariant.warning,
-                          semanticsLabel: 'Subscription status: Coming Soon',
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const AppInfoRow(
-                            label: 'Current Subscription Status',
-                            value: 'Not Yet Available',
-                            description: 'No active subscription is associated with your account.',
-                          ),
-                          const AppDivider(),
-                          const AppInfoRow(
-                            label: 'Plan Details',
-                            value: 'Not Yet Available',
-                            description: 'Subscription plans and terms have not been published yet.',
-                          ),
-                          const AppDivider(),
-                          const AppInfoRow(
-                            label: 'Subscription History',
-                            value: 'Not Yet Available',
-                            description: 'Billing records will appear here once subscription management launches.',
-                          ),
-                          const AppDivider(),
-                          const AppInfoRow(
-                            label: 'Renewal & Cancellation',
-                            value: 'Not Yet Available',
-                            description: 'Renewal dates and cancellation controls will become available after backend billing integration.',
-                          ),
-                          const SizedBox(height: AppSpacing.s16),
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.s12),
-                            decoration: BoxDecoration(
-                              color: palette.surfaceSubtle,
-                              borderRadius: AppRadius.mediumAll,
-                              border: Border.all(color: palette.border),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 18,
-                                  color: palette.textSecondary,
-                                ),
-                                const SizedBox(width: AppSpacing.s8),
-                                Expanded(
-                                  child: Text(
-                                    'This section is a non-functional placeholder. No paid subscription or billing commitment is active.',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: palette.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: AppSpacing.s8),
+                    Text(
+                      isSignup
+                          ? 'Select a tier to finish signing up${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. No payment will be collected.'
+                          : selectedName != null
+                          ? 'Your choice is saved. Pricing and billing are not active.'
+                          : 'Preview only. All three tiers have the same example features for now. Pricing and billing are not active.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s24),
-                    AppCard(
-                      header: const AppSectionHeader(
-                        title: 'Payment Gateway',
-                        subtitle: 'Planned payment capabilities reserved for future backend release',
-                        trailing: AppStatusBadge(
-                          label: 'Pending Implementation',
-                          variant: AppStatusVariant.neutral,
-                          semanticsLabel:
-                              'Payment Gateway status: Pending Implementation',
-                        ),
+                    if (selectedName != null) ...[
+                      const SizedBox(height: AppSpacing.s12),
+                      Text(
+                        'Your selected tier: $selectedName',
+                        style: theme.textTheme.titleMedium,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const AppFeedbackBanner(
-                            title: 'No Active Payment Processing',
-                            message: 'No payment gateway is integrated yet, and no payment details are collected or stored by WiseInvestor.',
-                            variant: AppFeedbackVariant.info,
-                          ),
-                          const SizedBox(height: AppSpacing.s16),
-                          Text(
-                            'Planned Capabilities',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.s8),
-                          for (
-                            var i = 0;
-                            i < _paymentGatewayRoadmap.length;
-                            i++
-                          ) ...[
-                            if (i > 0) const AppDivider(height: AppSpacing.s8),
-                            _PlannedCapabilityRow(
-                              label: _paymentGatewayRoadmap[i],
-                              palette: palette,
-                            ),
+                    ],
+                    const SizedBox(height: AppSpacing.s24),
+                    if (_error != null) ...[
+                      Text(
+                        _error!,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                      const SizedBox(height: AppSpacing.s16),
+                    ],
+                    if (wide)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < cards.length; i++) ...[
+                              if (i > 0) const SizedBox(width: AppSpacing.s16),
+                              Expanded(child: cards[i]),
+                            ],
                           ],
-                        ],
-                      ),
-                    ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < cards.length; i++) ...[
+                        if (i > 0) const SizedBox(height: AppSpacing.s16),
+                        cards[i],
+                      ],
                   ],
-                ),
-              ),
+                );
+              },
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 }
 
-class _PlannedCapabilityRow extends StatelessWidget {
-  const _PlannedCapabilityRow({required this.label, required this.palette});
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({
+    super.key,
+    required this.name,
+    required this.accent,
+    required this.selectionMode,
+    required this.isSelected,
+    required this.isLoading,
+    this.onSelect,
+  });
 
-  final String label;
-  final AppColorPalette palette;
+  final String name;
+  final Color accent;
+  final bool selectionMode;
+  final bool isSelected;
+  final bool isLoading;
+  final VoidCallback? onSelect;
+
+  static const _features = [
+    'Portfolio dashboard',
+    'Research and recommendations',
+    'Strategy insights',
+  ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(Icons.schedule_outlined, size: 18, color: palette.textSecondary),
-          const SizedBox(width: AppSpacing.s12),
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: palette.textPrimary,
+    final surface = Color.alphaBlend(
+      accent.withValues(
+        alpha: theme.brightness == Brightness.dark ? 0.20 : 0.13,
+      ),
+      theme.colorScheme.surface,
+    );
+    return AppCard(
+      backgroundColor: surface,
+      borderColor: Color.alphaBlend(
+        accent.withValues(alpha: 0.55),
+        theme.colorScheme.outlineVariant,
+      ),
+      header: Container(
+        padding: const EdgeInsets.all(AppSpacing.s12),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.14),
+          borderRadius: AppRadius.mediumAll,
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.workspace_premium_outlined, color: accent),
+            const SizedBox(width: AppSpacing.s8),
+            Expanded(
+              child: Text(
+                name,
+                style: theme.textTheme.titleLarge?.copyWith(color: accent),
               ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.s8),
-          const AppStatusBadge(
-            label: 'Planned',
-            variant: AppStatusVariant.neutral,
-          ),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Pricing to be announced', style: theme.textTheme.titleSmall),
+          const SizedBox(height: AppSpacing.s12),
+          for (final feature in _features)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+              child: Row(
+                children: [
+                  Icon(Icons.check_rounded, color: accent, size: 18),
+                  const SizedBox(width: AppSpacing.s8),
+                  Expanded(child: Text(feature)),
+                ],
+              ),
+            ),
+          const SizedBox(height: AppSpacing.s12),
+          if (selectionMode)
+            AppButton(
+              text: 'Choose $name',
+              onPressed: onSelect,
+              isLoading: isLoading,
+              isFullWidth: true,
+            )
+          else
+            AppStatusBadge(
+              label: isSelected ? 'Selected' : 'Coming Soon',
+              variant: isSelected
+                  ? AppStatusVariant.success
+                  : AppStatusVariant.neutral,
+            ),
         ],
       ),
     );

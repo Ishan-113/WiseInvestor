@@ -403,7 +403,7 @@ void main() {
         await tester.tap(find.text('Subscription'));
         await tester.pumpAndSettle();
         expect(
-          find.text('Subscription Management — Coming Soon'),
+          find.text('Subscription plans'),
           findsOneWidget,
         );
 
@@ -438,7 +438,7 @@ void main() {
         await tester.tap(tabletSubscription);
         await tester.pumpAndSettle();
         expect(
-          find.text('Subscription Management — Coming Soon'),
+          find.text('Subscription plans'),
           findsOneWidget,
         );
         await tester.tap(tabletHelpSupport);
@@ -470,7 +470,7 @@ void main() {
         await tester.tap(desktopSubscription);
         await tester.pumpAndSettle();
         expect(
-          find.text('Subscription Management — Coming Soon'),
+          find.text('Subscription plans'),
           findsOneWidget,
         );
         await tester.tap(desktopHelpSupport);

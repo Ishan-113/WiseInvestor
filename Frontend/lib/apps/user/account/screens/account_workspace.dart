@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../../../shared/themes/theme_controller.dart';
@@ -11,6 +13,7 @@ import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../data/api_user_profile_repository.dart';
 import '../widgets/broker_connections_section.dart';
+import '../widgets/execution_ip_section.dart';
 import '../widgets/preferences_section.dart';
 import '../widgets/profile_section.dart';
 import '../widgets/security_section.dart';
@@ -29,6 +32,9 @@ class AccountWorkspace extends StatelessWidget {
     this.profileRepository,
     this.authLauncher,
     this.authService,
+    this.apiClient,
+    this.organizationContext,
+    this.selectedSignupTier,
     this.themeController,
     this.hasLocalProfileDraft = false,
     this.onProfileDraftSaved,
@@ -45,6 +51,9 @@ class AccountWorkspace extends StatelessWidget {
   final UserProfileRepository? profileRepository;
   final BrokerAuthLauncher? authLauncher;
   final AuthService? authService;
+  final ApiClient? apiClient;
+  final OrganizationContextController? organizationContext;
+  final String? selectedSignupTier;
   final ThemeController? themeController;
   final bool hasLocalProfileDraft;
   final ValueChanged<UserDisplayProfile>? onProfileDraftSaved;
@@ -81,7 +90,9 @@ class AccountWorkspace extends StatelessWidget {
       authService: authService,
     );
 
-    const subscriptionSection = SubscriptionEntrySection();
+    final subscriptionSection = SubscriptionEntrySection(
+      selectedTier: selectedSignupTier,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -141,6 +152,16 @@ class AccountWorkspace extends StatelessWidget {
             const SizedBox(height: AppSpacing.s24),
             const AppDivider(),
             const SizedBox(height: AppSpacing.s16),
+            if (apiClient != null &&
+                authService != null &&
+                organizationContext != null) ...[
+              ExecutionIpSection(
+                apiClient: apiClient!,
+                authService: authService!,
+                organizationContext: organizationContext!,
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             ListenableBuilder(
               listenable: brokerRepository,
               builder: (context, _) {

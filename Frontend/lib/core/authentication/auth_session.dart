@@ -43,6 +43,23 @@ class AuthSession {
       accessToken != null &&
       accessToken!.isNotEmpty;
 
+  /// A signup tier belongs to one organization, not to the whole account.
+  String? signupPlanTierFor(String? organizationSlug) {
+    final raw = user?['organizations'];
+    if (raw is! List) return null;
+    final memberships = raw.whereType<Map<String, dynamic>>();
+    for (final membership in memberships) {
+      final matches = organizationSlug == null
+          ? membership['is_default'] == true || memberships.length == 1
+          : membership['organization_slug'] == organizationSlug;
+      if (matches) {
+        final tier = membership['signup_plan_tier'];
+        return tier is String ? tier : null;
+      }
+    }
+    return null;
+  }
+
   AuthSession copyWith({
     AuthStatus? status,
     String? accessToken,

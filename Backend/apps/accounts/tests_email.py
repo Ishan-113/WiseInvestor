@@ -340,8 +340,8 @@ class OTPEmailWorkflowRegressionTests(TestCase):
 
         # 2. Login OTP
         login_otp_req = self.client.post(
-            reverse("accounts:login-otp-request"),
-            {"email": "meera.nair@example.com"},
+            reverse("accounts:login"),
+            {"email": "meera.nair@example.com", "password": "StrongPassword!123"},
             format="json",
         )
         self.assertEqual(login_otp_req.status_code, status.HTTP_200_OK)
@@ -354,7 +354,8 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         login_otp = self._extract_otp(mail.outbox[2])
         login_otp_verify = self.client.post(
             reverse("accounts:login-otp-verify"),
-            {"email": "meera.nair@example.com", "otp": login_otp},
+            {"email": "meera.nair@example.com", "otp": login_otp,
+             "challenge": login_otp_req.data["data"]["challenge"]},
             format="json",
         )
         self.assertEqual(login_otp_verify.status_code, status.HTTP_200_OK)
@@ -388,8 +389,8 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         )
 
         res = self.client.post(
-            reverse("accounts:login-otp-request"),
-            {"email": "smtpfail@example.com"},
+            reverse("accounts:login"),
+            {"email": "smtpfail@example.com", "password": "StrongPassword!123"},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)

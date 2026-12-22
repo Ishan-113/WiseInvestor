@@ -85,7 +85,8 @@ void main() {
       expect(find.text('Sign in to your account'), findsOneWidget);
       expect(find.text('Organization'), findsOneWidget);
       expect(find.text('Portfolio Overview'), findsNothing);
-      expect(find.text('Sign in with OTP'), findsOneWidget);
+      expect(find.text('Sign in with OTP'), findsNothing);
+      expect(find.text('Explore as guest'), findsOneWidget);
       expect(find.text('Create an account'), findsOneWidget);
     },
   );
@@ -149,9 +150,7 @@ void main() {
               ],
             }),
             200,
-            headers: const <String, String>{
-              'content-type': 'application/json',
-            },
+            headers: const <String, String>{'content-type': 'application/json'},
           );
         }),
       );
@@ -267,6 +266,19 @@ void main() {
       expect(auth.call('login')?.values['email'], 'user@example.com');
       expect(auth.call('login')?.values['password'], 'Str0ngPass!');
       expect(auth.call('login')?.values['organizationSlug'], 'alpha-capital');
+      expect(auth.isAuthenticated, isFalse);
+      await tester.pumpAndSettle();
+      expect(find.text('Verify your sign-in'), findsOneWidget);
+      await enterField(tester, 0, '654321');
+      await tapAuthNavigation(tester, find.text('Verify and sign in'));
+      expect(
+        auth.call('verifyLoginOtp')?.values['challenge'],
+        'test-login-challenge',
+      );
+      expect(
+        auth.call('verifyLoginOtp')?.values['organizationSlug'],
+        'alpha-capital',
+      );
 
       await tester.pumpAndSettle();
       expect(find.text('Optional Broker Onboarding'), findsOneWidget);
@@ -387,53 +399,22 @@ void main() {
     expect(find.text('Resend in 60s'), findsOneWidget);
   });
 
-  testWidgets(
-    'passwordless login preserves organization selection and passes organizationSlug',
-    (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-
-      final auth = FakeAuthService();
-      final orgContext = _seededOrgController(selected: _sampleOrgs.first);
-      addTearDown(orgContext.dispose);
-
-      await tester.pumpWidget(
-        authTestApp(
-          authService: auth,
-          flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
-          organizationContext: orgContext,
-        ),
-      );
-      await pumpAuthFrame(tester);
-
-      await tapAuthNavigation(tester, find.text('Sign in with OTP'));
-      expect(find.text('Sign in with a login code'), findsOneWidget);
-      expect(find.text('Alpha Capital'), findsOneWidget);
-
-      await enterField(tester, 0, 'user@example.com');
-      await tapAuth(tester, find.text('Send login code'));
-      expect(
-        auth.call('requestLoginOtp')?.values['organizationSlug'],
-        'alpha-capital',
-      );
-
-      await enterField(tester, 1, '654321');
-      await tapAuthNavigation(tester, find.text('Verify and sign in'));
-
-      expect(auth.call('verifyLoginOtp')?.values['otp'], '654321');
-      expect(
-        auth.call('verifyLoginOtp')?.values['organizationSlug'],
-        'alpha-capital',
-      );
-
-      await tester.pumpAndSettle();
-      expect(find.text('Optional Broker Onboarding'), findsOneWidget);
-      await tapAuth(tester, find.text("I'll do this later").first);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Portfolio Overview'), findsOneWidget);
-    },
-  );
+  testWidgets('direct OTP route cannot start a passwordless sign-in', (
+    tester,
+  ) async {
+    final auth = FakeAuthService();
+    await tester.pumpWidget(
+      authTestApp(
+        authService: auth,
+        flavor: AppFlavor.user,
+        initialRoute: UserRoutes.loginOtp,
+      ),
+    );
+    await pumpAuthFrame(tester);
+    expect(find.text('Sign in to your account'), findsOneWidget);
+    expect(find.text('Verify your sign-in'), findsNothing);
+    expect(auth.didCall('requestLoginOtp'), isFalse);
+  });
 
   testWidgets(
     'password recovery preserves selected organization and back navigation keeps it on login',

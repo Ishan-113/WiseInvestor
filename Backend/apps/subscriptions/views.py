@@ -1,16 +1,22 @@
 """DRF API views for subscription plans and subscription checkout."""
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
+from apps.accounts.services import resolve_auth_organization
+from apps.organizations.ip_allocation import reserve_static_ip
+from apps.organizations.models import OrganizationMembership
 from apps.subscriptions import services
 from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from apps.subscriptions.serializers import (
+    SignupPlanSerializer,
     SubscribeSerializer,
     SubscriptionPlanSerializer,
     UserSubscriptionSerializer,
 )
+from common.exceptions import ConflictError, NotFoundError
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 
@@ -71,3 +77,36 @@ class SubscribeView(APIView):
             else "Subscription activated.",
             status_code=status.HTTP_201_CREATED,
         )
+
+
+class SignupPlanView(APIView):
+    """Record the signup-tier selection without invoking payment or entitlements."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Subscriptions"], request=SignupPlanSerializer)
+    @transaction.atomic
+    def post(self, request):
+        serializer = SignupPlanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        org = resolve_auth_organization(
+            request=request, organization_slug=data["organization_slug"], required=True,
+        )
+        membership = OrganizationMembership.objects.select_for_update().filter(
+            user=request.user, organization=org, is_active=True,
+        ).first()
+        if membership is None:
+            raise NotFoundError(message="Membership not found.", code="MEMBERSHIP_NOT_FOUND")
+        tier = data["tier"]
+        if membership.signup_plan == tier:
+            return success_response(data={"tier": tier})
+        if membership.signup_plan != OrganizationMembership.SignupPlan.PENDING:
+            raise ConflictError(
+                message="There is no pending signup plan choice for this organization.",
+                code="SIGNUP_PLAN_NOT_PENDING",
+            )
+        membership.signup_plan = tier
+        membership.save(update_fields=["signup_plan", "updated_at"])
+        reserve_static_ip(membership.pk)
+        return success_response(data={"tier": tier}, message="Signup plan selected.")

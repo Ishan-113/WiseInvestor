@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -110,7 +111,8 @@ class AccountsAuthTests(TestCase):
             format="json",
         )
         self.assertEqual(verified_login.status_code, status.HTTP_200_OK)
-        self.assertIn("access", verified_login.data["data"]["tokens"])
+        self.assertNotIn("tokens", verified_login.data["data"])
+        self.assertIn("challenge", verified_login.data["data"])
 
     def test_otp_max_attempts_and_resend_cooldown(self):
         otp, _ = create_otp("lockout@example.com", OTPPurpose.LOGIN_OTP)
@@ -162,8 +164,8 @@ class AccountsAuthTests(TestCase):
         )
 
         req_res = self.client.post(
-            reverse("accounts:login-otp-request"),
-            {"email": user.email},
+            reverse("accounts:login"),
+            {"email": user.email, "password": "InitialPassword!123"},
             format="json",
         )
         self.assertEqual(req_res.status_code, status.HTTP_200_OK)
@@ -175,8 +177,8 @@ class AccountsAuthTests(TestCase):
         )
 
         resend_cooldown = self.client.post(
-            reverse("accounts:resend-otp"),
-            {"email": user.email, "purpose": OTPPurpose.LOGIN_OTP},
+            reverse("accounts:login-otp-request"),
+            {"email": user.email, "challenge": req_res.data["data"]["challenge"]},
             format="json",
         )
         self.assertEqual(resend_cooldown.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
@@ -184,7 +186,7 @@ class AccountsAuthTests(TestCase):
 
         ver_res = self.client.post(
             reverse("accounts:login-otp-verify"),
-            {"email": user.email, "otp": login_otp},
+            {"email": user.email, "otp": login_otp, "challenge": req_res.data["data"]["challenge"]},
             format="json",
         )
         self.assertEqual(ver_res.status_code, status.HTTP_200_OK)
@@ -386,12 +388,15 @@ class AccountsAuthTests(TestCase):
         self.assertEqual(inactive_login.data["error"]["code"], "ORGANIZATION_INACTIVE")
 
         # Login OTP verify also enforces organization membership
-        otp_code, _ = create_otp(member.email, OTPPurpose.LOGIN_OTP)
+        challenge = ok_login.data["data"]["challenge"]
+        otp_code = next(line.strip() for line in mail.outbox[-1].body.splitlines()
+                        if line.strip().isdigit() and len(line.strip()) == 6)
         wrong_otp_login = self.client.post(
             reverse("accounts:login-otp-verify"),
             {
                 "email": member.email,
                 "otp": otp_code,
+                "challenge": challenge,
                 "organization_slug": org_b.slug,
             },
             format="json",
@@ -399,18 +404,15 @@ class AccountsAuthTests(TestCase):
         self.assertEqual(wrong_otp_login.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(
             wrong_otp_login.data["error"]["code"],
-            "ORGANIZATION_ACCESS_DENIED",
+            "ORGANIZATION_MISMATCH",
         )
 
-        from django.core.cache import cache
-
-        cache.clear()
-        otp_code2, _ = create_otp(member.email, OTPPurpose.LOGIN_OTP)
         ok_otp_login = self.client.post(
             reverse("accounts:login-otp-verify"),
             {
                 "email": member.email,
-                "otp": otp_code2,
+                "otp": otp_code,
+                "challenge": challenge,
                 "organization_slug": org_a.slug,
             },
             format="json",

@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views import View
 
+from apps.organizations.ip_allocation import clear_static_ip_request, pending_static_ip_requests
 from apps.organizations.models import (
     OrganizationEgressAssignment,
     OrganizationEgressEndpoint,
@@ -64,15 +65,21 @@ class OrganizationEgressView(OrganizationPortalMixin, View):
             tab = "users"
         else:
             tab = "add"
+        if assignment_form is None:
+            assignment_form = AssignmentForm(organization=self.organization)
+            if request.method == "GET" and tab == "users":
+                member = request.GET.get("member", "")
+                if (member.isascii() and member.isdecimal() and len(member) <= 18
+                        and assignment_form.fields["membership"].queryset.filter(pk=int(member)).exists()):
+                    assignment_form.initial["membership"] = int(member)
         return render(request, "organization/brokers/egress.html", {
             "egress_tab": tab,
             **self.get_context_data(),
             "active_nav": "org_brokers",
             "page_title": "Zerodha static IPs",
             "endpoint_form": endpoint_form if endpoint_form is not None else EndpointForm(),
-            "assignment_form": assignment_form if assignment_form is not None else AssignmentForm(
-                organization=self.organization
-            ),
+            "assignment_form": assignment_form,
+            "pending_static_ip_requests": pending_static_ip_requests(self.organization),
             "endpoints": OrganizationEgressEndpoint.objects.filter(
                 organization=self.organization
             ).order_by("public_ip"),
@@ -112,9 +119,18 @@ class OrganizationEgressView(OrganizationPortalMixin, View):
                 )
                 try:
                     with transaction.atomic():
+                        # Match automatic allocation's lock order.
+                        assignment.membership = OrganizationMembership.objects.select_for_update().get(
+                            pk=assignment.membership_id, organization=self.organization,
+                        )
+                        assignment.endpoint = OrganizationEgressEndpoint.objects.select_for_update().get(
+                            pk=assignment.endpoint_id, organization=self.organization,
+                        )
                         assignment.full_clean()
                         assignment.save()
-                except (IntegrityError, ValidationError):
+                        clear_static_ip_request(assignment.membership_id)
+                except (IntegrityError, ValidationError, OrganizationMembership.DoesNotExist,
+                        OrganizationEgressEndpoint.DoesNotExist):
                     form.add_error(None, "The IP or member is no longer available for assignment.")
                 else:
                     messages.success(request, "IP assigned to the member.")

@@ -23,7 +23,7 @@ class RecommendationsPreviewSection extends StatelessWidget {
   });
 
   final List<WiseRecommendation> recommendations;
-  final ValueChanged<WiseRecommendation> onSelectRecommendation;
+  final ValueChanged<WiseRecommendation>? onSelectRecommendation;
   final SuggestionDecisionRepository? decisionRepository;
   final VoidCallback? onViewAll;
   final int maxItems;
@@ -97,7 +97,9 @@ class RecommendationsPreviewSection extends StatelessWidget {
                         recommendation: rec,
                         effectiveState: effectiveState,
                         palette: palette,
-                        onTap: () => onSelectRecommendation(rec),
+                        onTap: onSelectRecommendation == null
+                            ? null
+                            : () => onSelectRecommendation?.call(rec),
                       );
                     },
                   );
@@ -127,7 +129,9 @@ class RecommendationsPreviewSection extends StatelessWidget {
                               recommendation: first,
                               effectiveState: firstState,
                               palette: palette,
-                              onTap: () => onSelectRecommendation(first),
+                              onTap: onSelectRecommendation == null
+                                  ? null
+                                  : () => onSelectRecommendation?.call(first),
                             ),
                           ),
                           const SizedBox(width: AppSpacing.s12),
@@ -137,7 +141,11 @@ class RecommendationsPreviewSection extends StatelessWidget {
                                     recommendation: second,
                                     effectiveState: secondState,
                                     palette: palette,
-                                    onTap: () => onSelectRecommendation(second),
+                                    onTap: onSelectRecommendation == null
+                                        ? null
+                                        : () => onSelectRecommendation?.call(
+                                            second,
+                                          ),
                                   )
                                 : const SizedBox.shrink(),
                           ),
@@ -183,7 +191,7 @@ class _SuggestionPreviewTile extends StatelessWidget {
   final WiseRecommendation recommendation;
   final SuggestionEffectiveState? effectiveState;
   final AppColorPalette palette;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   AppStatusVariant _stateVariant() {
     if (effectiveState != null) {
@@ -214,7 +222,7 @@ class _SuggestionPreviewTile extends StatelessWidget {
     final statusLabel = effectiveState?.label ?? recommendation.status.label;
 
     return Semantics(
-      button: true,
+      button: onTap != null,
       label:
           '${recommendation.displayTitle}, ${recommendation.recommendationCode}, $statusLabel',
       child: Material(

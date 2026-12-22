@@ -82,7 +82,7 @@ WiseInvestor/
 | `POST /api/v1/auth/register/` | `RegisterView` | Register user in selected organization & dispatch OTP |
 | `POST /api/v1/auth/verify-otp/` | `VerifyOTPView` | Verify registration OTP & issue JWT tokens |
 | `POST /api/v1/auth/resend-otp/` | `ResendOTPView` | Resend OTP (cooldown-enforced) |
-| `POST /api/v1/auth/login/` | `LoginView` | Email/password login returning JWT tokens & active org |
+| `POST /api/v1/auth/login/` | `LoginView` | Email/password starts an email-code challenge; tokens are issued by POST /api/v1/auth/login-otp/verify/ |
 | `POST /api/v1/auth/login-otp/request/` | `LoginOTPRequestView` | Request passwordless login OTP |
 | `POST /api/v1/auth/login-otp/verify/` | `LoginOTPVerifyView` | Verify login OTP & issue JWT tokens |
 | `POST /api/v1/auth/google/` | `GoogleAuthView` | Google OAuth2 ID-token login |
@@ -181,3 +181,24 @@ WiseInvestor/
   .\.venv\Scripts\python.exe manage.py sync_zerodha_instruments
   ```
 - Kite access tokens expire daily; the Super Admin must log in again before the next sync. Failed downloads or invalid CSV do not replace the existing instrument data.
+
+## Signup plan selection
+
+New email signups record a pending plan choice on their organization membership.
+The app resumes this step after email verification or a later sign-in. Send
+`tier` (`SILVER`, `GOLD`, or `PLATINUM`) and `organization_slug` to
+`POST /api/v1/subscriptions/signup-plan/` as the signed-in member. Repeating the
+same selection is safe. Eligible existing investor memberships without a saved tier are prompted once as well. Staff, saved choices, and active subscriptions are preserved.
+This captures a tier and completes onboarding only; it does not create a payment
+or grant a paid entitlement.
+
+## Static IP requests after signup
+
+Tier selection can reserve an unused active execution IP from the investor's
+organization. Account calls `GET /api/v1/organizations/execution-ip/` and submits a
+request with `POST` to the same endpoint when no IP is assigned. Include the
+selected organization in `X-Organization-Slug`. No proxy configuration is
+returned. Pending requests stay visible in the organization portal until an
+admin assigns an IP. Back up your local database before applying the workflow
+migrations. Broker allowlisting, proxy credentials and live order testing remain
+separate from allocation.

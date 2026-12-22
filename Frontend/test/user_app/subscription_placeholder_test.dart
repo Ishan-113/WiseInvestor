@@ -7,77 +7,53 @@ import 'package:wise_investor/apps/user/account/screens/subscription_screen.dart
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 
+import 'package:wise_investor/shared/components/components.dart';
+
 import '../support/fake_auth_service.dart';
 
 class _ForbiddenHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
-    throw StateError('Subscription placeholder must not make HTTP calls.');
+    throw StateError('Subscription plans preview must not make HTTP calls.');
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('SubscriptionScreen Placeholder & Payment Gateway', () {
-    testWidgets(
-      'renders Coming Soon status, Not Yet Available placeholders, Payment Gateway Pending Implementation checklist, and no invented plans or payment controls',
-      (WidgetTester tester) async {
-        await HttpOverrides.runZoned(() async {
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: UserTheme.light,
-              home: const SubscriptionScreen(),
-            ),
-          );
-          await tester.pumpAndSettle();
-        }, createHttpClient: _ForbiddenHttpOverrides().createHttpClient);
-
-        // Page title & Coming Soon status
-        expect(find.text('Subscription'), findsWidgets);
-        expect(find.text('Coming Soon'), findsOneWidget);
-        expect(
-          find.text('Subscription Management — Coming Soon'),
-          findsOneWidget,
+  group('Subscription plan previews', () {
+    testWidgets('shows three equivalent plans without making HTTP calls', (
+      tester,
+    ) async {
+      await HttpOverrides.runZoned(() async {
+        await tester.pumpWidget(
+          MaterialApp(theme: UserTheme.light, home: const SubscriptionScreen()),
         );
+        await tester.pumpAndSettle();
+      }, createHttpClient: _ForbiddenHttpOverrides().createHttpClient);
 
-        // Required placeholders
-        expect(find.text('Current Subscription Status'), findsOneWidget);
-        expect(find.text('Plan Details'), findsOneWidget);
-        expect(find.text('Subscription History'), findsOneWidget);
-        expect(find.text('Renewal & Cancellation'), findsOneWidget);
-        expect(find.text('Not Yet Available'), findsNWidgets(4));
-
-        // Payment Gateway section & checklist
-        expect(find.text('Payment Gateway'), findsOneWidget);
-        expect(find.text('Pending Implementation'), findsOneWidget);
-        for (final capability in const <String>[
-          'Payment gateway integration',
-          'Secure payment processing',
-          'Payment success and failure handling',
-          'Transaction history and receipts',
-          'Subscription payment verification',
-          'Payment status synchronization with the backend',
+      for (final name in ['Silver', 'Gold', 'Platinum']) {
+        final card = find.byKey(ValueKey('subscription-$name'));
+        expect(card, findsOneWidget);
+        for (final label in [
+          name,
+          'Pricing to be announced',
+          'Portfolio dashboard',
+          'Research and recommendations',
+          'Strategy insights',
         ]) {
-          expect(find.text(capability), findsOneWidget);
+          expect(
+            find.descendant(of: card, matching: find.text(label)),
+            findsOneWidget,
+          );
         }
-
-        // Must NOT display fictional pricing, plan names, checkout buttons,
-        // or payment form fields
-        expect(find.textContaining('₹'), findsNothing);
-        expect(find.textContaining('\$'), findsNothing);
-        expect(find.textContaining('/month'), findsNothing);
-        expect(find.textContaining('/year'), findsNothing);
-        expect(find.textContaining('Razorpay'), findsNothing);
-        expect(find.textContaining('Stripe'), findsNothing);
-        expect(find.textContaining('Pay Now'), findsNothing);
-        expect(find.textContaining('Subscribe Now'), findsNothing);
-        expect(find.textContaining('Checkout'), findsNothing);
-        expect(find.byType(TextField), findsNothing);
-        expect(find.byType(Checkbox), findsNothing);
-        expect(find.byType(Switch), findsNothing);
-      },
-    );
+      }
+      expect(find.text('Coming Soon'), findsNWidgets(3));
+      expect(find.text('Subscribe Now'), findsNothing);
+      expect(find.text('Pay Now'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Dashboard & Account Navigation to Subscription', () {
@@ -135,7 +111,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(SubscriptionScreen), findsOneWidget);
-        expect(find.text('Payment gateway integration'), findsOneWidget);
+        expect(find.text('Silver'), findsOneWidget);
+        expect(find.text('Platinum'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.byTooltip('Account menu'));
@@ -159,11 +136,68 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(SubscriptionScreen), findsOneWidget);
-        expect(find.text('Payment gateway integration'), findsOneWidget);
+        expect(find.text('Silver'), findsOneWidget);
+        expect(find.text('Platinum'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
   });
+
+  testWidgets(
+    'signed-in subscription highlights the saved tier for the active membership',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final session = FakeAuthService.authenticatedSession();
+      final auth = FakeAuthService(
+        initialSession: session.copyWith(
+          user: {
+            ...session.user!,
+            'organizations': [
+              {
+                'organization_slug': 'ainextech',
+                'is_default': true,
+                'signup_plan_tier': 'GOLD',
+              },
+              {
+                'organization_slug': 'other',
+                'is_default': false,
+                'signup_plan_tier': 'PLATINUM',
+              },
+            ],
+          },
+        ),
+      );
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: UserHomeScreen(
+            environmentLabel: 'development',
+            authService: auth,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Subscription'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your selected tier: Gold'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subscription-Gold')),
+          matching: find.text('Selected'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('subscription-Platinum')),
+          matching: find.text('Selected'),
+        ),
+        findsNothing,
+      );
+    },
+  );
 
   group('Subscription Responsive & Light/Dark Theme Matrix', () {
     for (final width in const <double>[360, 800, 1280]) {
@@ -185,11 +219,32 @@ void main() {
             await tester.pumpAndSettle();
 
             expect(
-              Theme.of(tester.element(find.text('Payment Gateway'))).brightness,
+              Theme.of(tester.element(find.text('Subscription plans')))
+                  .brightness,
               isDark ? Brightness.dark : Brightness.light,
             );
-            expect(find.text('Coming Soon'), findsOneWidget);
-            expect(find.text('Pending Implementation'), findsOneWidget);
+            expect(find.text('Coming Soon'), findsNWidgets(3));
+            final surfaces = ['Silver', 'Gold', 'Platinum'].map((tier) {
+              final card = find.descendant(
+                of: find.byKey(ValueKey('subscription-$tier')),
+                matching: find.byType(AppCard),
+              );
+              return tester.widget<AppCard>(card).backgroundColor;
+            }).toSet();
+            expect(surfaces, hasLength(3));
+            expect(surfaces, isNot(contains(null)));
+            final silver = tester.getTopLeft(
+              find.byKey(const ValueKey('subscription-Silver')),
+            );
+            final gold = tester.getTopLeft(
+              find.byKey(const ValueKey('subscription-Gold')),
+            );
+            if (width == 360) {
+              expect(gold.dy, greaterThan(silver.dy));
+            } else {
+              expect(gold.dy, silver.dy);
+              expect(gold.dx, greaterThan(silver.dx));
+            }
             expect(tester.takeException(), isNull);
           },
         );

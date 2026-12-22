@@ -1241,6 +1241,7 @@ void main() {
         addTearDown(repo.dispose);
         await repo.refresh();
 
+        var openedBrokerChoices = false;
         await tester.pumpWidget(
           MaterialApp(
             theme: UserTheme.light,
@@ -1248,7 +1249,7 @@ void main() {
               body: BrokerStatusCard(
                 compactWhenConnected: true,
                 brokerRepository: repo,
-                onOpenBrokers: () {},
+                onOpenBrokers: () => openedBrokerChoices = true,
                 onOpenPortfolio: () {},
               ),
             ),
@@ -1256,7 +1257,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Not Connected'), findsOneWidget);
-        expect(find.text('Connect Zerodha'), findsOneWidget);
+        expect(find.text('Connect Zerodha'), findsNothing);
+        expect(find.text('Connect Broker'), findsOneWidget);
+        await tester.tap(find.text('Connect Broker'));
+        expect(openedBrokerChoices, isTrue);
 
         mode = 'pending';
         await repo.refresh();
