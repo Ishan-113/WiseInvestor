@@ -37,6 +37,19 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 ## Daily log
 
+### 23 December 2026 (IST)
+
+#### Mayank
+
+- **Broker setup:** Matched the Zerodha return page to the app's teal theme. Back to WiseInvestor focuses the original tab where possible and attempts to close only the callback tab, with a manual fallback. No extra tab is opened. Reconnecting the same authorized Zerodha identity can reuse a removed account within the same user and organization; active and cross-organization links remain blocked. Historical order records are retained.
+- **Strategies UI:** Organized the analyst scanner and investor views for desktop and small screens. Collapsing V55 no longer moves the page to the center. Added compact prices, watchlist and scanner evidence, distinct simulation labeling, a historical equity curve and an outcome breakdown. The curve comes from 690 archived trades from the original SMA9 simulation; Kite did not reproduce it. Do not present it as live performance or as validation of the current scanner.
+- **Human-reviewed V55 entries:** A fresh, non-duplicate signal can become an analyst draft with a share ceiling, then go through existing approval and publishing. An eligible investor can open the same order review used for Recommendations. Only the investor's confirmation submits one regular NSE MIS buy limit. Reviews expire, reject cross-workspace or unsupported orders, and block duplicate submissions. No live strategy automation or attached exits.
+- **Sizing:** The confirmation reads the selected Kite account's available equity cash (capped at net equity funds less collateral), applies 0.5% planned risk, reserves a modeled 0.20% entry-value buffer, floors to whole shares, and caps size by cash and the approved ceiling. Refreshes or rejects an expired or unsafe sizing review; never increases the confirmed quantity. Deposits and virtual wallets stay separate.
+- **Exit alerts:** Investor Strategies reads Kite fills and the remaining NSE MIS net position while the page is open. It flags the stop, target or a completed 15-minute close below SMA9 when the required data is available. Unverified prices and mixed positions do not generate signals. Alerts do not submit, amend, or cancel orders and are not a protective stop, an attached target, or a background phone notification.
+- **Local handoff:** Keep your database, broker sessions, environment and Kite credentials local. A local development database on the prior baseline should already have organizations migration 0009; back it up before applying any pending migrations. The organization-scoped Kite market-data login in Super Admin is separate from the investor's trading account. Renew the morning data login after 06:00 IST before the 09:15-09:30 scanner start window, and keep Django running. Approval and investor confirmation must occur while the signal is still fresh.
+- **Verification:** Use broker fixtures for sizing, stale reviews, chart and exit alerts. No live order, real fill, or live exit was tested.
+
+
 ### 22 December 2026 (IST)
 
 #### Shared

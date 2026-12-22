@@ -24,6 +24,14 @@ class ApiOrderRepository extends OrderRepository {
     return ApiParsing.asMap(result)['preview'] as String;
   }
 
+  Future<Map<String, dynamic>> previewV55Size(int id, String accountId) async {
+    final result = await _apiClient.get(
+      'recommendations/$id/',
+      queryParameters: {'preview': 'v55-size', 'account_id': accountId},
+    );
+    return ApiParsing.asMap(result);
+  }
+
   final DateTime Function() _clock;
 
   final List<SimulatedOrderRecord> _orders = <SimulatedOrderRecord>[];
@@ -195,6 +203,7 @@ class ApiOrderRepository extends OrderRepository {
     int? amoLegNumber,
     String? amoLimitPrice,
     Map<int, String>? limitPrices,
+    String? v55SizeTicket,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -204,7 +213,8 @@ class ApiOrderRepository extends OrderRepository {
       final body = <String, dynamic>{
         'execution_mode': executionMode,
         'lots': lots,
-        if (recommendationVersion != null) 'recommendation_version': recommendationVersion,
+        'v55_size_ticket': ?v55SizeTicket,
+        'recommendation_version': ?recommendationVersion,
       };
       if (limitPrices != null && limitPrices.isNotEmpty) {
         if (amoLegNumber != null || amoLimitPrice != null) {

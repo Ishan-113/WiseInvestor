@@ -1,51 +1,121 @@
+
 <style>
-.v55{font:15px/1.5 system-ui,sans-serif;max-width:1050px;margin:24px auto;color:inherit}
-.v55 h1,.v55 h2,.v55 p{margin:0 0 8px}.v55 h1{font-size:27px;letter-spacing:-.8px}.v55 h2{font-size:18px}
-.v55 section{padding:24px;border:1px solid #8797ad55;border-radius:18px;margin:16px 0}
-.v55 header,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.v55 .v55-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.v55 .v55-actions form{margin:0}
-.v55 small{display:block;opacity:.76;font-size:13px}.v55 strong{font-size:18px}
-.v55 .pill{color:#087660;background:#d6f7eb;display:inline-block;font-weight:700;font-size:11px;letter-spacing:1px;border-radius:16px;padding:5px 11px;margin-bottom:8px}
-.v55 button,.v55 .action{background:#076857;color:white;border:0;border-radius:10px;font:600 14px system-ui;padding:12px 17px;text-decoration:none;cursor:pointer}
-.v55 button:disabled{opacity:.5;cursor:default}.v55 .row{padding:16px 0;border-top:1px solid #8797ad44}
-.v55 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin:18px 0}
-.v55 label{font-size:13px;font-weight:600}.v55 input,.v55 textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;background:transparent;color:inherit;border:1px solid #8797ad99;border-radius:8px;margin-top:5px}
+.v55{box-sizing:border-box;width:100%;min-width:0;container-type:inline-size;max-width:1320px;margin:0 auto;padding-block:6px 28px;font:15px/1.5 system-ui,sans-serif;color:inherit}
+.v55 h1,.v55 h2,.v55 h3,.v55 p{margin:0 0 8px}
+.v55 h1{font-size:clamp(1.55rem,3vw,2rem);letter-spacing:-.035em}.v55 h2{font-size:1.125rem}.v55 h3{font-size:1rem}
+.v55 small,.v55 .muted{display:block;color:var(--wi-text-muted,inherit);font-size:.875rem}
+.v55 .desk-heading,.v55 .stock-head,.v55 .v55-actions,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.v55 .desk-heading{margin-bottom:12px}.v55 .v55-actions form{margin:0}
+.v55 section{min-width:0;overflow-wrap:anywhere;padding:clamp(12px,2cqi,20px);border:1px solid var(--wi-border,#8797ad55);border-radius:12px;background:var(--wi-surface,transparent)}
+.v55 .desk-status{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px}
+.v55 .desk-status h2{margin-bottom:4px}.v55 .desk-status p{margin-bottom:0;max-inline-size:68ch}
+.v55 .desk-status .pill{align-self:flex-start}
+.v55 .desk-grid,.v55 .desk-stack{display:grid;gap:14px;min-width:0;align-content:start}
+.v55 .desk-grid{grid-template-columns:minmax(0,1fr);align-items:start}
+@container (min-width:52rem){.v55 .desk-grid{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:16px}}
+.v55 .pill{color:#075c51;background:#d6f7eb;display:inline-flex;align-items:center;font-weight:750;font-size:.70rem;letter-spacing:.055em;border-radius:6px;padding:4px 8px;white-space:normal}
+.v55 button,.v55 .action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:#076857;color:white;border:0;border-radius:8px;font:650 14px system-ui;padding:8px 14px;text-decoration:none;cursor:pointer}
+.v55 button:disabled{opacity:.5;cursor:default}.v55 .row{padding:10px 0;border-top:1px solid var(--wi-border,#8797ad44);font-variant-numeric:tabular-nums}
+.v55 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:14px 0}
+.v55 label{font-size:13px;font-weight:650}.v55 input,.v55 textarea,.v55 select{box-sizing:border-box;width:100%;min-height:44px;font:inherit;padding:10px;background:transparent;color:inherit;border:1px solid var(--wi-border,#8797ad99);border-radius:8px;margin-top:5px}
 .v55 .errorlist{color:#c94940}.v55 .fields label:last-child{grid-column:1/-1}
-.v55 .warning{color:#842d08;background:#ffead6}
-.v55 .ticket{border:2px solid #c38a32}
-.v55 summary{cursor:pointer;font-weight:650}
-.v55 .reason{flex-basis:100%;margin:0}
-.v55 .row{font-variant-numeric:tabular-nums}
-.v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px 16px;width:100%;margin:0}
-.v55 .evidence dt{font-size:13px;opacity:.76}.v55 .evidence dd{margin:0;font-weight:600}
-.v55 .queue-footer{margin-top:12px}
+.v55 .warning{color:#842d08;background:#ffead6}.v55 .ticket{border:2px solid #c38a32}
+.v55 summary{cursor:pointer;font-weight:650;min-height:44px;padding-block:10px;box-sizing:border-box}
+.v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:8px 12px;width:100%;margin:8px 0;font-variant-numeric:tabular-nums}
+.v55 .evidence dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}.v55 .evidence dd{margin:0;font-weight:650}
+.v55 .stocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;margin-top:12px}
+.v55 .stock{min-width:0;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:#559b8912;padding:12px}
+.v55 .stock h3{font-size:1.22rem;margin:0;overflow-wrap:anywhere}
+.v55 .stock details{border-top:1px solid var(--wi-border,#8797ad44);margin-top:8px}
+.v55 .stock .evidence{grid-template-columns:repeat(auto-fit,minmax(min(100%,91px),1fr))}
+.v55 .empty-state{border:1px dashed var(--wi-border,#8797ad55);border-radius:8px;padding:10px 12px;margin-top:12px;background:#559b890c}
+.v55 .watchlist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.v55 .watchlist a,.v55 .desk-link{display:inline-flex;align-items:center;min-height:44px}
+.v55 .watchlist a{border:1px solid var(--wi-border,#8797ad55);padding:4px 9px;border-radius:6px}
+.v55 .price-plan{margin:14px 0;padding:12px;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:#52948912}
+.v55 .price-plan .level{display:grid;grid-template-columns:auto minmax(16px,1fr) auto;align-items:center;gap:8px;margin:8px 0}
+.v55 .price-plan .level i{display:block;border-top:2px solid var(--level,#409c91)}
+.v55 .price-plan .target{--level:#3caa88}.v55 .price-plan .stop{--level:#dc7b6a}
+.v55 .price-plan strong{font-variant-numeric:tabular-nums;font-size:14px}
+.v55 #queue,.v55 #preview,.v55 #scanner,.v55 #published{scroll-margin-top:84px}
+.v55 .backtest-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.v55 .backtest-metrics div{padding:8px;border-radius:8px;background:#559b8912}
+.v55 .backtest-metrics dd{margin:0;font-size:1.125rem;font-weight:700;font-variant-numeric:tabular-nums}
+.v55 .backtest-metrics dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}
+.v55 .desk-footnote{margin-top:14px}
+.v55 :is(a,button,summary,input,select):focus-visible{outline:2px solid var(--wi-accent,#087660);outline-offset:2px}
 </style>
 <div class="v55">
-<header><div><span class="pill">AUTOMATIC PAPER · NSE</span><h1>V55 Paper Trader</h1>
+<header class="desk-heading"><div><span class="pill">AUTOMATIC SCAN · NSE</span><h1>V55 Strategy Scanner</h1>
 <small>09:30–09:40 IST · 0.5% risk per trade · Up to 3 entries</small></div>
 <div class="v55-actions">
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete and not preview_requested and before_opening_close %}
-<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start paper scan now</button></form>{% endif %}</div></header>
-<section>
-<h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
+<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start scan now</button></form>{% endif %}</div></header>
+<section class="desk-status" aria-labelledby="v55-status-title"><div>
+<h2 id="v55-status-title">{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
 <p>{% if failed %}Check the local worker and journal before restarting.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
-<small>V55 simulates entries and exits and publishes eligible paper calls automatically. Analyst review does not pause paper trading.</small>
+</div><span class="pill">NO AUTO-ORDERS</span>
 </section>
-<section id="queue">
-<h2>Analyst review queue</h2>
-<small>Today · Signal times in IST · Proposed quantities use the V55 paper balance{% if state.starting %} of ₹{{ state.starting|floatformat:2 }}{% endif %}.</small>
-{% for t in queue %}<div class="row">
-<div><small>NSE · BUY</small><strong>{{ t.ticker }}</strong></div>
-<div><small>Signal time</small>{{ t.entry_time|default:"—" }}</div>
-<div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>
-<div><small>Stop-loss</small>₹{{ t.stop|floatformat:2 }}</div>
-<div><small>Proposed quantity</small>{{ t.shares|default:"—" }}</div>
-<div><small>Target</small>₹{{ t.target|floatformat:2 }}</div>
-<div>{% if t.duplicate %}<span class="pill warning">Duplicate signal · {{ t.duplicate_count }} repeat{{ t.duplicate_count|pluralize }}</span>{% endif %}
-{% if t.stale %}<span class="pill warning">Stale data</span>{% endif %}
-{% if t.reason != "pending" %}Closed · {{ t.reason }}{% elif t.previewable %}<a class="action" href="?preview={{ t.ticker|urlencode }}#preview">Live order preview</a>{% else %}Preview unavailable{% endif %}</div>
-<p class="reason"><b>Why it qualified:</b> {{ t.qualified|default:"Opening range breakout matched V55. Detailed filters were not recorded." }}</p>
+<div class="desk-grid">
+  <div class="desk-stack" role="region" aria-label="Today's scanner signals">
+{% if preview_requested %}
+<section{% if preview %} class="ticket"{% endif %} id="preview">
+{% if preview %}
+<span class="pill warning">LIVE · REVIEW ONLY</span>
+<h2>Order preview · BUY {{ preview.ticker }} · NSE</h2>
+<p>{{ preview.signal_time_ist }} IST · {{ preview.shares }} shares at ₹{{ preview.entry|floatformat:2 }} · Estimated value ₹{{ preview.value|floatformat:2 }} before costs</p>
+<figure class="price-plan" aria-label="Planned price levels for {{ preview.ticker }}; not to scale">
+<figcaption><strong>Planned price levels</strong><small>Not to scale. These are levels, not fills or broker orders.</small></figcaption>
+<div class="level target"><span>Target</span><i aria-hidden="true"></i><strong>₹{{ preview.target|floatformat:2 }}</strong></div>
+<div class="level"><span>Entry limit</span><i aria-hidden="true"></i><strong>₹{{ preview.entry|floatformat:2 }}</strong></div>
+<div class="level stop"><span>Stop-loss</span><i aria-hidden="true"></i><strong>₹{{ preview.stop|floatformat:2 }}</strong></div>
+</figure>
+<p>{{ preview.qualified }}</p>
+<p>This estimate uses the scanner quantity and does not use your live balance. The entry limit is a maximum buy price, not a confirmed fill. The stop and target lines are references only.</p>
+<p>The account holder must personally submit each order in their broker account. This preview sends no orders, including stop-loss orders.</p>
+<details id="draft-review"><summary>Prepare a recommendation draft</summary>
+<p>Set a share ceiling for this recommendation. Each Kite account is sized separately at review. Drafts follow the normal analyst and admin approval process. This does not send an order.</p>
+<form method="post" action="{{ request.path }}">
+{% csrf_token %}<input type="hidden" name="symbol" value="{{ preview.ticker }}">
+<label>Maximum shares <input required name="quantity" type="number" min="1" max="{{ preview.shares }}" step="1" inputmode="numeric"></label>
+<button name="action" value="prepare_recommendation">Create draft for review</button>
+</form></details>
+{% if kite_review_token %}
+<p>Kite review opens one NSE intraday (MIS) BUY limit at the displayed entry. Confirm the account, balance and quantity in Kite. Stop-loss and target are not attached to that order.</p>
+<form method="post" action="{{ request.path }}">{% csrf_token %}
+<input type="hidden" name="action" value="open_kite_review">
+<input type="hidden" name="ticket" value="{{ kite_review_token }}">
+<button type="submit">Review in Zerodha Kite</button>
+</form>
+{% else %}
+<small>Kite handoff is not configured on this server. This is a preview only.</small>
+{% endif %}
+{% else %}
+<h2>Preview unavailable</h2><p>A fresh, unique, pending scanner signal is required during the 09:30–09:40 IST entry window. Synthetic replays never generate previews.</p>
+{% endif %}
+<a href="?#queue">Back to queue</a>
+</section>
+{% endif %}
+<section id="queue" aria-labelledby="v55-queue-title">
+<div class="stock-head"><h2 id="v55-queue-title">Analyst review queue</h2><span class="pill">{{ queue|length }} SIGNAL{{ queue|length|pluralize|upper }}</span></div>
+<small>Today's V55 stocks. Signal times are in IST; quantities are simulated.</small>
+{% if queue %}<div class="stocks">{% endif %}
+{% for t in queue %}<article class="stock">
+<div class="stock-head"><div><small>NSE / BUY</small><h3>{{ t.ticker }}</h3></div>
+{% if t.reason != "pending" %}<span class="pill">Closed: {{ t.reason }}</span>
+{% elif t.stale %}<span class="pill warning">Stale data</span>{% else %}<span class="pill">Scanner signal</span>{% endif %}</div>
+<dl class="evidence">
+<div><dt>Signal time</dt><dd>{{ t.entry_time|default:"-" }}</dd></div>
+<div><dt>Entry</dt><dd>₹{{ t.entry|floatformat:2 }}</dd></div>
+<div><dt>Stop-loss</dt><dd>₹{{ t.stop|floatformat:2 }}</dd></div>
+<div><dt>Target</dt><dd>₹{{ t.target|floatformat:2 }}</dd></div>
+<div><dt>Scanner quantity</dt><dd>{{ t.shares|default:"-" }}</dd></div>
+</dl>
+{% if t.duplicate %}<span class="pill warning">Duplicate signal: {{ t.duplicate_count }} repeat{{ t.duplicate_count|pluralize }}</span>{% endif %}
+{% if t.previewable %}<p><a href="?preview={{ t.ticker|urlencode }}#preview">Live order preview</a></p>
+{% elif t.reason == "pending" %}<small>Preview unavailable</small>{% endif %}
+<details><summary>Why it qualified</summary>
+<p>{{ t.qualified|default:"Opening range breakout matched V55. Detailed filters were not recorded." }}</p>
 {% if t.evidence.source %}
 <dl class="evidence" aria-label="Signal evidence for {{ t.ticker }}">
   <div><dt>Breakout level</dt><dd>{% if t.evidence.breakout_level is not None %}₹{{ t.evidence.breakout_level|floatformat:2 }}{% else %}—{% endif %}</dd></div>
@@ -55,64 +125,24 @@
   <div><dt>Matched V55 rule</dt><dd>Pattern {{ t.evidence.pattern|default:"—" }}</dd></div>
 </dl>
 {% endif %}
-</div>
+</details></article>
 {% empty %}
-{% if failed %}<small>No entries recorded before the interruption.</small>
-{% elif state.complete %}<small>Scan complete. No paper trades were entered today.</small>
+<div class="empty-state">{% if failed %}<small>No entries recorded before the interruption.</small>
+{% elif state.complete %}<small>Scan complete. No simulated entries were recorded today.</small>
 {% elif running and before_opening_close %}<small>Waiting for the opening candle to close at 09:30 IST.</small>
 {% elif running %}<small>Scanning for entries. No trades recorded yet.</small>
-{% else %}<small>No qualifying signals yet.</small>{% endif %}
+{% else %}<small>No qualifying signals yet.</small>{% endif %}</div>
 {% endfor %}
-</section>
-{% if preview_requested %}
-<section{% if preview %} class="ticket"{% endif %} id="preview">
-{% if preview %}
-<span class="pill warning">LIVE · REVIEW ONLY</span>
-<h2>Order preview · BUY {{ preview.ticker }} · NSE</h2>
-<p>{{ preview.signal_time_ist }} IST · {{ preview.shares }} shares at ₹{{ preview.entry|floatformat:2 }} · Estimated value ₹{{ preview.value|floatformat:2 }} before costs</p>
-<p>Stop-loss ₹{{ preview.stop|floatformat:2 }} · Target ₹{{ preview.target|floatformat:2 }}</p>
-<p>{{ preview.qualified }}</p>
-<p>This estimate uses the paper strategy quantity and does not use your live balance. Prices are not confirmed fills.</p>
-<p>The account holder must personally submit each order in their broker account. This preview sends no orders, including stop-loss orders.</p>
-{% if kite_review_token %}
-<p>Kite review opens one NSE intraday (MIS) BUY limit at the displayed entry. Confirm the account, balance and quantity in Kite. Stop-loss and target are not attached to that order.</p>
-<form method="post" action="{{ request.path }}">{% csrf_token %}
-<input type="hidden" name="action" value="open_kite_review">
-<input type="hidden" name="ticket" value="{{ kite_review_token }}">
-<button type="submit">Review in Zerodha Kite</button>
-</form>
+{% if queue %}</div>{% endif %}
+{% if running and report.watchlist %}
+<h3>Watching for a breakout ({{ report.watch_count }})</h3>
+<div class="watchlist">{% for symbol,reason in report.watchlist %}<a href="?stock={{ symbol|urlencode }}&amp;stage=Watching#scanner" title="{{ reason }}">{{ symbol }}</a>{% endfor %}</div>
+<a href="?stage=Watching#scanner">View all watched stocks</a>
 {% endif %}
-{% else %}
-<h2>Preview unavailable</h2><p>A fresh, unique, pending scanner signal is required during the 09:30–09:40 IST entry window. Synthetic replays never generate previews.</p>
-{% endif %}
-<a href="?#queue">Back to queue</a>
+
 </section>
-{% endif %}
-<section>
-<span class="pill">SIMULATION ONLY</span>
-<h2>V55 replay · ₹20,000 virtual budget</h2>
-<details id="replay">
-<summary>{% if replay.sample %}View sample replay with synthetic prices{% else %}View completed paper session · {{ replay_day|date:"d M Y" }}{% endif %}</summary>
-<small>Resized replay of selected paper trades, not a backtest of every signal. The starting budget is virtual and paper wallets are unchanged.</small>
-{% for t in replay.trades %}<div class="row">
-<strong>{{ t.ticker }}</strong><span>{{ t.entry_time }} IST · {{ t.shares }} × ₹{{ t.entry|floatformat:2 }}</span>
-<span>Stop ₹{{ t.stop|floatformat:2 }} · Target ₹{{ t.target|floatformat:2 }}</span>
-{% if t.partial_qty %}<span>{{ t.partial_time }} IST · Sold {{ t.partial_qty }} at ₹{{ t.partial_price|floatformat:2 }}</span>{% endif %}
-<span>{{ t.exit_time }} IST · {{ t.reason }} · ₹{{ t.exit|floatformat:2 }}</span>
-<span>Costs ₹{{ t.costs|floatformat:2 }} · Net ₹{{ t.net|floatformat:2 }}</span></div>
-{% empty %}<p>No trades were replayed for this budget.</p>{% endfor %}
-<dl class="evidence">
-<div><dt>Virtual starting balance</dt><dd>₹{{ replay.starting_balance|floatformat:2 }}</dd></div>
-<div><dt>Net P&amp;L after costs</dt><dd>₹{{ replay.net|floatformat:2 }}</dd></div>
-<div><dt>Ending balance</dt><dd>₹{{ replay.balance|floatformat:2 }}</dd></div>
-<div><dt>Skipped: cash or risk limit</dt><dd>{{ replay.no_cash_skips }}</dd></div>
-{% if replay.invalid_skips %}<div><dt>Skipped: incomplete historical exit data</dt><dd>{{ replay.invalid_skips }}</dd></div>{% endif %}
-</dl>
-</details>
-</section>
-{% include "organization/recommendations/v55_scanner.html" %}
 {% if form %}<section><h2>New Recommendation · BUY {{ chosen.ticker }}</h2>
-<p>Submitting approves this paper recommendation immediately and makes it visible to members.</p>
+<p>Publishing shares this signal for simulation. It does not create a live recommendation or send an order.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="symbol" value="{{ chosen.ticker }}">
 {{ form.non_field_errors }}<div class="fields">{% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}</div>
 <small>Entry max is calculated at 1% above entry min. Target must be at least 5% above entry max.</small>
@@ -131,13 +161,56 @@
   });
 })();
 </script>
-<button type="submit">Approve &amp; publish paper recommendation</button></form></section>{% endif %}
-<section><p>Paper feed · Simulation only</p><h2>Published today</h2>
-{% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">PAPER</span></div>
-{% empty %}<small>No paper recommendations published.</small>{% endfor %}</section>
-<small>Paper entries and exits remain simulated. WiseInvestor does not submit V55 broker orders.</small></div>
+<button type="submit">Publish for simulation</button></form></section>{% endif %}
+<section id="published" aria-labelledby="v55-published-title"><small>Signal feed · Simulation only</small><h2 id="v55-published-title">Published today</h2>
+{% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">SIMULATION</span></div>
+{% empty %}<small>No signals published yet.</small>{% endfor %}</section>
+  </div>
+  <aside class="desk-stack" aria-label="Backtest, scanner and replay">
+<section aria-labelledby="v55-backtest-title">
+  <h2 id="v55-backtest-title">Historical backtest</h2>
+  <small>Original V55 &middot; 3 Jan 2022 to 13 Nov 2026</small>
+  <dl class="backtest-metrics">
+    <div><dt>Net after modeled costs</dt><dd>+&#8377;2,04,875</dd></div>
+    <div><dt>Max drawdown</dt><dd>&#8377;19,183</dd></div>
+    <div><dt>Closed trades</dt><dd>690</dd></div>
+    <div><dt>Win rate</dt><dd>41.3%</dd></div>
+  </dl>
+  <small>Historical simulation, not live performance. Kite did not reproduce this result.</small>
+  <details id="v55-backtest-details">
+    <summary>What was tested</summary>
+    <p>Original 15-minute 9 SMA exit, &#8377;1,00,000 starting capital with compounding, and a modeled cost of 0.20% of entry value per trade. Drawdown uses realized equity at day-end.</p>
+    <p>285 wins, 405 losses across 520 traded sessions. The historical stock list has survivorship bias, and the test was not forward-validated.</p>
+  </details>
+</section>
+    {% include "organization/recommendations/v55_scanner.html" %}
+<section aria-labelledby="v55-replay-title">
+<span class="pill">SIMULATION ONLY</span>
+<h2 id="v55-replay-title">V55 replay · ₹20,000 virtual budget</h2>
+<details id="replay">
+<summary>{% if replay.sample %}View sample replay with synthetic prices{% else %}View completed simulation · {{ replay_day|date:"d M Y" }}{% endif %}</summary>
+<small>Replay of selected simulated trades at a virtual budget. No broker balances were used.</small>
+{% for t in replay.trades %}<div class="row">
+<strong>{{ t.ticker }}</strong><span>{{ t.entry_time }} IST · {{ t.shares }} × ₹{{ t.entry|floatformat:2 }}</span>
+<span>Stop ₹{{ t.stop|floatformat:2 }} · Target ₹{{ t.target|floatformat:2 }}</span>
+{% if t.partial_qty %}<span>{{ t.partial_time }} IST · Sold {{ t.partial_qty }} at ₹{{ t.partial_price|floatformat:2 }}</span>{% endif %}
+<span>{{ t.exit_time }} IST · {{ t.reason }} · ₹{{ t.exit|floatformat:2 }}</span>
+<span>Costs ₹{{ t.costs|floatformat:2 }} · Net ₹{{ t.net|floatformat:2 }}</span></div>
+{% empty %}<p>No trades were replayed for this budget.</p>{% endfor %}
+<dl class="evidence">
+<div><dt>Virtual starting balance</dt><dd>₹{{ replay.starting_balance|floatformat:2 }}</dd></div>
+<div><dt>Net P&amp;L after costs</dt><dd>₹{{ replay.net|floatformat:2 }}</dd></div>
+<div><dt>Ending balance</dt><dd>₹{{ replay.balance|floatformat:2 }}</dd></div>
+<div><dt>Skipped: cash or risk limit</dt><dd>{{ replay.no_cash_skips }}</dd></div>
+{% if replay.invalid_skips %}<div><dt>Skipped: incomplete historical exit data</dt><dd>{{ replay.invalid_skips }}</dd></div>{% endif %}
+</dl>
+</details>
+</section>
+  </aside>
+</div>
+<small class="desk-footnote">Simulated entries do not use broker funds. Only user-confirmed, approved recommendations can use the live order flow.</small></div>
 {% if refresh and not form %}<script>
 setInterval(() => {
-  if (document.querySelector("#preview") || (!document.activeElement.closest("#scanner") && !document.querySelector("#replay[open]"))) location.reload()
+  if (!document.querySelector("#draft-review[open]") && (document.querySelector("#preview") || (!document.activeElement.closest("#scanner") && !document.querySelector("#replay[open], #queue details[open], #v55-backtest-details[open]")))) location.reload()
 }, 15000)
 </script>{% endif %}

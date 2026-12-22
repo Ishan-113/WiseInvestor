@@ -56,7 +56,13 @@ def _get_subscriber_recommendations_qs(request):
     if org is not None:
         return qs.filter(organization=org)
 
-    return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True))
+    from .v55.review import PREFIX
+    member_orgs = OrganizationMembership.objects.filter(
+        user=request.user, is_active=True, organization__is_active=True,
+    ).values("organization_id")
+    return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True)).filter(
+        ~Q(recommendation_code__startswith=PREFIX) | Q(organization_id__in=member_orgs)
+    )
 
 
 def _get_admin_recommendations_qs(request):
@@ -144,6 +150,17 @@ class RecommendationDetailView(APIView):
                 code="PREMIUM_SUBSCRIPTION_REQUIRED",
             )
 
+        if request.query_params.get("preview") == "v55-size":
+            from .v55 import sizing
+            org, include_unscoped = resolve_organization_scope(request)
+            try:
+                raw_account = request.query_params.get("account_id", "")
+                account_id = int(raw_account) if raw_account.isascii() and raw_account.isdecimal() and len(raw_account) <= 18 else None
+            except (TypeError, ValueError):
+                account_id = None
+            response = success_response(data=sizing.quote(rec, request.user, account_id, org, include_unscoped))
+            response["Cache-Control"] = "private, no-store"
+            return response
         if request.query_params.get("preview") == "kite-exits":
             from apps.executions.kite_replay import preview
             return success_response(data={"preview": "\n\n".join(preview(leg) for leg in rec.legs.all())})
@@ -192,6 +209,7 @@ class RecommendationExecuteView(APIView):
             organization=org,
             include_unscoped=include_unscoped,
             standalone_only=(org is None and not is_platform_super_admin(request.user)),
+            v55_size_ticket=data.get("v55_size_ticket", ""),
         )
         return success_response(
             data=TradeExecutionSerializer(execution).data,

@@ -2,6 +2,5 @@
 {% block title %}Strategies · {{ organization.name }}{% endblock %}
 {% block content %}
 <a href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">← Researcher Workspace</a>
-<h2 class="wi-section-title">Strategies</h2>
 {% include "organization/recommendations/v55_panel.html" %}
 {% endblock %}

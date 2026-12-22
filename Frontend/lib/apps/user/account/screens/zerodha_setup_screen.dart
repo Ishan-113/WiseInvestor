@@ -523,8 +523,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
         final setup = _setupInfo;
         final developerPortalUrl =
             setup?.developerPortalUrl ?? 'https://developers.kite.trade/';
-        final docsUrl =
-            setup?.docsUrl ?? 'https://kite.trade/docs/connect/v3/';
+        final docsUrl = setup?.docsUrl ?? 'https://kite.trade/docs/connect/v3/';
         final callbackUrl = setup?.callbackUrl ?? '';
         final callbackUrlConfigured = setup?.callbackUrlConfigured ?? false;
         final hasCredentials = account?.hasCredentials ?? false;
@@ -577,8 +576,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                   onPressed: _loadSetup,
                                 )
                               : null,
-                          onDismiss: () =>
-                              setState(() => _errorMessage = null),
+                          onDismiss: () => setState(() => _errorMessage = null),
                         ),
                         const SizedBox(height: AppSpacing.s16),
                       ],
@@ -597,8 +595,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                       AppCard(
                         header: const AppSectionHeader(
                           title: 'Step 1 — Create Kite Connect App',
-                          subtitle:
-                              'Use your personal Zerodha Kite Connect developer application credentials',
+                          subtitle: 'Use your personal Zerodha Kite Connect developer application credentials',
                           trailing: AppStatusBadge(
                             label: 'Step 1',
                             variant: AppStatusVariant.info,
@@ -661,9 +658,8 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                   variant: AppButtonVariant.outlined,
                                   size: AppButtonSize.small,
                                   icon: const Icon(Icons.open_in_new_rounded),
-                                  onPressed: () => _openDeveloperPortal(
-                                    developerPortalUrl,
-                                  ),
+                                  onPressed: () =>
+                                      _openDeveloperPortal(developerPortalUrl),
                                 ),
                                 AppButton(
                                   text: 'Copy Portal Link',
@@ -686,8 +682,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Step 2 — Configure Callback URL',
-                          subtitle:
-                              'Register this exact Redirect URL in your Kite Connect app settings',
+                          subtitle: 'Register this exact Redirect URL in your Kite Connect app settings',
                           trailing: AppStatusBadge(
                             label: callbackUrlConfigured
                                 ? 'Ready'
@@ -758,8 +753,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Step 3 — Enter Credentials',
-                          subtitle:
-                              'Saved per account and encrypted at rest on the WiseInvestor backend',
+                          subtitle: 'Saved per account and encrypted at rest on the WiseInvestor backend',
                           trailing: AppStatusBadge(
                             label: hasCredentials
                                 ? 'Credentials Configured'
@@ -817,8 +811,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                               hintText: hasCredentials
                                   ? 'Enter new API Secret to replace saved secret'
                                   : 'Enter your Kite Connect API Secret',
-                              helperText:
-                                  'Never shared with third parties or returned in API responses.',
+                              helperText: 'Never shared with third parties or returned in API responses.',
                               errorText: _apiSecretError,
                               enabled: !_isBusy,
                               onChanged: (_) {
@@ -849,14 +842,14 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Step 4 — Connect Zerodha',
-                          subtitle:
-                              'Authenticate with Zerodha Kite Login using a single-use OAuth state',
+                          subtitle: 'Authenticate with Zerodha Kite Login using a single-use OAuth state',
                           trailing: AppStatusBadge(
                             label: _initiation != null
                                 ? 'Handshake Active'
                                 : (hasCredentials
                                       ? 'Ready to Connect'
                                       : 'Save Credentials First'),
+                            useBrandColors: _initiation != null,
                             variant: _initiation != null
                                 ? AppStatusVariant.info
                                 : (hasCredentials
@@ -895,8 +888,9 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                   icon: const Icon(Icons.login_rounded),
                                   isLoading: _isInitiatingAuth,
                                   enabled: canConnect,
-                                  onPressed:
-                                      canConnect ? _startAuthorization : null,
+                                  onPressed: canConnect
+                                      ? _startAuthorization
+                                      : null,
                                 ),
                                 if (_initiation != null)
                                   AppButton(
@@ -924,6 +918,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                 message: _browserLaunched
                                     ? 'Finish signing in via Zerodha. WiseInvestor will capture the callback automatically, or you can paste the callback URL / request_token below.'
                                     : 'Open the authorization URL below in your browser, then paste the redirected callback URL or request_token to complete verification.',
+                                useBrandColors: true,
                                 variant: AppFeedbackVariant.info,
                               ),
                               const SizedBox(height: AppSpacing.s12),
@@ -957,8 +952,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                               AppTextField(
                                 controller: _callbackInputController,
                                 label: 'Callback URL or Request Token',
-                                hintText:
-                                    'wiseinvestor://broker-callback?request_token=...&state=...',
+                                hintText: 'wiseinvestor://broker-callback?request_token=...&state=...',
                                 enabled: !_isCompletingCallback,
                                 onChanged: (_) {
                                   if (_errorMessage != null) {
@@ -1087,8 +1081,7 @@ class _ConnectedAccountSection extends StatelessWidget {
           ? const AppEmptyState(
               icon: Icon(Icons.link_off_rounded),
               title: 'No Zerodha Account Linked Yet',
-              description:
-                  'Complete Steps 1–4 above to link your personal Zerodha Kite Connect account.',
+              description: 'Complete Steps 1–4 above to link your personal Zerodha Kite Connect account.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

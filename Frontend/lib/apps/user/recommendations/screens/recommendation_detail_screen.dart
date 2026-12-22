@@ -65,6 +65,7 @@ class _RecommendationDetailScreenState
   bool _verifiedPriorFailure = false;
 
   bool _isPlacingAll = false;
+  bool _isSizingV55 = false;
   String? _executionError;
   SimulatedStrategyExecution? _executionResult;
   late String _idempotencyKey;
@@ -257,6 +258,7 @@ class _RecommendationDetailScreenState
     final orderRepo = widget.orderRepository;
     if (orderRepo == null ||
         _isPlacingAll ||
+        _isSizingV55 ||
         _executionResult != null ||
         !_recommendation.isActionableAt(now) ||
         _recommendation.isLocked ||
@@ -303,6 +305,44 @@ class _RecommendationDetailScreenState
         (reviewedLegs.isEmpty ||
             reviewedLegs.any((leg) => entryLimit(leg) == null));
 
+    final isV55 = reviewed.recommendationCode.startsWith('V55-SIGNAL-');
+    Map<String, dynamic>? size;
+    if (isV55) {
+      if (orderRepo is! ApiOrderRepository || !kiteEquity || missingLimit) {
+        setState(
+          () => _executionError = 'Select your connected Kite account for V55.',
+        );
+        return;
+      }
+      setState(() {
+        _isSizingV55 = true;
+        _executionError = null;
+      });
+      try {
+        size = await orderRepo.previewV55Size(reviewed.id, selectedAccount.id);
+        if (!mounted ||
+            !identical(_recommendation, reviewed) ||
+            _selectedAccountId != selectedAccount.id) {
+          return;
+        }
+        if (size['quantity'] is! int || size['ticket'] is! String) {
+          throw StateError('Missing V55 sizing');
+        }
+      } catch (error) {
+        if (mounted) {
+          setState(
+            () => _executionError = ApiParsing.friendlyError(
+              error,
+              fallback: 'Kite sizing is unavailable. No order sent.',
+            ),
+          );
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _isSizingV55 = false);
+      }
+    }
+    final v55Size = size;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -332,13 +372,38 @@ class _RecommendationDetailScreenState
                 const AppDivider(),
                 AppInfoRow(label: 'Eligible legs', value: '$legCount'),
                 const AppDivider(),
-                AppInfoRow(
-                  label: 'Strategy estimate',
-                  value: estimate == null
-                      ? 'Not available'
-                      : InrFormatter.format(estimate),
-                ),
-                if (estimate != null)
+                if (v55Size != null) ...[
+                  AppInfoRow(
+                    label: 'Kite cash used for sizing',
+                    value: InrFormatter.format(
+                      double.parse(v55Size['cash'].toString()),
+                    ),
+                  ),
+                  AppInfoRow(
+                    label: 'Risk budget (0.5%)',
+                    value: InrFormatter.format(
+                      double.parse(v55Size['risk_budget'].toString()),
+                    ),
+                  ),
+                  AppInfoRow(
+                    label: 'Modeled risk including buffer',
+                    value: InrFormatter.format(
+                      double.parse(v55Size['planned_risk'].toString()),
+                    ),
+                  ),
+                  const Text(
+                    'Risk is an estimate. A price gap can increase the loss.',
+                  ),
+                  const AppDivider(),
+                ],
+                if (v55Size == null)
+                  AppInfoRow(
+                    label: 'Strategy estimate',
+                    value: estimate == null
+                        ? 'Not available'
+                        : InrFormatter.format(estimate),
+                  ),
+                if (estimate != null && v55Size == null)
                   Text(
                     'Analyst estimate only. Broker margin may differ.',
                     style: Theme.of(dialogContext).textTheme.bodySmall,
@@ -362,7 +427,7 @@ class _RecommendationDetailScreenState
                     AppInfoRow(
                       label: '${leg.transactionType} ${leg.tradingSymbol}',
                       value: reviewed.category == RecommendationCategory.equity
-                          ? '${leg.recommendedQuantity} shares · ${leg.productType}'
+                          ? '${v55Size?['quantity'] ?? leg.recommendedQuantity} shares · ${leg.productType}'
                           : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
                     ),
                     AppInfoRow(
@@ -380,7 +445,9 @@ class _RecommendationDetailScreenState
                         AppInfoRow(
                           label: 'Order value at limit before fees',
                           value: InrFormatter.format(
-                            price * leg.recommendedQuantity,
+                            price *
+                                ((v55Size?['quantity'] as int?) ??
+                                    leg.recommendedQuantity),
                           ),
                         ),
                       ] else
@@ -518,21 +585,36 @@ class _RecommendationDetailScreenState
     });
 
     try {
-      final execution = await orderRepo.executeRecommendation(
-        recommendationId: reviewed.id,
-        executionMode: 'ASSISTED',
-        brokerAccountId: selectedAccount.id,
-        brokerAccountLabel: selectedAccount.displayLabel,
-        brokerName: selectedAccount.brokerName,
-        recommendationCode: reviewed.recommendationCode,
-        recommendationVersion: reviewed.version,
-        strategyName: reviewed.title,
-        underlyingSymbol: reviewed.underlyingSymbol,
-        expiryDate: reviewed.expiryDate,
-        lots: 1,
-        idempotencyKey: reviewedIdempotencyKey,
-        limitPrices: isShoonya ? limitPrices : null,
-      );
+      final execution = v55Size != null && orderRepo is ApiOrderRepository
+          ? await orderRepo.executeRecommendation(
+              recommendationId: reviewed.id,
+              executionMode: 'ASSISTED',
+              brokerAccountId: selectedAccount.id,
+              brokerAccountLabel: selectedAccount.displayLabel,
+              brokerName: selectedAccount.brokerName,
+              recommendationCode: reviewed.recommendationCode,
+              recommendationVersion: reviewed.version,
+              strategyName: reviewed.title,
+              underlyingSymbol: reviewed.underlyingSymbol,
+              expiryDate: reviewed.expiryDate,
+              idempotencyKey: reviewedIdempotencyKey,
+              v55SizeTicket: v55Size['ticket'] as String,
+            )
+          : await orderRepo.executeRecommendation(
+              recommendationId: reviewed.id,
+              executionMode: 'ASSISTED',
+              brokerAccountId: selectedAccount.id,
+              brokerAccountLabel: selectedAccount.displayLabel,
+              brokerName: selectedAccount.brokerName,
+              recommendationCode: reviewed.recommendationCode,
+              recommendationVersion: reviewed.version,
+              strategyName: reviewed.title,
+              underlyingSymbol: reviewed.underlyingSymbol,
+              expiryDate: reviewed.expiryDate,
+              lots: 1,
+              idempotencyKey: reviewedIdempotencyKey,
+              limitPrices: isShoonya ? limitPrices : null,
+            );
       if (!mounted) return;
       setState(() {
         _executionResult = execution;

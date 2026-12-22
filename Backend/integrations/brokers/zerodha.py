@@ -824,6 +824,11 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             sym = parts[1] if len(parts) > 1 else key
             last_price = _to_decimal(q.get("last_price") or q.get("lp"))
             ohlc = q.get("ohlc") or {}
+            raw_stamp = q.get("last_trade_time") or q.get("timestamp")
+            try:
+                stamp = datetime.fromisoformat(str(raw_stamp)) if raw_stamp else None
+            except ValueError:
+                stamp = None
             quote = QuoteData(
                 exchange=exch,
                 trading_symbol=sym,
@@ -833,6 +838,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
                 low_price=_to_decimal(ohlc.get("low")),
                 close_price=_to_decimal(ohlc.get("close")),
                 volume=_to_int(q.get("volume")),
+                quote_timestamp=stamp,
                 provider="ZERODHA",
             )
             result[key] = quote

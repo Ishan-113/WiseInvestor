@@ -1,15 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../themes/app_colors.dart';
 import '../../themes/app_semantic_colors.dart';
 import '../../themes/app_spacing.dart';
 
 /// Semantic variant options for [AppFeedbackBanner].
-enum AppFeedbackVariant {
-  success,
-  warning,
-  error,
-  info,
-}
+enum AppFeedbackVariant { success, warning, error, info }
 
 /// Reusable feedback banner for success, warning, error, and informational messages.
 class AppFeedbackBanner extends StatelessWidget {
@@ -17,6 +13,7 @@ class AppFeedbackBanner extends StatelessWidget {
     super.key,
     required this.message,
     this.title,
+    this.useBrandColors = false,
     this.variant = AppFeedbackVariant.info,
     this.onDismiss,
     this.action,
@@ -41,24 +38,42 @@ class AppFeedbackBanner extends StatelessWidget {
   /// Outer padding.
   final EdgeInsetsGeometry padding;
 
+  /// Use the brand palette without changing this status's meaning or icon.
+  final bool useBrandColors;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final semantic = theme.extension<AppSemanticColors>();
 
-    final backgroundColor = switch (variant) {
-      AppFeedbackVariant.success => semantic?.positiveSubtle ?? const Color(0xFFDCFCE7),
-      AppFeedbackVariant.warning => semantic?.warningSubtle ?? const Color(0xFFFEF3C7),
-      AppFeedbackVariant.error => semantic?.negativeSubtle ?? const Color(0xFFFEE2E2),
-      AppFeedbackVariant.info => semantic?.infoSubtle ?? const Color(0xFFE0F2FE),
-    };
+    final brand = theme.brightness == Brightness.dark
+        ? AppColors.dark
+        : AppColors.light;
+    final backgroundColor = useBrandColors
+        ? brand.interactiveContainer
+        : switch (variant) {
+            AppFeedbackVariant.success =>
+              semantic?.positiveSubtle ?? const Color(0xFFDCFCE7),
+            AppFeedbackVariant.warning =>
+              semantic?.warningSubtle ?? const Color(0xFFFEF3C7),
+            AppFeedbackVariant.error =>
+              semantic?.negativeSubtle ?? const Color(0xFFFEE2E2),
+            AppFeedbackVariant.info =>
+              semantic?.infoSubtle ?? const Color(0xFFE0F2FE),
+          };
 
-    final textColor = switch (variant) {
-      AppFeedbackVariant.success => semantic?.positive ?? const Color(0xFF16A34A),
-      AppFeedbackVariant.warning => semantic?.warning ?? const Color(0xFFD97706),
-      AppFeedbackVariant.error => semantic?.negative ?? const Color(0xFFDC2626),
-      AppFeedbackVariant.info => semantic?.info ?? const Color(0xFF0284C7),
-    };
+    final textColor = useBrandColors
+        ? brand.interactivePrimary
+        : switch (variant) {
+            AppFeedbackVariant.success =>
+              semantic?.positive ?? const Color(0xFF16A34A),
+            AppFeedbackVariant.warning =>
+              semantic?.warning ?? const Color(0xFFD97706),
+            AppFeedbackVariant.error =>
+              semantic?.negative ?? const Color(0xFFDC2626),
+            AppFeedbackVariant.info =>
+              semantic?.info ?? const Color(0xFF0284C7),
+          };
 
     final iconData = switch (variant) {
       AppFeedbackVariant.success => Icons.check_circle_outline_rounded,
@@ -84,11 +99,7 @@ class AppFeedbackBanner extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              iconData,
-              size: 20,
-              color: textColor,
-            ),
+            Icon(iconData, size: 20, color: textColor),
             const SizedBox(width: AppSpacing.s12),
             Expanded(
               child: Column(
@@ -125,11 +136,7 @@ class AppFeedbackBanner extends StatelessWidget {
                 borderRadius: AppRadius.smallAll,
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.s4),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: textColor,
-                  ),
+                  child: Icon(Icons.close_rounded, size: 18, color: textColor),
                 ),
               ),
             ],

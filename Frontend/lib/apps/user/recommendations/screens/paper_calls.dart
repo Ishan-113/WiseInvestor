@@ -3,17 +3,24 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api_recommendation_repository.dart';
+import 'strategy_card.dart';
+import 'v55_equity_curve.dart';
 
 class PaperCalls extends StatefulWidget {
-  const PaperCalls({super.key, required this.repo});
+  const PaperCalls({super.key, required this.repo, this.onReviewOrder});
   final ApiRecommendationRepository repo;
+  final ValueChanged<int>? onReviewOrder;
   @override
   State<PaperCalls> createState() => _PaperCallsState();
 }
 
 class _PaperCallsState extends State<PaperCalls> {
   List<Map<String, dynamic>> calls = [];
-  Timer? timer;
+  Timer? timer, exitTimer;
+  List<Map> monitored = [];
+  bool exitUnavailable = false, exitLoading = false;
+  final Set<String> announced = {};
+
   bool loading = false, placing = false, failed = false;
   bool loaded = false;
   int _revision = 0;
@@ -22,6 +29,13 @@ class _PaperCallsState extends State<PaperCalls> {
   void initState() {
     super.initState();
     refresh();
+    if (widget.onReviewOrder != null) {
+      refreshExits();
+      exitTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => refreshExits(),
+      );
+    }
     timer = Timer.periodic(const Duration(seconds: 15), (_) {
       final now = DateTime.now().toUtc().add(
         const Duration(hours: 5, minutes: 30),
@@ -42,7 +56,48 @@ class _PaperCallsState extends State<PaperCalls> {
   @override
   void dispose() {
     timer?.cancel();
+    exitTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> refreshExits() async {
+    if (exitLoading) return;
+    exitLoading = true;
+    try {
+      final state = await widget.repo.v55ExitAlerts();
+      if (!mounted) return;
+      final rows = (state['positions'] as List).whereType<Map>().toList();
+      final newAlerts = <String>[];
+      for (final row in rows) {
+        for (final trigger in (row['triggers'] as List? ?? const [])) {
+          if (announced.add('${row['id']}:$trigger')) {
+            newAlerts.add('${row['symbol']}: $trigger');
+          }
+        }
+      }
+      setState(() {
+        monitored = rows;
+        exitUnavailable = state['unavailable'] == true;
+      });
+      if (newAlerts.isNotEmpty && ModalRoute.of(context)?.isCurrent == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${newAlerts.join(' / ')}. Review your position in Kite.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          monitored = [];
+          exitUnavailable = true;
+        });
+      }
+    } finally {
+      exitLoading = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -95,98 +150,205 @@ class _PaperCallsState extends State<PaperCalls> {
 
   @override
   Widget build(BuildContext context) {
-    if (failed) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextButton.icon(
-            onPressed: refresh,
-            icon: const Icon(Icons.refresh),
-            label: Text(
-              calls.isEmpty
-                  ? 'Paper feed unavailable. Retry'
-                  : 'Showing last known paper trades. Retry',
-            ),
-          ),
-          if (calls.isNotEmpty) _buildCards(context),
-        ],
-      );
-    }
-    if (!loaded) return const Text('Loading paper strategies...');
-    if (calls.isEmpty) {
-      return Row(
-        children: [
-          const Expanded(child: Text('No paper strategies published today.')),
-          TextButton(onPressed: refresh, child: const Text('Refresh')),
-        ],
-      );
-    }
-    return _buildCards(context);
-  }
-
-  Widget _buildCards(BuildContext context) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .46,
+    final content = StrategyCard(
+      title: 'V55 Long',
+      subtitle: 'NSE cash equity · Intraday',
+      backtest: const StrategyBacktest(
+        variant: 'Original V55 · 15-minute 9 SMA exit',
+        period: '3 Jan 2022 – 13 Nov 2026',
+        net: '+₹2,04,875',
+        winRate: '41.3%',
+        trades: '690',
+        chart: V55EquityCurve(),
+        drawdown: '₹19,183',
+        details: BacktestBreakdown(
+          wins: 285,
+          losses: 405,
+          tradedSessions: 520,
+          archiveSessions: 1195,
+          startingCapital: '\u20b91,00,000',
+          modeledCost: '0.20%',
+        ),
       ),
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          for (final c in calls)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Buy ${c["symbol"]} · Paper trade',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text('${c["organization"]} · V55 · No real money'),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Buy only at ₹${c["entry_min"]}–₹${c["entry_max"]}',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    Text(
-                      'Stop-loss ₹${c["stop"]} · Profit target ₹${c["target"]}',
-                    ),
-                    const SizedBox(height: 6),
-                    if (c['wallets'] case final List wallets)
-                      _Wallets(
-                        call: c,
-                        wallets: wallets.cast<Map>(),
-                        onPlace: placing || failed
-                            ? null
-                            : (size) => place(c['id'] as int, size),
-                      )
-                    else if (c['fill'] != null) ...[
-                      Text('Paper trade placed · ${c["fill"]}'),
-                      if (c['settlement'] case final Map result)
-                        _PaperResult(result, c['day_summary'] as Map?),
-                    ] else if (c['active'] == true) ...[
-                      const Text(
-                        'Enter before 9:40 AM IST. Price must be in range.',
-                      ),
-                      FilledButton(
-                        onPressed: placing || failed
-                            ? null
-                            : () => place(c['id'] as int),
-                        child: const Text('Place paper trade'),
-                      ),
-                    ] else
-                      const Text('Entry closed · No trade placed'),
-                    if ((c['note'] as String).trim().isNotEmpty)
-                      Text('Analyst note · ${c["note"]}'),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+      signals: _buildSignals(context),
+    );
+    return LayoutBuilder(
+      builder: (_, constraints) => constraints.hasBoundedHeight
+          ? SingleChildScrollView(child: content)
+          : content,
     );
   }
+
+  Widget _buildSignals(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (exitUnavailable)
+        const Text('Live exit monitoring unavailable. Check Kite.'),
+      for (final open in monitored)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${open['symbol']} • ${open['quantity']} confirmed shares',
+                ),
+                Text(
+                  '${open['account']} · Stop ${open['stop']} · Target ${open['target']}',
+                ),
+                if (open['quote_fresh'] != true)
+                  const Text('Kite price is stale. Check Positions.'),
+                if (open['quote_fresh'] == true && open['sma_checked'] != true)
+                  const Text('Waiting for a verified SMA9 close.'),
+                for (final trigger in (open['triggers'] as List? ?? const []))
+                  Text(
+                    '$trigger · Review exit in Kite',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Today’s signals',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          TextButton.icon(
+            onPressed: refresh,
+            icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
+            label: Text(failed ? 'Retry' : 'Refresh'),
+          ),
+        ],
+      ),
+      if (failed)
+        Text(
+          calls.isEmpty
+              ? 'Signal feed unavailable.'
+              : 'Showing last known simulated trades.',
+        )
+      else if (!loaded)
+        const Text('Loading strategies...')
+      else if (calls.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const Icon(Icons.radar),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'No signals yet',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const Text('Published signals appear here.'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      for (final c in calls)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      c['symbol'].toString(),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Chip(
+                      label: Text(
+                        c['window_open'] == true || c['active'] == true
+                            ? 'Simulation open'
+                            : 'Entry window closed',
+                      ),
+                    ),
+                  ],
+                ),
+                Text('NSE / V55 / ${c["organization"]}'),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 24,
+                  runSpacing: 8,
+                  children: [
+                    _Price(
+                      'Entry range',
+                      '\u20b9${c["entry_min"]} - \u20b9${c["entry_max"]}',
+                    ),
+                    _Price('Stop-loss', '\u20b9${c["stop"]}'),
+                    _Price('Target', '\u20b9${c["target"]}'),
+                  ],
+                ),
+                const Divider(),
+                if (c['wallets'] case final List wallets)
+                  _Wallets(
+                    call: c,
+                    wallets: wallets.cast<Map>(),
+                    onPlace: placing || failed
+                        ? null
+                        : (size) => place(c['id'] as int, size),
+                  )
+                else if (c['fill'] != null) ...[
+                  Text('Simulated fill · ${c["fill"]}'),
+                  if (c['settlement'] case final Map result)
+                    _PaperResult(result, c['day_summary'] as Map?),
+                ] else if (c['active'] == true) ...[
+                  const Text(
+                    'Enter before 9:40 AM IST. Price must be in range.',
+                  ),
+                  FilledButton(
+                    onPressed: placing || failed
+                        ? null
+                        : () => place(c['id'] as int),
+                    child: const Text('Simulate entry'),
+                  ),
+                ] else
+                  const Text('Entry closed · No trade placed'),
+                if (!failed)
+                  if (c['live_review_id'] case final int id)
+                    if (widget.onReviewOrder != null)
+                      OutlinedButton(
+                        onPressed: () => widget.onReviewOrder!(id),
+                        child: const Text('Review live order'),
+                      ),
+                if ((c['note'] as String).trim().isNotEmpty)
+                  Text('Analyst note · ${c["note"]}'),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _Price extends StatelessWidget {
+  const _Price(this.label, this.value);
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelMedium),
+      Text(value, style: Theme.of(context).textTheme.titleSmall),
+    ],
+  );
 }
 
 class _Wallets extends StatelessWidget {
@@ -216,7 +378,7 @@ class _Wallets extends StatelessWidget {
           if (count > 1)
             FilledButton(
               onPressed: onPlace == null ? null : () => onPlace!('all'),
-              child: Text('Paper trade in $count wallets'),
+              child: Text('Simulate entry in $count wallets'),
             ),
           Text(
             'Estimated shares at ₹${call["entry_max"]}. Actual size uses the fill price.',

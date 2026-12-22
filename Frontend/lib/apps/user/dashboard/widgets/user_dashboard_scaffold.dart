@@ -928,7 +928,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ? AppSpacing.s8
             : AppSpacing.s12;
 
-        return RefreshIndicator(
+        final viewport = RefreshIndicator(
           onRefresh: _refreshDashboard,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -979,6 +979,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ),
           ),
         );
+        // The desktop nav Row otherwise centers a shrink-wrapped scroll view
+        // when the Strategies card collapses below the screen height.
+        if (_selectedNavId == _navStrategies && constraints.hasBoundedHeight) {
+          return SizedBox(height: constraints.maxHeight, child: viewport);
+        }
+        return viewport;
       },
     );
   }
@@ -1012,19 +1018,24 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'V55 Paper Trader',
+            'Strategies',
+            key: const Key('investor-strategies-heading'),
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: AppSpacing.s8),
           const Text(
-            'Published V55 signals and your virtual wallets. No real orders or money.',
+            'Strategy signals and research backtests. Simulated entries do not use broker funds.',
           ),
           const SizedBox(height: AppSpacing.s12),
           if (_recommendationRepository
               case final ApiRecommendationRepository repo)
-            PaperCalls(key: ObjectKey(repo), repo: repo)
+            PaperCalls(
+              key: ObjectKey(repo),
+              repo: repo,
+              onReviewOrder: _openRecommendationById,
+            )
           else
-            const Text('No paper strategies published today.'),
+            const Text('No strategy signals published today.'),
         ],
       ),
       _navMyTrades => OrdersAndActivityWorkspace(

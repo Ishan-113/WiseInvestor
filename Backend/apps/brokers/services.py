@@ -1268,24 +1268,56 @@ def complete_broker_callback(
                 not account.broker_client_id
                 or account.broker_client_id.upper().startswith("PENDING-")
             ):
-                duplicate_exists = (
-                    UserBrokerAccount.objects.filter(
-                        user=user,
-                        broker=broker,
-                        broker_client_id=resolved_client_id,
-                    )
-                    .exclude(id=account.id)
-                    .exists()
+                existing = (
+                    UserBrokerAccount.objects.select_for_update()
+                    .filter(user=user, broker=broker, broker_client_id=resolved_client_id)
+                    .exclude(pk=account.pk)
+                    .first()
                 )
-                if duplicate_exists:
-                    raise ValidationError(
-                        message=(
-                            f"Broker account {resolved_client_id} is already linked. "
-                            "Reconnect the existing account instead."
-                        ),
-                        code="DUPLICATE_BROKER_ACCOUNT",
+                if existing is not None:
+                    # A removed Zerodha link still owns its identity and order history.
+                    # Only a fresh broker-confirmed login from a new pending row
+                    # can restore that same owner's removed link in the same scope.
+                    reusable = (
+                        broker.broker_code == "ZERODHA"
+                        and bool((auth_result.client_id or "").strip())
+                        and account.status == UserBrokerAccount.Status.PENDING
+                        and account.is_connected is False
+                        and account.last_authenticated_at is None
+                        and account.has_credentials
+                        and state_credential_version is not None
+                        and existing.organization_id == account.organization_id == state_organization_id
+                        and existing.is_removed_from_connections
+                        and not existing.is_connected
+                        and not existing.api_key_encrypted and not existing.api_secret_encrypted
+                        and not existing.access_token_encrypted and not existing.refresh_token_encrypted
                     )
-                account.broker_client_id = resolved_client_id
+                    if not reusable:
+                        raise ValidationError(
+                            message="This broker account is already linked. Reconnect the existing account instead.",
+                            code="DUPLICATE_BROKER_ACCOUNT",
+                        )
+
+                    existing.api_key_encrypted = account.api_key_encrypted
+                    existing.api_secret_encrypted = account.api_secret_encrypted
+                    existing.credential_version += 1
+                    existing.credentials_configured_at = account.credentials_configured_at
+                    existing.is_primary = account.is_primary or existing.is_primary
+                    existing.last_sync_at = None
+                    existing.last_sync_status = UserBrokerAccount.SyncStatus.NEVER
+                    existing.last_sync_error = ""
+
+                    account.mark_disconnected()
+                    account.api_key_encrypted = ""
+                    account.api_secret_encrypted = ""
+                    account.credential_version += 1
+                    account.credentials_configured_at = None
+                    account.token_expiry = None
+                    account.metadata = {**(account.metadata or {}), account.REMOVED_CONNECTION_KEY: True}
+                    account.save()
+                    account = existing
+                else:
+                    account.broker_client_id = resolved_client_id
 
             was_reconnect = account.last_authenticated_at is not None
             if (

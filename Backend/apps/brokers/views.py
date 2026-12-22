@@ -532,22 +532,26 @@ class BrokerCallbackRelayView(APIView):
   <meta name="referrer" content="no-referrer" />
   <title>{escape(heading)} - WiseInvestor</title>
   <style>
-    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 100vh; }}
-    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 12px; max-width: 560px; width: 100%; padding: 24px; box-sizing: border-box; }}
-    .badge {{ display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: #1d4ed8; color: #eff6ff; margin-bottom: 12px; }}
-    h1 {{ font-size: 20px; margin: 0 0 8px 0; color: #f8fafc; }}
-    p {{ font-size: 14px; line-height: 1.5; color: #cbd5e1; margin: 0 0 18px 0; }}
-    .btn {{ display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 16px; border-radius: 8px; border: none; cursor: pointer; margin-bottom: 16px; }}
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111918; color: #f0f7f4; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 100vh; box-sizing: border-box; }}
+    .card {{ background: #1b2826; border: 1px solid #344b43; border-radius: 12px; max-width: 560px; width: 100%; padding: 24px; box-sizing: border-box; }}
+    .badge {{ display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; background: #123d35; color: #78dace; margin-bottom: 12px; }}
+    h1 {{ font-size: 20px; margin: 0 0 8px 0; color: #f0f7f4; }}
+    p {{ font-size: 14px; line-height: 1.5; color: #b7ccc4; margin: 0 0 18px 0; }}
+    .btn {{ display: inline-block; background: #78dace; color: #172522; text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 16px; border-radius: 8px; border: none; cursor: pointer; margin-bottom: 16px; }}
     .field {{ margin-top: 12px; }}
-    label {{ display: block; font-size: 12px; color: #94a3b8; margin-bottom: 6px; }}
-    input {{ width: 100%; box-sizing: border-box; background: #0f172a; color: #f1f5f9; border: 1px solid #475569; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 8px; }}
-    button.secondary {{ background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer; }}
-    .note {{ font-size: 12px; color: #94a3b8; margin-top: 16px; }}
+    label {{ display: block; font-size: 12px; color: #a6bfb5; margin-bottom: 6px; }}
+    input {{ width: 100%; box-sizing: border-box; background: #111918; color: #f0f7f4; border: 1px solid #496257; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 12px; margin-bottom: 8px; }}
+    button.secondary {{ background: #344b43; color: #f0f7f4; border: 1px solid #496257; border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer; }}
+    .note {{ font-size: 12px; color: #a6bfb5; margin-top: 16px; }}
+    .return-actions {{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:18px; }}
+    .return-actions .btn {{ margin-bottom:0; }}
+    .tone-warning {{ color:#ffe1a8; background:#4a3320; }}
+    .btn:focus-visible {{ outline:2px solid #bdf1e5; outline-offset:3px; }}
   </style>
 </head>
 <body>
   <main class="card">
-    <span class="badge">{escape(badge)}</span>
+    <span class="badge{"" if badge == "READY" else " tone-warning"}">{escape(badge)}</span>
     <h1>{escape(heading)}</h1>
     <p>{escape(subtitle)}</p>
     <div class="field">
@@ -557,9 +561,19 @@ class BrokerCallbackRelayView(APIView):
     </div>
     <p role="status" id="wi-status"></p>
     {token_block}
+    <div class="return-actions"><button type="button" id="wi-return" class="btn">Back to WiseInvestor</button></div>
+    <p class="note" id="wi-return-status" role="status">After copying the callback, return to your original WiseInvestor setup tab to finish verification.</p>
     <p class="note">Security notice: close this browser tab once WiseInvestor confirms your broker connection.</p>
   </main>
   <script>
+    document.getElementById('wi-return').addEventListener('click', function() {{
+      const status = document.getElementById('wi-return-status');
+      status.textContent = 'If this tab stays open, switch to your original WiseInvestor tab. No new tab was opened.';
+      try {{
+        if (window.opener && !window.opener.closed) window.opener.focus();
+      }} catch (_) {{}}
+      try {{ window.close(); }} catch (_) {{}}
+    }});
     document.querySelectorAll('[data-copy-target]').forEach(function(btn) {{
       btn.addEventListener('click', async function() {{
         const el = document.getElementById(btn.dataset.copyTarget);

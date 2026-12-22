@@ -75,6 +75,62 @@ class PaperTests(TestCase):
             portal.auto_scan()
             thread.return_value.start.assert_called_once()
 
+    def test_signal_prepares_draft_and_only_published_draft_is_reviewable(self):
+        from apps.instruments.models import Exchange, Instrument
+        from .models import Recommendation
+        from .v55 import review
+
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, tzinfo=paper.IST)
+        path = "/o/alpha-advisory/workspace/v55/"
+        self.client.force_login(self.analyst_a)
+        exchange, _ = Exchange.objects.get_or_create(exchange_code="NSE", defaults={"exchange_name": "NSE"})
+        Instrument.objects.get_or_create(exchange=exchange, trading_symbol="WIRE",
+            defaults=dict(underlying_symbol="WIRE", instrument_type="EQ", tick_size=Decimal(".05")))
+        call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
+            day=clock.date(), symbol="WIRE", entry_min=500, entry_max=505, stop=490, target=540)
+        signal = dict(ticker="WIRE", entry_time="09:31", entry=500.04, stop=490, target=540,
+            shares=9, reason="pending", evidence=dict(source="kite_historical_candles",
+            signal_at=clock.isoformat(), observed_at=clock.isoformat()))
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(paper, "now", return_value=clock),
+            patch.object(portal, "journal", return_value=Path(tmp)),
+            patch.object(api, "journal", return_value=Path(tmp)),
+            patch.object(portal, "read_local_kite_session", return_value=None),
+        ):
+            lock = Path(tmp) / "2026-12-21.lock"
+            lock.touch()
+            lock.with_suffix(".json").write_text(json.dumps(dict(trades=[signal], asof=clock.isoformat())))
+            post = {"action": "prepare_recommendation", "symbol": "WIRE", "quantity": 2}
+            self.assertEqual(self.client.post(path, {**post, "quantity": 99}).status_code, 302)
+            self.assertFalse(Recommendation.objects.filter(recommendation_code=review.code_for(call)).exists())
+            for _ in range(2):
+                self.assertEqual(self.client.post(path, post).status_code, 302)
+            rec = Recommendation.objects.get(recommendation_code=review.code_for(call))
+            self.assertEqual(rec.status, "DRAFT")
+            self.assertEqual(rec.legs.get().recommended_quantity, 2)
+            self.assertEqual(rec.legs.get().entry_price_max, Decimal("500.00"))
+            request = APIRequestFactory().get("/api/v1/recommendations/paper/")
+            force_authenticate(request, self.member_user)
+            def row():
+                return next(r for r in api.PaperFeed.as_view()(request).data["data"] if r["id"] == call.pk)
+            self.assertIsNone(row()["live_review_id"])
+            rec.status = "PUBLISHED"
+            rec.save(update_fields=["status"])
+            from apps.executions.services import initiate_execution
+            from common.exceptions import ValidationError
+            self.assertTrue(review.review_is_current(rec, self.member_user, clock))
+            self.assertEqual(row()["live_review_id"], rec.pk)
+            with self.assertRaises(ValidationError) as automatic:
+                initiate_execution(user=self.member_user, recommendation=rec, execution_mode="AUTOMATED")
+            self.assertEqual(automatic.exception.code, "V55_REVIEW_UNAVAILABLE")
+            lock.unlink()
+            self.assertFalse(review.review_is_current(rec, self.member_user, clock))
+            self.assertIsNone(row()["live_review_id"])
+            with self.assertRaises(ValidationError) as expired:
+                initiate_execution(user=self.member_user, recommendation=rec, execution_mode="ASSISTED")
+            self.assertEqual(expired.exception.code, "V55_REVIEW_UNAVAILABLE")
+
     def test_queue_preview_is_read_only_and_blocks_stale_duplicate_and_closed_entries(self):
         clock = paper.dt.datetime(2026, 12, 21, 9, 32, tzinfo=paper.IST)
         path = "/o/alpha-advisory/workspace/v55/"
@@ -473,7 +529,8 @@ class PaperTests(TestCase):
             return_value={"access_token": "test-access"},
         ) as exchange:
             desk_page = analyst.get(desk)
-            self.assertContains(desk_page, "V55 Paper Trader")
+            self.assertContains(desk_page, "V55 Strategy Scanner")
+            self.assertNotContains(desk_page, "PAPER MODE")
             self.assertNotContains(desk_page, 'value="connect"')
             self.assertEqual(desk_page.context["active_nav"], "org_strategies")
             labels = [item["label"] for item in desk_page.context["org_nav_items"]]
@@ -639,6 +696,10 @@ class PaperTests(TestCase):
             self.assertContains(dashboard, "V55 Scanner Report")
             self.assertContains(dashboard, "Scanned")
             self.assertContains(dashboard, "/workspace/v55/#scanner")
-            self.assertContains(client.get("/o/alpha-advisory/workspace/v55/?stock=test"), "No breakout by 09:40")
+            strategies = client.get("/o/alpha-advisory/workspace/v55/?stock=test")
+            self.assertContains(strategies, "No breakout by 09:40")
+            self.assertContains(strategies, "Historical backtest")
+            self.assertContains(strategies, "41.3%")
+            self.assertContains(strategies, "Historical simulation, not live performance.")
         self.assertIn("Scan complete", html)
         self.assertNotIn("Waiting for", html)

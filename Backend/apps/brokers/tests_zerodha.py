@@ -956,10 +956,10 @@ class ZerodhaBrokerTests(TestCase):
         mock_resp_quote.status_code = 200
         mock_resp_quote.json.return_value = {
             "status": "success",
-            "data": {"NSE:SBIN": {"last_price": 500.0, "ohlc": {"open": 490, "high": 510, "low": 485, "close": 495}, "volume": 1000}}
+            "data": {"NSE:SBIN": {"last_price": 500.0, "last_trade_time": "2026-12-23 09:35:00+05:30", "ohlc": {"open": 490, "high": 510, "low": 485, "close": 495}, "volume": 1000}}
         }
 
-        with patch("requests.Session.request", side_effect=[
+        with patch("integrations.brokers.zerodha.route_is_enforced", return_value=False), patch("requests.Session.request", side_effect=[
             mock_resp_place,
             mock_resp_modify,
             mock_resp_cancel,
@@ -988,6 +988,7 @@ class ZerodhaBrokerTests(TestCase):
             quotes = adapter.get_quotes([{"exchange": "NSE", "trading_symbol": "SBIN"}])
             self.assertIn("SBIN", quotes)
             self.assertEqual(quotes["SBIN"].last_price, Decimal("500.0"))
+            self.assertEqual(quotes["SBIN"].quote_timestamp.isoformat(), "2026-12-23T09:35:00+05:30")
 
         # Execution API & Order Cancel API reject read-only Zerodha before HTTP
         nse, _ = Exchange.objects.get_or_create(
@@ -1499,6 +1500,79 @@ class ZerodhaBrokerTests(TestCase):
         self.assertIn("http=500", output)
         self.assertIn("GeneralException", output)
 
+    def test_zerodha_callback_restores_removed_link_from_pending_setup(self):
+        org = Organization.objects.create(name="Return Workspace", slug="return-kite", code="RETURNKITE")
+        role = Role.objects.get(role_name=Role.RoleName.USER)
+        OrganizationMembership.objects.create(organization=org, user=self.user, role=role)
+        headers = {"HTTP_X_ORGANIZATION_ID": str(org.pk)}
+        pending_info = self._save_zerodha_credentials(headers=headers)
+        pending = UserBrokerAccount.objects.get(pk=pending_info["id"])
+        old = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.zerodha_broker,
+            organization=org, broker_client_id="ZD-REMOVED",
+            status=UserBrokerAccount.Status.DISCONNECTED,
+            last_authenticated_at=datetime.now(timezone.utc) - timedelta(days=2),
+            metadata={UserBrokerAccount.REMOVED_CONNECTION_KEY: True, "history_marker": "keep"},
+        )
+        previous_version = old.credential_version
+        result, mock_request = self._connect_zerodha(user_id="ZD-REMOVED", account_id=pending.pk, headers=headers)
+        mock_request.assert_called_once()
+        self.assertEqual(result["id"], old.pk)
+        old.refresh_from_db()
+        pending.refresh_from_db()
+        self.assertEqual(old.status, UserBrokerAccount.Status.CONNECTED)
+        self.assertTrue(old.has_credentials)
+        self.assertFalse(old.is_removed_from_connections)
+        self.assertEqual(old.credential_version, previous_version + 1)
+        self.assertEqual(old.metadata["history_marker"], "keep")
+        self.assertTrue(pending.is_removed_from_connections)
+        self.assertFalse(pending.has_credentials)
+        self.assertTrue(BrokerAuthSession.objects.filter(user_broker_account=old).exists())
+        self.assertFalse(BrokerAuthSession.objects.filter(user_broker_account=pending).exists())
+        self.assertEqual(BrokerOrder.objects.count(), 0)
+
+    def test_zerodha_pending_restore_never_takes_active_or_other_workspace_link(self):
+        org = Organization.objects.create(name="Current Workspace", slug="current-kite", code="CURRENTKITE")
+        other = Organization.objects.create(name="Other Workspace", slug="other-kite", code="OTHERKITE")
+        role = Role.objects.get(role_name=Role.RoleName.USER)
+        for scope in (org, other):
+            OrganizationMembership.objects.create(organization=scope, user=self.user, role=role)
+        headers = {"HTTP_X_ORGANIZATION_ID": str(org.pk)}
+        pending_info = self._save_zerodha_credentials(headers=headers)
+        pending = UserBrokerAccount.objects.get(pk=pending_info["id"])
+        for client_id, scope, old_status in (
+            ("ZD-ACTIVE", org, UserBrokerAccount.Status.CONNECTED),
+            ("ZD-ELSEWHERE", other, UserBrokerAccount.Status.DISCONNECTED),
+        ):
+            with self.subTest(client_id=client_id):
+                old = UserBrokerAccount.objects.create(
+                    user=self.user, broker=self.zerodha_broker, organization=scope,
+                    broker_client_id=client_id, status=old_status,
+                    is_connected=(old_status == UserBrokerAccount.Status.CONNECTED),
+                    metadata={UserBrokerAccount.REMOVED_CONNECTION_KEY: True},
+                )
+                start = self.client.post(
+                    reverse("brokers:broker-connect"),
+                    {"broker_code": "ZERODHA", "account_id": pending.pk}, format="json", **headers,
+                )
+                self.assertEqual(start.status_code, 200, start.data)
+                with patch("requests.Session.request") as mock_request:
+                    mock_request.return_value = _mock_response(200, {"status": "success", "data": {
+                        "user_id": client_id, "access_token": "fixture-not-a-real-token",
+                    }})
+                    callback = self.client.get(reverse("brokers:broker-callback"), {
+                        "broker_code": "ZERODHA", "state": start.data["data"]["state"],
+                        "request_token": "fixture-new-authorization",
+                    }, **headers)
+                self.assertEqual(callback.status_code, 400, callback.data)
+                self.assertEqual(callback.data["error"]["code"], "DUPLICATE_BROKER_ACCOUNT")
+                old.refresh_from_db()
+                pending.refresh_from_db()
+                self.assertEqual(old.status, old_status)
+                self.assertEqual(pending.status, UserBrokerAccount.Status.PENDING)
+                self.assertTrue(pending.has_credentials)
+                self.assertFalse(BrokerAuthSession.objects.filter(user_broker_account=old).exists())
+
     def test_callback_relay_view_renders_no_store_html_and_callback_requires_auth(self):
         anon = APIClient()
         unauth_cb = anon.get(
@@ -1531,7 +1605,13 @@ class ZerodhaBrokerTests(TestCase):
         self.assertIn("st_relay_456", body)
         self.assertIn("READY", body)
         self.assertEqual(body.count('data-copy-target="wi-callback-url"'), 1)
-        self.assertNotIn("window.close()", body)
+        self.assertEqual(body.count("window.close()"), 1)
+        click_handler = body.split("getElementById('wi-return').addEventListener('click'", 1)[1].split(
+            "document.querySelectorAll('[data-copy-target]')", 1
+        )[0]
+        self.assertIn("window.close()", click_handler)
+        self.assertNotIn("window.open(", body)
+        self.assertNotIn('target="_blank"', body)
 
         relay_cancel = anon.get(
             reverse("brokers:broker-callback-relay"),
@@ -1546,6 +1626,17 @@ class ZerodhaBrokerTests(TestCase):
         self.assertIn("CANCELLED", cancel_body)
         self.assertNotIn("<script>alert(1)</script>", cancel_body)
         self.assertEqual(UserBrokerAccount.objects.count(), 0)
+
+    def test_callback_relay_back_button_keeps_original_tab(self):
+        relay = APIClient().get(
+            reverse("brokers:broker-callback-relay"),
+            {"status": "cancelled", "return_to": "https://untrusted.example/"},
+        )
+        self.assertContains(relay, 'type="button" id="wi-return" class="btn">Back to WiseInvestor')
+        self.assertContains(relay, "switch to your original WiseInvestor tab")
+        self.assertNotContains(relay, "untrusted.example")
+        self.assertNotContains(relay, 'href="http://localhost:65315/"')
+        self.assertContains(relay, "#78dace")
 
     def test_readiness_and_activate_catalog_management_commands(self):
         from io import StringIO

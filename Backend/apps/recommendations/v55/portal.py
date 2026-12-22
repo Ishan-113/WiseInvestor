@@ -69,7 +69,13 @@ def scanner_report(state, params):
               "Opening range", "Volume", "Price", "Data gap"]
     rows.sort(key=lambda row: (stages.index(row[1]), row[0]))
     page = Paginator(rows, 20).get_page(params.get("page"))
+    watchlist = sorted(
+        (symbol, reason)
+        for stage, reason, symbols in scan["groups"] if stage == "Watching"
+        for symbol in symbols
+    )
     return dict(counts=scan["counts"], query=query, selected=selected, page=page,
+                watchlist=watchlist[:12], watch_count=len(watchlist),
                 stages=[(stage, totals[stage]) for stage in stages if stage in totals])
 
 
@@ -114,7 +120,7 @@ def start_scan(org, analyst, *, automatic=False):
         folder = journal(org)
         lock = folder / f"{day}.lock"
         if not settings.DEBUG or not trading_day(day, automatic=automatic):
-            return "V55 paper scanning is unavailable on this date."
+            return "V55 scanning is unavailable on this date."
         if automatic:
             session = active_local_kite_session()
             if not (session and session[2] == org.pk and 0 <= paper.offset(clock) < 15):
@@ -124,7 +130,7 @@ def start_scan(org, analyst, *, automatic=False):
 
         started = lock.with_suffix(".started")
         if any(lock.with_suffix(ext).exists() for ext in (".started", ".json", ".error")):
-            return "A paper scan was already launched today. Check its journal before starting another session."
+            return "A scan was already launched today. Check its journal before starting another session."
         try:
             folder.mkdir(parents=True, exist_ok=True)
             lock.touch(exist_ok=False)
@@ -136,7 +142,7 @@ def start_scan(org, analyst, *, automatic=False):
             started.touch(exist_ok=False)
         except FileExistsError:
             lock.unlink(missing_ok=True)
-            return "A paper scan was already launched today."
+            return "A scan was already launched today."
         except OSError:
             lock.unlink(missing_ok=True)
             return "V55 could not claim its local journal. Check the journal folder permissions."
@@ -401,6 +407,23 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             if not publisher_key:
                 return HttpResponseForbidden("Kite hosted review is unavailable.")
             return _kite_review(request, org, review_queue(state, clock, lock.exists()), publisher_key)
+        if request.method == "POST" and request.POST.get("action") == "prepare_recommendation":
+            from apps.audit.services import log_admin_action
+            from common.exceptions import WiseInvestorError
+            from .review import prepare_draft
+            if not local or set(request.POST) - {"csrfmiddlewaretoken", "action", "symbol", "quantity"}:
+                return HttpResponseForbidden("Draft preparation is local and review-only.")
+            try:
+                quantity = forms.IntegerField(min_value=1, max_value=10000).clean(request.POST.get("quantity"))
+                draft, created = prepare_draft(org, request.user, request.POST.get("symbol", ""), quantity, clock)
+            except (ValueError, forms.ValidationError, WiseInvestorError) as exc:
+                messages.error(request, str(exc))
+                return redirect(request.path)
+            if created:
+                log_admin_action(actor=request.user, organization=org, action="V55_RECOMMENDATION_DRAFT",
+                                 entity_type="Recommendation", entity_id=str(draft.pk))
+            messages.success(request, "Draft saved for review. No order was sent.")
+            return redirect("org_portal:recommendation_detail", organization_slug=org.slug, rec_id=draft.pk)
         if request.POST.get("action") == "connect":
             return HttpResponseForbidden("Kite connection is managed in Super Admin.")
         if request.method == "POST" and ("preview" in request.GET or "mode" in request.POST
@@ -429,7 +452,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
                 else:
                     _, created = calls.get_or_create(organization=org, day=today, symbol=symbol,
                         defaults=dict(analyst=request.user, **form.cleaned_data))
-                    messages.success(request, "Approved and published to paper feed." if created else "Already published.")
+                    messages.success(request, "Published for simulation." if created else "Already published.")
                     return redirect(request.path)
         elif request.method == "POST":
             messages.error(request, "No open signal for this symbol.")

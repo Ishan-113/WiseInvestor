@@ -9,7 +9,7 @@ from apps.organizations.models import OrganizationMembership
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 from ..models import PaperCall, PaperFill
-from . import paper
+from . import paper, review
 from .settlement import money
 from .wallets import SIZES, balances, size_for
 from .portal import journal, snapshot, fresh, signals
@@ -52,9 +52,17 @@ class PaperFeed(APIView):
     throttle_scope = "order_execute"
 
     def get(self, request):
+        if request.query_params.get("view") == "exit-alerts":
+            from .alerts import scan
+            org = resolve_request_organization(request, required=False)
+            response = success_response(data=scan(request.user, org, paper.now()))
+            response["Cache-Control"] = "private, no-store"
+            return response
         rows = []
         ledgers = {}
-        for call in feed(request).select_related("organization"):
+        calls = list(feed(request).select_related("organization"))
+        review_ids = dict(review.open_recommendations(calls, paper.now()).values_list("recommendation_code", "pk"))
+        for call in calls:
             if call.organization_id not in ledgers:
                 ledgers[call.organization_id] = balances(request.user, call.organization_id, call.day)
             accounts, fills = ledgers[call.organization_id]
@@ -82,6 +90,7 @@ class PaperFeed(APIView):
             default = next(w for w in wallets if w["wallet"] == 100000)
             rows.append(dict(id=call.pk, **default, wallets=wallets, window_open=active,
                 symbol=call.symbol, organization=call.organization.name,
+                live_review_id=review_ids.get(review.code_for(call)) if active else None,
                 entry_min=str(call.entry_min), entry_max=str(call.entry_max), stop=str(call.stop),
                 target=str(call.target), note=call.note, active=not default["fill"] and active))
         return success_response(data=rows)

@@ -135,6 +135,7 @@ def initiate_execution(
     organization=None,
     include_unscoped: bool = True,
     standalone_only: bool = False,
+    v55_size_ticket: str = "",
 ) -> tuple[TradeExecution, bool]:
     """
     Validate business rules, create an execution batch + leg records inside an
@@ -192,6 +193,16 @@ def initiate_execution(
             message=f"Recommendation in status '{recommendation.status}' is not open for execution.",
             code="RECOMMENDATION_NOT_EXECUTABLE",
         )
+
+    from apps.recommendations.v55 import review as v55_review
+    v55_entry = recommendation.recommendation_code.startswith(v55_review.PREFIX)
+    if v55_entry and (
+        execution_mode != TradeExecution.ExecutionMode.ASSISTED or after_market
+        or lots != 1 or leg_overrides or manual_fills
+        or not v55_review.review_is_current(recommendation, user, v55_review.paper.now())
+    ):
+        raise ValidationError(message="V55 signal expired or is unavailable for this review.",
+                              code="V55_REVIEW_UNAVAILABLE")
 
     # BR-011: Subscription entitlement check
     if recommendation.visibility in {
@@ -308,6 +319,23 @@ def initiate_execution(
             code="EMPTY_RECOMMENDATION_LEGS",
         )
 
+    if v55_entry and (
+        broker_account is None or broker_account.broker.broker_code != "ZERODHA"
+        or len(rec_legs) != 1 or rec_legs[0].transaction_type != "BUY"
+        or rec_legs[0].product_type != "MIS"
+        or rec_legs[0].instrument.exchange.exchange_code != "NSE"
+        or rec_legs[0].instrument.instrument_type != Instrument.InstrumentType.EQ
+        or rec_legs[0].instrument.trading_symbol != recommendation.underlying_symbol
+    ):
+        raise ValidationError(message="V55 review supports one NSE intraday buy through Kite.",
+                              code="V55_REVIEW_UNAVAILABLE")
+
+    v55_quantity = None
+    if v55_entry:
+        from apps.recommendations.v55 import sizing
+        v55_quantity = sizing.confirm(v55_size_ticket, recommendation, user, broker_account.pk,
+                                      organization, include_unscoped)
+
     overrides_by_leg = {
         int(item["leg_number"]): item for item in (leg_overrides or []) if "leg_number" in item
     }
@@ -387,7 +415,9 @@ def initiate_execution(
             recommendation.category == Recommendation.Category.EQUITY
             or inst.instrument_type == Instrument.InstrumentType.EQ
         )
-        if override.get("quantity") is not None:
+        if v55_quantity is not None:
+            requested_qty = v55_quantity
+        elif override.get("quantity") is not None:
             requested_qty = int(override["quantity"])
         elif is_equity_leg:
             requested_qty = lots * leg.recommended_quantity
@@ -428,6 +458,15 @@ def initiate_execution(
     from apps.executions.tasks import submit_execution_orders_task
 
     with transaction.atomic():
+        if v55_entry:
+            from django.contrib.auth import get_user_model
+            get_user_model().objects.select_for_update().get(pk=user.pk)
+            if TradeExecution.objects.filter(user=user, recommendation=recommendation).exists():
+                raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
+                                      code="V55_ALREADY_SUBMITTED")
+            if not v55_review.review_is_current(recommendation, user, v55_review.paper.now()):
+                raise ValidationError(message="V55 signal expired before submission.",
+                                      code="V55_REVIEW_UNAVAILABLE")
         if dhan and TradeExecutionLeg.objects.filter(
             trade_execution__user_broker_account=broker_account,
             trade_execution__recommendation=recommendation,
@@ -578,7 +617,9 @@ def process_assisted_execution_orders(
     hosted = account.broker.broker_code in HOSTED_ADAPTERS
     dhan = account.broker.broker_code == "DHAN"
     after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
-    guarded = hosted or dhan or after_market
+    from apps.recommendations.v55 import review as v55_review
+    v55_entry = str(execution.recommendation_snapshot.get("recommendation_code", "")).startswith(v55_review.PREFIX)
+    guarded = hosted or dhan or after_market or v55_entry
     amo_allowed = not after_market or (
         account.broker.broker_code == "ZERODHA" and route_is_enforced()
         and getattr(settings, "ZERODHA_AMO_ENABLED", False)
@@ -626,6 +667,10 @@ def process_assisted_execution_orders(
 
         acknowledged = False
         try:
+            if v55_entry and not v55_review.review_is_current(
+                    execution.recommendation, execution.user, v55_review.paper.now()):
+                raise ValidationError(message="V55 signal expired before submission.",
+                                      code="V55_REVIEW_UNAVAILABLE")
             inst = exec_leg.instrument
             error = product_error(exec_leg.product_type, inst)
             if error:
@@ -674,14 +719,14 @@ def process_assisted_execution_orders(
                 else:
                     resp = adapter.place_order(order_req)
             except BrokerIntegrationError as exc:
-                if (after_market or dhan) and exc.code not in {
+                if (after_market or dhan or v55_entry) and exc.code not in {
                     "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED",
                     "BROKER_RATE_LIMITED", "DHAN_STATIC_ROUTE_UNAVAILABLE",
                 }:
                     raise BrokerOrderSubmissionUnknown() from None
                 raise
             acknowledged = guarded
-            if (after_market or dhan) and not resp.broker_order_id:
+            if (after_market or dhan or v55_entry) and not resp.broker_order_id:
                 raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,

@@ -19,6 +19,13 @@ class ApiRecommendationRepository extends ChangeNotifier
   Future<List<Map<String, dynamic>>> paperCalls() async =>
       ApiParsing.extractList(await _apiClient.get('recommendations/paper/'));
 
+  Future<Map<String, dynamic>> v55ExitAlerts() async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/paper/',
+      queryParameters: {'view': 'exit-alerts'},
+    ),
+  );
+
   Future<void> placePaper(int id, {Object wallet = 100000}) async {
     await _apiClient.post(
       'recommendations/paper/',

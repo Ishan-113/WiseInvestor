@@ -47,6 +47,24 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   }
 
   @override
+  Future<Map<String, dynamic>> v55ExitAlerts() async => {
+    'unavailable': false,
+    'positions': [
+      {
+        'id': 4,
+        'account': 'Fixture',
+        'symbol': 'DEMO',
+        'quantity': 2,
+        'stop': '98',
+        'target': '110',
+        'quote_fresh': true,
+        'sma_checked': true,
+        'triggers': ['Target reached'],
+      },
+    ],
+  };
+
+  @override
   Future<void> placePaper(int id, {Object wallet = 100000}) async {
     selected = wallet;
     orders++;
@@ -54,6 +72,29 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  testWidgets('Review live order opens review without using the simulator', (
+    tester,
+  ) async {
+    final repo = _PaperRepo();
+    repo.row['live_review_id'] = 42;
+    int? reviewed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PaperCalls(repo: repo, onReviewOrder: (id) => reviewed = id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Review live order'));
+    await tester.tap(find.text('Review live order'));
+    await tester.pumpAndSettle();
+    expect(reviewed, 42);
+    expect(find.text('Target reached · Review exit in Kite'), findsOneWidget);
+
+    expect(repo.orders, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('Only the investor Strategies tab loads the V55 paper feed', (
     tester,
   ) async {
@@ -78,9 +119,41 @@ void main() {
     expect(repo.reads, 0);
     await tester.tap(find.text('Strategies'));
     await tester.pumpAndSettle();
-    expect(find.text('V55 Paper Trader'), findsOneWidget);
-    expect(find.textContaining('Buy DEMO'), findsOneWidget);
+    expect(find.text('V55 Long'), findsOneWidget);
+    expect(find.text('DEMO'), findsOneWidget);
     expect(repo.reads, 1);
+    final backtest = find.text('Historical backtest');
+    final signals = find.textContaining('s signals');
+    expect(
+      tester.getTopLeft(backtest).dx,
+      greaterThan(tester.getTopLeft(signals).dx),
+    );
+    await tester.ensureVisible(find.text('Test details'));
+    await tester.tap(find.text('Test details'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not forward-tested'), findsOneWidget);
+    expect(find.text('285 wins'), findsOneWidget);
+    expect(find.text('405 losses'), findsOneWidget);
+    expect(find.text('520 / 1195'), findsOneWidget);
+    final winBar = tester.getSize(find.byKey(const Key('backtest-wins-bar')));
+    final lossBar = tester.getSize(
+      find.byKey(const Key('backtest-losses-bar')),
+    );
+    expect(winBar.height, 8);
+    expect(lossBar.height, 8);
+    expect(
+      winBar.width / (winBar.width + lossBar.width),
+      closeTo(285 / 690, .001),
+    );
+
+    final heading = find.byKey(const Key('investor-strategies-heading'));
+    await tester.ensureVisible(heading);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(heading).dy, lessThan(140));
+    await tester.tap(find.text('V55 Long'));
+    await tester.pumpAndSettle();
+    expect(find.text('Historical backtest'), findsNothing);
+    expect(tester.getTopLeft(heading).dy, lessThan(140));
     expect(repo.orders, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -108,7 +181,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Paper trade in 4 wallets'));
+      await tester.ensureVisible(find.text('Simulate entry in 4 wallets'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simulate entry in 4 wallets'));
       repo.old.complete([
         {
           ...repo.row,
@@ -126,7 +201,7 @@ void main() {
       expect(repo.selected, 'all');
       expect(repo.orders, 1);
       expect(find.text('Closed · Net ₹90.00'), findsNWidgets(4));
-      expect(find.text('Paper trade in 4 wallets'), findsNothing);
+      expect(find.text('Simulate entry in 4 wallets'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -153,7 +228,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('8 @ ₹103.00'), findsOneWidget);
     expect(find.textContaining('2 shares'), findsOneWidget);
-    expect(find.text('Place paper trade'), findsNothing);
+    expect(find.text('Simulate entry'), findsNothing);
     repo.old.complete([
       {
         ...repo.row,
@@ -218,16 +293,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Historical backtest').hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const Key('v55-equity-curve')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('41.3%').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Test details'));
+    await tester.tap(find.text('Test details'));
+    await tester.pumpAndSettle();
+    expect(find.text('285 wins'), findsOneWidget);
+    expect(find.text('0.20%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('Simulate entry'));
+    await tester.pumpAndSettle();
     for (final term in [
-      'Buy DEMO',
-      'No real money',
-      '₹100–₹101',
-      'Stop-loss ₹98',
-      'Profit target ₹110',
+      'DEMO',
+      '\u20b9100 - \u20b9101',
+      'Stop-loss',
+      '\u20b998',
+      'Target',
+      '\u20b9110',
       'before 9:40 AM IST',
-      'Place paper trade',
+      'Simulate entry',
     ]) {
-      expect(find.textContaining(term).hitTestable(), findsOneWidget);
+      expect(find.textContaining(term), findsOneWidget);
     }
     final dynamic feed = tester.state(find.byType(PaperCalls));
     repo.old.complete([
@@ -236,7 +328,7 @@ void main() {
     await feed.refresh();
     await tester.pumpAndSettle();
     expect(find.textContaining('Entry closed'), findsOneWidget);
-    expect(find.text('Place paper trade'), findsNothing);
+    expect(find.text('Simulate entry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -252,14 +344,14 @@ void main() {
     await tester.pumpAndSettle();
     final dynamic feed = tester.state(find.byType(PaperCalls));
     final pending = feed.refresh() as Future<void>;
-    await tester.tap(find.text('Place paper trade'));
+    await tester.tap(find.text('Simulate entry'));
     await tester.pumpAndSettle();
     repo.old.complete([repo.row]);
     await pending;
     await tester.pumpAndSettle();
     expect(repo.orders, 1);
-    expect(find.textContaining('Paper trade placed · 5 @ 101'), findsOneWidget);
-    expect(find.text('Place paper trade'), findsNothing);
+    expect(find.textContaining('Simulated fill · 5 @ 101'), findsOneWidget);
+    expect(find.text('Simulate entry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

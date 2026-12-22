@@ -38,6 +38,7 @@ class ExecuteRecommendationSerializer(serializers.Serializer):
         required=False, allow_null=True
     )
     lots = serializers.IntegerField(min_value=1, default=1)
+    v55_size_ticket = serializers.CharField(required=False, default="", allow_blank=True, max_length=2048)
     idempotency_key = serializers.CharField(
         max_length=128, required=False, allow_blank=True, default=""
     )
