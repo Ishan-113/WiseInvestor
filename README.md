@@ -4,6 +4,8 @@ WiseInvestor is a **multi-tenant investment advisory and trade-recommendation pl
 
 > **Documentation Scope & Verification:** This README reflects the current repository source code as the source of truth and explicitly distinguishes implemented capabilities from simulated/mocked adapters and planned features.
 
+**Development history:** [Shared documentation by date and contributor](DOCUMENTATION.md).
+
 **Pulling onto another machine?** Start with the [local developer handoff](docs/brokers/LOCAL_DEV_HANDOFF.md). It covers one-time per-organization broker setup, fixed localhost ports, callbacks, and offline tests. A Git pull does not migrate your database or copy any broker accounts or credentials.
 
 ---

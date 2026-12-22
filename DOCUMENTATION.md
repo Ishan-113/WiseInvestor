@@ -1,0 +1,70 @@
+# WiseInvestor Development Documentation
+
+This is the shared development log for **Ishan** and **Mayank**. The [README](README.md) is the guide to the project and local setup; this file records what changed, when it landed, and how it was checked.
+
+- **Merged baseline:** through 22 December 2026 (IST), at [`278123a`](https://github.com/Ishan-113/WiseInvestor/commit/278123a). The baseline combines both contributors' work. Dates come from Git and the dated README notes; earlier entries are deliberately not assigned to either contributor without a reliable record.
+- **Daily log:** starting 22 December 2026, record new work under its date and under Ishan or Mayank. Record joint work once under **Shared**. The first entry references the same cutoff rather than duplicating the baseline.
+
+## Merged baseline
+
+| Date (IST) | What landed |
+| --- | --- |
+| 28-30 Nov 2026 | Established the repository, Django backend and Flutter frontend. Added organizations, tenant-scoped broker filters, Flutter authentication, investor dashboard, shared themes, responsive navigation and reusable UI components. (`e04ecb5`, `786ef40`, `946ecca`, `22d769c`) |
+| 1-4 Dec 2026 | Added investor trading and recommendation workflows, organization-scoped password recovery, permission-based admin navigation, analyst workspaces and public analyst directories. Integrated research administration and corrected published recommendation visibility. (`88502c1`, `51a1df4`, `a14b5dd`, `c800cb2`, `5553fcb`, `2053e39`) |
+| 5-8 Dec 2026 | Unified portal theming, role-based sidebars and the analyst workbench. Refined mobile execution layouts, strategy legs, instrument-based lot/share conversion, estimated strategy value and investor navigation. (`01de5dd`, `eee4aa4`, `a1c0f87`, `f110b8e`, `1e4d04f`, `afc4224`) |
+| 9 Dec 2026 | Added organization selection to login and connected the public Information Hub to that organization. Added organization-managed pages, FAQs, announcements and risk disclosures. (`5da2862`, `b5943a4`) |
+| 10-11 Dec 2026 | Expanded multi-broker wiring and organization isolation, enforced share units for equity and 24-hour IST windows, and added per-user Zerodha Kite credentials, callback and account sync. (`8d61ea0`, `a21f7dc`) |
+| 15-18 Dec 2026 | Added broker adapters and workspaces, improved SMTP/OTP error handling, and expanded Zerodha and Dhan quote/order adapter support. Centralized the brand palette, simplified broker setup and loading of order legs, and added verified assigned-IP routing for guarded Zerodha orders. (`a93e4fb`, `3d04705`, `a77b9f3`, `b2eb939`, `20c73e7`, `a61cab0`, `09469a4`, `39fda12`) |
+| 19 Dec 2026 | Imported Kite instrument metadata and NSE derivatives, made analyst quotes available locally, hardened mapping and order preflight, surfaced rejection reasons, added hosted broker scaffolding and guarded after-market order handling, and improved dashboard/order-review UI. (`7b0d024`, `7e81660`, `7b7ef60`, `504fed0`, `8ae917c`, `7808b3f`, `80dc814`) |
+| 20 Dec 2026 | Integrated V55 scanning, journals, paper recommendations and manual investor paper fills. Added guarded automatic publication of paper signals and a separate per-organization recommendation auto-publish toggle. Improved responsive authoring/recommendation screens, tenant permissions and paper data validation. Guarded local Dhan equity orders and made analyst price lookup on demand instead of storing LTP in the instrument master. (`b8dc3dd`, `2b50449`, `eb5d6b9`, `ce9b646`, `c5a0861`) |
+| 21 Dec 2026 | Added independent V55 subscriber settlement, partial exits, cost estimates and four virtual wallets. Improved instrument/category validation, quote retry/staleness, portfolio refresh, Zerodha order confirmation and mock exit checks. Simplified the then-existing Market catalog to metadata only. Added scanner diagnostics, graphite/teal Django styling, broker-specific setup guides/local pilots, investor profile fixes and order-review polish. (`016db8e`, `5159997`, `6e8ac91`, `70c7cb3`, `0c3aa63`, `33b476c`, `4204949`) |
+| 22 Dec 2026 | Moved V55 into **Strategies** for both analysts and investors; the investor paper feed now loads there, not on Recommendations. Moved the local analyst/V55 Kite connection controls to **Super Admin** while retaining on-demand analyst quotes. Removed Market and Watchlist from the investor UI and their dashboard requests; existing backend records were not deleted. Restored the subtler graphite/teal glass treatment and kept Portfolio at the top. (`278123a`) |
+
+### What the merged baseline supports
+
+- **Investor:** organization-aware registration/login and OTP; portfolio, broker connections, recommendations, Strategies (paper trading), My Trades, account/profile and Help & Support. Booking a paper fill is separate from submitting a broker order.
+- **Research Analyst:** organization-scoped authoring, multi-leg recommendations, review/publish, history, import, workbench and V55 Strategies. The analyst can request a quote for a selected instrument, but does not manage the platform's local Kite quote session.
+- **Organization Admin:** manages the organization's members, analysts, public information and publishing settings. Recommendation visibility and entitlements are enforced separately from publishing and execution. Live payment checkout is not implemented.
+- **Super Admin / Django Admin:** platform administration and instrument reference data. Local analyst Kite setup lives at `/superadmin/kite-connect/`. This is separate from an investor's Zerodha broker connection. One configured instrument API key does not provide independent simultaneous Kite authorizations for several organizations.
+- **V55 paper trading:** entry window 09:30-09:40 IST. The four virtual wallets (INR 20,000, 1 lakh, 3 lakh and 5 lakh) size independently under a 0.5% risk budget and a three-entry daily limit per wallet. Subscriber monitoring and settlement are tracked separately from the strategy position. This does not place live orders.
+
+### Verification and handoff limits
+
+- Historical reports are not full-suite checks of the current commit. See the [20 Dec bug log](docs/bug-log-2026-12-20.md) and [21 Dec review](LOCAL_REVIEW_2026-12-21.md). On 22 Dec, focused Django and Flutter checks covered V55 access, navigation and the paper feed; the broader mocked order-error test still needs review.
+- The instrument preflight failure documented on 19 Dec was fixed and tested with a mocked mapping failure; that was not proof of a live fill. Historical database repairs were local, not shared changes.
+- Use mock broker tests by default. Passing connection, routing or preview tests does not establish live broker readiness. The mock MIS/CNC exit checks do not provide automatic protection for live entries. Check the [broker setup comparison](docs/brokers/BROKER_SETUP_COMPARISON.md) for broker-specific limits.
+- Pulling Git synchronizes code and documentation, not `.env`, credentials, broker sessions, enabled organization pilots, SQLite data or local V55 journals. Use the [local handoff](docs/brokers/LOCAL_DEV_HANDOFF.md) for setup, migrations and smoke checks. Back up an existing local database before migrations.
+
+## Daily log
+
+### 22 December 2026 (IST)
+
+#### Shared
+
+- Established the merged baseline above at `278123a`. New work goes in this daily log.
+
+#### Ishan
+
+- Started this shared documentation and linked it from the README.
+
+#### Mayank
+
+- No separate update recorded here yet. Previously merged work is included in the baseline above.
+
+## How to add an update
+
+Add the latest date at the top of **Daily log**. Under your own name, write what changed, how it was verified and what remains open. Link the commit or PR when available. Use **Shared** once for joint work. Mark unmerged work **Local only** or **In review**; update it to **Merged** once it lands. Do not put credentials or customer data in the log.
+
+~~~markdown
+### DD Month YYYY (IST)
+
+#### Ishan
+
+- [Merged / In review / Local only] What changed and why. Commit or PR: ...
+  Verified: ... | Follow-up: ...
+
+#### Mayank
+
+- [Merged / In review / Local only] What changed and why. Commit or PR: ...
+  Verified: ... | Follow-up: ...
+~~~
