@@ -3,7 +3,8 @@ import logging
 import secrets
 import time
 import requests
-from django.http import HttpResponseBadRequest, HttpResponseForbidden
+from django.core import signing
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from common.exceptions import BrokerIntegrationError
@@ -323,6 +324,56 @@ def publish_pending(state, lock, org, analyst):
             )
 
 
+
+_KITE_REVIEW_SALT = "wiseinvestor.v55.kite-review"
+
+
+def _kite_order(trade):
+    return {
+        "variety": "regular", "tradingsymbol": trade["ticker"], "exchange": "NSE",
+        "transaction_type": "BUY", "order_type": "LIMIT", "product": "MIS",
+        "quantity": trade["shares"], "price": float(round(Decimal(str(trade["entry"])), 2)),
+        "readonly": True,
+    }
+
+
+def _kite_terms(trade, user, org):
+    return {
+        "user": user.pk, "org": org.pk, "order": _kite_order(trade),
+        "signal": trade["evidence"]["signal_at"], "stop": str(trade["stop"]),
+        "target": str(trade["target"]),
+    }
+
+
+def _kite_review(request, org, queue, publisher_key):
+    raw = request.POST.get("ticket", "")
+    if not publisher_key or not raw or len(raw) > 4096 or "mode" in request.POST:
+        return HttpResponseForbidden("Kite hosted review is unavailable.")
+    try:
+        ticket = signing.loads(raw, salt=_KITE_REVIEW_SALT, max_age=90)
+    except signing.SignatureExpired:
+        return HttpResponse("Review expired. Refresh Strategies before trying again.", status=409)
+    except signing.BadSignature:
+        return HttpResponseForbidden("Invalid Kite review.")
+    if ticket["user"] != request.user.pk or ticket["org"] != org.pk:
+        return HttpResponseForbidden("This review belongs to another workspace or account.")
+    trade = next((item for item in queue if item["previewable"]
+                  and item["ticker"] == ticket["order"]["tradingsymbol"]), None)
+    if not trade or ticket != _kite_terms(trade, request.user, org):
+        return HttpResponse("Signal changed or expired. Refresh Strategies before trying again.", status=409)
+    nonce = secrets.token_urlsafe(24)
+    response = render(request, "organization/recommendations/v55_kite_review.html", {
+        "publisher_key": publisher_key, "basket": json.dumps([_kite_order(trade)], allow_nan=False),
+        "nonce": nonce,
+    })
+    response["Referrer-Policy"] = "no-referrer"
+    response["Content-Security-Policy"] = (
+        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+        f"script-src 'nonce-{nonce}'; form-action https://kite.zerodha.com"
+    )
+    return response
+
+
 @method_decorator(never_cache, name="dispatch")
 class PaperDesk(_ResearcherWorkspaceBaseView):
     allowed_org_roles = (Role.RoleName.RESEARCH_ANALYST,)
@@ -344,6 +395,12 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         calls = PaperCall.objects.filter(organization=org, day=today)
         local = settings.DEBUG and request.META.get("REMOTE_ADDR") in LOOPBACK
         ready = local and bool(read_local_kite_session(org_id=org.pk))
+        publisher_key = getattr(settings, "V55_KITE_PUBLISHER_API_KEY", "").strip() if local else ""
+        if request.method == "POST" and request.POST.get("action") == "open_kite_review":
+            # This sends the browser to a review screen, never to a broker order API.
+            if not publisher_key:
+                return HttpResponseForbidden("Kite hosted review is unavailable.")
+            return _kite_review(request, org, review_queue(state, clock, lock.exists()), publisher_key)
         if request.POST.get("action") == "connect":
             return HttpResponseForbidden("Kite connection is managed in Super Admin.")
         if request.method == "POST" and ("preview" in request.GET or "mode" in request.POST
@@ -358,6 +415,8 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         queue = list(review_queue(state, clock, running and local))
         preview_key = request.GET.get("preview", "").strip().upper()
         preview = next((t for t in queue if t["ticker"] == preview_key and t["previewable"]), None)
+        kite_review_token = (signing.dumps(_kite_terms(preview, request.user, org), salt=_KITE_REVIEW_SALT)
+                             if preview and publisher_key else "")
         symbol = None if "preview" in request.GET else request.POST.get("symbol") or request.GET.get("symbol")
         chosen = next((t for t in queue if t["ticker"] == symbol and t["reason"] == "pending"
                        and not t.get("duplicate")), None)
@@ -379,6 +438,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             **self.get_context_data(), "active_nav": "org_strategies", "state": state,
             "ready": ready, "local": local, "running": running, "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
             "queue": queue, "preview": preview, "preview_requested": "preview" in request.GET,
+            "kite_review_token": kite_review_token,
             "replay": replay, "replay_day": replay_day,
             "report": scanner_report(state, request.GET),
             "before_opening_close": paper.offset(clock) < 15,

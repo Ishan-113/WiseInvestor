@@ -74,6 +74,14 @@
 <p>{{ preview.qualified }}</p>
 <p>This estimate uses the paper strategy quantity and does not use your live balance. Prices are not confirmed fills.</p>
 <p>The account holder must personally submit each order in their broker account. This preview sends no orders, including stop-loss orders.</p>
+{% if kite_review_token %}
+<p>Kite review opens one NSE intraday (MIS) BUY limit at the displayed entry. Confirm the account, balance and quantity in Kite. Stop-loss and target are not attached to that order.</p>
+<form method="post" action="{{ request.path }}">{% csrf_token %}
+<input type="hidden" name="action" value="open_kite_review">
+<input type="hidden" name="ticket" value="{{ kite_review_token }}">
+<button type="submit">Review in Zerodha Kite</button>
+</form>
+{% endif %}
 {% else %}
 <h2>Preview unavailable</h2><p>A fresh, unique, pending scanner signal is required during the 09:30–09:40 IST entry window. Synthetic replays never generate previews.</p>
 {% endif %}
@@ -127,7 +135,7 @@
 <section><p>Paper feed · Simulation only</p><h2>Published today</h2>
 {% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">PAPER</span></div>
 {% empty %}<small>No paper recommendations published.</small>{% endfor %}</section>
-<small>Simulation only. No orders are sent to a broker.</small></div>
+<small>Paper entries and exits remain simulated. WiseInvestor does not submit V55 broker orders.</small></div>
 {% if refresh and not form %}<script>
 setInterval(() => {
   if (document.querySelector("#preview") || (!document.activeElement.closest("#scanner") && !document.querySelector("#replay[open]"))) location.reload()

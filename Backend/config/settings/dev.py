@@ -6,6 +6,7 @@ DEBUG = env.bool("DJANGO_DEBUG", default=True)
 # The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
+V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
 # 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.
 V55_NSE_CALENDAR_YEARS = env.list("V55_NSE_CALENDAR_YEARS", default=[])
 V55_NSE_EXTRA_HOLIDAYS = env.list("V55_NSE_EXTRA_HOLIDAYS", default=[])

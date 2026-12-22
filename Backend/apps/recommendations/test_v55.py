@@ -142,6 +142,47 @@ class PaperTests(TestCase):
         self.assertFalse(PaperCall.objects.exists())
         self.assertFalse(PaperFill.objects.exists())
 
+    @override_settings(V55_KITE_PUBLISHER_API_KEY="fake-publisher-key")
+    def test_fresh_v55_signal_opens_only_kite_hosted_order_review(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, tzinfo=paper.IST)
+        path = "/o/alpha-advisory/workspace/v55/"
+        evidence = dict(source="kite_historical_candles", signal_at=clock.isoformat(),
+                        observed_at=clock.isoformat())
+        trade = dict(ticker="DEMO", entry_time="09:31", entry=500, stop=490, target=540,
+                     shares=9, reason="pending", evidence=evidence)
+        state = dict(trades=[trade], asof=clock.isoformat(), complete=False)
+        self.client.force_login(self.analyst_a)
+        with TemporaryDirectory() as tmp, patch.object(paper, "now", return_value=clock), \
+                patch.object(portal, "journal", return_value=Path(tmp)), \
+                patch.object(portal, "read_local_kite_session", return_value=None):
+            lock = Path(tmp) / "2026-12-21.lock"
+            lock.touch()
+            snapshot = lock.with_suffix(".json")
+            snapshot.write_text(json.dumps(state))
+            page = self.client.get(path, {"preview": "DEMO"})
+            self.assertContains(page, "Review in Zerodha Kite")
+            token = page.context["kite_review_token"]
+            payload = {"action": "open_kite_review", "ticket": token, "shares": 9000}
+            response = self.client.post(path, payload)
+            self.assertContains(response, 'action="https://kite.zerodha.com/connect/basket"')
+            self.assertContains(response, "You submit the order in Kite")
+            self.assertEqual(json.loads(response.context["basket"]), [{
+                "variety": "regular", "tradingsymbol": "DEMO", "exchange": "NSE",
+                "transaction_type": "BUY", "order_type": "LIMIT", "product": "MIS",
+                "quantity": 9, "price": 500.0, "readonly": True,
+            }])
+            self.assertEqual(self.client.post(path, dict(payload, ticket=token + "x")).status_code, 403)
+            with self.settings(V55_KITE_PUBLISHER_API_KEY=""):
+                self.assertNotContains(self.client.get(path, {"preview": "DEMO"}), "Review in Zerodha Kite")
+                self.assertEqual(self.client.post(path, payload).status_code, 403)
+            snapshot.write_text(json.dumps(dict(state, trades=[dict(trade, shares=10)])))
+            self.assertEqual(self.client.post(path, payload).status_code, 409)
+            snapshot.write_text(json.dumps(state))
+            with patch.object(paper, "now", return_value=clock + paper.dt.timedelta(seconds=91)):
+                self.assertEqual(self.client.post(path, payload).status_code, 409)
+            self.client.force_login(self.beta_analyst)
+            self.assertEqual(self.client.post(path, payload).status_code, 403)
+
     def test_scanner_quote_age_and_replay_budget(self):
         clock = paper.dt.datetime(2026, 12, 21, 9, 30, tzinfo=paper.IST)
         for seconds in (-1, 0, 90, 91):

@@ -53,6 +53,8 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 - **Merged:** Extended V55 paper automation with guarded local auto-start, the Analyst Review Queue, read-only previews, and an isolated ₹20,000 replay. See [V55 paper setup](docs/v55-paper-automation.md).
 
+- **Merged:** Added optional V55 hosted review in Zerodha Kite for individually reviewed fresh signals. The account holder submits in Kite; paper entries, exits and wallets are unchanged. No stop or target order is attached. Verified with mocked broker access.
+
 #### Mayank
 
 - **Merged** (`336a158`): Added organization-scoped, read-only Upstox registered-IP checks and the callback URL to setup metadata without exposing app credentials. Added investor setup guidance for Upstox, Angel One and Shoonya; checks do not place orders or prove live routing. Updated broker setup docs and tests.

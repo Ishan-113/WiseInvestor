@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Zerodha Kite order review</title></head>
+<body>
+<h1>Opening Zerodha Kite order review</h1>
+<p>You submit the order in Kite. WiseInvestor does not submit or confirm it.</p>
+<form id="kite-review" method="post" action="https://kite.zerodha.com/connect/basket">
+<input type="hidden" name="api_key" value="{{ publisher_key }}">
+<input type="hidden" name="data" value="{{ basket }}">
+<button type="submit">Continue to Kite review</button>
+</form>
+<script nonce="{{ nonce }}">document.getElementById("kite-review").submit();</script>
+</body></html>
