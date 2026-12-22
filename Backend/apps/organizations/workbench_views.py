@@ -204,7 +204,7 @@ class WorkbenchInstrumentQuoteView(_WorkbenchAPIBaseView):
             quote = get_local_kite_quote(request, instrument, org_id=self.organization.pk)
         local_login = not provider and bool(local_session_path()) and request.META.get("REMOTE_ADDR") in LOOPBACK
         result = JsonResponse({"instrument": serialize_instrument_meta(instrument), "quote": quote,
-                               "can_connect_kite": local_login and not quote})
+                               "kite_admin_managed": local_login and not quote})
         result["Cache-Control"] = "private, no-store"
         return result
 

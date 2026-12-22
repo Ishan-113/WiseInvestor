@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/notifications/data/notification_repository.dart';
 import 'package:wise_investor/apps/user/notifications/models/notification_models.dart';
 import 'package:wise_investor/apps/user/notifications/screens/notifications_screen.dart';
@@ -17,7 +16,6 @@ import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
 import 'package:wise_investor/apps/user/trading/models/trading_models.dart';
-import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/shared/components/components.dart';
 
 import '../support/fake_auth_service.dart';
@@ -304,12 +302,6 @@ void main() {
         addTearDown(brokerRepo.dispose);
         final orderRepo = MockOrderRepository(clock: clock);
         addTearDown(orderRepo.dispose);
-        const marketRepo = MockMarketRepository();
-        final watchlistRepo = LocalWatchlistRepository(
-          enablePersistence: false,
-          clock: clock,
-        );
-        addTearDown(watchlistRepo.dispose);
         final decisionRepo = LocalSuggestionDecisionRepository(
           persistToStorage: false,
           clock: clock,
@@ -324,8 +316,6 @@ void main() {
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
               repository: const MockUserDashboardRepository(),
-              marketRepository: marketRepo,
-              watchlistRepository: watchlistRepo,
               orderRepository: orderRepo,
               recommendationRepository: const MockRecommendationRepository(),
               decisionRepository: decisionRepo,

@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/api_recommendation_repository.dart';
+import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
+import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/paper_calls.dart';
 
 class _PaperRepo extends Fake implements ApiRecommendationRepository {
@@ -23,6 +26,19 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   };
 
   @override
+  bool get hasLoaded => true;
+  @override
+  bool get isLoading => false;
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
+  @override
+  List<WiseRecommendation> getInitialRecommendations() => [];
+  @override
+  Future<List<WiseRecommendation>> fetchRecommendations() async => [];
+
+  @override
   Future<List<Map<String, dynamic>>> paperCalls() async {
     if (++reads == 2) return old.future;
     return [
@@ -38,6 +54,37 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  testWidgets('Only the investor Strategies tab loads the V55 paper feed', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = _PaperRepo();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UserHomeScreen(
+          environmentLabel: 'test',
+          repository: const MockUserDashboardRepository(),
+          recommendationRepository: repo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recommendations').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(PaperCalls), findsNothing);
+    expect(repo.reads, 0);
+    await tester.tap(find.text('Strategies'));
+    await tester.pumpAndSettle();
+    expect(find.text('V55 Paper Trader'), findsOneWidget);
+    expect(find.textContaining('Buy DEMO'), findsOneWidget);
+    expect(repo.reads, 1);
+    expect(repo.orders, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'One tap sends all four virtual wallets and displays net results',
     (tester) async {

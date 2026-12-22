@@ -8,14 +8,12 @@ import '../account/data/api_user_profile_repository.dart';
 import '../dashboard/data/mock_user_dashboard_repository.dart';
 import '../dashboard/widgets/dashboard_header.dart';
 import '../dashboard/widgets/user_dashboard_scaffold.dart';
-import '../markets/data/market_repository.dart';
 import '../notifications/data/notification_repository.dart';
 import '../portfolio/data/broker_portfolio_repository.dart';
 import '../recommendations/data/recommendation_repository.dart';
 import '../recommendations/data/suggestion_decision_repository.dart';
 import '../shared/broker_boundary.dart';
 import '../trading/data/order_repository.dart';
-import '../watchlist/data/watchlist_repository.dart';
 
 /// Authenticated User Dashboard & Investment Summary screen.
 class UserHomeScreen extends StatelessWidget {
@@ -25,8 +23,6 @@ class UserHomeScreen extends StatelessWidget {
     this.authService,
     this.apiClient,
     this.repository,
-    this.marketRepository,
-    this.watchlistRepository,
     this.orderRepository,
     this.recommendationRepository,
     this.decisionRepository,
@@ -43,8 +39,6 @@ class UserHomeScreen extends StatelessWidget {
   final AuthService? authService;
   final ApiClient? apiClient;
   final UserDashboardRepository? repository;
-  final MarketRepository? marketRepository;
-  final WatchlistRepository? watchlistRepository;
   final OrderRepository? orderRepository;
   final RecommendationRepository? recommendationRepository;
   final SuggestionDecisionRepository? decisionRepository;
@@ -78,8 +72,6 @@ class UserHomeScreen extends StatelessWidget {
       authService: authService,
       apiClient: apiClient,
       repository: repository,
-      marketRepository: marketRepository,
-      watchlistRepository: watchlistRepository,
       orderRepository: orderRepository,
       recommendationRepository: recommendationRepository,
       decisionRepository: decisionRepository,

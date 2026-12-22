@@ -56,13 +56,6 @@
     {% endif %}
 
     <!-- Single Form Container preserving all field states across tabs -->
-    {% if organization.slug %}
-    <form id="wi-quote-login" method="post" target="_blank" rel="noopener"
-          action="{% url 'org_portal:v55' organization_slug=organization.slug %}">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="connect">
-    </form>
-    {% endif %}
     <form
       method="post"
       id="wi-rec-authoring-form"
@@ -1345,5 +1338,5 @@
 })();
 </script>
 {{ leg_instrument_meta|json_script:"wi-leg-instrument-meta" }}
-<script src="{% static 'js/workbench.js' %}?v=13" defer></script>
+<script src="{% static 'js/workbench.js' %}?v=14" defer></script>
 {% endblock %}

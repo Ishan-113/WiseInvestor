@@ -262,8 +262,8 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
             showClearedNotice: _showClearedNotice,
             headerLabel: 'Portfolio Broker Account',
             noAccountsMessage: isSimulated
-                ? 'Connect a simulated broker account to inspect account-specific Holdings, Positions, and Funds. You can still browse Asset Allocation, Markets, Watchlist, and Recommendations without connecting a broker.'
-                : 'Connect a supported broker account to inspect account-specific Holdings, Positions, and Funds. You can still browse Dashboard, Markets, Watchlist, and Recommendations without connecting a broker.',
+                ? 'Connect a simulated broker account to inspect account-specific Holdings, Positions, and Funds. You can still browse Asset Allocation and Recommendations without connecting a broker.'
+                : 'Connect a supported broker account to inspect account-specific Holdings, Positions, and Funds. You can still browse Dashboard and Recommendations without connecting a broker.',
             reconnectMessage: 'Your connected broker session requires reconnection before viewing or syncing broker-specific holdings, positions, and funds.',
             multipleBannerMessage: 'Multiple connected broker accounts are active. Choose which account\'s holdings, positions, and funds to display.',
             dropdownHintText: 'Choose a broker account to view portfolio',

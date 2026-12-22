@@ -1,4 +1,3 @@
-import 'paper_calls.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/components.dart';
@@ -220,11 +219,6 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.recommendationRepository is ApiRecommendationRepository)
-              PaperCalls(
-                key: ObjectKey(widget.recommendationRepository),
-                repo: widget.recommendationRepository as ApiRecommendationRepository,
-              ),
             if (_loadError != null) ...[
               AppFeedbackBanner(
                 title: 'Refresh Unavailable',
@@ -359,8 +353,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                     AppEmptyState(
                       icon: const Icon(Icons.lightbulb_outline_rounded),
                       title: 'No Matching Recommendations',
-                      description:
-                          'No recommendations match the selected filters or search query.',
+                      description: 'No recommendations match the selected filters or search query.',
                       action: AppButton(
                         text: 'Reset Filters',
                         variant: AppButtonVariant.outlined,
@@ -429,8 +422,9 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                                     child: _SuggestionListingCard(
                                       recommendation: rec,
                                       effectiveState: state,
-                                      stateVariant:
-                                          _effectiveStateVariant(state),
+                                      stateVariant: _effectiveStateVariant(
+                                        state,
+                                      ),
                                       palette: palette,
                                       onViewDetails: () => _openDetail(rec),
                                     ),

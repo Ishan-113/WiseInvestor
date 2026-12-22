@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../themes/app_colors.dart';
 import '../../themes/app_spacing.dart';
 
-/// Frosted card with solid overrides for contrast-sensitive surfaces.
+/// Professional, theme-aware card container for WiseInvestor.
 ///
 /// Supports internal padding, optional header/footer sections, custom borders,
 /// and optional interactive tap/long-press callbacks.
@@ -69,17 +69,8 @@ class AppCard extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
 
-    final useFrost =
-        backgroundColor == null &&
-        !(MediaQuery.maybeOf(context)?.highContrast ?? false);
-    final effectiveBg = useFrost
-        ? Colors.transparent
-        : (backgroundColor ?? palette.surface);
-    final effectiveBorderColor =
-        borderColor ??
-        (useFrost
-            ? const Color(0xFFC8D4D0).withValues(alpha: isDark ? 0.28 : 0.84)
-            : palette.border);
+    final effectiveBg = backgroundColor ?? palette.surface;
+    final effectiveBorderColor = borderColor ?? palette.border;
     final effectiveRadius = borderRadius ?? AppRadius.largeAll;
 
     final isInteractive = enabled && (onTap != null || onLongPress != null);
@@ -131,15 +122,7 @@ class AppCard extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: useFrost
-            ? Ink(
-                key: const ValueKey('app-card-frosted-ink'),
-                decoration: BoxDecoration(
-                  gradient: AppColors.frostedCardGradient(isDark),
-                ),
-                child: content,
-              )
-            : content,
+        child: content,
       ),
     );
   }

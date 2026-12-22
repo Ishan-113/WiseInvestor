@@ -1,73 +1,60 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/shared/components/layout/app_card.dart';
+import 'package:wise_investor/shared/themes/app_colors.dart';
 
 void main() {
-  testWidgets('shared cards use frosted ink without per-card blur', (
-    tester,
-  ) async {
-    for (final brightness in Brightness.values) {
-      var tapped = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(brightness: brightness),
-          home: Scaffold(
-            body: Column(
-              children: [
-                AppCard(
-                  onTap: () => tapped = true,
-                  child: const Text('Frosted card'),
-                ),
-                const AppCard(
-                  backgroundColor: Color(0xFF123456),
-                  child: Text('Solid card'),
-                ),
-              ],
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'cards retain solid surfaces and tap handling in ${brightness.name}',
+      (tester) async {
+        var tapped = false;
+        const customColor = Color(0xFF123456);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AppCard(
+                    onTap: () => tapped = true,
+                    borderRadius: const BorderRadiusDirectional.only(
+                      topStart: Radius.circular(12),
+                    ),
+                    child: const Text('Default card'),
+                  ),
+                  const AppCard(
+                    backgroundColor: customColor,
+                    child: Text('Custom card'),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      final card = find.ancestor(
-        of: find.text('Frosted card'),
-        matching: find.byType(AppCard),
-      );
-      final solid = find.ancestor(
-        of: find.text('Solid card'),
-        matching: find.byType(AppCard),
-      );
-      expect(
-        find.descendant(
-          of: card,
-          matching: find.byKey(const ValueKey('app-card-frosted-ink')),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: solid,
-          matching: find.byKey(const ValueKey('app-card-frosted-ink')),
-        ),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: card, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
-      await tester.tap(find.text('Frosted card'));
-      expect(tapped, isTrue);
-    }
-  });
-
-  testWidgets('high contrast keeps the shared card solid', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(highContrast: true),
-          child: const Scaffold(body: AppCard(child: Text('Readable card'))),
-        ),
-      ),
+        );
+        Material materialFor(String label) => tester.widget<Material>(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text(label),
+              matching: find.byType(AppCard),
+            ),
+            matching: find.byType(Material),
+          ),
+        );
+        final palette = brightness == Brightness.dark
+            ? AppColors.dark
+            : AppColors.light;
+        final material = materialFor('Default card');
+        expect(material.color, palette.surface);
+        expect(
+          (material.shape! as RoundedRectangleBorder).side.color,
+          palette.border,
+        );
+        expect(materialFor('Custom card').color, customColor);
+        expect(find.byType(BackdropFilter), findsNothing);
+        await tester.tap(find.text('Default card'));
+        expect(tapped, isTrue);
+      },
     );
-    expect(find.byKey(const ValueKey('app-card-frosted-ink')), findsNothing);
-    expect(find.text('Readable card'), findsOneWidget);
-  });
+  }
 }

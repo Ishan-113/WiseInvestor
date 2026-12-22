@@ -6,14 +6,12 @@ import 'apps/user/app/user_theme.dart';
 import 'apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'apps/user/dashboard/widgets/dashboard_header.dart';
 import 'apps/user/dashboard/widgets/user_dashboard_scaffold.dart';
-import 'apps/user/markets/data/market_repository.dart';
 import 'apps/user/notifications/data/notification_repository.dart';
 import 'apps/user/portfolio/data/broker_portfolio_repository.dart';
 import 'apps/user/recommendations/data/recommendation_repository.dart';
 import 'apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'apps/user/shared/broker_boundary.dart';
 import 'apps/user/trading/data/order_repository.dart';
-import 'apps/user/watchlist/data/watchlist_repository.dart';
 import 'shared/components/components.dart';
 import 'shared/themes/app_spacing.dart';
 import 'shared/themes/theme_controller.dart';
@@ -67,8 +65,6 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
 
   late final MockBrokerRepository _previewBrokerRepo;
   late final MockBrokerPortfolioRepository _previewPortfolioRepo;
-  late final MockMarketRepository _previewMarketRepo;
-  late final LocalWatchlistRepository _previewWatchlistRepo;
   late final MockOrderRepository _previewOrderRepo;
   late final MockRecommendationRepository _previewRecommendationRepo;
   late final LocalSuggestionDecisionRepository _previewDecisionRepo;
@@ -79,12 +75,6 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
     super.initState();
     _previewBrokerRepo = MockBrokerRepository(clock: widget.clock);
     _previewPortfolioRepo = MockBrokerPortfolioRepository(clock: widget.clock);
-    _previewMarketRepo = const MockMarketRepository();
-    _previewWatchlistRepo = LocalWatchlistRepository(
-      initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
-      enablePersistence: false,
-      clock: widget.clock,
-    );
     _previewOrderRepo = MockOrderRepository(clock: widget.clock);
     _previewRecommendationRepo = const MockRecommendationRepository();
     _previewDecisionRepo = LocalSuggestionDecisionRepository(
@@ -160,7 +150,6 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
   void dispose() {
     _asyncGeneration++;
     _previewBrokerRepo.dispose();
-    _previewWatchlistRepo.dispose();
     _previewOrderRepo.dispose();
     _previewDecisionRepo.dispose();
     _previewNotificationRepo.dispose();
@@ -178,9 +167,7 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
         theme: UserTheme.dark,
         home: const Scaffold(
           backgroundColor: Color(0xFF08152E),
-          body: Center(
-            child: CircularProgressIndicator(strokeWidth: 2.5),
-          ),
+          body: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
         ),
       );
     }
@@ -203,8 +190,6 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
               environmentLabel: 'preview',
               repository:
                   widget.repository ?? const MockUserDashboardRepository(),
-              marketRepository: _previewMarketRepo,
-              watchlistRepository: _previewWatchlistRepo,
               orderRepository: _previewOrderRepo,
               recommendationRepository: _previewRecommendationRepo,
               decisionRepository: _previewDecisionRepo,

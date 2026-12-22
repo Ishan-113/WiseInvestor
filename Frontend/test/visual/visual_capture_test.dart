@@ -12,14 +12,12 @@ import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/dashboard_header.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/user_dashboard_scaffold.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/notifications/data/notification_repository.dart';
 import 'package:wise_investor/apps/user/portfolio/data/broker_portfolio_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
-import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/shared/themes/theme_controller.dart';
 import 'package:wise_investor/shared/themes/theme_scope.dart';
 import 'package:wise_investor/shared/components/navigation/app_bottom_nav.dart';
@@ -50,8 +48,7 @@ void main() {
   const pages = <String>[
     'Dashboard',
     'Recommendations',
-    'Market',
-    'Watchlist',
+    'Strategies',
     'My Trades',
     'Account',
   ];
@@ -70,103 +67,108 @@ void main() {
   for (final viewport in viewports.entries) {
     for (final page in pages) {
       for (final theme in themes.entries) {
-        testWidgets(
-          'capture ${viewport.key} ${theme.key} $page',
-          (tester) async {
-            final repos = _DemoRepos();
-            addTearDown(repos.dispose);
-            final boundaryKey = GlobalKey();
-            final controller = ThemeController(initialMode: theme.value);
-            addTearDown(controller.dispose);
+        testWidgets('capture ${viewport.key} ${theme.key} $page', (
+          tester,
+        ) async {
+          final repos = _DemoRepos();
+          addTearDown(repos.dispose);
+          final boundaryKey = GlobalKey();
+          final controller = ThemeController(initialMode: theme.value);
+          addTearDown(controller.dispose);
 
-            await _pumpScaffold(
-              tester,
-              repos: repos,
-              controller: controller,
-              boundaryKey: boundaryKey,
-              width: viewport.value.width,
-              height: viewport.value.height,
-              mobile: viewport.value.mobile,
-            );
+          await _pumpScaffold(
+            tester,
+            repos: repos,
+            controller: controller,
+            boundaryKey: boundaryKey,
+            width: viewport.value.width,
+            height: viewport.value.height,
+            mobile: viewport.value.mobile,
+          );
 
-            await _goTo(
-              tester,
-              page,
-              mobile: viewport.value.mobile,
-              tablet: viewport.key == 'tablet',
-            );
+          await _goTo(
+            tester,
+            page,
+            mobile: viewport.value.mobile,
+            tablet: viewport.key == 'tablet',
+          );
 
+          await _capture(
+            tester,
+            boundaryKey,
+            path:
+                '$_screenshotRoot/${theme.key}/${viewport.key}-${_fileStem(page)}.png',
+            pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
+          );
+
+          expect(find.text('Investment Dashboard'), findsNothing);
+          if (page == 'Dashboard') {
+            final activity = find.text('Recent Activity');
+            await tester.ensureVisible(activity);
+            await tester.pumpAndSettle();
             await _capture(
               tester,
               boundaryKey,
               path:
-                  '$_screenshotRoot/${theme.key}/${viewport.key}-${_fileStem(page)}.png',
+                  '$_screenshotRoot/${theme.key}/${viewport.key}-dashboard-recent-activity.png',
               pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
             );
-
-            expect(find.text('Investment Dashboard'), findsNothing);
-            if (page == 'Dashboard') {
-              final activity = find.text('Recent Activity');
-              await tester.ensureVisible(activity);
-              await tester.pumpAndSettle();
-              await _capture(
-                tester,
-                boundaryKey,
-                path: '$_screenshotRoot/${theme.key}/${viewport.key}-dashboard-recent-activity.png',
-                pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
-              );
-            }
-            if (page == 'Recommendations') {
-              expect(find.text('Researcher Suggestions'), findsNothing);
-              expect(find.text('DEMO SUGGESTIONS — NOT LIVE ADVISORY'), findsNothing);
-              final details = find.text('View Details');
-              expect(details, findsWidgets);
-              if (details.evaluate().length >= 2) {
-                final first = tester.getTopLeft(details.at(0));
-                final second = tester.getTopLeft(details.at(1));
-                if (viewport.value.mobile) {
-                  expect(second.dy, greaterThan(first.dy));
-                } else {
-                  expect(second.dy, closeTo(first.dy, 0.5));
-                  expect(second.dx, greaterThan(first.dx));
-                }
+          }
+          if (page == 'Recommendations') {
+            expect(find.text('Researcher Suggestions'), findsNothing);
+            expect(
+              find.text('DEMO SUGGESTIONS — NOT LIVE ADVISORY'),
+              findsNothing,
+            );
+            final details = find.text('View Details');
+            expect(details, findsWidgets);
+            if (details.evaluate().length >= 2) {
+              final first = tester.getTopLeft(details.at(0));
+              final second = tester.getTopLeft(details.at(1));
+              if (viewport.value.mobile) {
+                expect(second.dy, greaterThan(first.dy));
+              } else {
+                expect(second.dy, closeTo(first.dy, 0.5));
+                expect(second.dx, greaterThan(first.dx));
               }
             }
-            if (page == 'My Trades') {
-              final execution = find.byType(ExpansionTile).first;
-              expect(execution, findsOneWidget);
-              await tester.tap(execution);
-              await tester.pumpAndSettle();
-              await _capture(
-                tester,
-                boundaryKey,
-                path: '$_screenshotRoot/${theme.key}/${viewport.key}-my-trades-expanded.png',
-                pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
-              );
-            }
-            if (page == 'Account') {
-              final preferences = find.text('Notification Settings');
-              await tester.ensureVisible(preferences);
-              await tester.pumpAndSettle();
-              await _capture(
-                tester,
-                boundaryKey,
-                path: '$_screenshotRoot/${theme.key}/${viewport.key}-account-notifications.png',
-                pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
-              );
-              final security = find.text('Security & Session');
-              await tester.ensureVisible(security);
-              await tester.pumpAndSettle();
-              await _capture(
-                tester,
-                boundaryKey,
-                path: '$_screenshotRoot/${theme.key}/${viewport.key}-account-security-session.png',
-                pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
-              );
-            }
-          },
-          skip: !captureEnabled,
-        );
+          }
+          if (page == 'My Trades') {
+            final execution = find.byType(ExpansionTile).first;
+            expect(execution, findsOneWidget);
+            await tester.tap(execution);
+            await tester.pumpAndSettle();
+            await _capture(
+              tester,
+              boundaryKey,
+              path:
+                  '$_screenshotRoot/${theme.key}/${viewport.key}-my-trades-expanded.png',
+              pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
+            );
+          }
+          if (page == 'Account') {
+            final preferences = find.text('Notification Settings');
+            await tester.ensureVisible(preferences);
+            await tester.pumpAndSettle();
+            await _capture(
+              tester,
+              boundaryKey,
+              path:
+                  '$_screenshotRoot/${theme.key}/${viewport.key}-account-notifications.png',
+              pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
+            );
+            final security = find.text('Security & Session');
+            await tester.ensureVisible(security);
+            await tester.pumpAndSettle();
+            await _capture(
+              tester,
+              boundaryKey,
+              path:
+                  '$_screenshotRoot/${theme.key}/${viewport.key}-account-security-session.png',
+              pixelRatio: viewport.value.mobile ? 2.0 : 1.0,
+            );
+          }
+        }, skip: !captureEnabled);
       }
     }
   }
@@ -205,9 +207,7 @@ Future<void> _loadFonts() async {
   );
   if (iconFile.existsSync()) {
     final icons = FontLoader('MaterialIcons')
-      ..addFont(
-        Future.value(ByteData.sublistView(iconFile.readAsBytesSync())),
-      );
+      ..addFont(Future.value(ByteData.sublistView(iconFile.readAsBytesSync())));
     await icons.load();
   }
 }
@@ -227,11 +227,7 @@ Future<void> _pumpScaffold(
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    _CaptureApp(
-      repos: repos,
-      controller: controller,
-      boundaryKey: boundaryKey,
-    ),
+    _CaptureApp(repos: repos, controller: controller, boundaryKey: boundaryKey),
   );
   await tester.pumpAndSettle();
 }
@@ -266,8 +262,6 @@ class _CaptureApp extends StatelessWidget {
                 profile: _demoProfile,
                 environmentLabel: 'production',
                 repository: const MockUserDashboardRepository(),
-                marketRepository: repos.market,
-                watchlistRepository: repos.watchlist,
                 orderRepository: repos.orders,
                 recommendationRepository: repos.recommendations,
                 decisionRepository: repos.decisions,
@@ -298,12 +292,6 @@ class _DemoRepos {
   final MockBrokerPortfolioRepository portfolio = MockBrokerPortfolioRepository(
     clock: _fixedClock,
   );
-  final MockMarketRepository market = const MockMarketRepository();
-  final LocalWatchlistRepository watchlist = LocalWatchlistRepository(
-    initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
-    enablePersistence: false,
-    clock: _fixedClock,
-  );
   final MockOrderRepository orders = MockOrderRepository(clock: _fixedClock);
   final MockRecommendationRepository recommendations =
       const MockRecommendationRepository();
@@ -318,7 +306,6 @@ class _DemoRepos {
 
   void dispose() {
     brokers.dispose();
-    watchlist.dispose();
     orders.dispose();
     decisions.dispose();
     notifications.dispose();
@@ -343,25 +330,17 @@ Future<void> _goTo(
     return;
   }
 
-  const primaryOnMobile = <String>{'Recommendations', 'Market', 'My Trades'};
-
   if (mobile) {
-    if (!primaryOnMobile.contains(page)) {
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppBottomNav),
-          matching: find.text('More'),
-        ),
-      );
+    final inMore = page == 'Subscription' || page == 'Help & Support';
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBottomNav),
+        matching: find.text(inMore ? 'More' : page),
+      ),
+    );
+    if (inMore) {
       await tester.pumpAndSettle();
       await tester.tap(find.text(page).last);
-    } else {
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppBottomNav),
-          matching: find.text(page),
-        ),
-      );
     }
   } else if (tablet) {
     await tester.tap(

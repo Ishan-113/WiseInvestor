@@ -226,7 +226,7 @@ class IntelligentWorkbenchTests(TestCase):
         analyst = self._login_alpha(self.analyst)
         with patch("apps.marketdata.local_kite_quotes.read_local_kite_session", return_value=None):
             offline = analyst.get(url, HTTP_HOST="127.0.0.1").json()
-            self.assertTrue(offline["can_connect_kite"])
+            self.assertTrue(offline["kite_admin_managed"])
             self.assertIsNone(offline["quote"])
         with patch("apps.marketdata.local_kite_quotes.read_local_kite_session",
                    return_value=("fixture-id", "fixture-token")) as login, patch(

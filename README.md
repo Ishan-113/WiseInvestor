@@ -1,6 +1,6 @@
 # WiseInvestor
 
-WiseInvestor is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track markets, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
+WiseInvestor is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track their portfolio, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
 
 > **Documentation Scope & Verification:** This README reflects the current repository source code as the source of truth and explicitly distinguishes implemented capabilities from simulated/mocked adapters and planned features.
 
@@ -51,7 +51,7 @@ WiseInvestor is a multi-tenant platform separating **advisory research publishin
 | **Organization Admin** | Organization Portal (`/o/<slug>/`), Admin API (`/api/v1/admin/`), scoped Django Admin | Manages a single organization's members, analysts, settings, information, and publishes recommendations |
 | **Research Analyst** | Researcher Workspace (`/o/<slug>/workspace/`), Admin/Analyst API | Authors, edits, analyzes, and submits recommendations for review within assigned organizations |
 | **Support Staff** | Scoped Organization Portal / Admin views (permission-gated) | Organization-scoped support visibility |
-| **End Investor (`ORG_MEMBER` / `USER`)** | Flutter User App (`Frontend/`), Public Information Hub (`/information/`) | Browses published recommendations, market quotes, watchlists, portfolio, and executes confirmed orders |
+| **End Investor (`ORG_MEMBER` / `USER`)** | Flutter User App (`Frontend/`), Public Information Hub (`/information/`) | Browses published recommendations and portfolio details, and executes confirmed orders |
 
 ---
 
@@ -64,7 +64,7 @@ WiseInvestor is a multi-tenant platform separating **advisory research publishin
 | **Multi-portal administration** | Implemented | Server-rendered Super Admin Portal (`/superadmin/`), tenant Organization Portal (`/o/<slug>/`), public Analyst Directory (`/analysts/`, `/o/<slug>/analysts/`), and scoped Django Admin (`/django-admin/`). |
 | **Research Analyst workspace & recommendation lifecycle** | Implemented | Deterministic analysis/payoff/suggestion workbench (`Backend/apps/recommendations/analysis_engine.py`, `workbench_views.py`), multi-leg authoring, version history snapshots (`RecommendationHistory`), CSV/XLSX bulk historical import, and `DRAFT -> REVIEW -> PUBLISHED -> ACTIVE/PAUSED/CLOSED/CANCELLED` governance. |
 | **FREE / PREMIUM / PLAN visibility & entitlement** | Backend & API Implemented; Frontend Checkout Placeholder | Backend enforces `user_has_entitlement()` on recommendation detail (`RecommendationDetailView`), execution (`initiate_execution`), and premium research (`ResearchArticleDetailView`). Flutter shows entitlement lock/preview state, while `SubscriptionScreen` (`Frontend/lib/apps/user/account/screens/subscription_screen.dart`) is currently a "Coming Soon" placeholder. |
-| **User Dashboard, Markets, Watchlists, Recommendations & Account** | Implemented | Flutter User App (`UserDashboardScaffold`) connects to Django APIs via `ApiClient` for dashboard snapshots, indices, quotes, candles, watchlists, recommendations, orders, portfolio, notifications, and profile. Local suggestion accept/reject decisions persist in `SharedPreferences` (`LocalSuggestionDecisionRepository`). |
+| **User Dashboard, Recommendations & Account** | Implemented | Flutter User App (`UserDashboardScaffold`) connects to Django APIs via `ApiClient` for dashboard snapshots, recommendations, orders, portfolio, notifications, and profile. Local suggestion accept/reject decisions persist in `SharedPreferences` (`LocalSuggestionDecisionRepository`). |
 | **Information Hub & Organization Portal CMS** | Implemented | Organization-scoped 11-page catalog, FAQs, announcements, and immutable risk disclosures managed in `/o/<slug>/information/` with a rich-text editor (`Backend/apps/information/editor.py`) and consumed publicly via `/information/`, `/api/v1/information/`, and Flutter `InformationHubScreen`. |
 | **Brokers, Market Data, Orders, Executions & Portfolio** | Mock workflows and broker-specific adapters / local pilots | Confirmed-order workflow, portfolio sync and broker catalog are implemented. Broker capabilities, sessions, tenant configuration and IP routing all affect readiness. See the [local handoff](docs/brokers/LOCAL_DEV_HANDOFF.md) for per-broker setup and verification limits. |
 | **Payments & Subscriptions** | Sandbox / Mock Only | Backend includes `SubscriptionPlan`, `UserSubscription`, `Payment`, `PaymentWebhookEvent`, and `MockPaymentGatewayAdapter` (`MOCK_PAY`). Live payment gateway adapters and Flutter checkout flows are not yet implemented. |
@@ -190,7 +190,7 @@ WiseInvestor/
 │   │   ├── component_gallery_main.dart     # Dev entry point for shared component showcase
 │   │   ├── user_dashboard_preview_main.dart# Offline/demo dashboard preview using mock repositories
 │   │   ├── core/                           # Config, network ApiClient, secure storage, auth, org context
-│   │   ├── apps/user/                      # User App features (dashboard, markets, recommendations, trading, portfolio, information, account)
+│   │   ├── apps/user/                      # User App features (dashboard, recommendations, trading, portfolio, information, account)
 │   │   └── shared/                         # Design system tokens/themes, reusable components, auth forms
 │   ├── test/                               # Unit, widget, auth, repository, and visual regression tests
 │   ├── web/                                # Flutter Web shell & manifest
@@ -280,7 +280,9 @@ Each domain app inside `Backend/apps/` follows a clean separation:
 - **Networking (`Frontend/lib/core/network/api_client.dart`):** Injects `Accept: application/json`, `Content-Type: application/json`, `Authorization: Bearer <token>`, optional `X-Organization-Slug` / `X-Organization-ID` headers, and handles transparent single-flight token refresh on `401` errors using `sessionGeneration` guards.
 
 ### Feature Modules (`Frontend/lib/apps/user/`) & Shared UI (`Frontend/lib/shared/`)
-- **Features:** `account/`, `dashboard/`, `information/`, `markets/`, `notifications/`, `portfolio/`, `recommendations/`, `screens/`, `shared/`, `trading/`, `watchlist/`
+- **Features:** `account/`, `dashboard/`, `information/`, `notifications/`, `portfolio/`, `recommendations/`, `screens/`, `shared/`, `trading/`
+
+**V55 paper trading:** Open **Strategies** below **Recommendations** in the analyst portal or investor app. Platform admins manage the local quote and V55 session for each organization under **Super Admin > Kite Connect**. This is separate from Instrument Master sync and investor broker login; local credentials, sessions and paper journals are not shared through Git.
 - **Shared Design System:** `Frontend/lib/shared/themes/` (`app_colors.dart`, `app_typography.dart`, `app_spacing.dart`, `app_semantic_colors.dart`, `app_theme_foundation.dart`, `theme_controller.dart`) and `Frontend/lib/shared/components/` (buttons, cards, forms, inputs, tables, feedback banners, responsive layout helpers).
 
 ---
@@ -310,7 +312,7 @@ WiseInvestor uses a strict multi-tenant hierarchy:
 | **Organization Admin (`ORG_ADMIN`)** | Assigned org(s) | Manages org profile, members/analysts, roles/permissions, settings, instruments/brokers view, Information Hub pages/FAQs/announcements/disclosures, and reviews/approves & publishes recommendations. Cannot create recommendations via API (`AdminRecommendationListCreateView` restricts creation to Research Analysts or Platform Super Admin). |
 | **Research Analyst (`RESEARCH_ANALYST`)** | Assigned org(s) | Accesses Researcher Workspace (`/o/<slug>/workspace/`), analysis/payoff/AI-assist workbench, creates/edits own draft recommendations, and submits drafts to `REVIEW`. Cannot directly approve/publish their own recommendations (`OrganizationRecommendationTransitionView` enforces approver status). |
 | **Support (`SUPPORT`)** | Assigned org(s) | Scoped read/support permissions within assigned organization(s). |
-| **Organization Member (`ORG_MEMBER`)** | Assigned org(s) | Standard investor account; accesses published recommendations (subject to visibility/entitlement), markets, portfolio, orders, and public org information. |
+| **Organization Member (`ORG_MEMBER`)** | Assigned org(s) | Standard investor account; accesses published recommendations (subject to visibility/entitlement), portfolio, orders, and public org information. |
 
 ### How Isolation & Permissions Are Enforced
 - **Organization Context Resolution (`Backend/apps/organizations/context.py#resolve_request_organization`):** Resolves `request.organization` from `X-Organization-ID` / `X-Organization-Slug` headers or query/body parameters, verifies organization existence/active status, and verifies active membership for non-super-admins (falling back to the user's default active membership when allowed).

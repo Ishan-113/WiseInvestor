@@ -4,10 +4,7 @@ import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
 import 'package:wise_investor/apps/user/account/screens/account_workspace.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
-import 'package:wise_investor/apps/user/dashboard/models/user_dashboard_models.dart';
 import 'package:wise_investor/apps/user/dashboard/utils/inr_formatter.dart';
-import 'package:wise_investor/apps/user/dashboard/widgets/market_watchlist_section.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
@@ -21,8 +18,6 @@ import 'package:wise_investor/apps/user/shared/broker_boundary.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
 import 'package:wise_investor/apps/user/trading/models/trading_models.dart';
 import 'package:wise_investor/apps/user/trading/screens/orders_and_activity_workspace.dart';
-import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
-import 'package:wise_investor/apps/user/watchlist/screens/watchlist_workspace.dart';
 import 'package:wise_investor/shared/components/components.dart';
 
 import '../support/fake_auth_service.dart';
@@ -49,95 +44,6 @@ class _FailingExecuteOrderRepository extends MockOrderRepository {
     Map<int, String>? limitPrices,
   }) async {
     throw StateError('Simulated order submission failure.');
-  }
-}
-
-class _ControllableWatchlistRepository extends WatchlistRepository {
-  _ControllableWatchlistRepository({
-    List<WatchlistEntry> initialEntries = const <WatchlistEntry>[],
-    bool isLoading = false,
-    String? errorMessage,
-  }) : _entries = List<WatchlistEntry>.of(initialEntries),
-       _loading = isLoading,
-       _error = errorMessage;
-
-  final List<WatchlistEntry> _entries;
-  bool _loading;
-  String? _error;
-  int loadCalls = 0;
-
-  @override
-  List<WatchlistEntry> get entries =>
-      List<WatchlistEntry>.unmodifiable(_entries);
-
-  @override
-  Set<String> get trackedSymbols =>
-      _entries.map((e) => e.tradingSymbol.toUpperCase()).toSet();
-
-  @override
-  bool get isLoading => _loading;
-
-  @override
-  String? get errorMessage => _error;
-
-  @override
-  bool isWatched(String tradingSymbol) {
-    final normalized = tradingSymbol.trim().toUpperCase();
-    return _entries.any((e) => e.tradingSymbol.toUpperCase() == normalized);
-  }
-
-  void setLoading(bool loading) {
-    _loading = loading;
-    notifyListeners();
-  }
-
-  void setError(String? message) {
-    _error = message;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> load() async {
-    loadCalls++;
-  }
-
-  @override
-  Future<void> addInstrument(String tradingSymbol, {String? notes}) async {
-    final normalized = tradingSymbol.trim().toUpperCase();
-    if (!isWatched(normalized)) {
-      _entries.insert(
-        0,
-        WatchlistEntry(
-          tradingSymbol: normalized,
-          addedAt: DateTime(2026, 12, 1, 10, 0),
-          notes: notes,
-        ),
-      );
-      notifyListeners();
-    }
-  }
-
-  @override
-  Future<void> removeInstrument(String tradingSymbol) async {
-    final normalized = tradingSymbol.trim().toUpperCase();
-    _entries.removeWhere((e) => e.tradingSymbol.toUpperCase() == normalized);
-    notifyListeners();
-  }
-
-  @override
-  Future<bool> toggleInstrument(String tradingSymbol) async {
-    if (isWatched(tradingSymbol)) {
-      await removeInstrument(tradingSymbol);
-      return false;
-    }
-    await addInstrument(tradingSymbol);
-    return true;
-  }
-
-  @override
-  void clearError() {
-    _error = null;
-    notifyListeners();
   }
 }
 
@@ -200,195 +106,18 @@ void main() {
     );
   });
 
-  group('2. Dashboard & Watchlist Synchronization', () {
-    testWidgets(
-      'Desktop Dashboard Watchlist mirrors WatchlistRepository add/remove and unquoted items consistently',
-      (WidgetTester tester) async {
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        tester.view.devicePixelRatio = 1.0;
-        tester.view.physicalSize = const Size(1280, 900);
-
-        final watchlistRepo = _ControllableWatchlistRepository(
-          initialEntries: <WatchlistEntry>[
-            WatchlistEntry(
-              tradingSymbol: 'RELIANCE',
-              addedAt: DateTime(2026, 12, 1, 9, 30),
-            ),
-            WatchlistEntry(
-              tradingSymbol: 'UNQUOTEDX',
-              addedAt: DateTime(2026, 12, 1, 9, 35),
-            ),
-          ],
-        );
-        addTearDown(watchlistRepo.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.dark,
-            home: UserHomeScreen(
-              environmentLabel: 'production',
-              authService: FakeAuthService(
-                initialSession: FakeAuthService.authenticatedSession(),
-              ),
-              repository: const EmptyUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
-              watchlistRepository: watchlistRepo,
-              clock: () => DateTime(2026, 12, 1, 10, 0),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final watchlistSection = find.byType(MarketWatchlistSection);
-        expect(
-          find.descendant(
-            of: watchlistSection,
-            matching: find.text('Reliance Industries Ltd.'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: watchlistSection,
-            matching: find.text('UNQUOTEDX'),
-          ),
-          findsWidgets,
-        );
-        expect(
-          find.descendant(
-            of: watchlistSection,
-            matching: find.text('Quote unavailable'),
-          ),
-          findsOneWidget,
-        );
-
-        // Add TCS via shared repository -> reflected immediately on Dashboard Watchlist
-        await watchlistRepo.addInstrument('TCS');
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: watchlistSection,
-            matching: find.text('Tata Consultancy Services Ltd.'),
-          ),
-          findsOneWidget,
-        );
-
-        // Navigate to Watchlist workspace -> remove TCS -> Dashboard updates too
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppSidebarNav),
-            matching: find.text('Watchlist'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('My Watchlist (3)'), findsOneWidget);
-        expect(find.text('Tata Consultancy Services Ltd.'), findsOneWidget);
-
-        await tester.ensureVisible(find.byTooltip('Remove TCS from watchlist'));
-        await tester.tap(find.byTooltip('Remove TCS from watchlist'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Remove').last);
-        await tester.pumpAndSettle();
-        expect(find.text('My Watchlist (2)'), findsOneWidget);
-
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppSidebarNav),
-            matching: find.text('Dashboard'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: watchlistSection,
-            matching: find.text('Tata Consultancy Services Ltd.'),
-          ),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets(
-      'Dashboard Watchlist and WatchlistWorkspace handle loading and error retry states cleanly',
-      (WidgetTester tester) async {
-        final repo = _ControllableWatchlistRepository(isLoading: true);
-        addTearDown(repo.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.dark,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    ListenableBuilder(
-                      listenable: repo,
-                      builder: (context, _) => MarketWatchlistSection(
-                        marketIndices: const <MarketIndexItem>[],
-                        watchlist: repo.entries
-                            .map(
-                              (e) => WatchlistItem(
-                                symbol: e.tradingSymbol,
-                                name: e.tradingSymbol,
-                                exchange: 'NSE',
-                                sector: 'Watchlist',
-                                price: 0,
-                                dayChangeAmount: 0,
-                                dayChangePercent: 0,
-                                hasQuote: false,
-                              ),
-                            )
-                            .toList(growable: false),
-                        isWatchlistLoading: repo.isLoading,
-                        watchlistErrorMessage: repo.errorMessage,
-                        onRetryWatchlist: repo.load,
-                      ),
-                    ),
-                    WatchlistWorkspace(
-                      watchlistRepository: repo,
-                      marketRepository: const EmptyMarketRepository(),
-                      onOpenInstrument: (_) {},
-                      onOpenMarkets: () {},
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-
-        expect(find.text('Loading watchlist...'), findsWidgets);
-
-        repo.setLoading(false);
-        repo.setError('Simulated watchlist error');
-        await tester.pumpAndSettle();
-
-        expect(find.text('Watchlist Sync Error'), findsOneWidget);
-        expect(find.text('Unable to Load Watchlist'), findsOneWidget);
-        expect(find.text('Retry'), findsNWidgets(2));
-
-        await tester.tap(find.text('Retry').first);
-        await tester.pumpAndSettle();
-        expect(repo.loadCalls, greaterThanOrEqualTo(1));
-      },
-    );
-  });
-
   group('4 & 5. Primary Navigation Order & Top-Right Account Menu', () {
     const expectedOrder = <String>[
       'Dashboard',
       'Recommendations',
+      'Strategies',
       'My Trades',
-      'Market',
-      'Watchlist',
       'Subscription',
       'Help & Support',
     ];
 
     testWidgets(
-      'enforces exact 7-item nav order across Desktop, Tablet, and Mobile Drawer without Account item',
+      'enforces exact 6-item nav order across Desktop, Tablet, and Mobile Drawer without Account item',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -411,6 +140,15 @@ void main() {
         await tester.pumpWidget(buildShell());
         await tester.pumpAndSettle();
 
+        for (final removed in ['Market', 'Watchlist']) {
+          expect(
+            find.descendant(
+              of: find.byType(AppSidebarNav),
+              matching: find.text(removed),
+            ),
+            findsNothing,
+          );
+        }
         expect(
           find.descendant(
             of: find.byType(AppSidebarNav),
@@ -435,6 +173,15 @@ void main() {
         await tester.pumpWidget(buildShell());
         await tester.pumpAndSettle();
 
+        for (final removed in ['Market', 'Watchlist']) {
+          expect(
+            find.descendant(
+              of: find.byType(AppNavigationRailNav),
+              matching: find.text(removed),
+            ),
+            findsNothing,
+          );
+        }
         expect(
           find.descendant(
             of: find.byType(AppNavigationRailNav),
@@ -461,6 +208,15 @@ void main() {
         await tester.tap(find.byTooltip('Open navigation menu'));
         await tester.pumpAndSettle();
 
+        for (final removed in ['Market', 'Watchlist']) {
+          expect(
+            find.descendant(
+              of: find.byType(Drawer),
+              matching: find.text(removed),
+            ),
+            findsNothing,
+          );
+        }
         expect(
           find.descendant(
             of: find.byType(Drawer),
@@ -1141,7 +897,7 @@ void main() {
                   children: [
                     AppDashboardSkeleton(),
                     SizedBox(height: 16),
-                    AppTableSkeleton(rows: 3, message: 'Loading watchlist...'),
+                    AppTableSkeleton(rows: 3, message: 'Loading orders...'),
                   ],
                 ),
               ),
@@ -1151,7 +907,7 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(find.text('Loading investment dashboard...'), findsOneWidget);
-        expect(find.text('Loading watchlist...'), findsOneWidget);
+        expect(find.text('Loading orders...'), findsOneWidget);
       },
     );
   });

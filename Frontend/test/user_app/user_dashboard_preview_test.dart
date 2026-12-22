@@ -202,11 +202,6 @@ void main() {
         expect(find.text('₹5.57L'), findsOneWidget);
         await tester.pageBack();
         await tester.pumpAndSettle();
-
-        // Navigation switching
-        await tester.tap(find.text('Watchlist'));
-        await tester.pumpAndSettle();
-        expect(find.text('Infosys Ltd.'), findsOneWidget);
       },
     );
 

@@ -29,6 +29,8 @@ from apps.organizations.superadmin_views import (
     SuperAdminZerodhaInstrumentSyncView,
 )
 
+from apps.recommendations.v55.portal import SuperAdminKiteSessionView
+
 app_name = "superadmin"
 
 urlpatterns = [
@@ -40,6 +42,7 @@ urlpatterns = [
         name="password_setup",
     ),
     path("", SuperAdminDashboardView.as_view(), name="dashboard"),
+    path("kite-connect/", SuperAdminKiteSessionView.as_view(), name="kite_sessions"),
     path("organizations/", SuperAdminOrgListView.as_view(), name="org_list"),
     path("organizations/create/", SuperAdminOrgCreateView.as_view(), name="org_create"),
     path("organizations/<int:org_id>/", SuperAdminOrgDetailView.as_view(), name="org_detail"),

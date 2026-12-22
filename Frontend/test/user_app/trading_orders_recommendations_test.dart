@@ -317,7 +317,10 @@ void main() {
         expect(find.text('Place All Eligible Orders'), findsOneWidget);
         for (final label in ['Entry Range', 'Take Profit', 'Stop Loss']) {
           expect(
-            find.descendant(of: find.byType(AlertDialog), matching: find.text(label)),
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text(label),
+            ),
             findsNWidgets(2),
           );
         }
@@ -661,7 +664,6 @@ void main() {
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
               repository: const MockUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
               recommendationRepository: const MockRecommendationRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
             ),
@@ -672,9 +674,8 @@ void main() {
         for (final label in const <String>[
           'Dashboard',
           'Recommendations',
+          'Strategies',
           'My Trades',
-          'Market',
-          'Watchlist',
           'Subscription',
           'Help & Support',
         ]) {
@@ -710,7 +711,7 @@ void main() {
     );
 
     testWidgets(
-      'renders all 7 destinations in tablet rail and dark theme without errors',
+      'renders all 6 destinations in tablet rail and dark theme without errors',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -728,7 +729,6 @@ void main() {
             home: UserHomeScreen(
               environmentLabel: 'development',
               repository: const MockUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
               orderRepository: orderRepo,
               recommendationRepository: const MockRecommendationRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
@@ -747,15 +747,6 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Recommendations (6)'), findsOneWidget);
-
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppNavigationRailNav),
-            matching: find.text('Market'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Market catalog'), findsOneWidget);
 
         await tester.tap(
           find.descendant(
@@ -824,7 +815,6 @@ void main() {
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
               repository: const MockUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
               recommendationRepository: recRepo,
               clock: () => now,
             ),

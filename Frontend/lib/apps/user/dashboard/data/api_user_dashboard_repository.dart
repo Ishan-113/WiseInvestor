@@ -9,8 +9,6 @@ import 'mock_user_dashboard_repository.dart';
 /// - `GET portfolio/holdings/`
 /// - `GET portfolio/positions/`
 /// - `GET brokers/accounts/` + `GET brokers/accounts/<id>/funds/`
-/// - `GET market/indices/`
-/// - `GET market/watchlists/` + `GET market/quotes/`
 /// - `GET orders/`
 class ApiUserDashboardRepository implements UserDashboardRepository {
   ApiUserDashboardRepository({
@@ -51,9 +49,7 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
     Map<String, dynamic> portfolioMap = const <String, dynamic>{};
     List<Map<String, dynamic>> holdingsRows = const <Map<String, dynamic>>[];
     List<Map<String, dynamic>> positionRows = const <Map<String, dynamic>>[];
-    List<Map<String, dynamic>> indexRows = const <Map<String, dynamic>>[];
     List<Map<String, dynamic>> orderRows = const <Map<String, dynamic>>[];
-    List<WatchlistItem> watchlistItems = const <WatchlistItem>[];
     double? availableFunds;
 
     await Future.wait<void>(<Future<void>>[
@@ -85,18 +81,8 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       }(),
       () async {
         try {
-          indexRows = ApiParsing.extractList(
-            await _apiClient.get('market/indices/'),
-          );
-        } catch (_) {}
-      }(),
-      () async {
-        try {
           orderRows = ApiParsing.extractList(await _apiClient.get('orders/'));
         } catch (_) {}
-      }(),
-      () async {
-        watchlistItems = await _fetchWatchlistQuotes();
       }(),
       () async {
         availableFunds = await _fetchTotalAvailableFunds(headers: headers);
@@ -140,22 +126,6 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
         .map(_mapPosition)
         .where((p) => p.tradingSymbol.isNotEmpty)
         .toList(growable: false);
-    final indices = indexRows
-        .map(
-          (row) => MarketIndexItem(
-            symbol: ApiParsing.nonEmptyString(row['symbol']),
-            name: ApiParsing.nonEmptyString(
-              row['name'],
-              fallback: ApiParsing.nonEmptyString(row['symbol']),
-            ),
-            value: ApiParsing.toDouble(row['last_value']),
-            changeAmount: ApiParsing.toDouble(row['change']),
-            changePercent: ApiParsing.toDouble(row['change_percent']),
-          ),
-        )
-        .where((item) => item.symbol.isNotEmpty)
-        .toList(growable: false);
-
     final recentActivity = orderRows
         .take(5)
         .map(_mapOrderToActivity)
@@ -166,8 +136,8 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       summary: summary,
       performanceByTimeframe: const <PerformanceTimeframe, PerformanceSeries>{},
       allocations: allocations,
-      marketIndices: indices,
-      watchlist: watchlistItems,
+      marketIndices: const <MarketIndexItem>[],
+      watchlist: const <WatchlistItem>[],
       recentActivity: recentActivity,
       positions: positions,
       isDemo: false,
@@ -244,94 +214,6 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
           ? null
           : ApiParsing.nonEmptyString(row['broker_code']),
     );
-  }
-
-  Future<List<WatchlistItem>> _fetchWatchlistQuotes() async {
-    try {
-      final watchlists = ApiParsing.extractList(
-        await _apiClient.get('market/watchlists/'),
-      );
-      if (watchlists.isEmpty) return const <WatchlistItem>[];
-      final selected = watchlists.firstWhere(
-        (wl) => wl['is_default'] == true,
-        orElse: () => watchlists.first,
-      );
-      final items = ApiParsing.extractList(selected['items']);
-      if (items.isEmpty) return const <WatchlistItem>[];
-
-      final ids = items
-          .map((item) => ApiParsing.toInt(item['instrument']))
-          .where((id) => id > 0)
-          .take(20)
-          .toList(growable: false);
-
-      final quoteById = <int, Map<String, dynamic>>{};
-      if (ids.isNotEmpty) {
-        try {
-          final quotes = ApiParsing.extractList(
-            await _apiClient.get(
-              'market/quotes/',
-              queryParameters: <String, String>{'instruments': ids.join(',')},
-            ),
-          );
-          for (final q in quotes) {
-            final id = ApiParsing.toInt(q['instrument_id']);
-            if (id > 0) quoteById[id] = q;
-          }
-        } catch (_) {}
-      }
-
-      return items
-          .map((item) {
-            final instId = ApiParsing.toInt(item['instrument']);
-            final quote = quoteById[instId];
-            final hasQuote = quote != null;
-            final lastPrice = hasQuote
-                ? ApiParsing.toDouble(quote['last_price'])
-                : 0.0;
-            final prevClose = hasQuote
-                ? ApiParsing.toDouble(quote['close_price'])
-                : 0.0;
-            final change = hasQuote && prevClose > 0
-                ? lastPrice - prevClose
-                : 0.0;
-            final pct = hasQuote && prevClose > 0
-                ? (change / prevClose) * 100
-                : 0.0;
-            final symbol = ApiParsing.nonEmptyString(
-              item['trading_symbol'],
-              fallback: hasQuote
-                  ? ApiParsing.nonEmptyString(quote['trading_symbol'])
-                  : '',
-            );
-            final name = ApiParsing.nonEmptyString(
-              item['instrument_name'],
-              fallback: symbol,
-            );
-            return WatchlistItem(
-              symbol: symbol,
-              name: name,
-              exchange: ApiParsing.nonEmptyString(
-                item['exchange_code'],
-                fallback: 'NSE',
-              ),
-              sector: hasQuote
-                  ? ApiParsing.nonEmptyString(
-                      quote['provider'],
-                      fallback: 'Watchlist',
-                    )
-                  : 'Watchlist',
-              price: lastPrice,
-              dayChangeAmount: change,
-              dayChangePercent: pct,
-              hasQuote: hasQuote,
-            );
-          })
-          .where((item) => item.symbol.isNotEmpty)
-          .toList(growable: false);
-    } catch (_) {
-      return const <WatchlistItem>[];
-    }
   }
 
   List<AssetAllocationItem> _buildAllocationsFromHoldings(

@@ -1,9 +1,5 @@
 import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart'
-    show MaterialApp, Scaffold, SingleChildScrollView;
-import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' as http_testing;
@@ -504,7 +500,7 @@ void main() {
   });
 
   group('ApiMarketRepository & ApiWatchlistRepository', () {
-    testWidgets('Catalog and search only request instruments', (tester) async {
+    test('Catalog and search only request instruments', () async {
       final paths = <String>[];
       final client = _makeApiClient((request) async {
         paths.add(request.url.path);
@@ -517,35 +513,13 @@ void main() {
         });
       });
       final repo = ApiMarketRepository(apiClient: client);
+      addTearDown(repo.dispose);
       final overview = await repo.fetchOverview();
       await repo.searchRemote(query: 'RELIANCE');
       expect(overview.instruments.single.tradingSymbol, 'RELIANCE');
       expect(overview.instruments.single.hasQuote, isFalse);
       expect(paths, hasLength(2));
       expect(paths, everyElement(endsWith('/instruments/')));
-      final watchlist = ApiWatchlistRepository(
-        apiClient: client,
-        marketRepository: repo,
-      );
-      addTearDown(watchlist.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: MarketsWorkspace(
-                marketRepository: repo,
-                watchlistRepository: watchlist,
-                onOpenInstrument: (_) {},
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Market catalog'), findsOneWidget);
-      expect(find.text('RELIANCE'), findsWidgets);
-      expect(find.text('Retry'), findsNothing);
-      expect(find.text('Refresh Unavailable'), findsNothing);
     });
 
     test('failed catalog refresh recovers', () async {
@@ -939,10 +913,9 @@ void main() {
 
     test('ApiUserDashboardRepository distinguishes unavailable vs genuine portfolio values', () async {
       var connectedCount = 0;
+      final requestPaths = <String>[];
       final apiClient = _makeApiClient((request) async {
-        if (request.url.path.endsWith('/market/indices/')) {
-          return _jsonResponse({'message': 'No quote access'}, statusCode: 403);
-        }
+        requestPaths.add(request.url.path);
         if (request.url.path.endsWith('/portfolio/')) {
           return _jsonResponse(<String, dynamic>{
             'invested_value': '0.00',
@@ -969,6 +942,8 @@ void main() {
       final linkedZero = await repo.fetchDashboard();
       expect(linkedZero.summary.hasData, isTrue);
       expect(linkedZero.summary.totalInvested, 0.0);
+      expect(requestPaths, isNotEmpty);
+      expect(requestPaths.where((path) => path.contains('/market/')), isEmpty);
     });
 
     test('ApiOrderRepository parses Backend BrokerOrderSerializer, TradeExecutionSerializer, fills, and /portfolio/pnl/', () async {

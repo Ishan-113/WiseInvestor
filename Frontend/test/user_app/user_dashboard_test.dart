@@ -9,12 +9,10 @@ import 'package:wise_investor/apps/user/dashboard/utils/inr_formatter.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/asset_allocation_section.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/dashboard_header.dart';
 import 'package:wise_investor/apps/user/dashboard/widgets/portfolio_performance_section.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/widgets/recommendations_preview_section.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
-import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/shared/components/components.dart';
 import 'package:wise_investor/shared/themes/theme_controller.dart';
@@ -140,72 +138,71 @@ void main() {
   });
 
   group('UserHomeScreen Dashboard Widgets & Interactions', () {
-    testWidgets('renders all six dashboard sections and demo indicators', (
-      WidgetTester tester,
-    ) async {
-      final auth = FakeAuthService(
-        initialSession: FakeAuthService.authenticatedSession(),
-      );
+    testWidgets(
+      'renders the dashboard without Market or Watchlist and keeps the demo disclosure',
+      (WidgetTester tester) async {
+        final auth = FakeAuthService(
+          initialSession: FakeAuthService.authenticatedSession(),
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: UserTheme.light,
-          home: UserHomeScreen(
-            environmentLabel: 'development',
-            authService: auth,
-            repository: const MockUserDashboardRepository(),
-            marketRepository: const MockMarketRepository(),
-            clock: () => DateTime(2026, 11, 30, 10, 0),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: UserTheme.light,
+            home: UserHomeScreen(
+              environmentLabel: 'development',
+              authService: auth,
+              repository: const MockUserDashboardRepository(),
+              clock: () => DateTime(2026, 11, 30, 10, 0),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(const ValueKey('portfolio-balance-band')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getTopLeft(find.text('Portfolio Overview')).dy,
-        lessThan(tester.getTopLeft(find.text('Latest Recommendations')).dy),
-      );
+        expect(
+          find.byKey(const ValueKey('portfolio-balance-band')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.text('Portfolio Overview')).dy,
+          lessThan(tester.getTopLeft(find.text('Latest Recommendations')).dy),
+        );
 
-      // A. Dashboard opens directly on the portfolio workspace.
-      expect(find.text('Investment Dashboard'), findsNothing);
-      expect(find.text('Good morning, Test User'), findsNothing);
-      expect(find.textContaining('Monday, 30 Nov 2026'), findsNothing);
+        // A. Dashboard opens directly on the portfolio workspace.
+        expect(find.text('Investment Dashboard'), findsNothing);
+        expect(find.text('Good morning, Test User'), findsNothing);
+        expect(find.textContaining('Monday, 30 Nov 2026'), findsNothing);
 
-      // 1. Portfolio Overview
-      expect(find.text('Portfolio Overview'), findsOneWidget);
-      expect(find.text('CURRENT PORTFOLIO VALUE'), findsOneWidget);
-      expect(find.text('₹12,65,000.00'), findsWidgets);
-      expect(find.text('Available Funds'), findsOneWidget);
-      expect(find.text('₹2,45,000.00'), findsOneWidget);
-      expect(find.text("Today's P&L"), findsOneWidget);
-      expect(find.text('+₹8,450.00'), findsOneWidget);
-      expect(find.text('Overall P&L'), findsOneWidget);
-      expect(find.text('+₹1,65,000.00'), findsOneWidget);
+        // 1. Portfolio Overview
+        expect(find.text('Portfolio Overview'), findsOneWidget);
+        expect(find.text('CURRENT PORTFOLIO VALUE'), findsOneWidget);
+        expect(find.text('₹12,65,000.00'), findsWidgets);
+        expect(find.text('Available Funds'), findsOneWidget);
+        expect(find.text('₹2,45,000.00'), findsOneWidget);
+        expect(find.text("Today's P&L"), findsOneWidget);
+        expect(find.text('+₹8,450.00'), findsOneWidget);
+        expect(find.text('Overall P&L'), findsOneWidget);
+        expect(find.text('+₹1,65,000.00'), findsOneWidget);
 
-      // 2. Latest Recommendations
-      expect(find.text('Latest Recommendations'), findsOneWidget);
+        // 2. Latest Recommendations
+        expect(find.text('Latest Recommendations'), findsOneWidget);
 
-      // 3. Active Executions
-      expect(find.text('Active Executions'), findsOneWidget);
+        // 3. Active Executions
+        expect(find.text('Active Executions'), findsOneWidget);
 
-      // 4. My Positions
-      expect(find.text('My Positions'), findsOneWidget);
-      expect(find.text('RELIANCE'), findsWidgets);
+        // 4. My Positions
+        expect(find.text('My Positions'), findsOneWidget);
+        expect(find.text('RELIANCE'), findsWidgets);
 
-      // 5. Market Overview
-      expect(find.text('Market Snapshot & Watchlist'), findsOneWidget);
-      expect(find.textContaining('not live market data'), findsOneWidget);
-      expect(find.text('NIFTY 50'), findsOneWidget);
-      expect(find.text('Reliance Industries Ltd.'), findsOneWidget);
+        expect(find.text('Market Snapshot & Watchlist'), findsNothing);
+        expect(find.text('Market'), findsNothing);
+        expect(find.text('Watchlist'), findsNothing);
+        expect(find.textContaining('not live market data'), findsOneWidget);
 
-      // 6. Recent Activity
-      expect(find.text('Recent Activity'), findsOneWidget);
-      expect(find.text('Nippon India ETF Nifty 50 BeES'), findsOneWidget);
-    });
+        // 6. Recent Activity
+        expect(find.text('Recent Activity'), findsOneWidget);
+        expect(find.text('Nippon India ETF Nifty 50 BeES'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'Holdings & Funds screen shows chart periods and asset allocation donut interactions',
@@ -358,14 +355,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         tester.view.devicePixelRatio = 1.0;
 
-        final watchlistRepo = LocalWatchlistRepository(
-          initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
-          enablePersistence: false,
-        );
         final orderRepo = MockOrderRepository(
           clock: () => DateTime(2026, 11, 30, 10, 0),
         );
-        addTearDown(watchlistRepo.dispose);
         addTearDown(orderRepo.dispose);
 
         Widget buildApp() => MaterialApp(
@@ -376,8 +368,6 @@ void main() {
               initialSession: FakeAuthService.authenticatedSession(),
             ),
             repository: const MockUserDashboardRepository(),
-            marketRepository: const MockMarketRepository(),
-            watchlistRepository: watchlistRepo,
             orderRepository: orderRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
@@ -488,15 +478,6 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AppSidebarNav),
-            matching: find.text('Watchlist'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Infosys Ltd.'), findsOneWidget);
-
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AppSidebarNav),
             matching: find.text('My Trades'),
           ),
         );
@@ -597,14 +578,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(360, 780);
 
-      final watchlistRepo = LocalWatchlistRepository(
-        initialSymbols: LocalWatchlistRepository.defaultDemoSymbols,
-        enablePersistence: false,
-      );
       final orderRepo = MockOrderRepository(
         clock: () => DateTime(2026, 11, 30, 10, 0),
       );
-      addTearDown(watchlistRepo.dispose);
       addTearDown(orderRepo.dispose);
 
       await tester.pumpWidget(
@@ -616,8 +592,6 @@ void main() {
               initialSession: FakeAuthService.authenticatedSession(),
             ),
             repository: const MockUserDashboardRepository(),
-            marketRepository: const MockMarketRepository(),
-            watchlistRepository: watchlistRepo,
             orderRepository: orderRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),
@@ -639,16 +613,6 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(AppBottomNav),
-          matching: find.byIcon(Icons.candlestick_chart_outlined),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Market catalog'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppBottomNav),
           matching: find.byIcon(Icons.receipt_long_outlined),
         ),
       );
@@ -658,10 +622,19 @@ void main() {
 
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Watchlist'));
+      expect(find.text('Watchlist'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.text('Market'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('Help & Support'));
       await tester.pumpAndSettle();
-      expect(find.text('Infosys Ltd.'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Strategies'));
+      await tester.pumpAndSettle();
+      expect(find.text('V55 Paper Trader'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Account menu'));
       await tester.pumpAndSettle();
@@ -688,7 +661,6 @@ void main() {
               initialSession: FakeAuthService.authenticatedSession(),
             ),
             repository: const MockUserDashboardRepository(),
-            marketRepository: const MockMarketRepository(),
             recommendationRepository: recRepo,
             clock: () => DateTime(2026, 11, 30, 10, 0),
           ),

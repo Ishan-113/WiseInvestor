@@ -2,11 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/app/user_theme.dart';
 import 'package:wise_investor/apps/user/dashboard/data/mock_user_dashboard_repository.dart';
-import 'package:wise_investor/apps/user/dashboard/widgets/market_watchlist_section.dart';
-import 'package:wise_investor/apps/user/markets/data/market_repository.dart';
-import 'package:wise_investor/apps/user/markets/models/market_models.dart';
-import 'package:wise_investor/apps/user/markets/screens/instrument_detail_screen.dart';
-import 'package:wise_investor/apps/user/markets/screens/markets_workspace.dart';
 import 'package:wise_investor/apps/user/recommendations/data/recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/data/suggestion_decision_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/models/recommendation_models.dart';
@@ -14,25 +9,9 @@ import 'package:wise_investor/apps/user/recommendations/screens/recommendations_
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/apps/user/trading/data/order_repository.dart';
 import 'package:wise_investor/apps/user/trading/screens/orders_and_activity_workspace.dart';
-import 'package:wise_investor/apps/user/watchlist/data/watchlist_repository.dart';
-import 'package:wise_investor/apps/user/watchlist/screens/watchlist_workspace.dart';
 import 'package:wise_investor/shared/components/components.dart';
 
 import '../support/fake_auth_service.dart';
-
-class _FailingThenRecoveringMarketRepository extends MockMarketRepository {
-  _FailingThenRecoveringMarketRepository({this.shouldFail = true});
-
-  bool shouldFail;
-
-  @override
-  Future<MarketOverviewData> fetchOverview() async {
-    if (shouldFail) {
-      throw Exception('Simulated refresh failure');
-    }
-    return getInitialOverview();
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,7 +34,6 @@ void main() {
                 initialSession: FakeAuthService.authenticatedSession(),
               ),
               repository: const MockUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
               recommendationRepository: const MockRecommendationRepository(),
               clock: () => DateTime(2026, 11, 30, 10, 0),
             ),
@@ -209,139 +187,7 @@ void main() {
     );
   });
 
-  group('Dashboard Market Snapshot & Instrument Detail Cross-Linking', () {
-    testWidgets(
-      'tapping NIFTY 50 on Dashboard opens InstrumentDetailScreen with related NIFTY suggestions and Markets shortcut works',
-      (WidgetTester tester) async {
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        tester.view.devicePixelRatio = 1.0;
-        tester.view.physicalSize = const Size(1280, 900);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.light,
-            home: UserHomeScreen(
-              environmentLabel: 'development',
-              authService: FakeAuthService(
-                initialSession: FakeAuthService.authenticatedSession(),
-              ),
-              repository: const MockUserDashboardRepository(),
-              marketRepository: const MockMarketRepository(),
-              recommendationRepository: const MockRecommendationRepository(),
-              clock: () => DateTime(2026, 11, 30, 10, 0),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final niftyTile = find.descendant(
-          of: find.byType(MarketWatchlistSection),
-          matching: find.text('NIFTY 50'),
-        );
-        await tester.ensureVisible(niftyTile);
-        await tester.tap(niftyTile);
-        await tester.pumpAndSettle();
-
-        expect(find.byType(InstrumentDetailScreen), findsOneWidget);
-        expect(find.text('Related Researcher Recommendations'), findsOneWidget);
-        expect(find.text('NIFTY Bull Call Spread Strategy'), findsOneWidget);
-
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-
-        final marketsShortcut = find.descendant(
-          of: find.byType(MarketWatchlistSection),
-          matching: find.text('Market'),
-        );
-        await tester.ensureVisible(marketsShortcut);
-        await tester.tap(marketsShortcut);
-        await tester.pumpAndSettle();
-
-        expect(find.byType(MarketsWorkspace), findsOneWidget);
-        expect(find.text('Market catalog'), findsOneWidget);
-      },
-    );
-  });
-
-  group('Markets, Watchlist & My Trades Edge States', () {
-    testWidgets('MarketsWorkspace handles refresh error with Retry recovery', (
-      WidgetTester tester,
-    ) async {
-      final marketRepo = _FailingThenRecoveringMarketRepository(
-        shouldFail: true,
-      );
-      final watchlistRepo = LocalWatchlistRepository(enablePersistence: false);
-      addTearDown(watchlistRepo.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: UserTheme.light,
-          home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: MarketsWorkspace(
-                marketRepository: marketRepo,
-                watchlistRepository: watchlistRepo,
-                onOpenInstrument: (_) {},
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final refreshButton = find.byTooltip('Refresh catalog');
-      await tester.tap(refreshButton);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Refresh Unavailable'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-
-      marketRepo.shouldFail = false;
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Refresh Unavailable'), findsNothing);
-    });
-
-    testWidgets(
-      'WatchlistWorkspace quick-add dialog displays empty state when search has no matches',
-      (WidgetTester tester) async {
-        const marketRepo = MockMarketRepository();
-        final watchlistRepo = LocalWatchlistRepository(
-          enablePersistence: false,
-        );
-        addTearDown(watchlistRepo.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: UserTheme.light,
-            home: Scaffold(
-              body: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: WatchlistWorkspace(
-                  watchlistRepository: watchlistRepo,
-                  marketRepository: marketRepo,
-                  onOpenInstrument: (_) {},
-                  onOpenMarkets: () {},
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.ensureVisible(find.text('Add Instrument'));
-        await tester.tap(find.text('Add Instrument'));
-        await tester.pumpAndSettle();
-
-        await tester.enterText(find.byType(TextField).last, 'ZZZZ_NONE');
-        await tester.pumpAndSettle();
-        expect(find.text('No Matching Instruments'), findsOneWidget);
-      },
-    );
-
+  group('My Trades Edge States', () {
     testWidgets(
       'OrdersAndActivityWorkspace dialog fits 360px mobile width cleanly',
       (WidgetTester tester) async {
@@ -407,12 +253,11 @@ void main() {
             await tester.pumpAndSettle();
 
             if (width >= 1024) {
-              // Desktop sidebar (7 primary destinations, no Account)
+              // Desktop sidebar (6 primary destinations, no Account)
               for (final dest in const <String>[
                 'Recommendations',
+                'Strategies',
                 'My Trades',
-                'Market',
-                'Watchlist',
                 'Subscription',
                 'Help & Support',
                 'Dashboard',
@@ -426,12 +271,11 @@ void main() {
                 await tester.pumpAndSettle();
               }
             } else if (width >= 600) {
-              // Tablet navigation rail (7 primary destinations, no Account)
+              // Tablet navigation rail (6 primary destinations, no Account)
               for (final dest in const <String>[
                 'Recommendations',
+                'Strategies',
                 'My Trades',
-                'Market',
-                'Watchlist',
                 'Subscription',
                 'Help & Support',
                 'Dashboard',
@@ -445,11 +289,11 @@ void main() {
                 await tester.pumpAndSettle();
               }
             } else {
-              // Mobile bottom nav + More sheet
+              // Mobile bottom nav
               for (final icon in const <IconData>[
                 Icons.lightbulb_outline_rounded,
+                Icons.insights_outlined,
                 Icons.receipt_long_outlined,
-                Icons.candlestick_chart_outlined,
               ]) {
                 await tester.tap(
                   find.descendant(
@@ -459,8 +303,7 @@ void main() {
                 );
                 await tester.pumpAndSettle();
               }
-              for (final overflowDest in const <String>[
-                'Watchlist',
+              for (final destination in const <String>[
                 'Subscription',
                 'Help & Support',
               ]) {
@@ -471,7 +314,7 @@ void main() {
                   ),
                 );
                 await tester.pumpAndSettle();
-                await tester.tap(find.text(overflowDest).last);
+                await tester.tap(find.text(destination).last);
                 await tester.pumpAndSettle();
               }
             }

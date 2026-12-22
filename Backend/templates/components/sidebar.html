@@ -63,7 +63,7 @@
       <div class="wi-nav-group">
         <div class="wi-nav-group__label">Research &amp; Analysis</div>
         {% for item in org_nav_items %}
-          {% if item.nav_key == "org_instruments" or item.nav_key == "org_recommendations" or item.nav_key == "org_research" or item.nav_key == "org_analysts" and not is_org_admin %}
+          {% if item.nav_key == "org_instruments" or item.nav_key == "org_recommendations" or item.nav_key == "org_strategies" or item.nav_key == "org_research" or item.nav_key == "org_analysts" and not is_org_admin %}
             <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{{ item.icon|safe }}</svg>
               <span class="wi-nav-label">{{ item.label }}</span>
@@ -89,6 +89,10 @@
         <a class="wi-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="{% url 'superadmin:dashboard' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="wi-nav-label">Dashboard</span>
+        </a>
+        <a class="wi-nav-link {% if active_nav == 'kite_sessions' %}is-active{% endif %}" href="{% url 'superadmin:kite_sessions' %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 4 6 6-8 8-6-6zM10 16l-6 4"/></svg>
+          <span class="wi-nav-label">Kite Connect</span>
         </a>
         <a class="wi-nav-link {% if active_nav == 'organizations' %}is-active{% endif %}" href="{% url 'superadmin:org_list' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/></svg>

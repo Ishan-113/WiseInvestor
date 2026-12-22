@@ -2,7 +2,7 @@ import json
 import secrets
 import time
 import requests
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from common.exceptions import BrokerIntegrationError
@@ -17,10 +17,14 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.db import close_old_connections
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.decorators import method_decorator
+from django.views import View
 
 from apps.accounts.models import Role
 from apps.marketdata.local_kite_quotes import read_local_kite_session, LOOPBACK
+from apps.organizations.models import Organization
+from apps.organizations.portal_utils import SuperAdminRequiredMixin, is_valid_superadmin_user
 from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from ..models import PaperCall
 from . import paper, settlement
@@ -154,13 +158,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         local = settings.DEBUG and request.META.get("REMOTE_ADDR") in LOOPBACK
         ready = local and bool(read_local_kite_session(org_id=org.pk))
         if request.POST.get("action") == "connect":
-            if not local or not local_session_path() or not settings.INSTRUMENT_API_KEY or not settings.INSTRUMENT_API_SECRET:
-                messages.error(request, "Local Kite credentials are unavailable.")
-                return redirect(request.path)
-            nonce = "v55-" + secrets.token_urlsafe(32)
-            request.session["v55_login"] = [nonce, time.time(), str(request.user.pk), org.slug]
-            with requests.Session() as session:
-                return redirect(kite_client(session).build_login_url(state=nonce))
+            return HttpResponseForbidden("Kite connection is managed in Super Admin.")
         if request.POST.get("action") == "run":
             if not ready or today.weekday() >= 5 or clock.hour < 6 or paper.offset(clock) >= 15:
                 messages.error(request, "Start locally with Kite connected on a trading day between 06:00 and 09:30 IST.")
@@ -196,11 +194,11 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         elif request.method == "POST":
             messages.error(request, "No open signal for this symbol.")
         return render(request, "organization/recommendations/v55.html", {
-            **self.get_context_data(), "active_nav": "org_recommendations", "state": state,
+            **self.get_context_data(), "active_nav": "org_strategies", "state": state,
             "ready": ready, "local": local, "running": lock.exists(), "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
             "report": scanner_report(state, request.GET),
             "before_opening_close": paper.offset(clock) < 15,
-            "calls": calls, "form": form, "chosen": chosen, "page_title": "V55 Paper Trader",
+            "calls": calls, "form": form, "chosen": chosen, "page_title": "Strategies",
         })
 
 
@@ -220,34 +218,79 @@ def kite_client(session):
                              api_secret=settings.INSTRUMENT_API_SECRET, session=session)
 
 
-class KiteReturn(PaperDesk):
-    def get(self, request, organization_slug):
-        back = reverse("org_portal:v55", kwargs={"organization_slug": organization_slug})
-        token = request.GET.get("request_token", "").strip()
-        if not token or request.GET.get("status", "success") != "success" or request.GET.get("error") or request.GET.get("action") == "cancel":
-            messages.warning(request, "Kite sign-in cancelled. Try Connect Kite again.")
-        else:
-            try:
-                with requests.Session() as session:
-                    result = kite_client(session).exchange_request_token(request_token=token)
-                if not result.get("access_token"):
-                    raise ValueError("Missing access token")
-                save_local_kite_session(result["access_token"], org_id=self.organization.pk)
-                messages.success(request, "Kite connected for V55 paper trading.")
-            except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
-                messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
-        return redirect(back)
+def local_kite_setup_allowed(request):
+    return bool(
+        local_session_path()
+        and request.META.get("REMOTE_ADDR") in LOOPBACK
+        and not any(
+            name == "HTTP_FORWARDED" or name.startswith("HTTP_X_FORWARDED_")
+            for name in request.META
+        )
+        and settings.INSTRUMENT_API_KEY
+        and settings.INSTRUMENT_API_SECRET
+    )
+
+
+@method_decorator(never_cache, name="dispatch")
+class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
+    """Admin-only local authorization for one organization's quote/paper feed."""
+
+    def get(self, request):
+        available = local_kite_setup_allowed(request)
+        organizations = Organization.objects.filter(is_active=True).order_by("name", "pk")
+        return render(request, "superadmin/kite_sessions.html", {
+            "active_nav": "kite_sessions",
+            "page_title": "Kite Connect",
+            "setup_available": available,
+            "rows": [
+                (org, bool(available and read_local_kite_session(org_id=org.pk)))
+                for org in organizations
+            ],
+        })
+
+    def post(self, request):
+        if not local_kite_setup_allowed(request):
+            messages.error(request, "Local Kite setup is unavailable. Check the instrument app configuration.")
+            return redirect("superadmin:kite_sessions")
+        org = get_object_or_404(Organization, slug=request.POST.get("organization", ""), is_active=True)
+        if (journal(org) / f"{paper.now().date()}.lock").exists():
+            messages.error(request, "Wait for this organization's paper session to finish before reconnecting Kite.")
+            return redirect("superadmin:kite_sessions")
+        nonce = "v55-" + secrets.token_urlsafe(32)
+        request.session["admin_v55_login"] = [nonce, time.time(), str(request.user.pk), org.slug]
+        with requests.Session() as session:
+            return redirect(kite_client(session).build_login_url(state=nonce))
 
 
 @never_cache
 def kite_return(request):
-    pending = request.session.get("v55_login")
-    if (not pending or not local_session_path() or request.META.get("REMOTE_ADDR") not in LOOPBACK
-            or not request.user.is_authenticated or str(request.user.pk) != pending[2]
+    pending = request.session.get("admin_v55_login")
+    if not is_valid_superadmin_user(request.user):
+        return HttpResponseForbidden("Super Admin permission is required.")
+    if (not pending or not local_kite_setup_allowed(request)
+            or str(request.user.pk) != pending[2]
             or not 0 <= time.time() - pending[1] <= 600
             or not secrets.compare_digest(request.GET.get("state", "").encode(), pending[0].encode())):
-        return HttpResponseBadRequest("Invalid or expired Kite sign-in. Return to V55 and reconnect.")
-    del request.session["v55_login"]
-    response = KiteReturn.as_view()(request, organization_slug=pending[3])
+        return HttpResponseBadRequest("Invalid or expired Kite sign-in. Return to Super Admin and reconnect.")
+    del request.session["admin_v55_login"]
+    org = get_object_or_404(Organization, slug=pending[3], is_active=True)
+    token = request.GET.get("request_token", "").strip()
+    if (not token or request.GET.get("status", "success") != "success"
+            or request.GET.get("error") or request.GET.get("action") == "cancel"):
+        messages.warning(request, "Kite sign-in cancelled.")
+    elif (journal(org) / f"{paper.now().date()}.lock").exists():
+        messages.error(request, "Paper monitoring is already running. Wait for it to finish before reconnecting Kite.")
+    else:
+        try:
+            with requests.Session() as session:
+                result = kite_client(session).exchange_request_token(request_token=token)
+            access_token = result.get("access_token")
+            if not isinstance(access_token, str) or not access_token.strip():
+                raise ValueError("Missing access token")
+            save_local_kite_session(access_token, org_id=org.pk)
+            messages.success(request, "Kite connected for this organization's analyst quotes and V55 paper trading.")
+        except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
+            messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
+    response = redirect("superadmin:kite_sessions")
     response["Referrer-Policy"] = "no-referrer"
     return response

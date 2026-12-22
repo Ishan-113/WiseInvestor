@@ -17,13 +17,11 @@
 <header><div><span class="pill">PAPER ONLY · NSE</span><h1>V55 Paper Trader</h1>
 <small>09:30–09:40 IST · 0.5% risk per trade · Up to 3 entries</small></div>
 <div class="v55-actions">
-{% if local and not running %}<form method="post">{% csrf_token %}
-<button name="action" value="connect">{% if ready %}Reconnect Kite{% else %}Connect Kite{% endif %}</button></form>{% endif %}
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete %}
 <form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Run Paper Trader</button></form>{% endif %}</div></header>
 <section>
-<h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Connect Kite to start{% else %}Kite connected{% endif %}</h2>
-<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.complete %}Updated {{ state.asof }}{% elif not ready %}Click Connect Kite and sign in with Zerodha in this browser. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>
+<h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
+<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.complete %}Updated {{ state.asof }}{% elif not ready %}Ask your platform administrator to connect Kite in Super Admin. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>
 {% for t in state.trades %}<div class="row">
 <div><small>NSE · BUY</small><strong>{{ t.ticker }}</strong></div>
 <div><small>Signal time</small>{{ t.entry_time }}</div><div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>

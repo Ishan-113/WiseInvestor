@@ -337,7 +337,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                   ),
                   const SizedBox(height: AppSpacing.s8),
                   const Text(
-                    'You can continue exploring Dashboard, Markets, Watchlist, and Recommendations without a broker. Submitting orders will remain unavailable until another broker account is connected.',
+                    'You can continue exploring Dashboard and Recommendations without a broker. Submitting orders will remain unavailable until another broker account is connected.',
                   ),
                 ],
               ),
@@ -622,8 +622,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                       icon: const Icon(Icons.link_off_rounded),
                       title: 'No Broker Accounts Connected',
                       description: isSimulated
-                          ? 'Connecting a broker is optional. You can browse your Dashboard, Markets, Watchlist, and Recommendations freely without linking an account. Connect a simulated Zerodha account when you want to place equity or multi-leg strategy orders.'
-                          : 'Connecting a broker is optional. You can browse your Dashboard, Markets, Watchlist, and Recommendations freely without linking an account. Connect a supported broker via backend OAuth when ready to sync holdings or execute recommendations.',
+                          ? 'Connecting a broker is optional. You can browse your Dashboard and Recommendations freely without linking an account. Connect a simulated Zerodha account when you want to place equity or multi-leg strategy orders.'
+                          : 'Connecting a broker is optional. You can browse your Dashboard and Recommendations freely without linking an account. Connect a supported broker via backend OAuth when ready to sync holdings or execute recommendations.',
                       action: AppButton(
                         text: isSimulated
                             ? 'Connect Zerodha (Simulated)'

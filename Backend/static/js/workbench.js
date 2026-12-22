@@ -604,18 +604,12 @@
     const company = targetRow.querySelector("[data-leg-quote-company]");
     const price = targetRow.querySelector("[data-leg-market-size]");
     const meta = targetRow.querySelector("[data-leg-quote-meta]");
-    function showRetry(message, connect) {
+    function showRetry(message) {
       if (!meta) return;
       meta.textContent = message + " ";
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "wi-btn wi-btn--ghost wi-btn--sm";
-      if (connect && document.getElementById("wi-quote-login")) {
-        const login = retry.cloneNode();
-        login.textContent = "Connect Kite";
-        login.onclick = () => document.getElementById("wi-quote-login").requestSubmit();
-        meta.appendChild(login);
-      }
       retry.textContent = "Retry quote";
       retry.onclick = () => fetchMarketQuote(instrumentId, targetRow);
       meta.appendChild(retry);
@@ -629,7 +623,7 @@
       const url = quoteUrlTpl.replace("/0/quote/", "/" + state.id + "/quote/");
       const res = await fetch(url, { credentials: "same-origin", cache: "no-store" });
       if (!res.ok) throw new Error("Quote fetch failed");
-      const { instrument: inst, quote, can_connect_kite } = await res.json();
+      const { instrument: inst, quote, kite_admin_managed } = await res.json();
       if (!isCurrent()) return;
       if (String(inst.id) !== state.id) throw new Error("Quote symbol mismatch");
       const previous = instrumentCache.get(state.id) || {};
@@ -660,16 +654,16 @@
       } else {
         if (price) price.textContent = units;
         if (meta) {
-          showRetry(can_connect_kite
-            ? "No analyst quote. Connect Kite in a new tab, then return and retry."
-            : "No quote. Enter an entry price to estimate.", can_connect_kite);
+          showRetry(kite_admin_managed
+            ? "No analyst quote. Ask your platform administrator to check Kite, or enter an entry price to estimate."
+            : "No quote. Enter an entry price to estimate.");
         }
       }
       updateEstimatedTotal();
     } catch (err) {
       if (!isCurrent()) return;
       if (price) price.textContent = "—";
-      showRetry("Unable to load the market price.", false);
+      showRetry("Unable to load the market price.");
       updateEstimatedTotal();
     }
   }

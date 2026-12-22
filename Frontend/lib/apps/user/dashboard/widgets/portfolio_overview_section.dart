@@ -6,7 +6,7 @@ import '../../../../shared/themes/app_typography.dart';
 import '../models/user_dashboard_models.dart';
 import '../utils/inr_formatter.dart';
 
-/// A high-contrast portfolio statement with a silver highlight and separate KPIs.
+/// A portfolio statement with an opaque balance band and a separate KPI rail.
 class PortfolioOverviewSection extends StatelessWidget {
   const PortfolioOverviewSection({
     super.key,
@@ -87,15 +87,10 @@ class PortfolioOverviewSection extends StatelessWidget {
             final balance = DecoratedBox(
               key: const ValueKey('portfolio-balance-band'),
               decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  stops: [0, 0.44, 1],
-                  colors: [
-                    Color(0xFF454F4D),
-                    Color(0xFF293936),
-                    Color(0xFF182823),
-                  ],
+                gradient: RadialGradient(
+                  center: Alignment.topRight,
+                  radius: 1.9,
+                  colors: [Color(0xFF225548), AppColors.deepGraphite],
                 ),
               ),
               child: Padding(
@@ -160,13 +155,8 @@ class PortfolioOverviewSection extends StatelessWidget {
               ),
             );
 
-            final rail = DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                gradient: (MediaQuery.maybeOf(context)?.highContrast ?? false)
-                    ? null
-                    : AppColors.frostedCardGradient(isDark),
-              ),
+            final rail = ColoredBox(
+              color: palette.surface,
               child: Padding(
                 padding: EdgeInsets.symmetric(
                   horizontal: wide ? AppSpacing.s24 : AppSpacing.s12,

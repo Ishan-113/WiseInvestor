@@ -15,6 +15,7 @@ class _PaperCallsState extends State<PaperCalls> {
   List<Map<String, dynamic>> calls = [];
   Timer? timer;
   bool loading = false, placing = false, failed = false;
+  bool loaded = false;
   int _revision = 0;
 
   @override
@@ -54,6 +55,7 @@ class _PaperCallsState extends State<PaperCalls> {
         setState(() {
           calls = rows;
           failed = false;
+          loaded = true;
         });
       }
     } catch (_) {
@@ -102,7 +104,15 @@ class _PaperCallsState extends State<PaperCalls> {
         child: const Text('Paper feed unavailable · Retry'),
       );
     }
-    if (calls.isEmpty) return const SizedBox.shrink();
+    if (!loaded) return const Text('Loading paper strategies...');
+    if (calls.isEmpty) {
+      return Row(
+        children: [
+          const Expanded(child: Text('No paper strategies published today.')),
+          TextButton(onPressed: refresh, child: const Text('Refresh')),
+        ],
+      );
+    }
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .46,

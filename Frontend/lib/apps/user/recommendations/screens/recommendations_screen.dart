@@ -9,7 +9,7 @@ import '../data/suggestion_decision_repository.dart';
 import 'suggestions_workspace.dart';
 
 /// Full-screen route wrapper around [SuggestionsWorkspace] used when pushing
-/// Suggestions from Dashboard, Markets, or Watchlist.
+/// Recommendations from the investor dashboard.
 class RecommendationsScreen extends StatelessWidget {
   RecommendationsScreen({
     super.key,

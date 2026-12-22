@@ -413,7 +413,7 @@ void main() {
 
   group('Shell Integration, Themes & Responsive Verification', () {
     testWidgets(
-      'Dashboard allows full exploration with 0 brokers, navigates to Account Settings via header menu, and renders all 7 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
+      'Dashboard allows full exploration with 0 brokers, navigates to Account Settings via header menu, and renders all 6 nav items + bell cleanly on Mobile/Tablet/Desktop in Light & Dark themes',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -486,17 +486,19 @@ void main() {
         expect(find.text('Portfolio Overview'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Mobile More menu lists Watchlist, Subscription, Help & Support (not Account)
+        // Mobile navigation keeps Subscription and Help & Support
         await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
-        expect(find.text('Watchlist'), findsOneWidget);
+        expect(find.text('Watchlist'), findsNothing);
+        expect(find.text('Market'), findsNothing);
         expect(find.text('Subscription'), findsOneWidget);
         expect(find.text('Help & Support'), findsOneWidget);
         expect(find.text('Account'), findsNothing);
-        Navigator.of(tester.element(find.text('Watchlist').last)).pop();
+
+        Navigator.of(tester.element(find.text('Subscription').last)).pop();
         await tester.pumpAndSettle();
 
-        // Short Tablet 800x600 Dark: 7 nav items in rail (no Account), Account menu navigates to Account Settings
+        // Short Tablet 800x600 Dark: 6 nav items in rail (no Account), Account menu navigates to Account Settings
         tester.view.physicalSize = const Size(800, 600);
         await tester.pumpWidget(buildShell(UserTheme.dark));
         await tester.pumpAndSettle();

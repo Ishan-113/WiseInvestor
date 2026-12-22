@@ -256,29 +256,55 @@ class PaperTests(TestCase):
 
 
     @override_settings(INSTRUMENT_API_KEY="demo", INSTRUMENT_API_SECRET="test-secret")
-    def test_kite_login(self):
+    def test_only_superadmin_can_connect_kite_for_the_selected_organization(self):
         from urllib.parse import parse_qs, urlsplit
+
+        from django.contrib.auth import get_user_model
         from django.urls import reverse
         from apps.marketdata.local_kite_quotes import read_local_kite_session
-        c, _ = self._login_web(self.org_alpha.slug, self.analyst_a.email, "AnalystAPassword!123")
-        path = "/o/alpha-advisory/workspace/v55/"
+
+        analyst, _ = self._login_web(self.org_alpha.slug, self.analyst_a.email, "AnalystAPassword!123")
+        desk = reverse("org_portal:v55", kwargs={"organization_slug": self.org_alpha.slug})
+        workspace = reverse("org_portal:researcher_workspace", kwargs={"organization_slug": self.org_alpha.slug})
+        settings_url = reverse("superadmin:kite_sessions")
         relay = reverse("brokers:broker-callback-relay")
-        with TemporaryDirectory() as tmp, override_settings(KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp)/"session"), patch.object(
-            portal.ZerodhaKiteClient, "exchange_request_token", return_value={"access_token": "test-access"}
+        self.client.force_login(get_user_model().objects.create_superuser(
+            email="v55-platform@example.invalid", password=None,
+        ))
+        with TemporaryDirectory() as tmp, override_settings(
+            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session",
+        ), patch.object(portal, "journal", return_value=Path(tmp)), patch.object(
+            portal.ZerodhaKiteClient, "exchange_request_token",
+            return_value={"access_token": "test-access"},
         ) as exchange:
-            self.assertContains(c.get(path), "Connect Kite")
-            login = c.post(path, {"action":"connect"})
+            desk_page = analyst.get(desk)
+            self.assertContains(desk_page, "V55 Paper Trader")
+            self.assertNotContains(desk_page, 'value="connect"')
+            self.assertEqual(desk_page.context["active_nav"], "org_strategies")
+            labels = [item["label"] for item in desk_page.context["org_nav_items"]]
+            self.assertEqual(labels[labels.index("Recommendations") + 1], "Strategies")
+            self.assertNotContains(analyst.get(workspace), ">V55 Paper Trader</a>")
+            self.assertEqual(analyst.post(desk, {"action": "connect"}).status_code, 403)
+            self.assertEqual(analyst.get(settings_url).status_code, 403)
+            self.assertEqual(analyst.post(settings_url, {"organization": self.org_alpha.slug}).status_code, 403)
+            dashboard = self.client.get(reverse("superadmin:dashboard"))
+            self.assertContains(dashboard, "Manage Kite connections")
+            self.assertContains(self.client.get(settings_url), "Connect Kite")
+            login = self.client.post(settings_url, {"organization": self.org_alpha.slug})
+            self.assertEqual(login.status_code, 302)
             query = parse_qs(urlsplit(login.url).query)
             state = parse_qs(query["redirect_params"][0])["state"][0]
-            self.assertEqual(c.get(relay, {"state":"v55-invalid"}).status_code, 400)
-            params = {"state":state,"request_token":"test-code","status":"success"}
-            self.assertEqual(self.client.get(relay,params).status_code,400)
+            self.assertEqual(self.client.get(relay, {"state": "v55-invalid"}).status_code, 400)
+            params = {"state": state, "request_token": "test-code", "status": "success"}
+            self.assertEqual(analyst.get(relay, params).status_code, 403)
+            self.assertEqual(self.client.get(relay, params, HTTP_X_FORWARDED_FOR="203.0.113.1").status_code, 400)
             exchange.assert_not_called()
-            self.assertRedirects(c.get(relay,params),path)
-            self.assertContains(c.get(path), "Reconnect Kite")
-            self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk),("demo","test-access"))
+            self.assertRedirects(self.client.get(relay, params), settings_url)
+            self.assertContains(self.client.get(settings_url), "Reconnect Kite")
+            self.assertContains(analyst.get(desk), "Kite connected")
+            self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk), ("demo", "test-access"))
             self.assertIsNone(read_local_kite_session(org_id=self.org_beta.pk))
-            self.assertEqual(c.get(relay,params).status_code,400)
+            self.assertEqual(self.client.get(relay, params).status_code, 400)
             exchange.assert_called_once_with(request_token="test-code")
 
     def test_delayed_candles_and_bad_journals_cannot_authorize_entries(self):
