@@ -51,7 +51,7 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 - **Merged:** Used the possessive workspace title and replaced the Zerodha-first onboarding action with one Connect Broker button that scrolls to the full broker catalog.
 - **Merged:** Matched the non-Kite broker setup layout to Zerodha's numbered cards. Each provider's instructions, inputs and actions now live in their own step. Dhan and hosted OAuth unlock verification once sign-in is ready; Mock remains simulation-only, and unconfigured Upstox remains a setup preview.
 
-- **Local only:** Extended V55 paper automation with guarded local auto-start, the Analyst Review Queue, read-only previews, and an isolated ₹20,000 replay. See [V55 paper setup](docs/v55-paper-automation.md).
+- **Merged:** Extended V55 paper automation with guarded local auto-start, the Analyst Review Queue, read-only previews, and an isolated ₹20,000 replay. See [V55 paper setup](docs/v55-paper-automation.md).
 
 #### Mayank
 
