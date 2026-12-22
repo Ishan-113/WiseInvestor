@@ -40,6 +40,11 @@ class BrokerConnectionsSection extends StatefulWidget {
       _BrokerConnectionsSectionState();
 }
 
+bool _showsHostedBrokerSetup(BrokerProviderInfo provider) =>
+    !provider.isSimulated &&
+    !provider.isAvailableForConnection &&
+    const {'ANGELONE', 'SHOONYA'}.contains(provider.brokerCode);
+
 class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
   String? _successMessage;
   String? _localErrorMessage;
@@ -135,6 +140,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       context: context,
       builder: (_) => _UpstoxSetupDialog(
         executionIp: provider.executionIp,
+        redirectUrl: provider.setupRedirectUrl,
         canConnect: canConnect,
         brokerAvailable: provider.isAvailableForConnection,
       ),
@@ -142,6 +148,64 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     if (proceed == true && mounted && canConnect) {
       await _openConnectFlow(provider);
     }
+  }
+
+  Future<void> _checkUpstoxIp(ConnectedBrokerAccount account) async {
+    String result;
+    final repo = widget.brokerRepository;
+    try {
+      result = await repo.checkUpstoxRegisteredIp(account.id);
+    } catch (_) {
+      result = 'unavailable';
+    }
+    if (!mounted || repo.findById(account.id) == null) return;
+    final message = switch (result) {
+      'match' => 'The assigned IP matches a registration at Upstox. This does not verify live order routing.',
+      'mismatch' => 'The assigned IP is not registered at Upstox. Update it in My Apps, then reconnect.',
+      'not_assigned' =>
+        'No execution IP is assigned. Ask your organization administrator.',
+      'reconnect' => 'Reconnect to Upstox before checking the registered IP.',
+      _ =>
+        'Upstox could not confirm the registration. Check the IP in My Apps.',
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Upstox registered IP'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openHostedBrokerSetup(BrokerProviderInfo provider) async {
+    final requirements = provider.brokerCode == 'ANGELONE'
+        ? 'Ask your organization administrator to configure the Angel One '
+              'Publisher app and register its HTTPS callback.'
+        : 'Ask your organization administrator to configure Shoonya’s '
+              'vendor OAuth app and register its callback.';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Connect ${provider.brokerName}'),
+        content: Text(
+          '$requirements Once sign-in is enabled, connect here using the '
+          'broker’s own login page. Do not enter broker passwords, PINs, '
+          'or OTPs in WiseInvestor.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openConnectFlow(
@@ -154,6 +218,11 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
   }) async {
     if (widget.brokerRepository.isSimulatedMode) {
       await _openSimulatedConnectDialog(provider);
+      return;
+    }
+
+    if (_showsHostedBrokerSetup(provider)) {
+      await _openHostedBrokerSetup(provider);
       return;
     }
 
@@ -669,10 +738,22 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                   isReconnect: account.needsReconnect,
                                 )
                               : null,
+                          onCheckUpstoxIp:
+                              !isSimulated &&
+                                  account.brokerCode == 'UPSTOX' &&
+                                  account.status ==
+                                      BrokerAccountStatus.connected
+                              ? () => _checkUpstoxIp(account)
+                              : null,
                           onSync: account.canSync
                               ? () => _syncAccount(account)
                               : null,
-                          onReconnect: account.needsReconnect
+                          onReconnect:
+                              account.needsReconnect ||
+                                  (!isSimulated &&
+                                      account.brokerCode == 'UPSTOX' &&
+                                      account.status ==
+                                          BrokerAccountStatus.connected)
                               ? () => _reconnectAccount(account)
                               : null,
                           onRename: () => _openRenameDialog(account),
@@ -768,7 +849,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                       broker.isAvailableForConnection &&
                                       canConnectMore,
                                 )
-                              : broker.isAvailableForConnection
+                              : _showsHostedBrokerSetup(broker) ||
+                                    broker.isAvailableForConnection
                               ? () => _openConnectFlow(broker)
                               : null,
                         );
@@ -785,11 +867,13 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
 class _UpstoxSetupDialog extends StatelessWidget {
   const _UpstoxSetupDialog({
     required this.executionIp,
+    required this.redirectUrl,
     required this.canConnect,
     required this.brokerAvailable,
   });
 
   final String executionIp;
+  final String redirectUrl;
   final bool canConnect;
   final bool brokerAvailable;
 
@@ -815,7 +899,43 @@ class _UpstoxSetupDialog extends StatelessWidget {
               const SizedBox(height: AppSpacing.s12),
               const Text('1. Configure the approved Upstox app'),
               const Text(
-                'The organization administrator configures the app key, secret and exact WiseInvestor callback on the server. An order postback is separate from sign-in.',
+                'Open My Apps on Upstox to configure the approved Business API app. Your administrator keeps its key and secret on the server. Enter your PIN or OTP only on Upstox.',
+              ),
+              if (redirectUrl.isNotEmpty) ...[
+                SelectableText(redirectUrl),
+                TextButton.icon(
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: redirectUrl)),
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy Upstox Redirect URL'),
+                ),
+              ] else
+                const Text(
+                  'Ask your administrator to configure the redirect URL.',
+                ),
+              const Text(
+                'Postback is optional and separate from login. Leave it blank unless your administrator supplies an approved order-update URL.',
+              ),
+              TextButton(
+                onPressed: () async {
+                  try {
+                    if (await launchUrl(
+                      Uri.https('account.upstox.com', '/developer/apps'),
+                      mode: LaunchMode.externalApplication,
+                    ))
+                      return;
+                  } catch (_) {
+                    // Present a local failure rather than closing setup.
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not open Upstox My Apps.'),
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Open Upstox My Apps'),
               ),
               const SizedBox(height: AppSpacing.s12),
               const Text('2. Register the assigned static IP'),
@@ -835,12 +955,12 @@ class _UpstoxSetupDialog extends StatelessWidget {
               const SizedBox(height: AppSpacing.s12),
               const Text('3. Sign in at Upstox'),
               const Text(
-                'Sign in on Upstox and return to WiseInvestor to sync your portfolio. Reconnect when the broker session expires.',
+                'Sign in on Upstox and return to WiseInvestor to sync your portfolio. Reconnect the next day when the session expires, or after changing the registered IP.',
               ),
               const SizedBox(height: AppSpacing.s12),
               const Text('4. Verify the execution route before trading'),
               const Text(
-                'An IP shown here is not proof of broker verification. Linking alone does not enable live orders.',
+                'Once connected, use Check registered IP on your Upstox account. A registration match is not proof of order routing and does not enable live orders.',
               ),
             ],
           ),
@@ -944,6 +1064,7 @@ class _ConnectedAccountCard extends StatelessWidget {
     this.isExpiringSoon = false,
     required this.isBusy,
     this.onCompleteSetup,
+    this.onCheckUpstoxIp,
     this.onDisconnect,
     this.onReconnect,
     this.onRename,
@@ -962,6 +1083,7 @@ class _ConnectedAccountCard extends StatelessWidget {
   final bool isExpiringSoon;
   final bool isBusy;
   final VoidCallback? onCompleteSetup;
+  final VoidCallback? onCheckUpstoxIp;
   final VoidCallback? onReconnect;
   final VoidCallback? onRename;
   final VoidCallback? onSync;
@@ -1171,6 +1293,14 @@ class _ConnectedAccountCard extends StatelessWidget {
                   enabled: !isBusy,
                   onPressed: onCompleteSetup,
                 ),
+              if (onCheckUpstoxIp != null)
+                AppButton(
+                  text: 'Check registered IP',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  enabled: !isBusy,
+                  onPressed: onCheckUpstoxIp,
+                ),
               if (onSync != null)
                 AppButton(
                   text: 'Sync Now',
@@ -1226,7 +1356,7 @@ class _ConnectedAccountCard extends StatelessWidget {
             ],
           );
 
-          if (isCompact) {
+          if (isCompact || onCheckUpstoxIp != null) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1273,8 +1403,10 @@ class _BrokerProviderRow extends StatelessWidget {
     final theme = Theme.of(context);
     final adapterAvailable = provider.isAvailableForConnection;
     final canConnect = adapterAvailable && !isAccountLimitReached;
-    final hasSetupGuide =
+    final hasUpstoxGuide =
         provider.brokerCode == 'UPSTOX' && !provider.isSimulated;
+    final hasHostedSetup = _showsHostedBrokerSetup(provider);
+    final hasSetupGuide = hasUpstoxGuide || hasHostedSetup;
     final capabilities = <String>[
       if (provider.supportsOrders)
         'Orders'
@@ -1323,7 +1455,9 @@ class _BrokerProviderRow extends StatelessWidget {
                           ),
                         ),
                         AppStatusBadge(
-                          label: provider.availabilityNote,
+                          label: hasHostedSetup
+                              ? 'Setup Required'
+                              : provider.availabilityNote,
                           variant: adapterAvailable
                               ? AppStatusVariant.success
                               : AppStatusVariant.neutral,
@@ -1388,8 +1522,10 @@ class _BrokerProviderRow extends StatelessWidget {
           );
 
           final trailing = AppButton(
-            text: hasSetupGuide
+            text: hasUpstoxGuide
                 ? 'Upstox Setup'
+                : hasHostedSetup
+                ? 'Connect'
                 : adapterAvailable
                 ? (isAccountLimitReached
                       ? 'Limit Reached'

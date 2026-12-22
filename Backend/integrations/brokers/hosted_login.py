@@ -165,6 +165,33 @@ class UpstoxBrokerAdapter(UpstoxOrders, UpstoxPortfolio, _HostedLoginAdapter):
             raise BrokerIntegrationError(message="Upstox returned an invalid response.")
         return result["data"]
 
+    def check_registered_ip(self, expected_ip):
+        expected = ip_address(expected_ip)
+        result = _request_json(
+            "GET", "https://api.upstox.com/v2/user/ip",
+            headers={**self._bearer(), "Content-Type": "application/json"},
+        )
+        row = result.get("data")
+        if result.get("status") != "success" or not isinstance(row, dict):
+            return "unavailable"
+        if "primary_ip" not in row:
+            return "unavailable"
+        incomplete = False
+        for field in ("primary_ip", "secondary_ip"):
+            value = row.get(field)
+            if value in (None, ""):
+                continue
+            if not isinstance(value, str):
+                incomplete = True
+                continue
+            try:
+                if ip_address(value) == expected:
+                    return "match"
+            except ValueError:
+                # Upstox can redact addresses. Never infer a match from a partial IP.
+                incomplete = True
+        return "unavailable" if incomplete else "mismatch"
+
     def get_profile(self):
         row = self._upstox_data("/v2/user/profile")
         if not isinstance(row, dict) or not _text(row, "user_id"):

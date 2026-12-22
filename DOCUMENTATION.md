@@ -51,6 +51,11 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 - No separate update recorded here yet. Previously merged work is included in the baseline above.
 
+#### Local broker update
+
+- [Merged] Added organization-scoped, read-only Upstox registered-IP checks and the callback URL to setup metadata without exposing app credentials. Added investor setup guidance for Upstox, Angel One and Shoonya; checks do not place orders or prove live routing. Updated broker setup docs and tests.
+  Verified: Django `apps.brokers.tests_hosted_login` (7 passed); Flutter `production_broker_integration_test.dart` (21 passed).
+
 ## How to add an update
 
 Add the latest date at the top of **Daily log**. Under your own name, write what changed, how it was verified and what remains open. Link the commit or PR when available. Use **Shared** once for joint work. Mark unmerged work **Local only** or **In review**; update it to **Merged** once it lands. Do not put credentials or customer data in the log.

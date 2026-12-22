@@ -6,6 +6,7 @@ from rest_framework import serializers
 from django.conf import settings
 
 from apps.brokers.account_capabilities import account_capabilities
+from integrations.brokers.hosted_login import UpstoxBrokerAdapter
 from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint, route_is_enforced
 from apps.brokers.models import (
     Broker,
@@ -33,6 +34,7 @@ class BrokerSerializer(serializers.ModelSerializer):
     supports_holdings = serializers.SerializerMethodField()
     supports_positions = serializers.SerializerMethodField()
     setup_fields = serializers.SerializerMethodField()
+    setup_redirect_url = serializers.SerializerMethodField()
     execution_ip = serializers.SerializerMethodField()
 
     class Meta:
@@ -52,6 +54,7 @@ class BrokerSerializer(serializers.ModelSerializer):
             "supported_exchanges",
             "supported_products",
             "setup_fields",
+            "setup_redirect_url",
             "execution_ip",
             "is_active",
             "is_public",
@@ -67,6 +70,11 @@ class BrokerSerializer(serializers.ModelSerializer):
             "display_order",
         ]
         read_only_fields = fields
+
+    def get_setup_redirect_url(self, obj: Broker) -> str | None:
+        if obj.broker_code == "UPSTOX":
+            return UpstoxBrokerAdapter._redirect() or None
+        return None
 
     def get_execution_ip(self, obj: Broker) -> str | None:
         if obj.broker_code in {"ZERODHA", "DHAN", "SHOONYA", "ANGELONE", "UPSTOX", "GROWW"}:
@@ -321,7 +329,7 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         return caps
 
     def get_execution_ip(self, obj: UserBrokerAccount) -> str | None:
-        if obj.broker.broker_code not in {"ZERODHA", "DHAN", "SHOONYA", "GROWW"}:
+        if obj.broker.broker_code not in {"ZERODHA", "DHAN", "SHOONYA", "GROWW", "UPSTOX"}:
             return None
         endpoint = assigned_egress_endpoint(obj)
         return str(endpoint.public_ip) if endpoint else None

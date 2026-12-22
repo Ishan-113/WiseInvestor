@@ -156,6 +156,7 @@ class BrokerProviderInfo {
     this.connectionMode = '',
     this.connectionModeLabel = '',
     this.executionIp = '',
+    this.setupRedirectUrl = '',
     this.supportedExchanges = const <String>[],
     this.supportedProducts = const <String>[],
     this.setupFields = const <BrokerSetupField>[],
@@ -184,6 +185,7 @@ class BrokerProviderInfo {
   final String connectionMode;
   final String connectionModeLabel;
   final String executionIp;
+  final String setupRedirectUrl;
   final List<String> supportedExchanges;
   final List<String> supportedProducts;
   final List<BrokerSetupField> setupFields;
@@ -610,6 +612,10 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     throw UnsupportedError(
       'Broker account settings are not implemented in this repository.',
     );
+  }
+
+  Future<String> checkUpstoxRegisteredIp(String accountId) {
+    throw UnsupportedError('Upstox registered IP checks are unavailable.');
   }
 
   Future<List<BrokerConnectionEvent>> fetchAccountEvents(String accountId) {

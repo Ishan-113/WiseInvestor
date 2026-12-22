@@ -75,6 +75,56 @@ class HostedBrokerLoginTests(TestCase):
         self.assertNotEqual(self.finish(start["state"], receipt).status_code, 200)
         self.assertEqual(request.call_count, 1)
 
+    def test_upstox_catalog_exposes_redirect_but_not_app_credentials(self):
+        response = self.api.get(reverse("brokers:broker-list"), {"include_inactive": "true"})
+        entry = next(x for x in response.data["data"] if x["broker_code"] == "UPSTOX")
+        self.assertEqual(entry["setup_redirect_url"], "https://wi.example/api/v1/brokers/callback/upstox/")
+        self.assertNotContains(response, "upstox-app-key")
+        self.assertNotContains(response, "upstox-app-secret")
+
+    @patch("apps.brokers.views.assigned_egress_endpoint")
+    @patch("integrations.brokers.hosted_login.requests.request")
+    def test_upstox_registered_ip_checks_only_the_owned_account(self, request, assigned):
+        start = self.start("UPSTOX")
+        response = self.relay("UPSTOX", start["state"], code="single-use-provider-code")
+        receipt = parse_qs(urlsplit(response["Location"]).query)["request_token"][0]
+        request.return_value = Mock(status_code=200, json=lambda: {
+            "access_token": "upstox-test-access", "user_id": "UCC123",
+        })
+        self.assertEqual(self.finish(start["state"], receipt).status_code, 200)
+        account = UserBrokerAccount.objects.get(user=self.user, broker_client_id="UCC123")
+        url = reverse("brokers:upstox-registered-ip", kwargs={"account_id": account.pk})
+        request.reset_mock()
+        assigned.return_value = None
+        self.assertEqual(self.api.get(url).data["data"]["result"], "not_assigned")
+        request.assert_not_called()
+
+        assigned.return_value = Mock(public_ip="192.0.2.20")
+        for primary, secondary, expected in (
+            ("198.51.100.2", "192.0.2.20", "match"),
+            ("198.51.100.2", None, "mismatch"),
+            ("192.0.*.*", None, "unavailable"),
+            (3221226004, None, "unavailable"),
+        ):
+            with self.subTest(expected=expected):
+                request.return_value = Mock(status_code=200, json=lambda: {
+                    "status": "success", "data": {"primary_ip": primary, "secondary_ip": secondary},
+                })
+                response = self.api.get(url)
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["data"], {"result": expected})
+                self.assertIn("no-store", response["Cache-Control"])
+                self.assertNotContains(response, "198.51.100.2")
+
+        self.assertEqual(request.call_args.args[:2], ("GET", "https://api.upstox.com/v2/user/ip"))
+        request.return_value = Mock(status_code=401)
+        self.assertEqual(self.api.get(url).data["data"]["result"], "reconnect")
+        request.reset_mock()
+        other = APIClient()
+        other.force_authenticate(self.make_user("not-owner@example.com"))
+        self.assertIn(other.get(url).status_code, (403, 404))
+        request.assert_not_called()
+
     @patch("integrations.brokers.hosted_login.requests.request")
     def test_angel_callback_keeps_both_tokens_out_of_relay_and_other_users(self, request):
         start = self.start("ANGELONE")

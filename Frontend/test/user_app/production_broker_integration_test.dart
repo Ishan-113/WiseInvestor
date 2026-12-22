@@ -227,6 +227,8 @@ void main() {
               'is_active': false,
               'is_configured': false,
               'execution_ip': '192.0.2.20',
+              'setup_redirect_url':
+                  'https://wi.example/api/v1/brokers/callback/upstox/',
             },
           ]);
         }
@@ -254,6 +256,8 @@ void main() {
       expect(find.text('Set up Upstox'), findsOneWidget);
       expect(find.text('Setup preview'), findsOneWidget);
       expect(find.text('Copy Upstox IP'), findsOneWidget);
+      expect(find.text('Copy Upstox Redirect URL'), findsOneWidget);
+      expect(find.text('Open Upstox My Apps'), findsOneWidget);
       expect(find.text('Continue to Upstox sign-in'), findsNothing);
       expect(
         find.byWidgetPredicate(
@@ -264,6 +268,126 @@ void main() {
       expect(writes, 0);
     },
   );
+
+  testWidgets('connected Upstox can check registration without trading', (
+    tester,
+  ) async {
+    var checks = 0;
+    var writes = 0;
+    final api = _mockApiClient((request) async {
+      if (request.method != 'GET') writes++;
+      if (request.url.path.endsWith('/brokers/')) {
+        return _json([
+          {
+            'broker_code': 'UPSTOX',
+            'broker_name': 'Upstox',
+            'adapter_ready': true,
+            'is_active': true,
+            'is_configured': true,
+          },
+        ]);
+      }
+      if (request.url.path.endsWith('/brokers/accounts/')) {
+        return _json([
+          {
+            'id': '19',
+            'broker_code': 'UPSTOX',
+            'broker_name': 'Upstox',
+            'account_alias': 'Research account',
+            'status': 'CONNECTED',
+            'is_connected': true,
+            'capabilities': {'orders': false},
+          },
+        ]);
+      }
+      if (request.url.path.endsWith('/accounts/19/upstox/registered-ip/')) {
+        checks++;
+        return _json({'result': 'match'});
+      }
+      return _json(<String, dynamic>{}, statusCode: 404);
+    });
+    final repo = ApiBrokerConnectionRepository(apiClient: api);
+    addTearDown(repo.dispose);
+    await repo.refresh();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UserTheme.light,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: BrokerConnectionsSection(brokerRepository: repo),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnect'), findsOneWidget);
+    final check = find.text('Check registered IP');
+    await tester.ensureVisible(check);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(find.text('Upstox registered IP'), findsOneWidget);
+    expect(
+      find.textContaining('does not verify live order routing'),
+      findsOneWidget,
+    );
+    expect(checks, 1);
+    expect(writes, 0);
+  });
+
+  for (final (code, name, prerequisite) in [
+    ('ANGELONE', 'Angel One', 'Publisher app'),
+    ('SHOONYA', 'Shoonya', 'vendor OAuth app'),
+  ]) {
+    testWidgets('inactive $name Connect opens setup without requesting auth', (
+      tester,
+    ) async {
+      var writes = 0;
+      final api = _mockApiClient((request) async {
+        if (request.method != 'GET') writes++;
+        if (request.url.path.endsWith('/brokers/')) {
+          return _json([
+            {
+              'broker_code': code,
+              'broker_name': name,
+              'adapter_ready': true,
+              'is_active': false,
+              'is_configured': false,
+            },
+          ]);
+        }
+        if (request.url.path.endsWith('/brokers/accounts/')) return _json([]);
+        return _json(<String, dynamic>{}, statusCode: 404);
+      });
+      final repo = ApiBrokerConnectionRepository(apiClient: api);
+      addTearDown(repo.dispose);
+      await repo.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: BrokerConnectionsSection(brokerRepository: repo),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Setup Required'), findsOneWidget);
+      final connect = find.text('Connect');
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.text('Connect $name')),
+        findsOneWidget,
+      );
+      expect(find.textContaining(prerequisite), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+      expect(writes, 0);
+    });
+  }
 
   group('Optional Broker Onboarding', () {
     testWidgets(

@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 
 from common.exceptions import BrokerIntegrationError
-from common.middleware import sanitize_sensitive_log_text
+from common.middleware import is_sensitive_log_field, sanitize_sensitive_log_text
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
     BrokerRateLimitError,
@@ -247,11 +247,17 @@ class ZerodhaKiteClient:
             if source:
                 if isinstance(source, dict):
                     scrub_values.extend(
-                        str(value) for value in source.values() if value is not None
+                        str(value)
+                        for key, value in source.items()
+                        if value is not None and is_sensitive_log_field(key)
                     )
                 elif isinstance(source, (list, tuple)):
                     for item in source:
-                        if isinstance(item, (list, tuple)) and len(item) == 2:
+                        if (
+                            isinstance(item, (list, tuple))
+                            and len(item) == 2
+                            and is_sensitive_log_field(item[0])
+                        ):
                             if item[1] is not None:
                                 scrub_values.append(str(item[1]))
 

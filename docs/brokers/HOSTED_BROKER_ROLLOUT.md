@@ -2,6 +2,11 @@
 
 Use the existing **Account → Brokers** screen. Upstox, Angel One and Shoonya use broker-hosted sign-in; WiseInvestor never asks for the broker password or TOTP. Dhan already uses its existing Dhan Client ID and broker-issued access token form.
 
+Angel One and Shoonya show **Connect** even when their catalog entry is not ready.
+A **Setup Required** badge means Connect opens a non-submitting guide, not a
+broker session. When the backend is configured and the broker is enabled, the
+same entry uses the existing hosted sign-in flow.
+
 ## Before enabling a broker
 
 - [Upstox Business API](https://upstox.com/developer/api-documentation/api-usage-policy/#business-api-access): Upstox has paused new onboarding, including for portfolio apps. Use mocks unless WiseInvestor has existing authorization.
