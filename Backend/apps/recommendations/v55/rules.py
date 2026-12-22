@@ -192,8 +192,8 @@ def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None):
     repeat=sum(abs(x-t)<=.005*t for x in levels)>=2
     if highs:
         if t or len(days)<20 or h<=max(x[1] for x in days[-20:]):return
-    elif t*scale<1.01*(h*scale+.01):
-        return reject("Less than 1% room above breakout" if t else "No resistance level above opening high")
+    elif t*scale<1.005*(h*scale+.01):
+        return reject("Less than 0.5% room above breakout" if t else "No resistance level above opening high")
     date=str(dt.date(1970,1,1)+dt.timedelta(days=day))
     info=[date,base,repeat,h*scale,m*scale,t*scale,[x*scale for x in closes[-19:]+[c]],c*scale/prev-1,len(closes)>=199 and c>st.mean(closes[-199:]),(c-o)/(h-l),(h-c)/(h-l),v/scale]
     return info,scale
