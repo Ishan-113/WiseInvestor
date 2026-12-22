@@ -284,6 +284,8 @@ Each domain app inside `Backend/apps/` follows a clean separation:
 ### Feature Modules (`Frontend/lib/apps/user/`) & Shared UI (`Frontend/lib/shared/`)
 - **Features:** `account/`, `dashboard/`, `information/`, `notifications/`, `portfolio/`, `recommendations/`, `screens/`, `shared/`, `trading/`
 
+**V55 scan and analyst review:** See [V55 paper automation setup and verification](docs/v55-paper-automation.md) for local auto-start, review-only previews, and the separate ₹20,000 simulation.
+
 **V55 paper trading:** Open **Strategies** below **Recommendations** in the analyst portal or investor app. Platform admins manage the local quote and V55 session for each organization under **Super Admin > Kite Connect**. This is separate from Instrument Master sync and investor broker login; local credentials, sessions and paper journals are not shared through Git.
 - **Shared Design System:** `Frontend/lib/shared/themes/` (`app_colors.dart`, `app_typography.dart`, `app_spacing.dart`, `app_semantic_colors.dart`, `app_theme_foundation.dart`, `theme_controller.dart`) and `Frontend/lib/shared/components/` (buttons, cards, forms, inputs, tables, feedback banners, responsive layout helpers).
 

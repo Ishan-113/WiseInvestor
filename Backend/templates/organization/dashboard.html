@@ -242,6 +242,7 @@
             {% elif v55_today.invalid %}Journal unavailable
             {% else %}Awaiting today’s scan{% endif %}
           {% endfor %}
+          <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:v55' organization_slug=organization.slug %}#queue">Analyst review queue</a>
           <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:v55' organization_slug=organization.slug %}#scanner">View report</a>
         </div>
       {% endif %}

@@ -12,7 +12,7 @@ from ..models import PaperCall, PaperFill
 from . import paper
 from .settlement import money
 from .wallets import SIZES, balances, size_for
-from .portal import journal, snapshot, fresh
+from .portal import journal, snapshot, fresh, signals
 
 
 def feed(request):
@@ -44,7 +44,7 @@ def available(call):
     folder = journal(call.organization)
     state = snapshot(folder, call.day)
     return (folder / f"{call.day}.lock").exists() and fresh(state, clock) and any(
-        t["ticker"] == call.symbol and t["reason"] == "pending" for t in state["trades"])
+        t["ticker"] == call.symbol and t["reason"] == "pending" and not t.get("duplicate") for t in signals(state))
 
 
 class PaperFeed(APIView):
@@ -88,9 +88,11 @@ class PaperFeed(APIView):
 
     @transaction.atomic
     def post(self, request):
-        get_user_model().objects.select_for_update().get(pk=request.user.pk)
         if not isinstance(request.data, dict):
             raise ValidationError("Expected a paper recommendation ID.")
+        if set(request.data) - {"id", "wallet"} or {"mode", "live", "action"} & set(request.query_params):
+            raise ValidationError("V55 accepts only a paper recommendation ID and optional virtual wallet.")
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
         ident = request.data.get("id")
         call = feed(request).filter(pk=ident).first() if type(ident) is int and 0 < ident < 2**63 else None
         if not call:

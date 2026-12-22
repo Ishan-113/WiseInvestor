@@ -7,13 +7,163 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 from apps.organizations import test_researcher_workflow as fixtures
 from .models import PaperCall, PaperFill
-from .v55 import api, paper, portal, settlement
+from .v55 import api, paper, portal, rules, settlement
 
 
 @override_settings(DEBUG=True, OTP_USE_DJANGO_CACHE=True, CELERY_TASK_ALWAYS_EAGER=True)
 class PaperTests(TestCase):
-    setUp = fixtures.ResearcherDirectoryAndWorkspaceTests.setUp
+    def setUp(self):
+        from apps.executions.models import TradeExecution
+        from apps.orders.models import BrokerOrder
+
+        for target in (
+            "requests.Session.request",
+            "integrations.brokers.zerodha_client.ZerodhaKiteClient.place_order",
+            "integrations.brokers.zerodha_client.ZerodhaKiteClient.place_exit_gtt",
+            "integrations.brokers.dhan_client.DhanApiClient.place_order",
+            "apps.executions.tasks.submit_execution_orders_task.apply_async",
+        ):
+            guard = self.enterContext(patch(target, side_effect=AssertionError(target)))
+            self.addCleanup(guard.assert_not_called)
+        fixtures.ResearcherDirectoryAndWorkspaceTests.setUp(self)
+        self.addCleanup(lambda: self.assertFalse(TradeExecution.objects.exists()))
+        self.addCleanup(lambda: self.assertFalse(BrokerOrder.objects.exists()))
+
     _login_web = fixtures.ResearcherDirectoryAndWorkspaceTests._login_web
+
+    def test_local_server_schedules_paper_scans_only(self):
+        import runpy
+        from .v55 import scheduler
+
+        with patch.object(scheduler, "_started", False), patch.object(scheduler.sys, "argv", [
+            "manage.py", "runserver", "127.0.0.1:8000", "--noreload",
+        ]), patch("threading.Thread") as thread, override_settings(
+            KITE_LOCAL_QUOTE_SESSION_FILE="mock", V55_AUTO_SCAN_ENABLED=True,
+        ):
+            with override_settings(DEBUG=False):
+                runpy.run_module("config.wsgi")
+            thread.assert_not_called()
+            runpy.run_module("config.wsgi")
+            runpy.run_module("config.wsgi")  # Same serving process, no second thread.
+            thread.assert_called_once_with(target=portal.scan_schedule, name="v55-paper-schedule", daemon=True)
+            thread.return_value.start.assert_called_once()
+
+    def test_automatic_scan_is_scoped_and_starts_once_without_a_request(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 15, tzinfo=paper.IST)
+        with TemporaryDirectory() as tmp, patch.object(portal, "journal_root", return_value=Path(tmp)), \
+                patch.object(paper, "now", return_value=clock) as now, \
+                patch.object(portal, "active_local_kite_session") as session, \
+                patch.object(portal, "read_local_kite_session", return_value=True), \
+                patch.object(portal.threading, "Thread") as thread:
+            for session.return_value in (None, ("key", "token", None)):
+                portal.auto_scan()
+            session.return_value = ("key", "token", self.org_alpha.pk)
+            for now.return_value in (clock.replace(minute=14), clock.replace(minute=30), clock.replace(day=20)):
+                portal.auto_scan()
+            thread.assert_not_called()
+            now.return_value = clock
+            portal.auto_scan()
+            portal.auto_scan()
+            folder = Path(tmp) / str(self.org_alpha.pk)
+            lock = folder / "2026-12-21.lock"
+            thread.assert_called_once_with(target=portal.worker,
+                args=(folder, lock, self.org_alpha, self.analyst_a), kwargs={"require_scoped": True}, daemon=True)
+            thread.return_value.start.assert_called_once()
+            self.assertTrue(lock.is_file())
+            lock.unlink()
+            self.assertTrue(lock.with_suffix(".started").exists())
+            portal.auto_scan()
+            thread.return_value.start.assert_called_once()
+
+    def test_queue_preview_is_read_only_and_blocks_stale_duplicate_and_closed_entries(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, tzinfo=paper.IST)
+        path = "/o/alpha-advisory/workspace/v55/"
+        self.client.force_login(self.analyst_a)
+        trade = dict(ticker="DEMO", entry_time="09:31", entry=500, stop=490, target=540,
+                     shares=9, reason="pending", qualified="Breakout above ₹499.99")
+        trade["evidence"] = dict(
+            source="kite_historical_candles",
+            signal_at=clock.isoformat(),
+            observed_at=clock.isoformat(),
+            breakout_level=499.99,
+            opening_gain_pct=6,
+            opening_volume=600000,
+            room_to_resistance_pct=7,
+            pattern=27,
+        )
+        state = dict(trades=[trade], asof=clock.isoformat(), complete=False)
+        with TemporaryDirectory() as tmp, patch.object(paper, "now", return_value=clock), \
+                patch.object(portal, "journal", return_value=Path(tmp)), \
+                patch.object(portal, "read_local_kite_session", return_value=None):
+            lock = Path(tmp) / "2026-12-21.lock"
+            lock.touch()
+            def preview(data):
+                lock.with_suffix(".json").write_text(json.dumps(data))
+                return self.client.get(path, {"preview": "DEMO", "shares": 9000, "symbol": "DEMO"})
+
+            page = preview(state)
+            for label in ("Analyst review queue", "09:32 IST", "9 shares at ₹500.00",
+                          "₹490.00", "Breakout above ₹499.99", "LIVE · REVIEW ONLY",
+                          "personally submit each order", "₹20,000 virtual budget", "synthetic prices"):
+                self.assertContains(page, label)
+            self.assertEqual(page.context["preview"]["value"], 4500)
+            self.assertContains(page, "Opening gain")
+            self.assertContains(page, "Pattern 27")
+            self.assertContains(page, "does not use your live balance")
+            self.assertNotContains(page, "Approve &amp; publish")
+            for data in ({"action":"submit_live"}, {"action":"place_order"}, {"mode":"live"}):
+                self.assertEqual(self.client.post(path, data).status_code, 403)
+            self.assertEqual(self.client.post(path+"?preview=DEMO", {"action":"run"}).status_code, 403)
+            for bad in (dict(state, asof=(clock-paper.dt.timedelta(seconds=91)).isoformat()),
+                        dict(state, asof="invalid"), dict(state, complete=True),
+                        dict(state, trades=[dict(trade, entry_time="09:34")])):
+                response = preview(bad)
+                self.assertContains(response, "Stale data")
+                self.assertIsNone(response.context["preview"])
+            for fields in (dict(reason="stop"), dict(shares=0), dict(stop=600), dict(entry="NaN")):
+                self.assertIsNone(preview(dict(state, trades=[dict(trade, **fields)])).context["preview"])
+            with patch.object(paper, "now", return_value=clock.replace(minute=40)):
+                closed = dict(state, trades=[dict(trade, entry_time="09:39")],
+                              asof=clock.replace(minute=40).isoformat())
+                self.assertIsNone(preview(closed).context["preview"])
+            repeated = dict(state, trades=[trade, dict(trade, ticker="demo")])
+            response = preview(repeated)
+            self.assertContains(response, "Duplicate signal", count=1)
+            self.assertEqual(len(response.context["queue"]), 1)
+            self.assertEqual(response.context["queue"][0]["duplicate_count"], 1)
+            self.assertIsNone(response.context["preview"])
+            portal.publish_pending(repeated, lock, self.org_alpha, self.analyst_a)
+            lock.unlink()
+            self.assertIsNone(preview(state).context["preview"])
+            self.client.force_login(self.member_user)
+            self.assertEqual(self.client.get(path).status_code, 403)
+            self.client.force_login(self.beta_analyst)
+            self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertFalse(PaperCall.objects.exists())
+        self.assertFalse(PaperFill.objects.exists())
+
+    def test_scanner_quote_age_and_replay_budget(self):
+        clock = paper.dt.datetime(2026, 12, 21, 9, 30, tzinfo=paper.IST)
+        for seconds in (-1, 0, 90, 91):
+            stamp = (clock - paper.dt.timedelta(seconds=seconds)).replace(tzinfo=None)
+            self.assertEqual(paper.current_quote({"timestamp":str(stamp)}, clock), 0 <= seconds <= 90)
+        self.assertFalse(paper.current_quote({"timestamp":"unavailable"}, clock))
+        replay = rules.sample_replay()
+        self.assertEqual([t["reason"] for t in replay["trades"]], ["target", "stop"])
+        self.assertEqual(replay["balance"], round(20000 + sum(t["net"] for t in replay["trades"]), 2))
+        self.assertLessEqual(sum(t["shares"] * t["entry"] * 1.002 for t in replay["trades"]), 20000)
+        event = dict(d=1, s="DEMO", h=499.99, m=490, t=540, gain=.06, body=.8, wick=.1,
+                     vol=600000, hist=[480]*9, base=True, repeat=False, ma=True,
+                     bars={15:[500]*4,16:[500,541,499,540]})
+        selected = []
+        rules.run([event, event], selected=selected)
+        result = rules.budget_replay(selected)
+        self.assertEqual(len(result["trades"]), 1)
+        self.assertTrue(result["trades"][0]["duplicate"])
+        # ₹100 risk budget / (₹500 entry - ₹489.51 strategy stop + ₹1 costs).
+        self.assertAlmostEqual(result["trades"][0]["stop"], 489.51)
+        self.assertEqual(result["trades"][0]["shares"], 8)
+        self.assertEqual(result["balance"], 20312)
 
     def test_worker_auto_publish(self):
         clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)
@@ -92,6 +242,10 @@ class PaperTests(TestCase):
             self.assertFalse(lock.with_suffix(".error").exists())
             saved = portal.snapshot(folder, clock.date())
             self.assertTrue(saved["complete"])
+            self.assertIn("opening gain 6.0%", saved["trades"][0]["qualified"])
+            self.assertIn("volume 600,000", PaperCall.objects.get().note)
+            self.assertEqual(saved["replay"]["trades"][0]["ticker"], "DEMO")
+            self.assertLess(saved["replay"]["trades"][0]["shares"], saved["trades"][0]["shares"])
             report = portal.scanner_report(saved, {"stock": "demo"})
             self.assertEqual(list(report["counts"].values()), [1000, 1, 1, 1, 1, 1])
             self.assertEqual(report["page"][0][:2], ("DEMO", "Entered"))
@@ -403,6 +557,19 @@ class PaperTests(TestCase):
         request = APIRequestFactory().post("/api/v1/recommendations/paper/", [], format="json")
         force_authenticate(request, self.member_user)
         self.assertEqual(api.PaperFeed.as_view()(request).status_code, 400)
+
+    def test_paper_api_rejects_live_options_before_lookup(self):
+        for url, payload in (
+            ("/api/v1/recommendations/paper/", {"id": 1, "mode": "live"}),
+            ("/api/v1/recommendations/paper/", {"id": 1, "action": "place_order"}),
+            ("/api/v1/recommendations/paper/?live=1", {"id": 1}),
+        ):
+            request = APIRequestFactory().post(url, payload, format="json")
+            force_authenticate(request, self.member_user)
+            with patch.object(api, "feed") as feed:
+                self.assertEqual(api.PaperFeed.as_view()(request).status_code, 400)
+                feed.assert_not_called()
+        self.assertFalse(PaperFill.objects.exists())
 
     def test_empty_scanner_and_legacy_journal(self):
         from django.template.loader import render_to_string

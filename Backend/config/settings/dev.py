@@ -5,6 +5,10 @@ from .base import BASE_DIR, EMAIL_HOST_USER, env
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
 # The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
+V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
+# 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.
+V55_NSE_CALENDAR_YEARS = env.list("V55_NSE_CALENDAR_YEARS", default=[])
+V55_NSE_EXTRA_HOLIDAYS = env.list("V55_NSE_EXTRA_HOLIDAYS", default=[])
 # No account can route orders until its assigned proxy is verified and enrolled.
 ZERODHA_LOCAL_DATABASE_EGRESS = True
 # Dedicated key avoids rotating or weakening the existing broker-token encryption.

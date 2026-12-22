@@ -12,27 +12,95 @@
 .v55 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin:18px 0}
 .v55 label{font-size:13px;font-weight:600}.v55 input,.v55 textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;background:transparent;color:inherit;border:1px solid #8797ad99;border-radius:8px;margin-top:5px}
 .v55 .errorlist{color:#c94940}.v55 .fields label:last-child{grid-column:1/-1}
+.v55 .warning{color:#842d08;background:#ffead6}
+.v55 .ticket{border:2px solid #c38a32}
+.v55 summary{cursor:pointer;font-weight:650}
+.v55 .reason{flex-basis:100%;margin:0}
+.v55 .row{font-variant-numeric:tabular-nums}
+.v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px 16px;width:100%;margin:0}
+.v55 .evidence dt{font-size:13px;opacity:.76}.v55 .evidence dd{margin:0;font-weight:600}
+.v55 .queue-footer{margin-top:12px}
 </style>
 <div class="v55">
-<header><div><span class="pill">PAPER ONLY · NSE</span><h1>V55 Paper Trader</h1>
+<header><div><span class="pill">AUTOMATIC PAPER · NSE</span><h1>V55 Paper Trader</h1>
 <small>09:30–09:40 IST · 0.5% risk per trade · Up to 3 entries</small></div>
 <div class="v55-actions">
-{% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete %}
-<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Run Paper Trader</button></form>{% endif %}</div></header>
+{% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete and not preview_requested and before_opening_close %}
+<form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start paper scan now</button></form>{% endif %}</div></header>
 <section>
 <h2>{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
-<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.complete %}Updated {{ state.asof }}{% elif not ready %}Ask your platform administrator to connect Kite in Super Admin. Start V55 before 09:30 IST.{% elif state.asof %}Updated {{ state.asof }}{% else %}Start after 06:00 IST and keep the backend running.{% endif %}</p>
-{% for t in state.trades %}<div class="row">
+<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
+<small>V55 simulates entries and exits and publishes eligible paper calls automatically. Analyst review does not pause paper trading.</small>
+</section>
+<section id="queue">
+<h2>Analyst review queue</h2>
+<small>Today · Signal times in IST · Proposed quantities use the V55 paper balance{% if state.starting %} of ₹{{ state.starting|floatformat:2 }}{% endif %}.</small>
+{% for t in queue %}<div class="row">
 <div><small>NSE · BUY</small><strong>{{ t.ticker }}</strong></div>
-<div><small>Signal time</small>{{ t.entry_time }}</div><div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>
-<div><small>Stop loss</small>₹{{ t.stop|floatformat:2 }}</div><div><small>Target</small>₹{{ t.target|floatformat:2 }}</div>
-{% if t.reason == 'pending' %}<a class="action" href="?symbol={{ t.ticker|urlencode }}">Review signal</a>{% else %}Closed · {{ t.reason }}{% endif %}</div>
+<div><small>Signal time</small>{{ t.entry_time|default:"—" }}</div>
+<div><small>Entry</small>₹{{ t.entry|floatformat:2 }}</div>
+<div><small>Stop-loss</small>₹{{ t.stop|floatformat:2 }}</div>
+<div><small>Proposed quantity</small>{{ t.shares|default:"—" }}</div>
+<div><small>Target</small>₹{{ t.target|floatformat:2 }}</div>
+<div>{% if t.duplicate %}<span class="pill warning">Duplicate signal · {{ t.duplicate_count }} repeat{{ t.duplicate_count|pluralize }}</span>{% endif %}
+{% if t.stale %}<span class="pill warning">Stale data</span>{% endif %}
+{% if t.reason != "pending" %}Closed · {{ t.reason }}{% elif t.previewable %}<a class="action" href="?preview={{ t.ticker|urlencode }}#preview">Live order preview</a>{% else %}Preview unavailable{% endif %}</div>
+<p class="reason"><b>Why it qualified:</b> {{ t.qualified|default:"Opening range breakout matched V55. Detailed filters were not recorded." }}</p>
+{% if t.evidence.source %}
+<dl class="evidence" aria-label="Signal evidence for {{ t.ticker }}">
+  <div><dt>Breakout level</dt><dd>{% if t.evidence.breakout_level is not None %}₹{{ t.evidence.breakout_level|floatformat:2 }}{% else %}—{% endif %}</dd></div>
+  <div><dt>Opening gain</dt><dd>{% if t.evidence.opening_gain_pct is not None %}{{ t.evidence.opening_gain_pct|floatformat:1 }}%{% else %}—{% endif %}</dd></div>
+  <div><dt>Opening volume</dt><dd>{{ t.evidence.opening_volume|default_if_none:"—" }} shares</dd></div>
+  <div><dt>Room to resistance</dt><dd>{% if t.evidence.room_to_resistance_pct is not None %}{{ t.evidence.room_to_resistance_pct|floatformat:1 }}%{% else %}—{% endif %}</dd></div>
+  <div><dt>Matched V55 rule</dt><dd>Pattern {{ t.evidence.pattern|default:"—" }}</dd></div>
+</dl>
+{% endif %}
+</div>
 {% empty %}
 {% if failed %}<small>No entries recorded before the interruption.</small>
 {% elif state.complete %}<small>Scan complete. No paper trades were entered today.</small>
 {% elif running and before_opening_close %}<small>Waiting for the opening candle to close at 09:30 IST.</small>
-{% elif running %}<small>Scanning for entries. No trades recorded yet.</small>{% endif %}
+{% elif running %}<small>Scanning for entries. No trades recorded yet.</small>
+{% else %}<small>No qualifying signals yet.</small>{% endif %}
 {% endfor %}
+</section>
+{% if preview_requested %}
+<section{% if preview %} class="ticket"{% endif %} id="preview">
+{% if preview %}
+<span class="pill warning">LIVE · REVIEW ONLY</span>
+<h2>Order preview · BUY {{ preview.ticker }} · NSE</h2>
+<p>{{ preview.signal_time_ist }} IST · {{ preview.shares }} shares at ₹{{ preview.entry|floatformat:2 }} · Estimated value ₹{{ preview.value|floatformat:2 }} before costs</p>
+<p>Stop-loss ₹{{ preview.stop|floatformat:2 }} · Target ₹{{ preview.target|floatformat:2 }}</p>
+<p>{{ preview.qualified }}</p>
+<p>This estimate uses the paper strategy quantity and does not use your live balance. Prices are not confirmed fills.</p>
+<p>The account holder must personally submit each order in their broker account. This preview sends no orders, including stop-loss orders.</p>
+{% else %}
+<h2>Preview unavailable</h2><p>A fresh, unique, pending scanner signal is required during the 09:30–09:40 IST entry window. Synthetic replays never generate previews.</p>
+{% endif %}
+<a href="?#queue">Back to queue</a>
+</section>
+{% endif %}
+<section>
+<span class="pill">SIMULATION ONLY</span>
+<h2>V55 replay · ₹20,000 virtual budget</h2>
+<details id="replay">
+<summary>{% if replay.sample %}View sample replay with synthetic prices{% else %}View completed paper session · {{ replay_day|date:"d M Y" }}{% endif %}</summary>
+<small>Resized replay of selected paper trades, not a backtest of every signal. The starting budget is virtual and paper wallets are unchanged.</small>
+{% for t in replay.trades %}<div class="row">
+<strong>{{ t.ticker }}</strong><span>{{ t.entry_time }} IST · {{ t.shares }} × ₹{{ t.entry|floatformat:2 }}</span>
+<span>Stop ₹{{ t.stop|floatformat:2 }} · Target ₹{{ t.target|floatformat:2 }}</span>
+{% if t.partial_qty %}<span>{{ t.partial_time }} IST · Sold {{ t.partial_qty }} at ₹{{ t.partial_price|floatformat:2 }}</span>{% endif %}
+<span>{{ t.exit_time }} IST · {{ t.reason }} · ₹{{ t.exit|floatformat:2 }}</span>
+<span>Costs ₹{{ t.costs|floatformat:2 }} · Net ₹{{ t.net|floatformat:2 }}</span></div>
+{% empty %}<p>No trades were replayed for this budget.</p>{% endfor %}
+<dl class="evidence">
+<div><dt>Virtual starting balance</dt><dd>₹{{ replay.starting_balance|floatformat:2 }}</dd></div>
+<div><dt>Net P&amp;L after costs</dt><dd>₹{{ replay.net|floatformat:2 }}</dd></div>
+<div><dt>Ending balance</dt><dd>₹{{ replay.balance|floatformat:2 }}</dd></div>
+<div><dt>Skipped: cash or risk limit</dt><dd>{{ replay.no_cash_skips }}</dd></div>
+{% if replay.invalid_skips %}<div><dt>Skipped: incomplete historical exit data</dt><dd>{{ replay.invalid_skips }}</dd></div>{% endif %}
+</dl>
+</details>
 </section>
 {% include "organization/recommendations/v55_scanner.html" %}
 {% if form %}<section><h2>New Recommendation · BUY {{ chosen.ticker }}</h2>
@@ -56,8 +124,12 @@
 })();
 </script>
 <button type="submit">Approve &amp; publish paper recommendation</button></form></section>{% endif %}
-<section><p>V55 automatically approves and publishes valid signals to the paper feed. No manual submission is needed.</p><h2>Published today</h2>
-{% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">APPROVED</span></div>
+<section><p>Paper feed · Simulation only</p><h2>Published today</h2>
+{% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">PAPER</span></div>
 {% empty %}<small>No paper recommendations published.</small>{% endfor %}</section>
 <small>Simulation only. No orders are sent to a broker.</small></div>
-{% if running and not form %}<script>setInterval(()=>{if(!document.activeElement.closest("#scanner")) location.reload()},15000)</script>{% endif %}
+{% if refresh and not form %}<script>
+setInterval(() => {
+  if (document.querySelector("#preview") || (!document.activeElement.closest("#scanner") && !document.querySelector("#replay[open]"))) location.reload()
+}, 15000)
+</script>{% endif %}

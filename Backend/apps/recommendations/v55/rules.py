@@ -1,6 +1,8 @@
 import datetime as dt
 from .engine import exit_trade, minute, signal
 import statistics as st
+PAPER_COST = .002
+PAPER_RISK_FRACTION = .005
 core=lambda x:x['gain']>=.05-1e-9 and x['room']>=.015
 def trade(x,goal,fail,stop=1):
     y=dict(x,stop=max(x['stop'],x['e']*(1-stop)),t=max(x['t'],x['e']*(1+goal)))
@@ -118,10 +120,7 @@ def manage(x,stage,rule,first):
         if filters[tag](x):y=protect(y,trigger,lock)
     return finish(y)
 
-def run(events,eq=100000,cost=.002,first_by_symbol=None, decisions=None):
-    initial=eq
-    weights=(.005,)*3
-    filter_name=('second35','third36')
+def run(events,eq=100000,cost=PAPER_COST,first_by_symbol=None, decisions=None, selected=None):
     groups={}
     for x in sorted(filter(None,(signal(event, decisions=decisions) for event in events)),key=lambda x:(x['d'],x['i'],-x['base'],-x['repeat'],x['s'])):
         match=classify(x)
@@ -129,11 +128,24 @@ def run(events,eq=100000,cost=.002,first_by_symbol=None, decisions=None):
             decisions[x['s']] = (("Capacity", "Three entries already selected") if match
                                  else ("Setup", "Breakout did not match a V55 entry pattern"))
         if match:
-            group=groups.setdefault(x['d'],[])
+            group=groups.setdefault(x['d'],{})
+            if x['s'] in group:
+                original_signal = group[x['s']]
+                original_signal["duplicate"] = True
+                original_signal["duplicate_count"] = original_signal.get("duplicate_count", 0) + 1
+                continue
             if first_by_symbol is not None:
                 first_by_symbol[x['s']] = not group
-            group.append(manage(x,*match,not group))
-    days=groups.values()
+            qualified = (f"Breakout above ₹{x['h']:.2f} · opening gain {x['gain']:.1%} · "
+                         f"volume {x['vol']:,.0f} · {x['room']:.1%} room to resistance · pattern {match[0]}")
+            group[x['s']] = dict(manage(x,*match,not group), qualified=qualified)
+    return allocate((group.values() for group in groups.values()), eq, cost, decisions, selected)
+
+
+def allocate(days, eq, cost, decisions=None, selected=None):
+    initial=eq
+    weights=(PAPER_RISK_FRACTION,)*3
+    filter_name=('second35','third36')
     rows=[]
     for candidates in days:
         cash=eq
@@ -152,6 +164,8 @@ def run(events,eq=100000,cost=.002,first_by_symbol=None, decisions=None):
                 continue
             if decisions is not None:
                 decisions[x['s']] = ("Entered", f"Paper entry at {minute(x['i'])} IST")
+            if selected is not None:
+                selected.append(x)
             cash-=n*(1+cost)*e
             j,out,reason=x['exit']
             q=(n*4//5 if x.get('eighty') else n//2) if 'partial' in x else 0
@@ -159,11 +173,46 @@ def run(events,eq=100000,cost=.002,first_by_symbol=None, decisions=None):
             net=(n-q)*(out-e)+q*.03*e-n*cost*e
             pnl+=net
             rows.append(dict(date=x['d'],ticker=x['s'],slot=slot+1,entry_time=minute(x['i']),entry=e,stop=x['stop'],target=x['t'],exit_time=minute(j),exit=out,reason=reason,shares=n,partial_qty=q,partial_time=minute(x["partial"]) if q else "",partial_price=e*1.03 if q else "",net=round(net,2)))
+            rows[-1].update(
+                qualified=x["qualified"],
+                duplicate=x.get("duplicate", False),
+                duplicate_count=x.get("duplicate_count", 0),
+            )
+            # Preserve both branches because a resized trade may have no partial shares.
+            base_minute, base_price, base_reason = x["exit"]
+            replay_exit = {"base": [minute(base_minute), base_price, base_reason]}
+            if "partial" in x:
+                rest_minute, rest_price, rest_reason = x["rest"]
+                replay_exit["partial"] = [
+                    minute(x["partial"]), minute(rest_minute), rest_price,
+                    rest_reason, x.get("eighty", False),
+                ]
+            rows[-1]["replay_exit"] = replay_exit
             slot+=1
             if slot==len(weights):break
         assert cash>=-1e-6
         eq+=pnl
     return round(eq-initial,2),len(rows),rows
+
+
+def budget_replay(selected):
+    # Resize the same signals, preserving first/secondary stops and exits.
+    net, _, trades = allocate([selected], eq=20000, cost=PAPER_COST)
+    return dict(trades=trades, net=net, balance=round(20000 + net, 2))
+
+
+def sample_replay():
+    # Offline example for days without a completed scan.
+    setup = dict(d="Demo", h=104.99, m=103, t=111, gain=.06, body=.8, wick=.1,
+                 vol=600000, hist=[99]*9, base=True, repeat=False, ma=True)
+    selected = []
+    run([
+        dict(setup, s="DEMO-A", bars={15: [105,106,104,105], 16: [105,113,105,112]}),
+        dict(setup, s="DEMO-B", bars={15: [104]*4, 16: [105,106,104,105], 17: [105,105,101,102]}),
+    ], selected=selected)
+    return dict(budget_replay(selected), sample=True)
+
+
 def piv(b):
     a=[x[1] for x in b]
     return [a[i] for i in range(2,len(a)-2) if a[i]==max(a[i-2:i+3])]

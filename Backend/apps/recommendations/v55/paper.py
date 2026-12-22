@@ -1,7 +1,7 @@
 """Local Kite market data only. V55 minute-close simulation."""
 import collections, csv, datetime as dt, io, json, math, time
 import requests
-from .rules import bar, screen, run
+from .rules import bar, screen, run, budget_replay, classify
 
 IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
 def now():return dt.datetime.now(IST)
@@ -9,9 +9,13 @@ def offset(d):return d.hour*60+d.minute-555
 def wait(start,k):
     time.sleep(max(0,(start+dt.timedelta(minutes=k,seconds=4)-now()).total_seconds()))
 
-def connect(org_id):
-    from apps.marketdata.local_kite_quotes import read_local_kite_session
-    auth=read_local_kite_session(org_id=org_id)
+def connect(org_id, *, require_scoped=False):
+    from apps.marketdata.local_kite_quotes import active_local_kite_session, read_local_kite_session
+    if require_scoped:
+        active = active_local_kite_session()
+        auth = active[:2] if active and active[2] == org_id else None
+    else:
+        auth = read_local_kite_session(org_id=org_id)
     if not auth:raise ValueError('Kite session unavailable')
     key,token=auth
     headers={'X-Kite-Version':'3'}
@@ -68,7 +72,38 @@ def session_timestamp(start, limit, observed):
     return min(closed, observed).isoformat(timespec="seconds")
 
 
-def main(folder, on_snapshot=None):
+def signal_evidence(start, event, trade):
+    # The entry label is the simulated candle's opening minute; its OHLC
+    # does not exist in full until the next minute. Keep receipt time separate.
+    closed_at = start + dt.timedelta(minutes=event["i"] + 1)
+    match = classify(event)
+    return {
+        "source": "kite_historical_candles",
+        "signal_at": closed_at.isoformat(timespec="seconds"),
+        "observed_at": trade["observed"],
+        "breakout_level": event["h"],
+        "opening_gain_pct": round(event["gain"] * 100, 4),
+        "opening_volume": int(event["vol"]),
+        "room_to_resistance_pct": round(event["room"] * 100, 4),
+        "pattern": match[0] if match else None,
+        "proposed_quantity": trade["shares"],
+        "entry": trade["entry"],
+        "stop": trade["stop"],
+        "target": trade["target"],
+    }
+
+
+def current_quote(quote, clock):
+    try:
+        stamp = dt.datetime.fromisoformat(quote["timestamp"])
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=IST)
+        return 0 <= (clock - stamp).total_seconds() <= 90
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def main(folder, on_snapshot=None, *, require_scoped=False):
     start=now().replace(hour=9,minute=15,second=0,microsecond=0)
     date=start.date()
     if date.weekday()>4 or now().hour<6 or offset(now())>=15:
@@ -82,7 +117,8 @@ def main(folder, on_snapshot=None):
         balance=snapshot['balance']
     path=folder/(str(date)+'.json')
     if path.exists():raise ValueError('Session already exists')
-    read=connect(int(folder.name))
+    org_id = int(folder.name)
+    read = connect(org_id, require_scoped=True) if require_scoped else connect(org_id)
     master=csv.DictReader(io.StringIO(read('instruments/NSE')))
     stocks={r['tradingsymbol']:int(r['instrument_token']) for r in master if r['segment']=='NSE' and r['instrument_type']=='EQ'}
     universe=requests.get('https://archives.nseindia.com/content/equities/EQUITY_L.csv',timeout=15)
@@ -103,8 +139,8 @@ def main(folder, on_snapshot=None):
         for name in batch:
             s = name[4:]
             q=quotes.get(name)
-            if not q or not str(q.get('timestamp')).startswith(str(date)):
-                decisions[s] = ("Data gap", "Quote missing or dated another day")
+            if not q or not current_quote(q, now()):
+                decisions[s] = ("Data gap", "Missing or stale quote")
                 missing+=1
                 continue
             prev=q['ohlc']['close']
@@ -146,7 +182,9 @@ def main(folder, on_snapshot=None):
                 if k not in data:raise ValueError(f'{s} missing minute {k}. Session incomplete')
                 event['bars'].setdefault(k,data[k][:4])
         first_by_symbol = {}
-        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol, decisions=decisions)
+        selected = []
+        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol, decisions=decisions, selected=selected)
+        selected_by_symbol = {event["s"]: event for event in selected}
         active=set()
         for row in rows:
             s=row['ticker']
@@ -154,6 +192,8 @@ def main(folder, on_snapshot=None):
                 seen[s]=now().isoformat(timespec='seconds')
                 print('PAPER',s,row['entry_time'],row['entry'],'observed',seen[s],flush=True)
             row['observed']=seen[s]
+            if s in selected_by_symbol:
+                row["evidence"] = signal_evidence(start, selected_by_symbol[s], row)
             if row['reason']=='pending':
                 active.add(s)
                 for key in ('exit_time','exit','net'):row[key]=None
@@ -165,6 +205,8 @@ def main(folder, on_snapshot=None):
         complete=not pool
         state=dict(complete=complete,asof=session_timestamp(start,limit,now()),missing_quotes=missing,starting=balance,
                    balance=round(balance+net,2) if complete else None,trades=rows)
+        if complete:
+            state["replay"] = budget_replay(selected)
         # Group symbols by outcome so the journal stores each explanation only once.
         groups = collections.defaultdict(list)
         for symbol, outcome in decisions.items():
