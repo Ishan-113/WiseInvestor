@@ -13,6 +13,7 @@ from apps.brokers.views import (
     BrokerCredentialsConnectView,
     BrokerListView,
     HostedBrokerCallbackView,
+    UpstoxRegisteredIpView,
     UserBrokerAccountDetailView,
     UserBrokerAccountEventsView,
     UserBrokerAccountFundsView,
@@ -49,6 +50,11 @@ urlpatterns = [
         name="zerodha-credentials",
     ),
     path("limits/", BrokerAccountLimitView.as_view(), name="account-limits"),
+    path(
+        "accounts/<int:account_id>/upstox/registered-ip/",
+        UpstoxRegisteredIpView.as_view(),
+        name="upstox-registered-ip",
+    ),
     path("accounts/", UserBrokerAccountListView.as_view(), name="account-list"),
     path(
         "accounts/<int:account_id>/",

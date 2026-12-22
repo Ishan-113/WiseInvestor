@@ -40,7 +40,7 @@ from common.utilities import success_response
 from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
-from integrations.brokers.zerodha_order_egress import assigned_egress_route_for_member
+from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint, assigned_egress_route_for_member
 
 
 def _request_organization(request):
@@ -841,6 +841,43 @@ class UserBrokerAccountEventsView(APIView):
         return success_response(
             data=BrokerConnectionEventSerializer(events, many=True).data
         )
+
+
+class UpstoxRegisteredIpView(APIView):
+    """Compare the assigned IP to Upstox's registration, not to actual order egress."""
+
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Brokers"], summary="Check the registered Upstox static IP")
+    def get(self, request, account_id: int):
+        org, include_unscoped = resolve_organization_scope(request)
+        account = services.get_account_for_user(
+            request.user,
+            account_id,
+            organization=org,
+            include_unscoped=include_unscoped,
+            standalone_only=_standalone_only(request, org),
+        )
+        if account.broker.broker_code != "UPSTOX":
+            raise ValidationError(message="This check is only available for Upstox.")
+        endpoint = assigned_egress_endpoint(account)
+        if not account.is_usable:
+            result = "reconnect"
+        elif not endpoint:
+            result = "not_assigned"
+        elif not account.broker.is_available_for_connection:
+            result = "unavailable"
+        else:
+            adapter = BrokerAdapterFactory.get_adapter_for_account(account)
+            try:
+                result = adapter.check_registered_ip(str(endpoint.public_ip))
+            except BrokerSessionExpiredError:
+                result = "reconnect"
+            except BrokerIntegrationError:
+                result = "unavailable"
+        response = success_response(data={"result": result})
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class UserBrokerAccountFundsView(APIView):

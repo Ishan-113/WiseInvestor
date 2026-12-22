@@ -46,17 +46,15 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 #### Ishan
 
 - Started this shared documentation and linked it from the README.
-- **Local only:** Audited WiseInvestor screens and workflows. Strategies stays accessible when the portfolio dashboard request fails; late recommendation responses no longer replace the current detail; V55 retains the last known paper fills during refresh failures. The recommendation API enforces instrument/category matching, and local Super Admin makes the Kite session scope explicit and blocks reconnect during active paper monitoring. Verified with offline regression tests; no live orders or broker sign-ins.
-
-- **Local only:** Switched native Django Admin display and input to IST while retaining UTC storage, and explained the required Organization Code. Simplified investor navigation, moved non-Kite broker setup into full pages with numbered steps and aligned copy fields, fixed internal Mock authorization, and added confirmed removal of disconnected broker links without deleting order history. Verified with 56 Flutter tests and 31 Django tests. No live orders or broker logins.
-
-- **Local only:** Used the possessive workspace title and replaced the Zerodha-first onboarding action with one Connect Broker button that scrolls to the full broker catalog.
-
-- **Local only:** Matched the non-Kite broker setup layout to Zerodha's numbered cards. Each provider's instructions, inputs and actions now live in their own step. Dhan and hosted OAuth show the verification step once sign-in is ready; Mock remains simulation-only, and unconfigured Upstox remains a setup preview.
+- **Merged:** Audited WiseInvestor screens and workflows. Strategies stays accessible when the portfolio dashboard request fails; late recommendation responses no longer replace the current detail; V55 retains the last known paper fills during refresh failures. The recommendation API enforces instrument/category matching, and local Super Admin makes the Kite session scope explicit and blocks reconnect during active paper monitoring. Verified with offline regression tests; no live orders or broker sign-ins.
+- **Merged:** Switched native Django Admin display and input to IST while retaining UTC storage, and explained the required Organization Code. Simplified investor navigation, moved non-Kite broker setup into full pages with numbered steps and aligned copy fields, fixed internal Mock authorization, and added confirmed removal of disconnected broker links without deleting order history. Verified with 56 Flutter tests and 31 Django tests. No live orders or broker logins.
+- **Merged:** Used the possessive workspace title and replaced the Zerodha-first onboarding action with one Connect Broker button that scrolls to the full broker catalog.
+- **Merged:** Matched the non-Kite broker setup layout to Zerodha's numbered cards. Each provider's instructions, inputs and actions now live in their own step. Dhan and hosted OAuth unlock verification once sign-in is ready; Mock remains simulation-only, and unconfigured Upstox remains a setup preview.
 
 #### Mayank
 
-- No separate update recorded here yet. Previously merged work is included in the baseline above.
+- **Merged** (`336a158`): Added organization-scoped, read-only Upstox registered-IP checks and the callback URL to setup metadata without exposing app credentials. Added investor setup guidance for Upstox, Angel One and Shoonya; checks do not place orders or prove live routing. Updated broker setup docs and tests.
+  Verified: Django `apps.brokers.tests_hosted_login` (7 passed); Flutter `production_broker_integration_test.dart` (21 passed).
 
 ## How to add an update
 

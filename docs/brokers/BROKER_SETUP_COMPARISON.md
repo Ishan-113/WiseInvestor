@@ -14,4 +14,10 @@ The Connected Brokers page only reads the signed-in user's active IP assignment 
 
 ### Upstox setup guide
 
-Connected Brokers has an Upstox Setup entry even while the broker is unavailable. It shows the approved app and callback prerequisites, the tenant-scoped assigned IP, hosted sign-in, and the distinction between linking and verified order routing. For an inactive catalog entry it is a non-submitting preview: no personal keys, no authorize request and no order can originate from it. Once an approved app is configured and the catalog is enabled, Continue opens the existing hosted sign-in; this is not a new per-user credential flow.
+1. Open **Account > Brokers > Upstox Setup**. For an already approved Business API app, the operator configures the API key and secret in the server environment and sets the exact HTTPS callback in `UPSTOX_REDIRECT_URL`. Open [Upstox My Apps](https://account.upstox.com/developer/apps) and register the redirect shown in the dialog. The API key and secret are never collected from end users.
+2. Leave the optional order postback blank unless you have a separately approved order-update integration. The sign-in callback is **not** a postback target.
+3. If static IP is required, copy the assigned IP into **Static IPs** in Upstox My Apps. Changing it can invalidate existing access tokens; sign in again afterward.
+4. Continue to Upstox sign-in using the approved app. Enter PIN/OTP only on Upstox. Reconnect after the session expires.
+5. On the connected account, select **Check registered IP**. WiseInvestor makes a read-only request and compares the assigned IP with the registered primary/secondary addresses. Unavailable or masked data is not treated as a match. This check does not validate the live egress route or grant trading access.
+
+An inactive or unconfigured catalog entry shows a non-submitting preview. No personal-app workaround, postback listener, or new order permissions are enabled.

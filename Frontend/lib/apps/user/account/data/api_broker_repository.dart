@@ -667,6 +667,15 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<String> checkUpstoxRegisteredIp(String accountId) async {
+    final raw = await _apiClient.get(
+      'brokers/accounts/$accountId/upstox/registered-ip/',
+      headers: _organizationHeaders,
+    );
+    return ApiParsing.nonEmptyString(ApiParsing.asMap(raw)['result']);
+  }
+
+  @override
   Future<List<BrokerConnectionEvent>> fetchAccountEvents(
     String accountId,
   ) async {
@@ -827,6 +836,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       connectionMode: connectionMode,
       connectionModeLabel: connectionModeLabel,
       executionIp: ApiParsing.nonEmptyString(map['execution_ip']),
+      setupRedirectUrl: ApiParsing.nonEmptyString(map['setup_redirect_url']),
       supportedExchanges: supportedExchanges,
       supportedProducts: supportedProducts,
       setupFields: setupFields,
