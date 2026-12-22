@@ -253,6 +253,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Set up Upstox'), findsOneWidget);
       expect(find.text('Setup preview'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const ValueKey('broker-setup-page')), findsOneWidget);
       expect(find.text('Copy Upstox IP'), findsOneWidget);
       expect(find.text('Continue to Upstox sign-in'), findsNothing);
       expect(
@@ -265,9 +267,117 @@ void main() {
     },
   );
 
+  testWidgets(
+    'API-backed Mock connects without browser auth and its disconnected account can be removed',
+    (tester) async {
+      final launcher = _FakeBrokerAuthLauncher();
+      addTearDown(launcher.dispose);
+      const account = <String, dynamic>{
+        'id': 99,
+        'broker_code': 'MOCK',
+        'broker_name': 'Mock Broker',
+        'broker_client_id': 'MOCK',
+        'account_alias': 'Primary Account',
+      };
+      var connected = false;
+      var removals = 0;
+      var completions = 0;
+      final api = _mockApiClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/brokers/')) {
+          return _json([
+            {
+              'broker_code': 'MOCK',
+              'broker_name': 'Mock Broker',
+              'adapter_ready': true,
+              'is_active': true,
+              'is_configured': true,
+              'connection_mode': 'OAUTH',
+            },
+          ]);
+        }
+        if (path.endsWith('/brokers/accounts/')) return _json([]);
+        if (path.endsWith('/brokers/connect/')) {
+          expect(jsonDecode(request.body)['broker_code'], 'MOCK');
+          return _json({
+            'broker_code': 'MOCK',
+            'broker_name': 'Mock Broker',
+            'state': 'mock-test-state',
+            'authorization_url': '/api/v1/brokers/callback/?state=mock-test-state&request_token=mock_token',
+          });
+        }
+        if (path.endsWith('/brokers/callback/')) {
+          completions++;
+          expect(request.url.queryParameters['state'], 'mock-test-state');
+          expect(request.url.queryParameters['request_token'], 'mock_token');
+          connected = true;
+          return _json({...account, 'status': 'CONNECTED'});
+        }
+        if (path.endsWith('/brokers/accounts/99/') &&
+            request.method == 'DELETE') {
+          if (request.url.queryParameters['remove'] == '1') {
+            expect(connected, isFalse);
+            removals++;
+          } else {
+            connected = false;
+          }
+          return _json({...account, 'status': 'DISCONNECTED'});
+        }
+        return _json(<String, dynamic>{}, statusCode: 404);
+      });
+      final repo = ApiBrokerConnectionRepository(apiClient: api);
+      addTearDown(repo.dispose);
+      await repo.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: BrokerConnectionsSection(
+                brokerRepository: repo,
+                authLauncher: launcher,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final connect = find.text('Connect').last;
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('broker-setup-page')), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Step 1 - Name Your Sample Account'), findsOneWidget);
+      await tester.ensureVisible(find.text('Connect simulated account'));
+      await tester.tap(find.text('Connect simulated account'));
+      await tester.pumpAndSettle();
+      expect(completions, 1);
+      expect(launcher.launchedUrls, isEmpty);
+      expect(repo.accounts.single.isSimulated, isTrue);
+      final disconnect = find.text('Disconnect').first;
+      await tester.ensureVisible(disconnect);
+      await tester.tap(disconnect);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Disconnect Account'));
+      await tester.pumpAndSettle();
+      final accountMenu = find.byTooltip('Account options').first;
+      await tester.ensureVisible(accountMenu);
+      await tester.tap(accountMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove Broker Account'));
+      await tester.pumpAndSettle();
+      expect(removals, 0);
+      await tester.tap(find.text('Remove Account'));
+      await tester.pumpAndSettle();
+      expect(removals, 1);
+      expect(repo.accounts, isEmpty);
+    },
+  );
+
   group('Optional Broker Onboarding', () {
     testWidgets(
-      'displays Zerodha Kite Connect and persists skip decision on "I\'ll do this later"',
+      'scrolls to all broker choices without opening setup and persists skip decision on "I\'ll do this later"',
       (WidgetTester tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
         final auth = FakeAuthService(
@@ -286,6 +396,12 @@ void main() {
                 'adapter_ready': true,
                 'supports_orders': true,
                 'supports_quotes': true,
+              },
+              <String, dynamic>{
+                'broker_code': 'DHAN',
+                'broker_name': 'DhanHQ API',
+                'is_active': true,
+                'adapter_ready': true,
               },
             ]);
           }
@@ -314,6 +430,18 @@ void main() {
         expect(find.text('Optional Broker Onboarding'), findsOneWidget);
         expect(find.text('Zerodha Kite Connect'), findsOneWidget);
         expect(find.text('Optional'), findsOneWidget);
+        final connect = find.text('Connect Broker');
+        expect(connect, findsOneWidget);
+        await tester.ensureVisible(connect);
+        final available = find.text('Available Brokers');
+        final before = tester.getTopLeft(available).dy;
+        await tester.tap(connect);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(available).dy, lessThan(before));
+        expect(available.hitTestable(), findsOneWidget);
+        expect(find.text('DhanHQ API'), findsOneWidget);
+        expect(find.text('Zerodha Kite Connect Setup'), findsNothing);
+        expect(finished, isFalse);
 
         await tester.ensureVisible(find.text("I'll do this later").first);
         await tester.tap(find.text("I'll do this later").first);
@@ -622,8 +750,13 @@ void main() {
         );
 
         // 2. Add second Zerodha account -> requires saving credentials first
-        await tester.ensureVisible(find.text('Add Broker Account'));
-        await tester.tap(find.text('Add Broker Account'));
+        await tester.ensureVisible(find.text('Connect Broker'));
+        await tester.tap(find.text('Connect Broker'));
+        await tester.pumpAndSettle();
+        expect(find.text('Zerodha Kite Connect Setup'), findsNothing);
+        final addZerodha = find.text('Add Account');
+        await tester.ensureVisible(addZerodha);
+        await tester.tap(addZerodha);
         await tester.pumpAndSettle();
         expect(find.text('Zerodha Kite Connect Setup'), findsOneWidget);
         expect(find.text('Save Credentials'), findsOneWidget);
@@ -1633,8 +1766,8 @@ void main() {
             'organization_id': 42,
             'broker': <String, dynamic>{
               'id': 1,
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'is_active': true,
             },
             'account_alias': 'Primary Desk',
@@ -1653,8 +1786,8 @@ void main() {
             'organization_id': 42,
             'broker': <String, dynamic>{
               'id': 1,
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'is_active': true,
             },
             'account_alias': 'Pending Desk',
@@ -1672,8 +1805,8 @@ void main() {
             'organization_id': 42,
             'broker': <String, dynamic>{
               'id': 1,
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'is_active': true,
             },
             'account_alias': 'Error Desk',
@@ -1693,8 +1826,8 @@ void main() {
             'organization_id': 42,
             'broker': <String, dynamic>{
               'id': 1,
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'is_active': true,
             },
             'account_alias': 'Archived Desk',
@@ -1716,12 +1849,12 @@ void main() {
           if (request.url.path.endsWith('/brokers/')) {
             return _json(<Map<String, dynamic>>[
               <String, dynamic>{
-                'broker_code': 'MOCK',
-                'broker_name': 'Mock Sandbox Broker',
+                'broker_code': 'TEST_OAUTH',
+                'broker_name': 'Sandbox OAuth Broker',
                 'tagline': 'Stateful sandbox broker',
                 'description': 'Isolated simulation adapter',
-                'connection_mode': 'DEMO',
-                'connection_mode_label': 'Simulated / demo',
+                'connection_mode': 'OAUTH',
+                'connection_mode_label': 'OAuth test',
                 'docs_url': 'https://docs.wiseinvestor.local/mock',
                 'supported_exchanges': <String>['NSE', 'BSE'],
                 'supported_products': <String>['CNC', 'MIS'],
@@ -1770,8 +1903,8 @@ void main() {
               request.method == 'POST') {
             return _json(<String, dynamic>{
               'account_id': 11,
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'client_id': 'MK-11',
               'profile_name': 'Primary Desk',
               'funds': <String, dynamic>{
@@ -1810,8 +1943,8 @@ void main() {
           if (request.url.path.endsWith('/brokers/accounts/13/reconnect/') &&
               request.method == 'POST') {
             return _json(<String, dynamic>{
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'state': 'reconnect-13',
               'authorization_url':
                   'https://sandbox.wiseinvestor.local/auth?state=reconnect-13',
@@ -1827,8 +1960,8 @@ void main() {
           if (request.url.path.endsWith('/brokers/connect/') &&
               request.method == 'POST') {
             return _json(<String, dynamic>{
-              'broker_code': 'MOCK',
-              'broker_name': 'Mock Sandbox Broker',
+              'broker_code': 'TEST_OAUTH',
+              'broker_name': 'Sandbox OAuth Broker',
               'state': 'new-connect-state',
               'authorization_url': 'https://sandbox.wiseinvestor.local/auth?state=new-connect-state',
             });
@@ -1868,7 +2001,7 @@ void main() {
         expect(find.text('Limit Reached'), findsOneWidget);
 
         // Backend capability & connection-mode metadata on catalog row
-        expect(find.text('Simulated / demo'), findsOneWidget);
+        expect(find.text('OAuth test'), findsOneWidget);
         expect(find.text('Funds'), findsOneWidget);
         expect(find.text('Holdings'), findsOneWidget);
         expect(find.text('NSE • BSE'), findsOneWidget);
@@ -1914,6 +2047,7 @@ void main() {
         await tester.ensureVisible(find.text('Reconnect').first);
         await tester.tap(find.text('Reconnect').first);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Start Reconnect'));
         await tester.tap(find.text('Start Reconnect'));
         await tester.pumpAndSettle();
         expect(
@@ -1935,6 +2069,7 @@ void main() {
         await tester.tap(find.text('Add Account'));
         await tester.pumpAndSettle();
         expect(find.text('Required Sandbox Code'), findsOneWidget);
+        await tester.ensureVisible(find.text('Continue to Broker Login'));
         await tester.tap(find.text('Continue to Broker Login'));
         await tester.pumpAndSettle();
         expect(find.text('Required Sandbox Code is required.'), findsOneWidget);
@@ -2532,19 +2667,19 @@ void main() {
         expect(find.text('DhanHQ API'), findsOneWidget);
         expect(find.text('Credential exchange'), findsOneWidget);
 
-        // Tap Connect in Available Brokers -> opens _BackendCredentialsDialog
+        // Tap Connect in Available Brokers to open the full setup page
         await tester.ensureVisible(find.text('Connect').last);
         await tester.tap(find.text('Connect').last);
         await tester.pumpAndSettle();
 
         expect(
           find.descendant(
-            of: find.byType(AlertDialog),
+            of: find.byKey(const ValueKey('broker-setup-page')),
             matching: find.text('Connect DhanHQ API'),
           ),
           findsOneWidget,
         );
-        expect(find.text('How to connect DhanHQ'), findsOneWidget);
+        expect(find.text('Step 1 - How to connect DhanHQ'), findsOneWidget);
         expect(find.text('Continue to Broker Login'), findsNothing);
 
         expect(find.text('Copy Redirect URL'), findsOneWidget);
@@ -2575,14 +2710,17 @@ void main() {
         Future<void> complete(String token) async {
           await enter('Dhan API Key', 'dhan-app');
           await enter('Dhan API Secret', 'dhan-secret');
+          await tester.ensureVisible(find.text('Prepare Dhan sign-in'));
           await tester.tap(find.text('Prepare Dhan sign-in'));
           await tester.pumpAndSettle();
           expect(find.text('Open Dhan sign-in'), findsOneWidget);
           await enter('One-time Token ID', token);
+          await tester.ensureVisible(find.text('Verify & Connect'));
           await tester.tap(find.text('Verify & Connect'));
           await tester.pumpAndSettle();
         }
 
+        await tester.ensureVisible(find.text('Prepare Dhan sign-in'));
         await tester.tap(find.text('Prepare Dhan sign-in'));
         await tester.pumpAndSettle();
         expect(

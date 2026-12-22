@@ -77,6 +77,49 @@ class IntelligentWorkbenchTests(TestCase):
             with self.assertRaises(ValidationError):
                 AdminRecommendationWriteSerializer().validate({"category": category, "exchange": exchange})
 
+    def test_recommendation_api_rejects_incompatible_instrument_type_on_same_exchange(self):
+        from apps.recommendations.serializers import AdminRecommendationWriteSerializer
+
+        nfo = Exchange.objects.get(exchange_code="NFO")
+        call = Instrument.objects.create(exchange=nfo, trading_symbol="AUDIT25000CE", instrument_type="CE")
+        data = {
+            "recommendation_code": "AUDIT-CATEGORY",
+            "title": "Category validation",
+            "underlying_symbol": "AUDIT",
+            "strategy_type": "BULLISH",
+            "category": "FUTURES",
+            "exchange": nfo.pk,
+            "legs": [{
+                "leg_number": 1, "instrument": call.pk, "transaction_type": "BUY",
+                "product_type": "NRML", "quantity_type": "LOTS", "recommended_quantity": 1,
+            }],
+        }
+        invalid = AdminRecommendationWriteSerializer(data=data)
+        self.assertFalse(invalid.is_valid(), invalid.validated_data)
+        self.assertIn("not compatible", str(invalid.errors["legs"]))
+
+        valid = AdminRecommendationWriteSerializer(data={**data, "category": "OPTIONS"})
+        self.assertTrue(valid.is_valid(), valid.errors)
+
+    def test_recommendation_api_checks_existing_legs_when_category_changes(self):
+        from apps.recommendations.models import Recommendation, RecommendationLeg
+        from apps.recommendations.serializers import AdminRecommendationWriteSerializer
+
+        nfo = Exchange.objects.get(exchange_code="NFO")
+        call = Instrument.objects.create(exchange=nfo, trading_symbol="CHANGE25000CE", instrument_type="CE")
+        recommendation = Recommendation.objects.create(
+            recommendation_code="AUDIT-UPDATE", title="Category change", category="OPTIONS",
+            exchange=nfo, created_by=self.analyst,
+        )
+        RecommendationLeg.objects.create(
+            recommendation=recommendation, leg_number=1, instrument=call,
+            transaction_type="BUY", product_type="NRML", quantity_type="LOTS",
+            recommended_quantity=1,
+        )
+        update = AdminRecommendationWriteSerializer(recommendation, data={"category": "FUTURES"}, partial=True)
+        self.assertFalse(update.is_valid(), update.validated_data)
+        self.assertIn("not compatible", str(update.errors["legs"]))
+
     def _login_alpha(self, user: User) -> Client:
         client = Client()
         res = client.post(

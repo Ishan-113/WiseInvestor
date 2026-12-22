@@ -4,6 +4,8 @@ import logging
 import re
 import uuid
 
+from django.utils import timezone
+
 _request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
     "request_id", default="-"
 )
@@ -94,6 +96,19 @@ class SensitiveDataLogFilter(logging.Filter):
         elif record.exc_text:
             record.exc_text = sanitize_sensitive_log_text(record.exc_text)
         return True
+
+
+class NativeAdminTimeZoneMiddleware:
+    """Use IST only inside native admin requests, including form parsing."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path_info.startswith("/django-admin/"):
+            with timezone.override("Asia/Kolkata"):
+                return self.get_response(request)
+        return self.get_response(request)
 
 
 class RequestCorrelationMiddleware:

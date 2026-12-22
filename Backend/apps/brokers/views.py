@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 from rest_framework.exceptions import Throttled
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
@@ -732,10 +732,23 @@ class UserBrokerAccountDetailView(APIView):
             message="Broker account settings updated.",
         )
 
-    @extend_schema(tags=["Brokers"], summary="Disconnect broker account")
+    @extend_schema(
+        tags=["Brokers"],
+        summary="Disconnect a broker account or hide an already disconnected link",
+        parameters=[
+            OpenApiParameter(
+                "remove", str, description="Set to 1 to remove a disconnected broker link."
+            ),
+        ],
+    )
     def delete(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
-        account = services.disconnect_broker_account(
+        remove = request.query_params.get("remove") == "1"
+        operation = (
+            services.remove_disconnected_broker_account
+            if remove else services.disconnect_broker_account
+        )
+        account = operation(
             user=request.user,
             account_id=account_id,
             organization=org,
@@ -745,7 +758,7 @@ class UserBrokerAccountDetailView(APIView):
         )
         return success_response(
             data=UserBrokerAccountSerializer(account).data,
-            message="Broker account disconnected.",
+            message="Broker account removed." if remove else "Broker account disconnected.",
             status_code=status.HTTP_200_OK,
         )
 

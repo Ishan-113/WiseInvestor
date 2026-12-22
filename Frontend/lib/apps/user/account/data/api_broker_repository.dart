@@ -690,6 +690,28 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<void> removeDisconnectedAccount(String accountId) async {
+    _beginOperation();
+    try {
+      await _apiClient.delete(
+        'brokers/accounts/$accountId/',
+        queryParameters: const {'remove': '1'},
+        headers: _organizationHeaders,
+      );
+      _accounts.removeWhere((account) => account.id == accountId);
+    } catch (error) {
+      _errorMessage = ApiParsing.friendlyError(
+        error,
+        fallback: 'Unable to remove the disconnected broker account.',
+      );
+      rethrow;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
   Future<void> disconnectAccount(String accountId) async {
     _beginOperation();
 
@@ -959,7 +981,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       availableDemoMargin: 0.0,
       supportsOrders: supportsOrders,
       supportsAmo: capabilities['amo'] == true,
-      isSimulated: false,
+      isSimulated: brokerCode.toUpperCase() == 'MOCK',
       isPrimary: map['is_primary'] == true,
       syncEnabled: map['sync_enabled'] != false,
       lastSyncStatus: BrokerSyncStatus.fromBackendCode(

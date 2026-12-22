@@ -590,7 +590,7 @@ def initiate_broker_connection(
             message="Broker is not available in the active organization.",
             code="BROKER_ORGANIZATION_MISMATCH",
         )
-    if broker.connection_mode == Broker.ConnectionMode.CREDENTIALS:
+    if broker.effective_connection_mode == Broker.ConnectionMode.CREDENTIALS:
         raise ValidationError(
             message=f"Broker '{broker.broker_name}' uses direct credential authentication.",
             code="INVALID_CONNECTION_MODE",
@@ -714,7 +714,7 @@ def initiate_broker_connection(
         "broker_name": broker.broker_name,
         "account_id": reconnect_account.id if reconnect_account is not None else None,
         "credential_version": payload["credential_version"],
-        "connection_mode": broker.connection_mode,
+        "connection_mode": broker.effective_connection_mode,
         "adapter_ready": broker.adapter_ready,
         "state": state_token,
         "authorization_url": _build_authorization_url(
@@ -1388,7 +1388,7 @@ def connect_with_credentials(
             message="Broker is not available in the active organization.",
             code="BROKER_ORGANIZATION_MISMATCH",
         )
-    if broker.connection_mode != Broker.ConnectionMode.CREDENTIALS:
+    if broker.effective_connection_mode != Broker.ConnectionMode.CREDENTIALS:
         raise ValidationError(
             message=f"Broker '{broker.broker_name}' uses OAuth redirect authorization.",
             code="INVALID_CONNECTION_MODE",
@@ -1729,6 +1729,7 @@ def get_account_for_user(
     include_unscoped: bool = True,
     standalone_only: bool = False,
     require_connected: bool = False,
+    lock: bool = False,
 ) -> UserBrokerAccount:
     qs = UserBrokerAccount.objects.select_related("broker", "organization").filter(
         id=account_id, user=user
@@ -1743,6 +1744,8 @@ def get_account_for_user(
         )
     if require_connected:
         qs = qs.filter(is_connected=True)
+    if lock:
+        qs = qs.select_for_update(of=("self",))
     account = qs.first()
     if account is None:
         raise NotFoundError(
@@ -1769,7 +1772,7 @@ def list_accounts_for_user(
                 standalone_only=standalone_only,
             )
         )
-    accounts = list(qs)
+    accounts = [account for account in qs if not account.is_removed_from_connections]
     for account in accounts:
         if account.refresh_status():
             account.save(
@@ -1865,6 +1868,56 @@ def disconnect_broker_account(
             detail={"broker_code": account.broker.broker_code},
             ip_address=ip_address,
         )
+    return account
+
+
+@transaction.atomic
+def remove_disconnected_broker_account(
+    *,
+    user,
+    account_id: int,
+    organization=None,
+    include_unscoped: bool = True,
+    standalone_only: bool = False,
+    ip_address: str | None = None,
+) -> UserBrokerAccount:
+    account = get_account_for_user(
+        user,
+        account_id,
+        organization=organization,
+        include_unscoped=include_unscoped,
+        standalone_only=standalone_only,
+        lock=True,
+    )
+    if account.status != UserBrokerAccount.Status.DISCONNECTED or account.is_connected:
+        raise ValidationError(
+            message="Disconnect the broker account before removing it.",
+            code="BROKER_ACCOUNT_MUST_BE_DISCONNECTED",
+        )
+    if account.is_removed_from_connections:
+        return account
+
+    # Keep the account row for order and audit history, not for credentials.
+    account.metadata = {**(account.metadata or {}), account.REMOVED_CONNECTION_KEY: True}
+    account.api_key_encrypted = ""
+    account.api_secret_encrypted = ""
+    account.credential_version += 1
+    account.credentials_configured_at = None
+    account.clear_tokens()
+    account.token_expiry = None
+    account.save(update_fields=[
+        "metadata", "api_key_encrypted", "api_secret_encrypted", "credential_version",
+        "credentials_configured_at", "access_token_encrypted", "refresh_token_encrypted",
+        "token_expiry", "updated_at",
+    ])
+    _log_event(
+        event_type=BrokerConnectionEvent.EventType.SETTINGS_UPDATED,
+        user=user,
+        account=account,
+        organization=account.organization,
+        detail={"action": "REMOVE_DISCONNECTED_LINK"},
+        ip_address=ip_address,
+    )
     return account
 
 

@@ -259,7 +259,7 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
                     items: items,
                     selectedId: selectedId,
                     onItemSelected: onItemSelected,
-                    header: header,
+                    header: _desktopSidebarHeader(),
                     footer: footer,
                     width: _isDesktopSidebarCollapsed ? 72 : 260,
                     compact: _isDesktopSidebarCompact,
@@ -282,7 +282,6 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
     }
 
     final isMobile = screenType == AppScreenType.mobile;
-    final isDesktop = screenType == AppScreenType.desktop;
     return AppBar(
       key: configuredAppBar.key,
       title: configuredAppBar.title,
@@ -290,23 +289,39 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
       flexibleSpace: const AppNavGlass(child: SizedBox.expand()),
       actions: configuredAppBar.actions,
       titleSpacing: isMobile ? 0 : null,
-      leadingWidth: isMobile || isDesktop ? 56 : null,
+      leadingWidth: isMobile ? 56 : null,
       automaticallyImplyLeading: false,
-      leading: isMobile || isDesktop
+      leading: isMobile
           ? IconButton(
-              tooltip: isMobile
-                  ? 'Open navigation menu'
-                  : _isDesktopSidebarCollapsed
-                  ? 'Expand navigation'
-                  : 'Collapse navigation',
+              tooltip: 'Open navigation menu',
               icon: const Icon(Icons.menu_rounded),
-              onPressed: isMobile
-                  ? () => _scaffoldKey.currentState?.openDrawer()
-                  : () => _setDesktopSidebarCollapsed(
-                      !_isDesktopSidebarCollapsed,
-                    ),
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
             )
           : null,
+    );
+  }
+
+  Widget _desktopSidebarHeader() {
+    final toggle = IconButton(
+      tooltip: _isDesktopSidebarCollapsed
+          ? 'Expand navigation'
+          : 'Collapse navigation',
+      icon: Icon(
+        _isDesktopSidebarCollapsed
+            ? Icons.chevron_right_rounded
+            : Icons.chevron_left_rounded,
+      ),
+      onPressed: () =>
+          _setDesktopSidebarCollapsed(!_isDesktopSidebarCollapsed),
+    );
+
+    if (_isDesktopSidebarCompact) return Center(child: toggle);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (header != null) Expanded(child: header!),
+        toggle,
+      ],
     );
   }
 

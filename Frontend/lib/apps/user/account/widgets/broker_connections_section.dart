@@ -14,6 +14,7 @@ import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../data/broker_repository.dart';
 import '../screens/zerodha_setup_screen.dart';
+import 'broker_setup_layout.dart';
 
 /// Shared Broker Connections management widget used inside the Account
 /// workspace, Broker Onboarding, and the standalone [BrokerConnectionsScreen].
@@ -127,13 +128,17 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     }
   }
 
+  Future<T?> _pushSetup<T>(WidgetBuilder builder) {
+    return Navigator.of(context)
+        .push<T>(MaterialPageRoute<T>(builder: builder));
+  }
+
   Future<void> _openUpstoxSetup(
     BrokerProviderInfo provider, {
     required bool canConnect,
   }) async {
-    final proceed = await showDialog<bool>(
-      context: context,
-      builder: (_) => _UpstoxSetupDialog(
+    final proceed = await _pushSetup<bool>(
+      (_) => _UpstoxSetupPage(
         executionIp: provider.executionIp,
         canConnect: canConnect,
         brokerAvailable: provider.isAvailableForConnection,
@@ -153,7 +158,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     bool startNewAccount = false,
   }) async {
     if (widget.brokerRepository.isSimulatedMode) {
-      await _openSimulatedConnectDialog(provider);
+      await _openSimulationSetup(provider);
       return;
     }
 
@@ -171,6 +176,16 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       return;
     }
 
+    if (provider.brokerCode.trim().toUpperCase() == 'MOCK') {
+      await _openSimulationSetup(
+        provider,
+        initialAlias: initialAlias,
+        initialClientId: initialClientId,
+        reconnectAccountId: reconnectAccountId,
+      );
+      return;
+    }
+
     if (provider.brokerCode.trim().toUpperCase() == 'ZERODHA') {
       await _openZerodhaSetup(
         accountId: reconnectAccountId,
@@ -185,10 +200,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     }
 
     if (provider.isCredentialsMode) {
-      final connected = await showDialog<ConnectedBrokerAccount>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => _BackendCredentialsDialog(
+      final connected = await _pushSetup<ConnectedBrokerAccount>(
+        (_) => _BackendCredentialsPage(
           localWebOrigin: widget.localWebOrigin,
           provider: provider,
           brokerRepository: widget.brokerRepository,
@@ -213,10 +226,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       return;
     }
 
-    final connected = await showDialog<ConnectedBrokerAccount>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => _BackendOAuthDialog(
+    final connected = await _pushSetup<ConnectedBrokerAccount>(
+      (_) => _BackendOAuthPage(
         provider: provider,
         brokerRepository: widget.brokerRepository,
         authLauncher: _effectiveLauncher,
@@ -240,14 +251,23 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     }
   }
 
-  Future<void> _openSimulatedConnectDialog(BrokerProviderInfo provider) async {
-    final connected = await showDialog<ConnectedBrokerAccount>(
-      context: context,
-      builder: (dialogContext) => _ConnectBrokerDialog(
+  Future<void> _openSimulationSetup(
+    BrokerProviderInfo provider, {
+    String? initialAlias,
+    String? initialClientId,
+    String? reconnectAccountId,
+  }) async {
+    final connected = await _pushSetup<ConnectedBrokerAccount>(
+      (_) => _ConnectBrokerPage(
         provider: provider,
         brokerRepository: widget.brokerRepository,
-        initialAlias: _suggestedAlias(),
-        initialClientId: _suggestedClientId(provider.brokerCode),
+        initialAlias: initialAlias ?? _suggestedAlias(),
+        initialClientId:
+            initialClientId ??
+            (widget.brokerRepository.isSimulatedMode
+                ? _suggestedClientId(provider.brokerCode)
+                : 'MOCK'),
+        reconnectAccountId: reconnectAccountId,
         onConnectionFailed: () => _lastFailedProvider = provider,
       ),
     );
@@ -378,6 +398,48 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     }
   }
 
+  Future<void> _confirmRemove(ConnectedBrokerAccount account) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove Broker Account'),
+        content: Text(
+          'Remove ${account.displayLabel} from this workspace? Saved connection '
+          'credentials will be cleared and trade history kept. This does not '
+          'cancel broker orders or close positions.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove Account'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await widget.brokerRepository.removeDisconnectedAccount(account.id);
+      if (!mounted) return;
+      setState(() {
+        _localErrorMessage = null;
+        _successMessage = '${account.displayLabel} removed.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _successMessage = null;
+        _localErrorMessage = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to remove this broker account.',
+        );
+      });
+    }
+  }
+
   Future<void> _syncAccount(ConnectedBrokerAccount account) async {
     setState(() {
       _localErrorMessage = null;
@@ -469,33 +531,18 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     );
   }
 
-  BrokerProviderInfo _resolvePrimaryProvider(List<BrokerProviderInfo> brokers) {
-    if (brokers.isEmpty) {
-      return const BrokerProviderInfo(
-        brokerCode: 'ZERODHA',
-        brokerName: 'Zerodha Kite Connect',
-        tagline: 'Equity, F&O, Holdings & Orders via Backend OAuth',
-        isActive: false,
-        isBackendAdapterReady: false,
-        availabilityNote: 'Backend Adapter Inactive',
-      );
-    }
-    if (widget.brokerRepository.isSimulatedMode) {
-      return brokers.firstWhere(
-        (b) => b.isEnabledForDemo,
-        orElse: () => brokers.first,
-      );
-    }
-    return brokers.firstWhere(
-      (b) =>
-          b.brokerCode.toUpperCase() == 'ZERODHA' && b.isAvailableForConnection,
-      orElse: () => brokers.firstWhere(
-        (b) => b.isAvailableForConnection,
-        orElse: () => brokers.firstWhere(
-          (b) => b.brokerCode.toUpperCase() == 'ZERODHA',
-          orElse: () => brokers.first,
-        ),
-      ),
+  final _availableBrokersKey = GlobalKey();
+
+  void _showAvailableBrokers() {
+    final target = _availableBrokersKey.currentContext;
+    if (target == null) return;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    Scrollable.ensureVisible(
+      target,
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -512,20 +559,12 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         final isSimulated = repo.isSimulatedMode;
         final brokers = repo.availableBrokers;
         final accounts = repo.accounts;
-        final primaryProvider = _resolvePrimaryProvider(brokers);
         final activeError = _localErrorMessage ?? repo.errorMessage;
         final limits = repo.accountLimits;
         final canConnectMore = limits?.canConnect ?? true;
         final limitSummary = limits == null
             ? null
             : '${limits.usageLabel} • ${limits.planLabel}';
-        final connectButtonLabel = isSimulated
-            ? (accounts.isEmpty
-                  ? 'Connect Zerodha (Simulated)'
-                  : 'Add Another Account')
-            : (accounts.isEmpty
-                  ? 'Connect ${primaryProvider.brokerName}'
-                  : 'Add Broker Account');
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -605,15 +644,13 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                         enabled: !repo.isLoading,
                         onPressed: repo.refresh,
                       ),
-                    AppButton(
-                      text: connectButtonLabel,
-                      size: AppButtonSize.small,
-                      icon: const Icon(Icons.add_link_rounded),
-                      enabled: !repo.isLoading && canConnectMore,
-                      onPressed: canConnectMore
-                          ? () => _openConnectFlow(primaryProvider)
-                          : null,
-                    ),
+                    if (accounts.isNotEmpty)
+                      AppButton(
+                        text: 'Connect Broker',
+                        size: AppButtonSize.small,
+                        icon: const Icon(Icons.add_link_rounded),
+                        onPressed: _showAvailableBrokers,
+                      ),
                   ],
                 ),
               ),
@@ -621,18 +658,11 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                   ? AppEmptyState(
                       icon: const Icon(Icons.link_off_rounded),
                       title: 'No Broker Accounts Connected',
-                      description: isSimulated
-                          ? 'Connecting a broker is optional. You can browse your Dashboard and Recommendations freely without linking an account. Connect a simulated Zerodha account when you want to place equity or multi-leg strategy orders.'
-                          : 'Connecting a broker is optional. You can browse your Dashboard and Recommendations freely without linking an account. Connect a supported broker via backend OAuth when ready to sync holdings or execute recommendations.',
+                      description: 'Connecting a broker is optional. Browse Dashboard and Recommendations, or choose a broker from the list below.',
                       action: AppButton(
-                        text: isSimulated
-                            ? 'Connect Zerodha (Simulated)'
-                            : 'Connect ${primaryProvider.brokerName}',
+                        text: 'Connect Broker',
                         icon: const Icon(Icons.link_rounded),
-                        enabled: !repo.isLoading && canConnectMore,
-                        onPressed: canConnectMore
-                            ? () => _openConnectFlow(primaryProvider)
-                            : null,
+                        onPressed: _showAvailableBrokers,
                       ),
                     )
                   : ListView.separated(
@@ -705,6 +735,12 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                   });
                                 }
                               : null,
+                          onRemove:
+                              !isSimulated &&
+                                  account.status ==
+                                      BrokerAccountStatus.disconnected
+                              ? () => _confirmRemove(account)
+                              : null,
                           onDisconnect:
                               account.status != BrokerAccountStatus.disconnected
                               ? () => _confirmDisconnect(account)
@@ -726,9 +762,10 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
               const SizedBox(height: AppSpacing.s16),
             ],
             AppCard(
-              header: const AppSectionHeader(
+              header: AppSectionHeader(
+                key: _availableBrokersKey,
                 title: 'Available Brokers',
-                trailing: AppStatusBadge(
+                trailing: const AppStatusBadge(
                   label: 'Multi-Broker Ready',
                   variant: AppStatusVariant.info,
                 ),
@@ -782,8 +819,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
   }
 }
 
-class _UpstoxSetupDialog extends StatelessWidget {
-  const _UpstoxSetupDialog({
+class _UpstoxSetupPage extends StatelessWidget {
+  const _UpstoxSetupPage({
     required this.executionIp,
     required this.canConnect,
     required this.brokerAvailable,
@@ -795,67 +832,78 @@ class _UpstoxSetupDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Set up Upstox'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+    return BrokerSetupPage(
+      title: 'Set up Upstox',
+      content: BrokerSetupStack(
+        children: [
+          if (!brokerAvailable)
+            const AppFeedbackBanner(
+              title: 'Setup preview',
+              message: 'Real account linking is not enabled. An approved Upstox Business API app and verified callback are required. Do not enter or send a personal app key or secret.',
+              variant: AppFeedbackVariant.info,
+            )
+          else if (!canConnect)
+            const Text('Your broker account limit has been reached.'),
+          const BrokerSetupStepCard(
+            number: 1,
+            title: 'Configure the Upstox App',
+            subtitle: 'Organization administrator',
             children: [
-              if (!brokerAvailable)
-                const AppFeedbackBanner(
-                  title: 'Setup preview',
-                  message: 'Real account linking is not enabled. An approved Upstox Business API app and verified callback are required. Do not enter or send a personal app key or secret.',
-                  variant: AppFeedbackVariant.info,
-                )
-              else if (!canConnect)
-                const Text('Your broker account limit has been reached.'),
-              const SizedBox(height: AppSpacing.s12),
-              const Text('1. Configure the approved Upstox app'),
-              const Text(
-                'The organization administrator configures the app key, secret and exact WiseInvestor callback on the server. An order postback is separate from sign-in.',
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              const Text('2. Register the assigned static IP'),
-              if (executionIp.isNotEmpty) ...[
-                SelectableText(executionIp),
-                TextButton.icon(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: executionIp));
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copy Upstox IP'),
-                ),
-              ] else
-                const Text(
-                  'No IP assigned yet. Contact your organization admin.',
-                ),
-              const SizedBox(height: AppSpacing.s12),
-              const Text('3. Sign in at Upstox'),
-              const Text(
-                'Sign in on Upstox and return to WiseInvestor to sync your portfolio. Reconnect when the broker session expires.',
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              const Text('4. Verify the execution route before trading'),
-              const Text(
-                'An IP shown here is not proof of broker verification. Linking alone does not enable live orders.',
+              Text(
+                'Configure the approved Upstox app with its exact WiseInvestor callback. Login callbacks and order postbacks are separate.',
               ),
             ],
           ),
-        ),
+          BrokerSetupStepCard(
+            number: 2,
+            title: 'Register Your Static IP',
+            subtitle: 'Use the assigned IP in your broker account.',
+            children: [
+              if (executionIp.isNotEmpty)
+                BrokerCopyBox(
+                  label: 'Assigned static IP',
+                  value: executionIp,
+                  copyLabel: 'Copy Upstox IP',
+                  copiedMessage: 'Execution IP copied',
+                )
+              else
+                const Text(
+                  'No IP assigned yet. Contact your organization admin.',
+                ),
+              const Text(
+                'Matching an IP registration does not verify order routing.',
+              ),
+            ],
+          ),
+          BrokerSetupStepCard(
+            number: 3,
+            title: 'Sign In and Link the Account',
+            statusLabel: !brokerAvailable ? 'Not enabled' : null,
+            statusVariant: !brokerAvailable
+                ? AppStatusVariant.neutral
+                : AppStatusVariant.info,
+            children: [
+              if (canConnect)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: 'Continue to Upstox sign-in',
+                    onPressed: () => Navigator.of(context).pop(true),
+                  ),
+                )
+              else
+                Text(
+                  brokerAvailable ? 'Free an account slot to continue.' : 'Sign-in becomes available once your organization has configured the connection.',
+                ),
+            ],
+          ),
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Close'),
         ),
-        if (canConnect)
-          AppButton(
-            text: 'Continue to Upstox sign-in',
-            onPressed: () => Navigator.of(context).pop(true),
-          ),
       ],
     );
   }
@@ -878,19 +926,13 @@ class _AssignedExecutionIpCard extends StatelessWidget {
               'No IP assigned yet. Ask your organization admin to assign one before trading.',
             )
           else ...[
-            SelectableText(ip),
-            TextButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: ip));
-                if (context.mounted) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    const SnackBar(content: Text('Execution IP copied')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.copy),
-              label: const Text('Copy IP'),
+            BrokerCopyBox(
+              label: 'Assigned static IP',
+              value: ip,
+              copyLabel: 'Copy IP',
+              copiedMessage: 'Execution IP copied',
             ),
+            const SizedBox(height: AppSpacing.s8),
             const Text(
               'Allowlist this IP in your broker portal. An assigned IP is not a verified trading route.',
             ),
@@ -945,6 +987,7 @@ class _ConnectedAccountCard extends StatelessWidget {
     required this.isBusy,
     this.onCompleteSetup,
     this.onDisconnect,
+    this.onRemove,
     this.onReconnect,
     this.onRename,
     this.onSync,
@@ -970,6 +1013,7 @@ class _ConnectedAccountCard extends StatelessWidget {
   final VoidCallback? onViewActivity;
   final VoidCallback? onSimulateExpiry;
   final VoidCallback? onDisconnect;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -1020,6 +1064,11 @@ class _ConnectedAccountCard extends StatelessWidget {
         const PopupMenuItem<String>(
           value: 'setup',
           child: Text('Manage /Zerodha Setup'),
+        ),
+      if (onRemove != null)
+        const PopupMenuItem<String>(
+          value: 'remove',
+          child: Text('Remove Broker Account'),
         ),
       if (onRename != null)
         const PopupMenuItem<String>(
@@ -1204,6 +1253,8 @@ class _ConnectedAccountCard extends StatelessWidget {
                     switch (value) {
                       case 'setup':
                         onCompleteSetup?.call();
+                      case 'remove':
+                        onRemove?.call();
                       case 'rename':
                         onRename?.call();
                       case 'primary':
@@ -1433,8 +1484,8 @@ class _BrokerProviderRow extends StatelessWidget {
   }
 }
 
-class _BackendCredentialsDialog extends StatefulWidget {
-  const _BackendCredentialsDialog({
+class _BackendCredentialsPage extends StatefulWidget {
+  const _BackendCredentialsPage({
     required this.provider,
     required this.brokerRepository,
     required this.initialAlias,
@@ -1455,16 +1506,24 @@ class _BackendCredentialsDialog extends StatefulWidget {
   final Uri? localWebOrigin;
 
   @override
-  State<_BackendCredentialsDialog> createState() =>
-      _BackendCredentialsDialogState();
+  State<_BackendCredentialsPage> createState() =>
+      _BackendCredentialsPageState();
 }
 
-class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
+class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
   late final List<BrokerSetupField> _setupFields;
   late final Map<String, TextEditingController> _fieldControllers;
   final Map<String, String?> _fieldErrors = <String, String?>{};
   bool _isWorking = false;
   String? _dialogError;
+  final _appStep = GlobalKey();
+  final _credentialsStep = GlobalKey();
+  final _verifyStep = GlobalKey();
+
+  bool _isVerificationField(BrokerSetupField field) =>
+      (_isDhan || _isShoonya) && field.key == 'request_token' ||
+      _isAngelOne && {'broker_pin', 'otp_code'}.contains(field.key) ||
+      _isGroww && field.key == 'access_token';
 
   bool get _isShoonya =>
       widget.provider.brokerCode.trim().toUpperCase() == 'SHOONYA';
@@ -1476,6 +1535,7 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
         () =>
             _fieldErrors['api_key'] = 'Enter your Shoonya API client ID first.',
       );
+      revealBrokerSetupStep(_credentialsStep);
       return;
     }
     final url = Uri.https('api.shoonya.com', '/OAuthlogin/authorize/oauth', {
@@ -1552,6 +1612,7 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           _dhanAttempt = attempt;
           _dhanLoginUrl = url;
         });
+      if (mounted) revealBrokerSetupStep(_verifyStep);
     } catch (error) {
       if (mounted)
         setState(
@@ -1808,6 +1869,12 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           ..addAll(errors);
         _dialogError = null;
       });
+      final firstError = _setupFields.firstWhere(
+        (field) => errors.containsKey(field.key),
+      );
+      revealBrokerSetupStep(
+        _isVerificationField(firstError) ? _verifyStep : _credentialsStep,
+      );
       return;
     }
 
@@ -1889,308 +1956,350 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           fallback: 'Unable to verify broker credentials.',
         );
       });
+      if (_isDhan) revealBrokerSetupStep(_credentialsStep);
     }
+  }
+
+  Widget _buildField(BrokerSetupField field) {
+    void clearErrors(String _) {
+      if (_fieldErrors[field.key] != null || _dialogError != null) {
+        setState(() {
+          _fieldErrors[field.key] = null;
+          _dialogError = null;
+        });
+      }
+    }
+
+    final controller = _fieldControllers[field.key];
+    final label = _fieldLabel(field);
+    final helper = field.helpText.isNotEmpty ? field.helpText : null;
+    final hint = field.hintText.isNotEmpty ? field.hintText : null;
+    if (field.isSensitive ||
+        field.fieldType.trim().toLowerCase() == 'password') {
+      return AppPasswordTextField(
+        controller: controller,
+        label: label,
+        isRequired: field.required,
+        isOptional: !field.required,
+        hintText: hint ?? 'Enter ${field.label}',
+        helperText: helper,
+        errorText: _fieldErrors[field.key],
+        enabled: !_isWorking,
+        onChanged: clearErrors,
+      );
+    }
+    return AppTextField(
+      controller: controller,
+      label: label,
+      isRequired: field.required,
+      isOptional: !field.required,
+      hintText: hint,
+      helperText: helper,
+      errorText: _fieldErrors[field.key],
+      enabled:
+          !_isWorking &&
+          !(widget.isReconnect &&
+              field.key == 'broker_client_id' &&
+              widget.initialClientId.trim().isNotEmpty),
+      onChanged: clearErrors,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
-      260.0,
-      480.0,
-    );
-    final origin = Uri.base;
-    final shoonyaCallback =
-        _isShoonya &&
-            kIsWeb &&
-            {'http', 'https'}.contains(origin.scheme) &&
-            {'localhost', '127.0.0.1', '::1'}.contains(origin.host)
+    final origin = widget.localWebOrigin ?? (kIsWeb ? Uri.base : null);
+    final isLocal =
+        origin != null &&
+        {'http', 'https'}.contains(origin.scheme) &&
+        {'localhost', '127.0.0.1', '::1'}.contains(origin.host);
+    final dhanCallback = _isDhan && isLocal
+        ? origin.resolve('/dhan-callback.html').toString()
+        : null;
+    final shoonyaCallback = _isShoonya && isLocal
         ? origin.resolve('/shoonya-callback.html').toString()
         : null;
-    final isDhan = _isDhan;
-    final browserOrigin = widget.localWebOrigin ?? (kIsWeb ? origin : null);
-    final growwLocal =
-        browserOrigin != null &&
-        {'http', 'https'}.contains(browserOrigin.scheme) &&
-        {'localhost', '127.0.0.1', '::1'}.contains(browserOrigin.host);
-    final dhanCallback =
-        isDhan &&
-            browserOrigin != null &&
-            {'http', 'https'}.contains(browserOrigin.scheme) &&
-            {'localhost', '127.0.0.1', '::1'}.contains(browserOrigin.host)
-        ? browserOrigin.resolve('/dhan-callback.html').toString()
+    final growwCallback = _isGroww && isLocal
+        ? origin.resolve('/groww-callback.html').toString()
         : null;
-    final title = widget.isReconnect
-        ? 'Reconnect ${widget.provider.brokerName}'
-        : 'Connect ${widget.provider.brokerName}';
-    final instructions = isDhan
-        ? 'In Dhan Web, open My Profile → Get Trading & Data APIs and choose API Key. '
-              'Register the Redirect URL below. Postback is optional for sign-in. '
-              'Enter the app details here, then sign in on Dhan and copy the returned Token ID.'
-        : _isShoonya
-        ? 'Step 2: Enter the Client ID and Secret Code from the Shoonya app. Step 3: Sign in on Shoonya, then paste only the one-time code shown by the return page. Shoonya also requires the actual API server egress IP to be whitelisted.'
-        : _isAngelOne
-        ? 'Use your own SmartAPI app key, Angel One client ID, PIN and the current TOTP code (six digits) from your authenticator app. Do not enter the reusable setup key or QR code. WiseInvestor stores the app key and session encrypted, not the PIN or code. This pilot syncs portfolio only.'
-        : _isGroww
-        ? (_growwManual
-              ? 'Paste a Groww access token if you generated one on Groww. This pilot syncs your portfolio only.'
-              : 'Generate an API key on Groww, approve access there for today, then return and save the Groww details. No callback or postback is needed.')
-        : 'Credentials are verified live by the WiseInvestor backend and encrypted at rest. Tokens never remain in plain text on the client.';
+    final name = widget.provider.brokerName;
+    final title = widget.isReconnect ? 'Reconnect $name' : 'Connect $name';
+    final fields = _setupFields.where(_showSetupField);
+    final isDhanPrepared = _dhanAttempt != null;
+    final hasAppStep = _isDhan || _isShoonya || _isGroww || _isAngelOne;
+    final credentialsNumber = hasAppStep ? 2 : 1;
+    final error = _dialogError == null
+        ? null
+        : AppFeedbackBanner(
+            title: 'Verification Failed',
+            message: _dialogError!,
+            variant: AppFeedbackVariant.error,
+          );
 
-    return AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: dialogWidth,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_isShoonya) ...[
-                Text(
-                  'Step 1: Register the callback URL',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: AppSpacing.s8),
-                if (shoonyaCallback != null) ...[
-                  SelectableText(shoonyaCallback),
-                  AppButton(
-                    text: 'Copy callback URL',
-                    variant: AppButtonVariant.outlined,
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: shoonyaCallback),
-                      );
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(content: Text('Callback URL copied.')),
-                      );
-                    },
-                  ),
+    return BrokerSetupPage(
+      title: title,
+      busy: _isWorking,
+      content: BrokerSetupStack(
+        children: [
+          if (hasAppStep)
+            BrokerSetupStepCard(
+              key: _appStep,
+              number: 1,
+              title: _isDhan
+                  ? 'How to connect DhanHQ'
+                  : _isShoonya
+                  ? 'Create your Shoonya API app'
+                  : _isAngelOne
+                  ? 'Create your SmartAPI app'
+                  : 'Create and approve your Groww API access',
+              subtitle: _isDhan || _isShoonya
+                  ? 'Create the app and register its redirect URL.'
+                  : 'Complete this step on the broker’s website.',
+              children: [
+                if (_isDhan) ...[
                   const Text(
-                    'Paste this exact URL into your Shoonya personal API app. '
-                    'Use it only on this computer. If Shoonya rejects the '
-                    'local URL, stop before creating the app.',
+                    'In Dhan Web, go to My Profile > Get Trading & Data APIs and choose API Key. '
+                    'Register the redirect URL. An order postback is optional for sign-in.',
                   ),
-                ] else
-                  const Text(
-                    'Open this pilot in WiseInvestor on localhost or '
-                    '127.0.0.1 to get its callback URL.',
-                  ),
-                const SizedBox(height: AppSpacing.s12),
-              ],
-              AppFeedbackBanner(
-                title: isDhan
-                    ? 'How to connect DhanHQ'
-                    : 'Direct Credential Verification',
-                message: instructions,
-                variant: AppFeedbackVariant.info,
-              ),
-              if (isDhan && dhanCallback != null) ...[
-                const SizedBox(height: AppSpacing.s12),
-                const Text('Step 1: Register the Dhan Redirect URL'),
-                SelectableText(dhanCallback),
-                AppButton(
-                  text: 'Copy Redirect URL',
-                  variant: AppButtonVariant.outlined,
-                  onPressed: () =>
-                      Clipboard.setData(ClipboardData(text: dhanCallback)),
-                ),
-              ] else if (isDhan)
-                const Text(
-                  'Open WiseInvestor on localhost for this local Dhan pilot.',
-                ),
-              if (_isAngelOne && growwLocal) ...[
-                const SizedBox(height: AppSpacing.s8),
-                const Text(
-                  'If SmartAPI asks for a Redirect URL when you create the local '
-                  'app, use the value below. PIN + TOTP sign-in does not use a callback.',
-                ),
-                const SelectableText('http://127.0.0.1'),
-                AppButton(
-                  text: 'Copy SmartAPI registration URL',
-                  variant: AppButtonVariant.outlined,
-                  onPressed: () => Clipboard.setData(
-                    const ClipboardData(text: 'http://127.0.0.1'),
-                  ),
-                ),
-              ],
-              if (_isGroww) ...[
-                if (growwLocal && browserOrigin != null) ...[
-                  const SizedBox(height: AppSpacing.s8),
-                  ExpansionTile(
-                    title: const Text('Redirect URL (optional)'),
-                    children: [
-                      const Text(
-                        'Groww daily approval does not use a redirect. '
-                        'Use this local URL only if the API setup form asks for one.',
-                      ),
-                      SelectableText(
-                        browserOrigin
-                            .resolve('/groww-callback.html')
-                            .toString(),
-                      ),
-                      AppButton(
-                        text: 'Copy Groww Redirect URL',
-                        variant: AppButtonVariant.outlined,
-                        onPressed: () => Clipboard.setData(
-                          ClipboardData(
-                            text: browserOrigin
-                                .resolve('/groww-callback.html')
-                                .toString(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.s8),
-                AppButton(
-                  text: 'Open Groww API page',
-                  variant: AppButtonVariant.outlined,
-                  onPressed: _openGrowwApiPage,
-                ),
-                if (!growwLocal)
-                  const Text(
-                    'Open WiseInvestor on localhost for this local Groww pilot.',
-                  ),
-                TextButton(
-                  onPressed: _isWorking
-                      ? null
-                      : () => _setGrowwManual(!_growwManual),
-                  child: Text(
-                    _growwManual
-                        ? 'Use API Key and Secret'
-                        : 'Use a manually generated token instead',
-                  ),
-                ),
-                if (!_growwManual && _hasSavedGroww)
-                  TextButton(
-                    onPressed: _isWorking
-                        ? null
-                        : () => setState(() {
-                            _useSavedGroww = !_useSavedGroww;
-                            _dialogError = null;
-                          }),
-                    child: Text(
-                      _useSavedGroww
-                          ? 'Replace saved API key and secret'
-                          : 'Use saved API key and secret',
-                    ),
-                  ),
-                const SizedBox(height: AppSpacing.s8),
-                const Text('Execution IP'),
-                if (widget.provider.executionIp.isNotEmpty) ...[
-                  SelectableText(widget.provider.executionIp),
-                  AppButton(
-                    text: 'Copy assigned IP',
-                    variant: AppButtonVariant.outlined,
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: widget.provider.executionIp),
-                    ),
-                  ),
-                  AppButton(
-                    text: 'Check API server IP',
-                    variant: AppButtonVariant.outlined,
-                    isLoading: _checkingGrowwIp,
-                    onPressed: _checkingGrowwIp || !growwLocal
-                        ? null
-                        : _verifyGrowwIp,
-                  ),
-                ] else
-                  const Text('No execution IP is assigned for your account.'),
-                if (_growwIpResult != null) Text(_growwIpResult!),
-              ],
-              if (_dialogError != null) ...[
-                const SizedBox(height: AppSpacing.s12),
-                AppFeedbackBanner(
-                  title: 'Verification Failed',
-                  message: _dialogError!,
-                  variant: AppFeedbackVariant.error,
-                ),
-              ],
-              for (final field in _setupFields)
-                if (_showSetupField(field)) ...[
-                  const SizedBox(height: AppSpacing.s12),
-                  if (isDhan && field.key == 'request_token') ...[
-                    AppButton(
-                      text: 'Open Dhan sign-in',
-                      variant: AppButtonVariant.outlined,
-                      onPressed: _isWorking ? null : _openDhanSignIn,
-                    ),
-                    const SizedBox(height: AppSpacing.s8),
-                  ],
-                  if (_isShoonya && field.key == 'request_token') ...[
-                    AppButton(
-                      text: 'Open Shoonya sign-in',
-                      variant: AppButtonVariant.outlined,
-                      onPressed: _isWorking ? null : _openShoonyaSignIn,
-                    ),
-                    const SizedBox(height: AppSpacing.s8),
-                  ],
-                  if (field.isSensitive ||
-                      field.fieldType.trim().toLowerCase() == 'password')
-                    AppPasswordTextField(
-                      controller: _fieldControllers[field.key],
-                      label: _fieldLabel(field),
-                      isRequired: field.required,
-                      isOptional: !field.required,
-                      hintText: field.hintText.isNotEmpty
-                          ? field.hintText
-                          : 'Enter ${field.label}',
-                      helperText: field.helpText.isNotEmpty
-                          ? field.helpText
-                          : null,
-                      errorText: _fieldErrors[field.key],
-                      enabled: !_isWorking,
-                      onChanged: (_) {
-                        if (_fieldErrors[field.key] != null ||
-                            _dialogError != null) {
-                          setState(() {
-                            _fieldErrors[field.key] = null;
-                            _dialogError = null;
-                          });
-                        }
-                      },
+                  if (dhanCallback != null)
+                    BrokerCopyBox(
+                      label: 'Dhan redirect URL',
+                      value: dhanCallback,
+                      copyLabel: 'Copy Redirect URL',
+                      copiedMessage: 'Redirect URL copied.',
                     )
                   else
-                    AppTextField(
-                      controller: _fieldControllers[field.key],
-                      label: _fieldLabel(field),
-                      isRequired: field.required,
-                      isOptional: !field.required,
-                      hintText: field.hintText.isNotEmpty
-                          ? field.hintText
-                          : null,
-                      helperText: field.helpText.isNotEmpty
-                          ? field.helpText
-                          : null,
-                      errorText: _fieldErrors[field.key],
-                      enabled:
-                          !_isWorking &&
-                          !(widget.isReconnect &&
-                              field.key == 'broker_client_id' &&
-                              widget.initialClientId.trim().isNotEmpty),
-                      onChanged: (_) {
-                        if (_fieldErrors[field.key] != null ||
-                            _dialogError != null) {
-                          setState(() {
-                            _fieldErrors[field.key] = null;
-                            _dialogError = null;
-                          });
-                        }
-                      },
+                    const Text(
+                      'Open WiseInvestor on localhost for this local Dhan pilot.',
                     ),
                 ],
-              if (widget.provider.docsUrl.trim().isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  'Docs: ${widget.provider.docsUrl}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                if (_isShoonya) ...[
+                  const Text(
+                    'In your Shoonya personal API app, register this exact callback URL. '
+                    'Use it only on this computer. If Shoonya rejects it, stop before creating the app.',
+                  ),
+                  if (shoonyaCallback != null)
+                    BrokerCopyBox(
+                      label: 'Shoonya callback URL',
+                      value: shoonyaCallback,
+                      copyLabel: 'Copy callback URL',
+                      copiedMessage: 'Callback URL copied.',
+                    )
+                  else
+                    const Text(
+                      'Open WiseInvestor on localhost to get the callback URL.',
+                    ),
+                  const Text(
+                    'Shoonya also requires the actual API server egress IP to be allowlisted.',
+                  ),
+                ],
+                if (_isAngelOne) ...[
+                  const Text(
+                    'Create your own Angel One SmartAPI app. Keep its API key handy. '
+                    'Sign-in uses your PIN and a fresh TOTP code, not a callback.',
+                  ),
+                  if (isLocal)
+                    const BrokerCopyBox(
+                      label: 'Optional local registration URL',
+                      value: 'http://127.0.0.1',
+                      copyLabel: 'Copy SmartAPI registration URL',
+                      copiedMessage: 'Registration URL copied.',
+                    ),
+                ],
+                if (_isGroww) ...[
+                  const Text(
+                    'Open Groww API Keys, create an app key, and approve access on Groww for today. '
+                    'Daily approval does not need a redirect or postback.',
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppButton(
+                      text: 'Open Groww API page',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: _isWorking ? null : _openGrowwApiPage,
+                    ),
+                  ),
+                  if (growwCallback != null)
+                    ExpansionTile(
+                      title: const Text('Redirect URL (optional)'),
+                      children: [
+                        const Text(
+                          'Only use this local URL if the API setup form asks for one.',
+                        ),
+                        BrokerCopyBox(
+                          label: 'Optional Groww redirect URL',
+                          value: growwCallback,
+                          copyLabel: 'Copy Groww Redirect URL',
+                          copiedMessage: 'Redirect URL copied.',
+                        ),
+                      ],
+                    )
+                  else
+                    const Text(
+                      'Open WiseInvestor on localhost for this local Groww pilot.',
+                    ),
+                ],
+                if (widget.provider.docsUrl.trim().isNotEmpty)
+                  SelectableText('Docs: ${widget.provider.docsUrl}'),
               ],
+            ),
+          BrokerSetupStepCard(
+            key: _credentialsStep,
+            number: credentialsNumber,
+            title: 'Enter Account Details',
+            subtitle: _isDhan || _isShoonya
+                ? 'Use the information from the app you created above.'
+                : 'Give the account a recognizable name and enter the required details.',
+            children: [
+              if (_isDhan && !isDhanPrepared && error != null) error,
+              for (final field in fields)
+                if (!_isVerificationField(field)) _buildField(field),
+              if (_isGroww)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: AppSpacing.s8,
+                    children: [
+                      TextButton(
+                        onPressed: _isWorking
+                            ? null
+                            : () {
+                                _setGrowwManual(!_growwManual);
+                                if (_growwManual)
+                                  revealBrokerSetupStep(_verifyStep);
+                              },
+                        child: Text(
+                          _growwManual
+                              ? 'Use API Key and Secret'
+                              : 'Use a manually generated token instead',
+                        ),
+                      ),
+                      if (!_growwManual && _hasSavedGroww)
+                        TextButton(
+                          onPressed: _isWorking
+                              ? null
+                              : () => setState(() {
+                                  _useSavedGroww = !_useSavedGroww;
+                                  _dialogError = null;
+                                }),
+                          child: Text(
+                            _useSavedGroww
+                                ? 'Replace saved API key and secret'
+                                : 'Use saved API key and secret',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (_isDhan)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: 'Prepare Dhan sign-in',
+                    enabled: !_isWorking && dhanCallback != null,
+                    isLoading: _isWorking && !isDhanPrepared,
+                    onPressed: _startDhanSignIn,
+                  ),
+                ),
             ],
           ),
-        ),
+          BrokerSetupStepCard(
+            key: _verifyStep,
+            number: credentialsNumber + 1,
+            title: _isDhan || _isShoonya
+                ? 'Sign In and Verify'
+                : 'Verify and Connect',
+            subtitle: _isDhan
+                ? 'Sign in on Dhan and enter the one-time Token ID from the redirect.'
+                : _isShoonya
+                ? 'Sign in on Shoonya and paste only the one-time return code.'
+                : _isAngelOne
+                ? 'Use the six-digit code from your authenticator, never its setup key or QR code.'
+                : _isGroww
+                ? 'Confirm today’s approval or verify a token generated on Groww.'
+                : 'Verify the account with your broker.',
+            statusLabel: _isDhan && !isDhanPrepared
+                ? 'Waiting for Step 2'
+                : null,
+            statusVariant: _isDhan && !isDhanPrepared
+                ? AppStatusVariant.neutral
+                : AppStatusVariant.info,
+            children: [
+              if ((!_isDhan || isDhanPrepared) && error != null) error,
+              if (_isAngelOne)
+                const Text(
+                  'Your PIN and TOTP code are not saved. This pilot syncs your portfolio only.',
+                ),
+              if (_isGroww) const Text('This pilot syncs your portfolio only.'),
+              if ((_isDhan && isDhanPrepared) || _isShoonya)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: _isDhan
+                        ? 'Open Dhan sign-in'
+                        : 'Open Shoonya sign-in',
+                    variant: AppButtonVariant.outlined,
+                    onPressed: _isWorking
+                        ? null
+                        : (_isDhan ? _openDhanSignIn : _openShoonyaSignIn),
+                  ),
+                ),
+              for (final field in fields)
+                if (_isVerificationField(field)) _buildField(field),
+              if (_isDhan && !isDhanPrepared)
+                const Text(
+                  'Prepare Dhan sign-in in Step 2 to unlock this step.',
+                )
+              else
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: _isGroww && !_growwManual
+                        ? (_useSavedGroww
+                              ? 'Connect after daily approval'
+                              : 'Save Groww details & connect')
+                        : widget.isReconnect && !_isDhan
+                        ? 'Verify & Reconnect'
+                        : 'Verify & Connect',
+                    isLoading: _isWorking,
+                    enabled: !_isWorking && (!_isGroww || isLocal),
+                    onPressed: _submit,
+                  ),
+                ),
+            ],
+          ),
+          if (_isGroww)
+            AppCard(
+              header: const AppSectionHeader(
+                title: 'Execution IP',
+                subtitle: 'Optional check, separate from portfolio sign-in.',
+              ),
+              child: BrokerSetupStack(
+                children: [
+                  if (widget.provider.executionIp.isNotEmpty) ...[
+                    BrokerCopyBox(
+                      label: 'Assigned static IP',
+                      value: widget.provider.executionIp,
+                      copyLabel: 'Copy assigned IP',
+                      copiedMessage: 'Execution IP copied',
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: AppButton(
+                        text: 'Check API server IP',
+                        variant: AppButtonVariant.outlined,
+                        isLoading: _checkingGrowwIp,
+                        onPressed: _checkingGrowwIp || !isLocal
+                            ? null
+                            : _verifyGrowwIp,
+                      ),
+                    ),
+                  ] else
+                    const Text('No execution IP is assigned for your account.'),
+                  if (_growwIpResult != null) Text(_growwIpResult!),
+                ],
+              ),
+            ),
+        ],
       ),
       actions: [
         AppButton(
@@ -2199,34 +2308,13 @@ class _BackendCredentialsDialogState extends State<_BackendCredentialsDialog> {
           enabled: !_isWorking,
           onPressed: () => Navigator.of(context).pop(),
         ),
-        AppButton(
-          text: _isGroww && !_growwManual
-              ? (_useSavedGroww
-                    ? 'Connect after daily approval'
-                    : 'Save Groww details & connect')
-              : isDhan
-              ? (_dhanAttempt == null
-                    ? 'Prepare Dhan sign-in'
-                    : 'Verify & Connect')
-              : (widget.isReconnect
-                    ? 'Verify & Reconnect'
-                    : 'Verify & Connect'),
-          isLoading: _isWorking,
-          enabled:
-              !_isWorking &&
-              (!isDhan || dhanCallback != null) &&
-              (!_isGroww || growwLocal),
-          onPressed: isDhan && _dhanAttempt == null
-              ? _startDhanSignIn
-              : _submit,
-        ),
       ],
     );
   }
 }
 
-class _BackendOAuthDialog extends StatefulWidget {
-  const _BackendOAuthDialog({
+class _BackendOAuthPage extends StatefulWidget {
+  const _BackendOAuthPage({
     required this.provider,
     required this.brokerRepository,
     required this.authLauncher,
@@ -2247,10 +2335,10 @@ class _BackendOAuthDialog extends StatefulWidget {
   final VoidCallback onConnectionFailed;
 
   @override
-  State<_BackendOAuthDialog> createState() => _BackendOAuthDialogState();
+  State<_BackendOAuthPage> createState() => _BackendOAuthPageState();
 }
 
-class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
+class _BackendOAuthPageState extends State<_BackendOAuthPage>
     with WidgetsBindingObserver {
   late final List<BrokerSetupField> _setupFields;
   late final Map<String, TextEditingController> _fieldControllers;
@@ -2263,6 +2351,8 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
   bool _browserLaunchAttempted = false;
   bool _browserLaunched = false;
   String? _dialogError;
+  final _oauthDetailsStep = GlobalKey();
+  final _oauthCallbackStep = GlobalKey();
   String? _infoNotice;
 
   TextEditingController? get _aliasController =>
@@ -2451,53 +2541,33 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
 
   @override
   Widget build(BuildContext context) {
-    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
-      260.0,
-      480.0,
-    );
     final init = _initiation;
-    final title = widget.isReconnect
-        ? 'Reconnect ${widget.provider.brokerName}'
-        : 'Connect ${widget.provider.brokerName}';
-    final subtitleText = widget.provider.connectionModeLabel.trim().isNotEmpty
-        ? '${widget.provider.connectionModeLabel}: ${widget.provider.tagline}'
-        : widget.provider.tagline;
+    final name = widget.provider.brokerName;
+    final title = widget.isReconnect ? 'Reconnect $name' : 'Connect $name';
+    final error = _dialogError == null
+        ? null
+        : AppFeedbackBanner(
+            title: 'Authorization Error',
+            message: _dialogError!,
+            variant: AppFeedbackVariant.error,
+          );
 
-    return AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: dialogWidth,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return BrokerSetupPage(
+      title: title,
+      busy: _isWorking,
+      content: BrokerSetupStack(
+        children: [
+          BrokerSetupStepCard(
+            key: _oauthDetailsStep,
+            number: 1,
+            title: 'Enter Account Details',
+            subtitle: 'These details identify the account in WiseInvestor.',
             children: [
-              AppFeedbackBanner(
-                title: 'Backend-Mediated Broker Authorization',
-                message:
-                    'Authorization URLs and token exchange are handled strictly by the WiseInvestor backend ($subtitleText). API secrets never touch the Flutter app.',
-                variant: AppFeedbackVariant.info,
-              ),
-              if (_dialogError != null) ...[
-                const SizedBox(height: AppSpacing.s12),
-                AppFeedbackBanner(
-                  title: 'Authorization Error',
-                  message: _dialogError!,
-                  variant: AppFeedbackVariant.error,
+              if (_setupFields.isEmpty)
+                const Text(
+                  'No account details are needed before broker sign-in.',
                 ),
-              ],
-              if (_infoNotice != null) ...[
-                const SizedBox(height: AppSpacing.s12),
-                AppFeedbackBanner(
-                  title: _browserLaunched
-                      ? 'Waiting for Callback'
-                      : 'Complete Authorization',
-                  message: _infoNotice!,
-                  variant: AppFeedbackVariant.info,
-                ),
-              ],
-              for (final field in _setupFields) ...[
-                const SizedBox(height: AppSpacing.s12),
+              for (final field in _setupFields)
                 AppTextField(
                   controller: _fieldControllers[field.key],
                   label: field.label,
@@ -2520,35 +2590,45 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
                     }
                   },
                 ),
-              ],
-              if (widget.provider.docsUrl.trim().isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  'Docs: ${widget.provider.docsUrl}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-              if (init != null) ...[
-                const SizedBox(height: AppSpacing.s16),
-                const AppDivider(),
-                const SizedBox(height: AppSpacing.s12),
-                Text(
-                  'Authorization URL',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: AppSpacing.s4),
-                SelectableText(
-                  init.authorizationUrl,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                if (_browserLaunchAttempted) ...[
-                  const SizedBox(height: AppSpacing.s8),
+            ],
+          ),
+          BrokerSetupStepCard(
+            number: 2,
+            title: 'Sign In at $name',
+            subtitle:
+                'Log in on the broker’s website, then return to WiseInvestor.',
+            children: [
+              if (init == null && error != null) error,
+              if (widget.provider.docsUrl.trim().isNotEmpty)
+                SelectableText('Docs: ${widget.provider.docsUrl}'),
+              if (init == null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: widget.isReconnect
+                        ? 'Start Reconnect'
+                        : 'Continue to Broker Login',
+                    isLoading: _isWorking,
+                    enabled: !_isWorking,
+                    onPressed: () async {
+                      await _startAuthorization();
+                      if (!mounted) return;
+                      if (_fieldErrors.values.any((value) => value != null)) {
+                        revealBrokerSetupStep(_oauthDetailsStep);
+                      } else if (_initiation != null) {
+                        revealBrokerSetupStep(_oauthCallbackStep);
+                      }
+                    },
+                  ),
+                )
+              else ...[
+                SelectableText(init.authorizationUrl),
+                if (_browserLaunchAttempted)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: AppButton(
                       text: 'Re-open Authorization URL',
                       variant: AppButtonVariant.outlined,
-                      size: AppButtonSize.small,
                       enabled: !_isWorking,
                       onPressed: () async {
                         final ok = await widget.authLauncher.launchAuthUrl(
@@ -2559,19 +2639,55 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
                       },
                     ),
                   ),
-                ],
-                const SizedBox(height: AppSpacing.s12),
+              ],
+            ],
+          ),
+          BrokerSetupStepCard(
+            key: _oauthCallbackStep,
+            number: 3,
+            title: 'Verify the Callback',
+            subtitle:
+                'WiseInvestor verifies the result before linking the account.',
+            statusLabel: init == null ? 'Waiting for Step 2' : null,
+            statusVariant: init == null
+                ? AppStatusVariant.neutral
+                : AppStatusVariant.info,
+            children: [
+              if (init == null)
+                const Text(
+                  'Start the broker sign-in in Step 2 to unlock verification.',
+                )
+              else ...[
+                if (error != null) error,
+                if (_infoNotice != null)
+                  AppFeedbackBanner(
+                    title: _browserLaunched
+                        ? 'Waiting for Callback'
+                        : 'Complete Authorization',
+                    message: _infoNotice!,
+                    variant: AppFeedbackVariant.info,
+                  ),
                 AppTextField(
                   controller: _callbackInputController,
                   label: 'Callback URL or Request Token',
-                  hintText: 'wiseinvestor://broker-callback?request_token=...&state=...',
+                  hintText: 'Paste the callback URL or one-time token',
                   enabled: !_isWorking,
                   onChanged: (_) => setState(() => _dialogError = null),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppButton(
+                    text: 'Verify Callback',
+                    isLoading: _isWorking,
+                    enabled: !_isWorking,
+                    onPressed: () =>
+                        _verifyCallbackInput(_callbackInputController.text),
+                  ),
                 ),
               ],
             ],
           ),
-        ),
+        ],
       ),
       actions: [
         AppButton(
@@ -2580,54 +2696,40 @@ class _BackendOAuthDialogState extends State<_BackendOAuthDialog>
           enabled: !_isWorking,
           onPressed: () => Navigator.of(context).pop(),
         ),
-        if (init == null)
-          AppButton(
-            text: widget.isReconnect
-                ? 'Start Reconnect'
-                : 'Continue to Broker Login',
-            isLoading: _isWorking,
-            enabled: !_isWorking,
-            onPressed: _startAuthorization,
-          )
-        else
-          AppButton(
-            text: 'Verify Callback',
-            isLoading: _isWorking,
-            enabled: !_isWorking,
-            onPressed: () =>
-                _verifyCallbackInput(_callbackInputController.text),
-          ),
       ],
     );
   }
 }
 
-class _ConnectBrokerDialog extends StatefulWidget {
-  const _ConnectBrokerDialog({
+class _ConnectBrokerPage extends StatefulWidget {
+  const _ConnectBrokerPage({
     required this.provider,
     required this.brokerRepository,
     required this.initialAlias,
     required this.initialClientId,
     required this.onConnectionFailed,
+    this.reconnectAccountId,
   });
 
   final BrokerProviderInfo provider;
   final BrokerConnectionRepository brokerRepository;
   final String initialAlias;
   final String initialClientId;
+  final String? reconnectAccountId;
   final VoidCallback onConnectionFailed;
 
   @override
-  State<_ConnectBrokerDialog> createState() => _ConnectBrokerDialogState();
+  State<_ConnectBrokerPage> createState() => _ConnectBrokerPageState();
 }
 
-class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
+class _ConnectBrokerPageState extends State<_ConnectBrokerPage> {
   late final TextEditingController _aliasController;
   late final TextEditingController _clientIdController;
   String? _aliasError;
   String? _clientIdError;
   String? _dialogError;
   bool _submitting = false;
+  final _sampleDetailsStep = GlobalKey();
 
   @override
   void initState() {
@@ -2651,6 +2753,7 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
         _aliasError = alias.isEmpty ? 'Enter an account alias.' : null;
         _clientIdError = clientId.isEmpty ? 'Enter a client ID.' : null;
       });
+      revealBrokerSetupStep(_sampleDetailsStep);
       return;
     }
 
@@ -2660,11 +2763,32 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
     });
 
     try {
-      final account = await widget.brokerRepository.connectAccount(
-        brokerCode: widget.provider.brokerCode,
-        accountAlias: alias,
-        brokerClientId: clientId,
-      );
+      final repository = widget.brokerRepository;
+      final ConnectedBrokerAccount account;
+      if (repository.isSimulatedMode) {
+        account = await repository.connectAccount(
+          brokerCode: widget.provider.brokerCode,
+          accountAlias: alias,
+          brokerClientId: clientId,
+        );
+      } else {
+        final reconnectId = widget.reconnectAccountId;
+        final initiation = reconnectId == null
+            ? await repository.initiateConnection(
+                brokerCode: 'MOCK',
+                accountAlias: alias,
+                brokerClientId: clientId,
+              )
+            : await repository.initiateReconnect(reconnectId);
+        // MOCK never authorizes in a separate browser or uses a real token.
+        account = await repository.completeConnectionCallback(
+          brokerCode: 'MOCK',
+          state: initiation.state,
+          requestToken: 'mock_token',
+          accountAlias: alias,
+          brokerClientId: clientId,
+        );
+      }
       if (mounted) {
         Navigator.of(context).pop(account);
       }
@@ -2680,34 +2804,21 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
-      240.0,
-      440.0,
-    );
-
-    return AlertDialog(
-      title: Text('Connect ${widget.provider.brokerName} (Simulated)'),
-      content: SizedBox(
-        width: dialogWidth,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return BrokerSetupPage(
+      title: 'Connect ${widget.provider.brokerName} (Simulated)',
+      busy: _submitting,
+      content: BrokerSetupStack(
+        children: [
+          const AppFeedbackBanner(
+            title: 'Simulated connection',
+            message: 'This creates a sample account for testing. No real broker is contacted and no live orders are placed.',
+            variant: AppFeedbackVariant.info,
+          ),
+          BrokerSetupStepCard(
+            key: _sampleDetailsStep,
+            number: 1,
+            title: 'Name Your Sample Account',
             children: [
-              const AppFeedbackBanner(
-                title: 'Simulated connection',
-                message: 'This creates a local sample account only. No broker credentials, authentication, or orders are sent.',
-                variant: AppFeedbackVariant.info,
-              ),
-              const SizedBox(height: AppSpacing.s12),
-              if (_dialogError != null) ...[
-                AppFeedbackBanner(
-                  title: 'Connection Failed',
-                  message: _dialogError!,
-                  variant: AppFeedbackVariant.error,
-                ),
-                const SizedBox(height: AppSpacing.s12),
-              ],
               AppTextField(
                 controller: _aliasController,
                 label: 'Account Alias',
@@ -2720,12 +2831,11 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
                   _dialogError = null;
                 }),
               ),
-              const SizedBox(height: AppSpacing.s12),
               AppTextField(
                 controller: _clientIdController,
                 label: '${widget.provider.brokerName} Client ID',
                 isRequired: true,
-                hintText: 'Enter the client ID',
+                hintText: 'Enter a sample client ID',
                 errorText: _clientIdError,
                 enabled: !_submitting,
                 onChanged: (_) => setState(() {
@@ -2735,7 +2845,29 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
               ),
             ],
           ),
-        ),
+          BrokerSetupStepCard(
+            number: 2,
+            title: 'Connect the Sample Account',
+            subtitle: 'No broker credentials or browser sign-in required.',
+            children: [
+              if (_dialogError != null)
+                AppFeedbackBanner(
+                  title: 'Connection Failed',
+                  message: _dialogError!,
+                  variant: AppFeedbackVariant.error,
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AppButton(
+                  text: 'Connect simulated account',
+                  isLoading: _submitting,
+                  enabled: !_submitting,
+                  onPressed: _submit,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       actions: [
         AppButton(
@@ -2743,12 +2875,6 @@ class _ConnectBrokerDialogState extends State<_ConnectBrokerDialog> {
           variant: AppButtonVariant.text,
           enabled: !_submitting,
           onPressed: () => Navigator.of(context).pop(),
-        ),
-        AppButton(
-          text: 'Connect simulated account',
-          isLoading: _submitting,
-          enabled: !_submitting,
-          onPressed: _submit,
         ),
       ],
     );

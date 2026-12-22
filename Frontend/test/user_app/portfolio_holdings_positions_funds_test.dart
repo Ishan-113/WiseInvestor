@@ -192,10 +192,7 @@ void main() {
           await tester.pumpAndSettle();
 
           // Explicit simulation disclosure & empty state — no fake portfolio values shown
-          expect(
-            find.text('Simulated portfolio data'),
-            findsOneWidget,
-          );
+          expect(find.text('Simulated portfolio data'), findsOneWidget);
           expect(find.text('No Broker Account Connected'), findsOneWidget);
           expect(find.text('Connect Broker'), findsOneWidget);
           expect(find.text('Funds & Margin'), findsNothing);
@@ -207,8 +204,11 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Broker Connections'), findsOneWidget);
 
-          await tester.tap(find.text('Connect Zerodha (Simulated)').first);
+          await tester.ensureVisible(find.text('Connect').first);
+
+          await tester.tap(find.text('Connect').first);
           await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Connect simulated account'));
           await tester.tap(find.text('Connect simulated account'));
           await tester.pumpAndSettle();
 

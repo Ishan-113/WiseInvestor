@@ -226,8 +226,10 @@ void main() {
         expect(find.text('Upstox'), findsOneWidget);
 
         // Attempt connect while simulateConnectError = true -> error inside dialog
-        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
+        await tester.ensureVisible(find.text('Connect').first);
+        await tester.tap(find.text('Connect').first);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Connect simulated account'));
         await tester.tap(find.text('Connect simulated account'));
         await tester.pump(const Duration(milliseconds: 20));
         expect(find.byType(CircularProgressIndicator), findsWidgets);
@@ -236,6 +238,7 @@ void main() {
 
         // Fix error and retry -> succeeds
         repo.simulateConnectError = false;
+        await tester.ensureVisible(find.text('Connect simulated account'));
         await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
         expect(find.text('Broker Connection Updated'), findsOneWidget);
@@ -321,12 +324,15 @@ void main() {
         await tester.ensureVisible(find.text('Connect Broker'));
         await tester.tap(find.text('Connect Broker'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
+        await tester.ensureVisible(find.text('Connect').first);
+        await tester.tap(find.text('Connect').first);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Connect simulated account'));
         await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
         expect(orderRepo.strategyExecutions.length, initialExecutions);
 
+        await tester.ensureVisible(find.text('Return to Order Review'));
         await tester.tap(find.text('Return to Order Review'));
         await tester.pumpAndSettle();
 
@@ -474,11 +480,10 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Connect 1 Zerodha account -> Dashboard returns cleanly
-        await tester.ensureVisible(
-          find.text('Connect Zerodha (Simulated)').first,
-        );
-        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
+        await tester.ensureVisible(find.text('Connect').first);
+        await tester.tap(find.text('Connect').first);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Connect simulated account'));
         await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Dashboard'));

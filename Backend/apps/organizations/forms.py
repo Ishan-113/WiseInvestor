@@ -15,7 +15,9 @@ from django.utils.text import slugify
 from apps.accounts.models import Role, User
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization
-from apps.recommendations.models import Recommendation, RecommendationLeg
+from apps.recommendations.models import (
+    CATEGORY_ALLOWED_INSTRUMENT_TYPES, Recommendation, RecommendationLeg, product_error,
+)
 from apps.recommendations.services import DEFAULT_MAX_RECOMMENDATION_LEGS, _get_max_legs
 
 MAX_DB_POSITIVE_INT = 2_147_483_647
@@ -987,17 +989,6 @@ class BaseRecommendationLegFormSet(BaseFormSet):
             seen_numbers.add(num)
 
 
-CATEGORY_ALLOWED_INSTRUMENT_TYPES = {
-    Recommendation.Category.EQUITY: {Instrument.InstrumentType.EQ},
-    Recommendation.Category.FUTURES: {Instrument.InstrumentType.FUT},
-    Recommendation.Category.OPTIONS: {
-        Instrument.InstrumentType.CE,
-        Instrument.InstrumentType.PE,
-    },
-    Recommendation.Category.INDEX: {Instrument.InstrumentType.INDEX},
-}
-
-
 def validate_leg_instruments_for_category(category: str, leg_formset, exchange) -> bool:
     """Validate that every active leg's instrument matches the selected recommendation category."""
     allowed = CATEGORY_ALLOWED_INSTRUMENT_TYPES.get(category)
@@ -1010,7 +1001,6 @@ def validate_leg_instruments_for_category(category: str, leg_formset, exchange) 
             continue
         inst = lcd.get("instrument")
         if inst is not None and lcd.get("product_type"):
-            from apps.recommendations.models import product_error
             error = product_error(lcd["product_type"], inst)
             if error:
                 leg_form.add_error("product_type", error)

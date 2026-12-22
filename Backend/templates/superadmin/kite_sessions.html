@@ -6,23 +6,23 @@
     <h2 class="wi-section-title">Kite Connect</h2>
     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:dashboard' %}">Back to Dashboard</a>
   </div>
-  <p class="wi-text-muted">Connect the platform's Kite app for an organization's analyst quotes and V55 paper trades. This does not connect investor broker accounts or send live orders.</p>
+  <p class="wi-text-muted">The platform's Kite app supports one local login at a time. Connecting another organization replaces the current login for analyst quotes and V55 paper trading. It does not change investor broker accounts or send live orders.</p>
   {% if not setup_available %}
     <p class="wi-alert wi-alert--warning">Kite setup requires the configured instrument app and local development access.</p>
   {% endif %}
   <div class="wi-table-scroll"><table class="wi-table">
     <thead><tr><th>Organization</th><th>Quote session</th><th>Action</th></tr></thead>
     <tbody>
-      {% for org, ready in rows %}
+      {% for org, session_source in rows %}
         <tr>
           <td>{{ org.name }}</td>
-          <td>{% if ready %}Available{% else %}Not connected{% endif %}</td>
+          <td>{% if session_source == "scoped" %}Organization login saved{% elif session_source == "shared" %}Shared local session{% else %}Not connected{% endif %}</td>
           <td>{% if setup_available %}
             <form method="post">
               {% csrf_token %}
               <input type="hidden" name="organization" value="{{ org.slug }}">
               <button class="wi-btn wi-btn--primary wi-btn--sm" type="submit">
-                {% if ready %}Reconnect Kite{% else %}Connect Kite{% endif %}
+                {% if session_source == "scoped" %}Reconnect Kite{% else %}Connect Kite{% endif %}
               </button>
             </form>
           {% else %}&mdash;{% endif %}</td>

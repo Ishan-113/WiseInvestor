@@ -14,8 +14,7 @@ import '../shared/broker_boundary.dart';
 /// Optional broker onboarding screen presented after successful authentication
 /// before reaching the User Dashboard.
 ///
-/// Offers optional connection to supported brokers (starting with Zerodha Kite
-/// Connect) or skipping ("I'll do this later"), ensuring users can explore
+/// Offers optional connection to supported brokers or skipping ("I'll do this later"), ensuring users can explore
 /// WiseInvestor without connecting a broker.
 class BrokerOnboardingScreen extends StatefulWidget {
   const BrokerOnboardingScreen({
@@ -94,7 +93,8 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
         _onOrganizationContextChanged,
       );
       widget.organizationContext?.addListener(_onOrganizationContextChanged);
-      _lastOrganizationId = widget.organizationContext?.selectedOrganization?.id;
+      _lastOrganizationId =
+          widget.organizationContext?.selectedOrganization?.id;
     }
     if (widget.brokerRepository != oldWidget.brokerRepository ||
         widget.apiClient != oldWidget.apiClient ||
@@ -154,14 +154,14 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                 children: [
                   const AppFeedbackBanner(
                     title: 'Optional Broker Onboarding',
-                    message: 'Connect a supported broker like Zerodha Kite Connect to sync holdings and execute recommendations, or skip for now to explore WiseInvestor.',
+                    message: 'Choose a supported broker to sync your portfolio, or skip for now to explore WiseInvestor.',
                     variant: AppFeedbackVariant.info,
                   ),
                   const SizedBox(height: AppSpacing.s24),
                   AppCard(
                     header: const AppSectionHeader(
                       title: 'Connect Your Broker',
-                      subtitle: 'Backend-mediated OAuth integration (Optional)',
+                      subtitle: 'Choose from available brokers',
                       trailing: AppStatusBadge(
                         label: 'Optional',
                         variant: AppStatusVariant.neutral,

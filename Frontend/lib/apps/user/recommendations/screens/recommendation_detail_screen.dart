@@ -53,6 +53,7 @@ class _RecommendationDetailScreenState
     extends State<RecommendationDetailScreen> {
   late WiseRecommendation _recommendation;
   bool _isLoadingDetail = false;
+  int _detailRequest = 0;
   String? _detailError;
 
   String? _selectedAccountId;
@@ -105,6 +106,9 @@ class _RecommendationDetailScreenState
       _syncBrokerSelection(notifyState: false);
       _resetIdempotencyKey();
       _fetchDetailIfAvailable();
+    } else if (widget.recommendationRepository !=
+        oldWidget.recommendationRepository) {
+      _fetchDetailIfAvailable();
     }
   }
 
@@ -121,24 +125,30 @@ class _RecommendationDetailScreenState
   }
 
   Future<void> _fetchDetailIfAvailable() async {
+    final request = ++_detailRequest;
     final repo = widget.recommendationRepository;
-    if (repo == null || _recommendation.isSimulatedDemo) return;
+    final id = _recommendation.id;
+    if (repo == null || _recommendation.isSimulatedDemo) {
+      _isLoadingDetail = false;
+      _detailError = null;
+      return;
+    }
 
     setState(() {
       _isLoadingDetail = true;
       _detailError = null;
     });
     try {
-      final fetched = await repo.fetchById(_recommendation.id);
-      if (!mounted) return;
+      final fetched = await repo.fetchById(id);
+      if (!mounted || request != _detailRequest) return;
       setState(() {
-        if (fetched != null) {
-          _recommendation = fetched;
+        if (fetched?.id == id) {
+          _recommendation = fetched!;
         }
         _isLoadingDetail = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _detailRequest) return;
       setState(() {
         _isLoadingDetail = false;
         _detailError = ApiParsing.friendlyError(

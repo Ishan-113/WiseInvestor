@@ -3,6 +3,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 
+from apps.instruments.models import Instrument
+
 
 class Recommendation(models.Model):
     class StrategyType(models.TextChoices):
@@ -136,6 +138,17 @@ CATEGORY_EXCHANGES = {
     "EQUITY": ("NSE", "BSE"),
     "FUTURES": ("NFO", "BFO", "MCX", "CDS", "BCD"),
     "OPTIONS": ("NFO", "BFO", "MCX", "CDS", "BCD"),
+}
+
+
+CATEGORY_ALLOWED_INSTRUMENT_TYPES = {
+    Recommendation.Category.EQUITY: {Instrument.InstrumentType.EQ},
+    Recommendation.Category.FUTURES: {Instrument.InstrumentType.FUT},
+    Recommendation.Category.OPTIONS: {
+        Instrument.InstrumentType.CE,
+        Instrument.InstrumentType.PE,
+    },
+    Recommendation.Category.INDEX: {Instrument.InstrumentType.INDEX},
 }
 
 

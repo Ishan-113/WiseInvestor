@@ -310,6 +310,10 @@ void main() {
     testWidgets('handles initial loading, error state, and retry recovery', (
       WidgetTester tester,
     ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       var shouldFail = true;
       final completer = Completer<UserDashboardSnapshot>();
       final repo = _DelayedOrFailingRepository(
@@ -340,6 +344,15 @@ void main() {
 
       expect(find.text('Unable to Load Dashboard'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
+
+      await tester.tap(find.text('Strategies'));
+      await tester.pumpAndSettle();
+      expect(find.text('V55 Paper Trader'), findsOneWidget);
+      expect(find.text('Unable to Load Dashboard'), findsNothing);
+
+      await tester.tap(find.text('Dashboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unable to Load Dashboard'), findsOneWidget);
 
       shouldFail = false;
       await tester.tap(find.text('Retry'));
@@ -440,6 +453,8 @@ void main() {
         expect(find.byType(AppBottomNav), findsNothing);
         expect(find.byType(AppNavigationRailNav), findsNothing);
         expect(tester.takeException(), isNull);
+        expect(find.text("Test User's Workspace"), findsOneWidget);
+        expect(find.text('Investment Workspace'), findsNothing);
         final desktopSubscription = find.descendant(
           of: find.byType(AppSidebarNav),
           matching: find.text('Subscription'),
@@ -490,6 +505,10 @@ void main() {
     testWidgets('supports dark theme and ThemeScope switching', (
       WidgetTester tester,
     ) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
       final controller = ThemeController(initialMode: ThemeMode.dark);
       addTearDown(controller.dispose);
 
@@ -517,13 +536,25 @@ void main() {
       var context = tester.element(find.text('Portfolio Overview'));
       expect(Theme.of(context).brightness, Brightness.dark);
 
+      expect(find.text('Workspace'), findsOneWidget);
+      expect(find.text('Theme'), findsNothing);
       final toggleButton = find.byTooltip('Switch to light theme');
       expect(toggleButton, findsOneWidget);
+      expect(find.byTooltip('Refresh dashboard data'), findsOneWidget);
       await tester.tap(toggleButton);
       await tester.pumpAndSettle();
 
       context = tester.element(find.text('Portfolio Overview'));
       expect(Theme.of(context).brightness, Brightness.light);
+
+      tester.view.physicalSize = const Size(360, 780);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Switch to dark theme'), findsOneWidget);
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Workspace'), findsOneWidget);
+      expect(find.text('Theme'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('chart tap inspection and empty activity state work cleanly', (

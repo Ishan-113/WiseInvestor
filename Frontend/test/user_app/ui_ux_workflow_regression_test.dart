@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wise_investor/apps/user/account/data/broker_repository.dart';
@@ -75,6 +77,16 @@ class _FixedRecommendationRepository implements RecommendationRepository {
 
   @override
   List<WiseRecommendation> getInitialRecommendations() => items;
+}
+
+class _DeferredRecommendationRepository extends _FixedRecommendationRepository {
+  _DeferredRecommendationRepository() : super([]);
+
+  final pending = <int, Completer<WiseRecommendation?>>{};
+
+  @override
+  Future<WiseRecommendation?> fetchById(int id) =>
+      pending.putIfAbsent(id, Completer<WiseRecommendation?>.new).future;
 }
 
 void main() {
@@ -552,6 +564,8 @@ void main() {
           id: 101,
           title: 'Place All Workflow Idea',
           entryEnd: DateTime(2026, 12, 5, 15, 30),
+          entryMin: 100,
+          entryMax: 105,
         );
 
         // 1. Disabled Place All when zero broker accounts are connected
@@ -628,7 +642,9 @@ void main() {
         await tester.tap(find.text('Place All'));
         await tester.pumpAndSettle();
         expect(find.text('Place All Eligible Orders'), findsOneWidget);
-        await tester.tap(find.text('Confirm & Place All'));
+        final confirm = find.widgetWithText(AppButton, 'Confirm & Place All');
+        expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+        await tester.tap(confirm);
         await tester.pumpAndSettle();
 
         expect(find.text('Order Placement Error'), findsOneWidget);
@@ -679,6 +695,39 @@ void main() {
         expect(find.text('Open Rec'), findsOneWidget);
         expect(orderRepo.strategyExecutions.length, beforeExecCount);
         expect(decisionRepo.decisionFor(activeRec.id), isNull);
+      },
+    );
+
+    testWidgets(
+      'A late details response cannot replace the current recommendation',
+      (tester) async {
+        final repo = _DeferredRecommendationRepository();
+        final decisionRepo = LocalSuggestionDecisionRepository(
+          persistToStorage: false,
+        );
+        addTearDown(decisionRepo.dispose);
+        final first = buildRec(id: 201, title: 'Previous recommendation');
+        final second = buildRec(id: 202, title: 'Current recommendation');
+        Future<void> show(WiseRecommendation recommendation) =>
+            tester.pumpWidget(
+              MaterialApp(
+                home: RecommendationDetailScreen(
+                  recommendation: recommendation,
+                  recommendationRepository: repo,
+                  decisionRepository: decisionRepo,
+                ),
+              ),
+            );
+
+        await show(first);
+        await show(second);
+        repo.pending[second.id]!.complete(second);
+        await tester.pumpAndSettle();
+        repo.pending[first.id]!.complete(first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Current recommendation'), findsWidgets);
+        expect(find.text('Previous recommendation'), findsNothing);
       },
     );
 

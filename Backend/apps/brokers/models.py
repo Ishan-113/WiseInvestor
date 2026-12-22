@@ -81,6 +81,17 @@ class Broker(models.Model):
         return f"{self.broker_name} ({self.broker_code})"
 
     @property
+    def effective_connection_mode(self) -> str:
+        # Legacy mock catalog rows may still be marked as hosted OAuth.
+        if self.broker_code.strip().upper() == "MOCK":
+            return self.ConnectionMode.DEMO
+        return self.connection_mode
+
+    def get_effective_connection_mode_display(self) -> str:
+        mode = self.effective_connection_mode
+        return dict(self.ConnectionMode.choices).get(mode, mode)
+
+    @property
     def adapter_ready(self) -> bool:
         from integrations.brokers.factory import BrokerAdapterFactory
 
@@ -185,11 +196,11 @@ class Broker(models.Model):
             self.ConnectionMode.OAUTH: f"{self.broker_name} Client ID",
             self.ConnectionMode.REDIRECT: "Broker Client Code / UCC",
             self.ConnectionMode.CREDENTIALS: f"{self.broker_name} Client ID",
-        }.get(self.connection_mode, f"{self.broker_name} Client ID")
+        }.get(self.effective_connection_mode, f"{self.broker_name} Client ID")
 
         client_id_help = (
             "Optional identifier used to separate multiple sandbox accounts."
-            if self.connection_mode == self.ConnectionMode.DEMO
+            if self.effective_connection_mode == self.ConnectionMode.DEMO
             else "Optional UCC / client ID hint; verified with the broker on callback."
         )
 
@@ -325,6 +336,15 @@ class UserBrokerAccount(models.Model):
             and not self.is_token_expired
         )
 
+    REMOVED_CONNECTION_KEY = "removed_from_connections"
+
+    @property
+    def is_removed_from_connections(self) -> bool:
+        return (
+            self.status == self.Status.DISCONNECTED
+            and (self.metadata or {}).get(self.REMOVED_CONNECTION_KEY) is True
+        )
+
     @property
     def has_credentials(self) -> bool:
         """True when per-account API key and secret have been saved."""
@@ -447,6 +467,9 @@ class UserBrokerAccount(models.Model):
         self.last_authenticated_at = now
         self.last_sync_at = now
         self.disconnected_at = None
+        if self.REMOVED_CONNECTION_KEY in (self.metadata or {}):
+            self.metadata = dict(self.metadata)
+            self.metadata.pop(self.REMOVED_CONNECTION_KEY)
         self.last_error = ""
         self.last_error_code = ""
         if account_alias:

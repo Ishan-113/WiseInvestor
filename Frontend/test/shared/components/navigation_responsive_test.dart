@@ -175,7 +175,7 @@ void main() {
       expect(find.text('Desktop View'), findsOneWidget);
     });
 
-    testWidgets('desktop hamburger toggles the compact navigation rail', (
+    testWidgets('desktop sidebar control toggles the compact navigation rail', (
       WidgetTester tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -197,15 +197,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
-      await tester.tap(find.byTooltip('Collapse navigation'));
+      final sidebar = find.byType(AppSidebarNav);
+      expect(tester.getSize(sidebar).width, 260);
+      final collapse = find.descendant(
+        of: sidebar,
+        matching: find.byTooltip('Collapse navigation'),
+      );
+      expect(collapse, findsOneWidget);
+      expect(find.byIcon(Icons.menu_rounded), findsNothing);
+      await tester.tap(collapse);
       await tester.pumpAndSettle();
 
       expect(tester.getSize(find.byType(AppSidebarNav)).width, 72);
       expect(find.byTooltip('Home'), findsOneWidget);
       expect(find.text('Main content'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Expand navigation'));
+      expect(find.byIcon(Icons.trending_up_rounded), findsNothing);
+      final expand = find.descendant(
+        of: sidebar,
+        matching: find.byTooltip('Expand navigation'),
+      );
+      expect(expand, findsOneWidget);
+      await tester.tap(expand);
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
       await tester.pumpAndSettle();

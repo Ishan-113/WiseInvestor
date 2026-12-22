@@ -7,7 +7,6 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from common.exceptions import BrokerIntegrationError
 from integrations.brokers.zerodha_client import ZerodhaKiteClient
-from apps.marketdata.local_kite_quotes import save_local_kite_session, local_session_path
 import os
 import threading
 from decimal import Decimal, ROUND_HALF_UP, ROUND_UP
@@ -22,7 +21,10 @@ from django.utils.decorators import method_decorator
 from django.views import View
 
 from apps.accounts.models import Role
-from apps.marketdata.local_kite_quotes import read_local_kite_session, LOOPBACK
+from apps.marketdata.local_kite_quotes import (
+    LOOPBACK, active_local_kite_session, local_session_path,
+    read_local_kite_session, save_local_kite_session,
+)
 from apps.organizations.models import Organization
 from apps.organizations.portal_utils import SuperAdminRequiredMixin, is_valid_superadmin_user
 from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
@@ -30,8 +32,20 @@ from ..models import PaperCall
 from . import paper, settlement
 
 
+# The local Django process uses one configured Kite app for all V55 workspaces.
+_kite_transition = threading.Lock()
+
+
+def journal_root():
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "WiseInvestor" / "V55"
+
+
 def journal(org):
-    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "WiseInvestor" / "V55" / str(org.pk)
+    return journal_root() / str(org.pk)
+
+
+def paper_monitoring_active():
+    return any(journal_root().glob(f"*/{paper.now().date()}.lock"))
 
 
 def scanner_report(state, params):
@@ -160,23 +174,24 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         if request.POST.get("action") == "connect":
             return HttpResponseForbidden("Kite connection is managed in Super Admin.")
         if request.POST.get("action") == "run":
-            if not ready or today.weekday() >= 5 or clock.hour < 6 or paper.offset(clock) >= 15:
-                messages.error(request, "Start locally with Kite connected on a trading day between 06:00 and 09:30 IST.")
-            elif "complete" in state:
-                messages.error(request, "A journal already exists for today.")
-            else:
-                folder.mkdir(parents=True, exist_ok=True)
-                try:
-                    lock.touch(exist_ok=False)
-                except FileExistsError:
-                    messages.info(request, "Already running.")
+            with _kite_transition:
+                if not local or not read_local_kite_session(org_id=org.pk) or today.weekday() >= 5 or clock.hour < 6 or paper.offset(clock) >= 15:
+                    messages.error(request, "Start locally with Kite connected on a trading day between 06:00 and 09:30 IST.")
+                elif "complete" in state:
+                    messages.error(request, "A journal already exists for today.")
                 else:
+                    folder.mkdir(parents=True, exist_ok=True)
                     try:
-                        lock.with_suffix(".error").unlink(missing_ok=True)
-                        threading.Thread(target=worker, args=(folder, lock, org, request.user), daemon=True).start()
-                    except (RuntimeError, OSError):
-                        lock.unlink(missing_ok=True)
-                        messages.error(request, "V55 could not start. Check the local worker and try again.")
+                        lock.touch(exist_ok=False)
+                    except FileExistsError:
+                        messages.info(request, "Already running.")
+                    else:
+                        try:
+                            lock.with_suffix(".error").unlink(missing_ok=True)
+                            threading.Thread(target=worker, args=(folder, lock, org, request.user), daemon=True).start()
+                        except (RuntimeError, OSError):
+                            lock.unlink(missing_ok=True)
+                            messages.error(request, "V55 could not start. Check the local worker and try again.")
             return redirect(request.path)
         symbol = request.POST.get("symbol") or request.GET.get("symbol")
         chosen = next((t for t in state["trades"] if t["ticker"] == symbol and t["reason"] == "pending"), None)
@@ -238,12 +253,14 @@ class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
     def get(self, request):
         available = local_kite_setup_allowed(request)
         organizations = Organization.objects.filter(is_active=True).order_by("name", "pk")
+        active = active_local_kite_session() if available else None
         return render(request, "superadmin/kite_sessions.html", {
             "active_nav": "kite_sessions",
             "page_title": "Kite Connect",
             "setup_available": available,
             "rows": [
-                (org, bool(available and read_local_kite_session(org_id=org.pk)))
+                (org, "shared" if active and active[2] is None else
+                 "scoped" if active and active[2] == org.pk else "none")
                 for org in organizations
             ],
         })
@@ -253,8 +270,8 @@ class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
             messages.error(request, "Local Kite setup is unavailable. Check the instrument app configuration.")
             return redirect("superadmin:kite_sessions")
         org = get_object_or_404(Organization, slug=request.POST.get("organization", ""), is_active=True)
-        if (journal(org) / f"{paper.now().date()}.lock").exists():
-            messages.error(request, "Wait for this organization's paper session to finish before reconnecting Kite.")
+        if paper_monitoring_active():
+            messages.error(request, "Wait for all local paper monitoring to finish before reconnecting Kite.")
             return redirect("superadmin:kite_sessions")
         nonce = "v55-" + secrets.token_urlsafe(32)
         request.session["admin_v55_login"] = [nonce, time.time(), str(request.user.pk), org.slug]
@@ -278,19 +295,21 @@ def kite_return(request):
     if (not token or request.GET.get("status", "success") != "success"
             or request.GET.get("error") or request.GET.get("action") == "cancel"):
         messages.warning(request, "Kite sign-in cancelled.")
-    elif (journal(org) / f"{paper.now().date()}.lock").exists():
-        messages.error(request, "Paper monitoring is already running. Wait for it to finish before reconnecting Kite.")
     else:
-        try:
-            with requests.Session() as session:
-                result = kite_client(session).exchange_request_token(request_token=token)
-            access_token = result.get("access_token")
-            if not isinstance(access_token, str) or not access_token.strip():
-                raise ValueError("Missing access token")
-            save_local_kite_session(access_token, org_id=org.pk)
-            messages.success(request, "Kite connected for this organization's analyst quotes and V55 paper trading.")
-        except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
-            messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
+        with _kite_transition:
+            if paper_monitoring_active():
+                messages.error(request, "Paper monitoring is already running. Wait for it to finish before reconnecting Kite.")
+            else:
+                try:
+                    with requests.Session() as session:
+                        result = kite_client(session).exchange_request_token(request_token=token)
+                    access_token = result.get("access_token")
+                    if not isinstance(access_token, str) or not access_token.strip():
+                        raise ValueError("Missing access token")
+                    save_local_kite_session(access_token, org_id=org.pk)
+                    messages.success(request, "Kite connected for this organization's analyst quotes and V55 paper trading.")
+                except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
+                    messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
     response = redirect("superadmin:kite_sessions")
     response["Referrer-Policy"] = "no-referrer"
     return response

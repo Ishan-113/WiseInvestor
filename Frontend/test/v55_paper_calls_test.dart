@@ -178,6 +178,32 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('An open paper fill remains visible through a failed refresh', (
+    tester,
+  ) async {
+    final repo = _PaperRepo();
+    repo.row.addAll({'fill': '5 @ 101', 'active': false});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PaperCalls(repo: repo)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(seconds: 16));
+    expect(repo.reads, 2);
+    repo.old.completeError(StateError('Temporary network error'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('5 @ 101'), findsOneWidget);
+    expect(find.textContaining('Retry'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(repo.reads, 3);
+    expect(find.textContaining('Retry'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Phone shows the paper terms and disables closed entries', (
     tester,
   ) async {

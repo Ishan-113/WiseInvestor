@@ -20,8 +20,11 @@ class BrokerSerializer(serializers.ModelSerializer):
     organization_code = serializers.CharField(
         source="organization.code", read_only=True, default=None
     )
+    connection_mode = serializers.CharField(
+        source="effective_connection_mode", read_only=True
+    )
     connection_mode_label = serializers.CharField(
-        source="get_connection_mode_display", read_only=True
+        source="get_effective_connection_mode_display", read_only=True
     )
     adapter_ready = serializers.BooleanField(read_only=True)
     is_configured = serializers.BooleanField(read_only=True)

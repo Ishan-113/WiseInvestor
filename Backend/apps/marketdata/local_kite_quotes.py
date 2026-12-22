@@ -25,22 +25,18 @@ def local_session_path():
     return Path(path) if settings.DEBUG and path else None
 
 
-def session_file(org_id):
-    path = local_session_path()
-    if path and org_id is not None:
-        return path.with_name(f"v55-{int(org_id)}.session")
-    return path
-
-
 def save_local_kite_session(token, *, org_id=None):
-    path = session_file(org_id)
+    path = local_session_path()
     if path is None:
         raise ValueError("Kite quote sessions are local only.")
     now = timezone.now().astimezone(IST)
     cutoff = now.replace(hour=6, minute=0, second=0, microsecond=0)
     if cutoff <= now:
         cutoff += timedelta(days=1)
-    payload = json.dumps({"token": token, "key": settings.INSTRUMENT_API_KEY, "expires": cutoff.isoformat()})
+    payload = json.dumps({
+        "token": token, "key": settings.INSTRUMENT_API_KEY,
+        "expires": cutoff.isoformat(), "org_id": org_id,
+    })
     encrypted = encrypt_secret(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent, delete=False) as file:
@@ -52,15 +48,32 @@ def save_local_kite_session(token, *, org_id=None):
         tmp.unlink(missing_ok=True)
 
 
-def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
-    path = session_file(org_id)
-    if org_id is not None and path and not path.exists():
-        return read_local_kite_session()
+def active_local_kite_session() -> tuple[str, str, int | None] | None:
+    path = local_session_path()
     key = settings.INSTRUMENT_API_KEY
     if path is None or not key:
         return None
     try:
-        saved = json.loads(decrypt_secret(path.read_text(encoding="ascii")))
+        saved = json.loads(decrypt_secret(path.read_text(encoding="ascii"))) if path.exists() else {}
+        if "org_id" in saved:
+            scope = saved["org_id"]
+        else:
+            # Older versions wrote one file per organization for the same key.
+            # Use only the newest locally saved login until the next successful reconnect.
+            candidates = {
+                candidate: int(candidate.stem[4:])
+                for candidate in path.parent.glob("v55-*.session")
+                if candidate.stem[4:].isascii() and candidate.stem[4:].isdigit()
+            }
+            if saved:
+                candidates[path] = None
+            selected = max(candidates, key=lambda candidate: candidate.stat().st_mtime_ns, default=None)
+            if selected is None:
+                return None
+            scope = candidates[selected]
+            if selected != path:
+                saved = json.loads(decrypt_secret(selected.read_text(encoding="ascii")))
+
         if saved["key"] != key or datetime.fromisoformat(saved["expires"]) <= timezone.now():
             return None
         token = saved["token"]
@@ -68,7 +81,15 @@ def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
             return None
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return key, token
+    return key, token, scope
+
+
+def read_local_kite_session(*, org_id=None) -> tuple[str, str] | None:
+    auth = active_local_kite_session()
+    if auth is None:
+        return None
+    key, token, scope = auth
+    return (key, token) if scope is None or scope == org_id else None
 
 
 def get_local_kite_quotes(request, instruments, *, org_id=None):
@@ -92,9 +113,7 @@ def get_local_kite_quotes(request, instruments, *, org_id=None):
     }
     if not symbols:
         return {}
-    auth = read_local_kite_session(org_id=org_id) if org_id is not None else None
-    if not auth:
-        auth = read_local_kite_session()
+    auth = read_local_kite_session(org_id=org_id)
     if auth is None:
         return {}
     key, token = auth

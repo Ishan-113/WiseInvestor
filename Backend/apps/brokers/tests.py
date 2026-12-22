@@ -1,6 +1,7 @@
 """Tests for broker catalog, tenant scoping, lifecycle, limits, sync, and audit."""
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -104,6 +105,48 @@ class BrokerConnectionTests(TestCase):
             self.assertFalse(rows[planned]["is_configured"])
             self.assertFalse(rows[planned]["supports_orders"])
             self.assertFalse(rows[planned]["is_available_for_connection"])
+
+    def test_mock_legacy_catalog_uses_local_api_callback(self):
+        self.mock_broker.connection_mode = Broker.ConnectionMode.OAUTH
+        self.mock_broker.login_url = "https://legacy.invalid/sign-in"
+        self.mock_broker.save(update_fields=["connection_mode", "login_url"])
+
+        catalog = self.client.get(reverse("brokers:broker-list")).data["data"]
+        provider = next(row for row in catalog if row["broker_code"] == "MOCK")
+        self.assertEqual(provider["connection_mode"], Broker.ConnectionMode.DEMO)
+        self.assertEqual(provider["connection_mode_label"], Broker.ConnectionMode.DEMO.label)
+        self.assertTrue(provider["is_available_for_connection"])
+
+        start = self._start_connection(account_alias="Local Sandbox")
+        self.assertEqual(start.status_code, status.HTTP_200_OK, start.data)
+        initiation = start.data["data"]
+        self.assertEqual(initiation["connection_mode"], Broker.ConnectionMode.DEMO)
+        authorize = urlsplit(initiation["authorization_url"])
+        self.assertEqual((authorize.scheme, authorize.netloc, authorize.path), (
+            "", "", reverse("brokers:broker-callback"),
+        ))
+        query = parse_qs(authorize.query)
+        self.assertEqual(query["state"], [initiation["state"]])
+
+        payload = {
+            "broker_code": "MOCK",
+            "state": initiation["state"],
+            "request_token": query["request_token"][0],
+        }
+        with patch("requests.Session.request") as network:
+            callback = self.client.get(reverse("brokers:broker-callback"), payload)
+            self.assertEqual(callback.status_code, status.HTTP_200_OK, callback.data)
+            network.assert_not_called()
+        account = callback.data["data"]
+        self.assertEqual(account["status"], UserBrokerAccount.Status.CONNECTED)
+        self.assertEqual(account["account_alias"], "Local Sandbox")
+
+        reconnect = self._start_connection(account_id=account["id"])
+        self.assertEqual(reconnect.status_code, status.HTTP_200_OK, reconnect.data)
+        payload["state"] = reconnect.data["data"]["state"]
+        callback = self.client.get(reverse("brokers:broker-callback"), payload)
+        self.assertEqual(callback.status_code, status.HTTP_200_OK, callback.data)
+        self.assertEqual(callback.data["data"]["id"], account["id"])
 
     def test_connection_flow_sets_lifecycle_and_audit_events(self):
         account = self._connect(account_alias="My Sandbox")

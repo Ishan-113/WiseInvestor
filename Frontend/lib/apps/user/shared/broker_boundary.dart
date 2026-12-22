@@ -716,6 +716,10 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
 
   Future<void> disconnectAccount(String accountId);
 
+  Future<void> removeDisconnectedAccount(String accountId) {
+    throw UnsupportedError('Removing a broker account requires the backend.');
+  }
+
   void clearError();
 }
 

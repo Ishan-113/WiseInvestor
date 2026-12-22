@@ -2,6 +2,8 @@
 from rest_framework import serializers
 
 from apps.recommendations.models import (
+    CATEGORY_ALLOWED_INSTRUMENT_TYPES,
+    CATEGORY_EXCHANGES,
     Recommendation,
     RecommendationHistory,
     RecommendationLeg,
@@ -206,15 +208,28 @@ class RecommendationDetailSerializer(serializers.ModelSerializer):
 
 class AdminRecommendationWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
-        from .models import CATEGORY_EXCHANGES
-        category = attrs.get("category", getattr(self.instance, "category", None))
-        exchange = attrs.get("exchange", getattr(self.instance, "exchange", None))
-        if exchange and category in CATEGORY_EXCHANGES:
-            if exchange.exchange_code not in CATEGORY_EXCHANGES[category]:
-                raise serializers.ValidationError({"exchange": "Choose an exchange compatible with this category."})
-            for leg in attrs.get("legs", []):
-                if leg.get("instrument") and leg["instrument"].exchange_id != exchange.pk:
-                    raise serializers.ValidationError({"legs": "Select instruments from the chosen exchange."})
+        previous_category = getattr(self.instance, "category", None)
+        previous_exchange = getattr(self.instance, "exchange", None)
+        category = attrs.get("category", previous_category)
+        exchange = attrs.get("exchange", previous_exchange)
+        if exchange and category in CATEGORY_EXCHANGES and exchange.exchange_code not in CATEGORY_EXCHANGES[category]:
+            raise serializers.ValidationError({"exchange": "Choose an exchange compatible with this category."})
+
+        if "legs" in attrs:
+            instruments = (leg["instrument"] for leg in attrs["legs"] if "instrument" in leg)
+        elif self.instance and (category != previous_category or exchange != previous_exchange):
+            instruments = (leg.instrument for leg in self.instance.legs.select_related("instrument"))
+        else:
+            return attrs
+
+        allowed = CATEGORY_ALLOWED_INSTRUMENT_TYPES.get(category)
+        for instrument in instruments:
+            if exchange and instrument.exchange_id != exchange.pk:
+                raise serializers.ValidationError({"legs": "Select instruments from the chosen exchange."})
+            if allowed and instrument.instrument_type not in allowed:
+                raise serializers.ValidationError({
+                    "legs": f"{instrument.trading_symbol} is not compatible with the {category.title()} category.",
+                })
         return attrs
 
     legs = RecommendationLegSerializer(many=True)

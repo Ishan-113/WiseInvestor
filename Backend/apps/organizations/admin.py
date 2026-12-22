@@ -115,6 +115,10 @@ class OrganizationAdminForm(forms.ModelForm):
     class Meta:
         model = Organization
         fields = "__all__"
+        help_texts = {
+            "code": "Unique organization identifier used in admin tools and API records. "
+                    "Keep it stable; the slug is used in portal URLs.",
+        }
 
     def clean(self):
         cleaned = super().clean()

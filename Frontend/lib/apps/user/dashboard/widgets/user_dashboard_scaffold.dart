@@ -691,7 +691,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         ],
       ),
       actions: <Widget>[
-        if (!isMobileLayout && themeController != null)
+        if (themeController != null)
           IconButton(
             tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
             onPressed: () {
@@ -775,26 +775,14 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       ],
     );
 
+    final name = widget.profile.displayName?.trim();
     final navHeader = Padding(
       padding: const EdgeInsets.all(AppSpacing.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Investment Workspace',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: palette.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Trading workspace',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: palette.textSecondary,
-            ),
-          ),
-        ],
+      child: Text(
+        name == null || name.isEmpty ? 'Workspace' : "$name's Workspace",
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelLarge?.copyWith(color: palette.textPrimary),
       ),
     );
 
@@ -835,7 +823,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           selectedId: _selectedNavId,
           onItemSelected: _selectNav,
           mobilePrimaryIds: _mobilePrimaryNavIds,
-          header: isDesktop ? navHeader : null,
+          header: screenType == AppScreenType.tablet ? null : navHeader,
           footer: isDesktop ? navFooter : null,
           body: _buildBody(context),
         );
@@ -844,13 +832,15 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_isInitialLoading && _snapshot == null) {
+    final snapshot = _snapshot;
+    final showDashboard = _selectedNavId == _navDashboard;
+    if (showDashboard && _isInitialLoading && snapshot == null) {
       return const AppDashboardSkeleton(
         message: 'Loading investment dashboard...',
       );
     }
 
-    if (_loadError != null && _snapshot == null) {
+    if (showDashboard && _loadError != null && snapshot == null) {
       return Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
@@ -863,8 +853,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       );
     }
 
-    final snapshot = _snapshot;
-    if (snapshot == null) {
+    if (showDashboard && snapshot == null) {
       return const SizedBox.shrink();
     }
 
@@ -904,7 +893,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                         widget.topBanner!,
                         const SizedBox(height: AppSpacing.s16),
                       ],
-                      if (_selectedNavId == _navDashboard) ...[
+                      if (showDashboard && snapshot != null) ...[
                         if (_loadError != null ||
                             snapshot.errorMessage != null) ...[
                           const SizedBox(height: AppSpacing.s8),
@@ -941,13 +930,14 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   Widget _buildActiveSectionContent(
     BuildContext context, {
-    required UserDashboardSnapshot snapshot,
+    required UserDashboardSnapshot? snapshot,
     required double availableWidth,
   }) {
     final isWideDesktop = availableWidth >= 900;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final showDemoNotice =
+        snapshot != null &&
         snapshot.isDemo &&
         !_demoNoticeDismissed &&
         snapshot.dataNotice.trim().isNotEmpty;
@@ -1005,10 +995,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           setState(() => _localProfileDraft = null);
         },
         onDashboard: () => _selectNav(_navDashboard),
-        onOpenPortfolio: () => _openBrokerPortfolioScreen(snapshot),
+        onOpenPortfolio: snapshot == null
+            ? null
+            : () => _openBrokerPortfolioScreen(snapshot),
       ),
       _navHelpSupport => const HelpSupportScreen(),
-      _ => Column(
+      _ when snapshot != null => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (showDemoNotice) ...[
@@ -1131,6 +1123,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ]),
         ],
       ),
+      _ => const SizedBox.shrink(),
     };
   }
 

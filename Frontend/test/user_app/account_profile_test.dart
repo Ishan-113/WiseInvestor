@@ -382,9 +382,7 @@ void main() {
           await tester.tap(find.text('Dark').last);
           await tester.pumpAndSettle();
 
-          materialApp = tester.widget<MaterialApp>(
-            find.byType(MaterialApp),
-          );
+          materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
           expect(materialApp.themeMode, ThemeMode.dark);
           expect(
             Theme.of(tester.element(find.text('Preferences & Appearance')))
@@ -693,11 +691,10 @@ void main() {
         expect(find.byType(BrokerConnectionsSection), findsOneWidget);
         expect(find.text('No Broker Accounts Connected'), findsOneWidget);
 
-        await tester.ensureVisible(
-          find.text('Connect Zerodha (Simulated)').first,
-        );
-        await tester.tap(find.text('Connect Zerodha (Simulated)').first);
+        await tester.ensureVisible(find.text('Connect').first);
+        await tester.tap(find.text('Connect').first);
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Connect simulated account'));
         await tester.tap(find.text('Connect simulated account'));
         await tester.pumpAndSettle();
 

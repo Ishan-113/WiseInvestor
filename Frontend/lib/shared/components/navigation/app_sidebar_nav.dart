@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/themes/theme_scope.dart';
 import '../../themes/app_colors.dart';
 import '../../themes/app_spacing.dart';
 import '../../themes/app_typography.dart';
@@ -48,7 +47,6 @@ class AppSidebarNav extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
-    final themeController = ThemeScope.maybeOf(context);
 
     return SizedBox(
       width: width,
@@ -57,16 +55,7 @@ class AppSidebarNav extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (compact)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s12),
-                child: Icon(
-                  Icons.trending_up_rounded,
-                  size: 22,
-                  color: palette.interactivePrimary,
-                ),
-              )
-            else if (header != null) ...[
+            if (header != null) ...[
               header!,
               Divider(color: palette.border, height: 1),
             ],
@@ -226,66 +215,6 @@ class AppSidebarNav extends StatelessWidget {
                 },
               ),
             ),
-            if (!compact && themeController != null) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.s16,
-                  vertical: AppSpacing.s8,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Theme',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () {
-                        final currentMode = themeController.themeMode;
-                        final nextMode = currentMode == ThemeMode.dark
-                            ? ThemeMode.light
-                            : ThemeMode.dark;
-                        themeController.setThemeMode(nextMode);
-                      },
-                      borderRadius: AppRadius.smallAll,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.s8,
-                          vertical: AppSpacing.s4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.surfaceSubtle,
-                          borderRadius: AppRadius.smallAll,
-                          border: Border.all(color: palette.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isDark
-                                  ? Icons.dark_mode_rounded
-                                  : Icons.light_mode_rounded,
-                              size: 14,
-                              color: palette.interactivePrimary,
-                            ),
-                            const SizedBox(width: AppSpacing.s4),
-                            Text(
-                              isDark ? 'Dark' : 'Light',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: palette.textPrimary,
-                                fontWeight: AppTypography.medium,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
             if (!compact && footer != null) ...[
               Divider(color: palette.border, height: 1),
               footer!,

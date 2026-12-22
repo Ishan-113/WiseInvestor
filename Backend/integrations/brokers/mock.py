@@ -43,6 +43,18 @@ class MockBrokerAdapter(BrokerAdapter):
     broker_code = "MOCK"
 
     @classmethod
+    def build_authorization_url(
+        cls,
+        *,
+        state: str,
+        login_url: str = "",
+        api_key: str = "",
+        configuration: dict[str, Any] | None = None,
+    ) -> str:
+        # Sandbox authorization is always internal, even on legacy catalog rows.
+        return super().build_authorization_url(state=state)
+
+    @classmethod
     def get_capabilities(
         cls, configuration: dict[str, Any] | None = None
     ) -> BrokerCapabilities:

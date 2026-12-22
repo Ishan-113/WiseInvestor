@@ -307,6 +307,68 @@ class PaperTests(TestCase):
             self.assertEqual(self.client.get(relay, params).status_code, 400)
             exchange.assert_called_once_with(request_token="test-code")
 
+
+    @override_settings(INSTRUMENT_API_KEY="demo", INSTRUMENT_API_SECRET="test-secret")
+    def test_admin_distinguishes_legacy_shared_and_scoped_kite_sessions(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from apps.marketdata.local_kite_quotes import read_local_kite_session, save_local_kite_session
+
+        self.client.force_login(get_user_model().objects.create_superuser(
+            email="shared-kite@example.invalid", password=None,
+        ))
+        page = reverse("superadmin:kite_sessions")
+        with TemporaryDirectory() as tmp, override_settings(KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session"):
+            from common.utilities import encrypt_secret
+
+            cutoff = paper.dt.datetime.now(paper.IST) + paper.dt.timedelta(hours=1)
+            (Path(tmp) / "session").write_text(encrypt_secret(json.dumps({
+                "token": "shared-legacy", "key": "demo", "expires": cutoff.isoformat(),
+            })), encoding="ascii")
+            self.assertContains(self.client.get(page), "Shared local session", count=2)
+            self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("demo", "shared-legacy"))
+
+            save_local_kite_session("first-login", org_id=self.org_alpha.pk)
+            self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk), ("demo", "first-login"))
+            self.assertIsNone(read_local_kite_session(org_id=self.org_beta.pk))
+
+            save_local_kite_session("second-login", org_id=self.org_beta.pk)
+            self.assertIsNone(read_local_kite_session(org_id=self.org_alpha.pk))
+            self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("demo", "second-login"))
+            self.assertNotContains(self.client.get(page), "Shared local session")
+
+    @override_settings(INSTRUMENT_API_KEY="demo", INSTRUMENT_API_SECRET="test-secret")
+    def test_other_organization_monitoring_blocks_kite_login_and_callback(self):
+        from urllib.parse import parse_qs, urlsplit
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        self.client.force_login(get_user_model().objects.create_superuser(
+            email="locked-kite@example.invalid", password=None,
+        ))
+        page = reverse("superadmin:kite_sessions")
+        relay = reverse("brokers:broker-callback-relay")
+        clock = paper.dt.datetime(2026, 12, 21, 9, 34, tzinfo=paper.IST)
+        with TemporaryDirectory() as tmp, patch.dict(portal.os.environ, {"LOCALAPPDATA": tmp}), override_settings(
+            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session",
+        ), patch.object(paper, "now", return_value=clock), patch.object(
+            portal.ZerodhaKiteClient, "exchange_request_token",
+            return_value={"access_token": "fake-token"},
+        ) as exchange:
+            form = {"organization": self.org_beta.slug}
+            login = self.client.post(page, form)
+            query = parse_qs(urlsplit(login.url).query)
+            state = parse_qs(query["redirect_params"][0])["state"][0]
+
+            folder = portal.journal(self.org_alpha)
+            folder.mkdir(parents=True)
+            (folder / "2026-12-21.lock").touch()
+            self.assertRedirects(self.client.post(page, form), page, fetch_redirect_response=False)
+            self.assertRedirects(self.client.get(relay, {
+                "state": state, "request_token": "fake-code", "status": "success",
+            }), page)
+            exchange.assert_not_called()
+
     def test_delayed_candles_and_bad_journals_cannot_authorize_entries(self):
         start = paper.dt.datetime(2026, 12, 18, 9, 15, tzinfo=paper.IST)
         now = start + paper.dt.timedelta(minutes=19)

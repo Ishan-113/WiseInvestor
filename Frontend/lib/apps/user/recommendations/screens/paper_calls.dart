@@ -60,10 +60,7 @@ class _PaperCallsState extends State<PaperCalls> {
       }
     } catch (_) {
       if (mounted && revision == _revision) {
-        setState(() {
-          failed = true;
-          calls = [];
-        });
+        setState(() => failed = true);
       }
     } finally {
       if (revision == _revision) loading = false;
@@ -71,7 +68,7 @@ class _PaperCallsState extends State<PaperCalls> {
   }
 
   Future<void> place(int id, [Object wallet = 100000]) async {
-    if (placing) return;
+    if (placing || failed) return;
     // Discard any background response started before the placement.
     _revision++;
     loading = false;
@@ -99,9 +96,20 @@ class _PaperCallsState extends State<PaperCalls> {
   @override
   Widget build(BuildContext context) {
     if (failed) {
-      return TextButton(
-        onPressed: refresh,
-        child: const Text('Paper feed unavailable · Retry'),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            onPressed: refresh,
+            icon: const Icon(Icons.refresh),
+            label: Text(
+              calls.isEmpty
+                  ? 'Paper feed unavailable. Retry'
+                  : 'Showing last known paper trades. Retry',
+            ),
+          ),
+          if (calls.isNotEmpty) _buildCards(context),
+        ],
       );
     }
     if (!loaded) return const Text('Loading paper strategies...');
@@ -113,6 +121,10 @@ class _PaperCallsState extends State<PaperCalls> {
         ],
       );
     }
+    return _buildCards(context);
+  }
+
+  Widget _buildCards(BuildContext context) {
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .46,
@@ -145,7 +157,7 @@ class _PaperCallsState extends State<PaperCalls> {
                       _Wallets(
                         call: c,
                         wallets: wallets.cast<Map>(),
-                        onPlace: placing
+                        onPlace: placing || failed
                             ? null
                             : (size) => place(c['id'] as int, size),
                       )
@@ -158,7 +170,9 @@ class _PaperCallsState extends State<PaperCalls> {
                         'Enter before 9:40 AM IST. Price must be in range.',
                       ),
                       FilledButton(
-                        onPressed: placing ? null : () => place(c['id'] as int),
+                        onPressed: placing || failed
+                            ? null
+                            : () => place(c['id'] as int),
                         child: const Text('Place paper trade'),
                       ),
                     ] else
