@@ -7,18 +7,18 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 ## Merged baseline
 
-| Date (IST) | What landed |
-| --- | --- |
-| 28-30 Nov 2026 | Established the repository, Django backend and Flutter frontend. Added organizations, tenant-scoped broker filters, Flutter authentication, investor dashboard, shared themes, responsive navigation and reusable UI components. (`e04ecb5`, `786ef40`, `946ecca`, `22d769c`) |
-| 1-4 Dec 2026 | Added investor trading and recommendation workflows, organization-scoped password recovery, permission-based admin navigation, analyst workspaces and public analyst directories. Integrated research administration and corrected published recommendation visibility. (`88502c1`, `51a1df4`, `a14b5dd`, `c800cb2`, `5553fcb`, `2053e39`) |
-| 5-8 Dec 2026 | Unified portal theming, role-based sidebars and the analyst workbench. Refined mobile execution layouts, strategy legs, instrument-based lot/share conversion, estimated strategy value and investor navigation. (`01de5dd`, `eee4aa4`, `a1c0f87`, `f110b8e`, `1e4d04f`, `afc4224`) |
-| 9 Dec 2026 | Added organization selection to login and connected the public Information Hub to that organization. Added organization-managed pages, FAQs, announcements and risk disclosures. (`5da2862`, `b5943a4`) |
-| 10-11 Dec 2026 | Expanded multi-broker wiring and organization isolation, enforced share units for equity and 24-hour IST windows, and added per-user Zerodha Kite credentials, callback and account sync. (`8d61ea0`, `a21f7dc`) |
-| 15-18 Dec 2026 | Added broker adapters and workspaces, improved SMTP/OTP error handling, and expanded Zerodha and Dhan quote/order adapter support. Centralized the brand palette, simplified broker setup and loading of order legs, and added verified assigned-IP routing for guarded Zerodha orders. (`a93e4fb`, `3d04705`, `a77b9f3`, `b2eb939`, `20c73e7`, `a61cab0`, `09469a4`, `39fda12`) |
-| 19 Dec 2026 | Imported Kite instrument metadata and NSE derivatives, made analyst quotes available locally, hardened mapping and order preflight, surfaced rejection reasons, added hosted broker scaffolding and guarded after-market order handling, and improved dashboard/order-review UI. (`7b0d024`, `7e81660`, `7b7ef60`, `504fed0`, `8ae917c`, `7808b3f`, `80dc814`) |
-| 20 Dec 2026 | Integrated V55 scanning, journals, paper recommendations and manual investor paper fills. Added guarded automatic publication of paper signals and a separate per-organization recommendation auto-publish toggle. Improved responsive authoring/recommendation screens, tenant permissions and paper data validation. Guarded local Dhan equity orders and made analyst price lookup on demand instead of storing LTP in the instrument master. (`b8dc3dd`, `2b50449`, `eb5d6b9`, `ce9b646`, `c5a0861`) |
-| 21 Dec 2026 | Added independent V55 subscriber settlement, partial exits, cost estimates and four virtual wallets. Improved instrument/category validation, quote retry/staleness, portfolio refresh, Zerodha order confirmation and mock exit checks. Simplified the then-existing Market catalog to metadata only. Added scanner diagnostics, graphite/teal Django styling, broker-specific setup guides/local pilots, investor profile fixes and order-review polish. (`016db8e`, `5159997`, `6e8ac91`, `70c7cb3`, `0c3aa63`, `33b476c`, `4204949`) |
-| 22 Dec 2026 | Moved V55 into **Strategies** for both analysts and investors; the investor paper feed now loads there, not on Recommendations. Moved the local analyst/V55 Kite connection controls to **Super Admin** while retaining on-demand analyst quotes. Removed Market and Watchlist from the investor UI and their dashboard requests; existing backend records were not deleted. Restored the subtler graphite/teal glass treatment and kept Portfolio at the top. (`278123a`) |
+| Date (IST) | What landed | Commits |
+| --- | --- | --- |
+| 28–30 Nov | Django/Flutter foundation; organizations, auth, broker filters, dashboard and responsive UI. | `e04ecb5`, `786ef40`, `946ecca`, `22d769c` |
+| 1–4 Dec | Investor trades and recommendations; tenant password recovery, analyst/admin workspaces and publishing permissions. | `88502c1`, `51a1df4`, `a14b5dd`, `c800cb2`, `5553fcb`, `2053e39` |
+| 5–8 Dec | Unified themes and navigation; mobile execution, multi-leg strategies and lot/share calculations. | `01de5dd`, `eee4aa4`, `a1c0f87`, `f110b8e`, `1e4d04f`, `afc4224` |
+| 9 Dec | Organization-aware login and Information Hub: managed pages, FAQs, announcements and risk disclosures. | `5da2862`, `b5943a4` |
+| 10–11 Dec | Multi-broker isolation, equity share units, IST windows and per-user Kite login/sync. | `8d61ea0`, `a21f7dc` |
+| 15–18 Dec | Broker adapters, SMTP/OTP handling, Zerodha/Dhan quotes and orders, shared palette and guarded assigned-IP routing. | `a93e4fb`, `3d04705`, `a77b9f3`, `b2eb939`, `20c73e7`, `a61cab0`, `09469a4`, `39fda12` |
+| 19 Dec | NSE instrument import; analyst quotes, order preflight/rejection fixes, hosted brokers and guarded AMO handling. | `7b0d024`, `7e81660`, `7b7ef60`, `504fed0`, `8ae917c`, `7808b3e`, `80dc814` |
+| 20 Dec | V55 scanner, simulation journals/fills and publishing; responsive analyst UI, validation, guarded Dhan orders and on-demand quotes. | `b8dc3dd`, `2b50449`, `eb5d6b9`, `ce9b646`, `c5a0861` |
+| 21 Dec | V55 wallets, settlements, partial exits and costs; quote freshness, broker pilots/setup, order review and frontend polish. | `016db8e`, `5159997`, `6e8ac91`, `70c7cb3`, `0c3aa63`, `33b476c`, `4204949` |
+| 22 Dec | V55 moved to Strategies; Kite market-data setup moved to Super Admin; Market/Watchlist hidden without deleting records. | `278123a` |
 
 ### What the merged baseline supports
 
@@ -56,16 +56,47 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 - Verified new-org creation and sign-in with a missing ORG_ADMIN group through both admin paths. Any local data repair or SQLite backup stays local.
 
-#### Mayank
+- **Merge verification:** Combined Ishan and Mayank changes; Django system and migration checks passed, 199 Django tests and 69 focused Flutter tests passed using test fixtures. No live orders or email forwarding. Back up each local database before applying pending organizations 0010 and 0011; never copy another developer’s local environment or journals.
 
-- **Broker setup:** Matched the Zerodha return page to the app's teal theme. Back to WiseInvestor focuses the original tab where possible and attempts to close only the callback tab, with a manual fallback. No extra tab is opened. Reconnecting the same authorized Zerodha identity can reuse a removed account within the same user and organization; active and cross-organization links remain blocked. Historical order records are retained.
-- **Strategies UI:** Organized the analyst scanner and investor views for desktop and small screens. Collapsing V55 no longer moves the page to the center. Added compact prices, watchlist and scanner evidence, distinct simulation labeling, a historical equity curve and an outcome breakdown. The curve comes from 690 archived trades from the original SMA9 simulation; Kite did not reproduce it. Do not present it as live performance or as validation of the current scanner.
-- **Human-reviewed V55 entries:** A fresh, non-duplicate signal can become an analyst draft with a share ceiling, then go through existing approval and publishing. An eligible investor can open the same order review used for Recommendations. Only the investor's confirmation submits one regular NSE MIS buy limit. Reviews expire, reject cross-workspace or unsupported orders, and block duplicate submissions. No live strategy automation or attached exits.
-- **Sizing:** The confirmation reads the selected Kite account's available equity cash (capped at net equity funds less collateral), applies 0.5% planned risk, reserves a modeled 0.20% entry-value buffer, floors to whole shares, and caps size by cash and the approved ceiling. Refreshes or rejects an expired or unsafe sizing review; never increases the confirmed quantity. Deposits and virtual wallets stay separate.
-- **Exit alerts:** Investor Strategies reads Kite fills and the remaining NSE MIS net position while the page is open. It flags the stop, target or a completed 15-minute close below SMA9 when the required data is available. Unverified prices and mixed positions do not generate signals. Alerts do not submit, amend, or cancel orders and are not a protective stop, an attached target, or a background phone notification.
-- **Local handoff:** Keep your database, broker sessions, environment and Kite credentials local. A local development database on the prior baseline should already have organizations migration 0009; back it up before applying any pending migrations. The organization-scoped Kite market-data login in Super Admin is separate from the investor's trading account. Renew the morning data login after 06:00 IST before the 09:15-09:30 scanner start window, and keep Django running. Approval and investor confirmation must occur while the signal is still fresh.
-- **Verification:** Use broker fixtures for sizing, stale reviews, chart and exit alerts. No live order, real fill, or live exit was tested.
+#### Mayank (MayankGupta2310)
 
+**Execution and broker workflow** — [53c48e1](https://github.com/Ishan-113/WiseInvestor/commit/53c48e1)
+
+- Zerodha callback uses consistent teal styling and returns focus to the original app tab where supported. Removed accounts may reconnect only within the same user and organization; existing order history remains.
+- Fresh V55 signals flow through analyst draft, approval and investor order review. Only the investor's confirmation submits an NSE MIS limit buy; stale, duplicate, cross-workspace or unsupported reviews are blocked.
+- Per-account sizing uses available equity cash, 0.5% planned risk, a modeled 0.20% entry-value buffer and an approved share ceiling. Quantity is rounded down; revalidation cannot increase it beyond the confirmed amount.
+- Exit alerts use confirmed Kite fills, attributable remaining positions and verified prices or completed 15-minute SMA9 candles. SL/TP and SMA9 alerts are advisory, not attached orders, automatic exits, or background notifications. No live order or exit was tested.
+
+**Opening scanner reliability** — [d195123](https://github.com/Ishan-113/WiseInvestor/commit/d195123)
+
+- Incident: worker started 07:39 IST; the current report was absent by 09:40. The exact stalled stage is unknown; this was not a proved zero-trade day.
+- Added bounded waits, 09:25 prior-history prefetch, opening-only candle requests (09:15–09:29:59), cached history reuse, progress sidecars and timing/error diagnostics. A delayed report cannot reopen the 09:40 review window.
+- Evidence: original journal had 407 missing/stale quotes out of 2,459 symbols. A separate later read-only reconstruction had 271 gaps, three shortlisted stocks and one simulated entry in 28.7 seconds; it was not a live fill.
+- Quote recovery now identifies absent packets, invalid/missing or future timestamps, age over 90 seconds, and malformed price/volume. One targeted retry per failed symbol (up to 600 symbols) uses a 12-second extra budget ending no later than 09:31 IST; late responses are rejected. Valid recovered quotes must pass unchanged screening rules.
+- Journals retain initial, recovered and remaining counts, per-symbol reasons, retry status and batch timestamps. The 407 original raw packets were not retained; individual historic causes cannot be reconstructed. Do not invent quotes or backdate signals.
+
+**Server-owned performance and trade history** — [d51c9ec](https://github.com/Ishan-113/WiseInvestor/commit/d51c9ec), [c8d9317](https://github.com/Ishan-113/WiseInvestor/commit/c8d9317)
+
+- The historical SMA9 archive is served by Django, not embedded in Flutter. All 690 original simulated trades remain available in 520 dated reports with symbol, entry/exit and observed times where available, SL, TP, partials, quantity, costs and outcome.
+- Archive: 285 wins / 405 losses; 1,195 archive sessions (03 Jan 2022–13 Nov 2026); modeled round-trip cost 0.20%; INR 204,875.13 rounded-row net (INR 204,875.04 unrounded), INR 19,183.45 trade-level max drawdown. In-sample/survivorship-biased; not live results or a promise.
+- Kite comparison: 194 completed replay trades, 155 matching date-symbol keys, 535 archive-only and 39 Kite-only; separate clipped periods and one unresolved early exit. It does not independently reproduce the archive.
+- Shared schema v1 and atomic, idempotent daily exports keep backtests separate from organization/user/wallet-scoped DB-backed forward simulations and actual non-synthetic broker fills. Missing sessions and export discrepancies are flagged; unknown costs/net stay null. Dhan Trend's 22-row sample is a test fixture only.
+- Forward history preserves closing/settlement timestamps and refreshes after settlement, with after-close catch-up. Actual manual/external exits are not inferred from an entry fill. Trade lifecycle shows published, submitted, rejected, partial/full entry fill or cancellation; live realized P&L requires attributable exits.
+
+**Strategies UI and privacy**
+
+- Responsive, compact strategy cards and scaled equity chart leave space for additional models. Daily performance replaces the duplicate ledger and Test details accordion; existing records remain accessible. Fixed INR 100,000 reference view, expandable daily records and shared date filters; removed editable wallet selector and redundant drawdown curve (numeric drawdown retained).
+- Both historical and forward-test card bodies select the corresponding view. Indian-rupee grouping and numeric signs are consistent; profitable curves/figures are green, losing red, zero neutral.
+- Full shortlist, scanner readiness, progress and per-symbol decisions live in the Research Analyst workspace only. Investor Trade details shows published signals and the signed-in user's lifecycle. The authenticated, organization-scoped operations API redacts unpublished candidate diagnostics for non-analysts.
+- Scanner journals and operations reports are backend-owned. The analyst can distinguish shortlisted/entered/rejected/watch states; missing or delayed evidence is not presented as a completed live scan.
+
+**Setup and next-session checks**
+
+- Keep local `.env`, dev DB, session and broker credentials private. Verify organizations migration `0009_static_ip_requests`; back up before any migration. No new migration is required for Mayank’s reporting changes; Ishan’s onboarding/enquiry work adds organizations 0010 and 0011.
+- Fresh checkout: run `manage.py check --settings=config.settings.dev`, then `manage.py strategy_performance export --mode backtest --settings=config.settings.dev` to generate the archived daily reports. Forward re-export: `manage.py strategy_performance export --mode forward --date YYYY-MM-DD --all --settings=config.settings.dev`. Operations: `manage.py strategy_performance export-report --date YYYY-MM-DD --settings=config.settings.dev`.
+- Default reports live in the server's WiseInvestor/performance storage (override `STRATEGY_PERFORMANCE_ROOT`); historical `backtest/v55_long/daily`, scoped `private/<org>/<user>/<wallet>/forward/v55_long/daily`, and `operations/organizations/<org>/daily` + `operations/private/<org>/<user>/daily`. Scheduler refreshes after 15:30 every five minutes while running; deployed environments need a durable volume and scheduled export command.
+- Renew the scoped Super Admin Kite market-data login after 06:00 IST; keep Django running. Check 09:05 readiness, 09:32 report/progress and 09:42 final evidence; do not extend the review window or describe replay as a live fill.
+- Verification of the latest changes: Django system check clean, 40 focused backend tests and 14 Flutter tests passed (54 total), including quote recovery, tenant redaction, scanner evidence, card selection, P&L color and mobile/desktop layouts. Both local services responded after restart. No live broker orders were placed; the next market-open run remains unverified.
 
 ### 22 December 2026 (IST)
 

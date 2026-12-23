@@ -669,6 +669,16 @@ class PaperTests(TestCase):
                 feed.assert_not_called()
         self.assertFalse(PaperFill.objects.exists())
 
+    def test_delayed_opening_report_is_not_displayed_as_ready(self):
+        from django.template.loader import render_to_string
+        html = render_to_string("organization/recommendations/v55_panel.html", {
+            "state": {"trades": []}, "running": True, "ready": True, "scan_late": True,
+            "scan_progress": {"message": "Checking opening candles: 3/20", "at": "09:39"},
+        })
+        self.assertIn("Opening scan delayed", html)
+        self.assertIn("No new live review is eligible", html)
+        self.assertIn("Checking opening candles: 3/20", html)
+
     def test_empty_scanner_and_legacy_journal(self):
         from django.template.loader import render_to_string
         from .v55 import rules

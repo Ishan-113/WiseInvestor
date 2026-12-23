@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'strategy_format.dart';
+
 /// Reusable strategy shelf item. Its feed and evidence are independent.
 class StrategyCard extends StatelessWidget {
   const StrategyCard({
@@ -8,11 +10,13 @@ class StrategyCard extends StatelessWidget {
     required this.subtitle,
     required this.signals,
     this.backtest,
+    this.evidenceOverride,
   });
 
   final String title, subtitle;
   final Widget signals;
   final StrategyBacktest? backtest;
+  final Widget? evidenceOverride;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -28,6 +32,7 @@ class StrategyCard extends StatelessWidget {
         LayoutBuilder(
           builder: (_, box) {
             final evidence =
+                evidenceOverride ??
                 backtest ??
                 const Text(
                   'No historical backtest published for this strategy.',
@@ -64,90 +69,168 @@ class StrategyBacktest extends StatelessWidget {
     required this.drawdown,
     required this.details,
     this.chart,
+    this.ledger,
   });
 
-  final String variant, period, net, winRate, trades, drawdown;
+  final String variant, period, winRate, trades, drawdown;
+  final num net;
 
-  final Widget? chart;
+  final Widget? chart, ledger;
   final Widget details;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final metrics = {
-      'Win rate': winRate,
-      'Closed trades': trades,
-      'Max drawdown': drawdown,
-    };
-    return DecoratedBox(
+    final colors = theme.colorScheme;
+    final gain = strategyPnlColor(context, net);
+    final metrics = [
+      (Icons.pie_chart_outline, 'Win rate', winRate),
+      (Icons.receipt_long_outlined, 'Closed trades', trades),
+      (Icons.show_chart, 'Max drawdown', drawdown),
+    ];
+    return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(8),
+        color: colors.surfaceContainerLow,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Historical backtest', style: theme.textTheme.titleMedium),
-            Text(period, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
-            Text(
-              net,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.analytics_outlined, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Historical backtest',
+                  style: theme.textTheme.titleMedium,
+                ),
               ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colors.primary.withAlpha(18),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  'Simulation',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(period, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [gain.withAlpha(19), colors.surfaceContainerLow],
+              ),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: gain.withAlpha(55)),
             ),
-            Text('Net after modeled costs', style: theme.textTheme.bodySmall),
-            if (chart != null) ...[const SizedBox(height: 8), chart!],
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (_, box) {
-                final width = box.maxWidth >= 270
-                    ? (box.maxWidth - 24) / 3
-                    : box.maxWidth >= 182
-                    ? (box.maxWidth - 12) / 2
-                    : box.maxWidth;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    for (final metric in metrics.entries)
-                      SizedBox(
-                        width: width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Net after modeled costs',
+                  style: theme.textTheme.labelMedium,
+                ),
+                Text(
+                  strategyInr(net, signed: true),
+                  key: const Key('strategy-net-result'),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: gain,
+                  ),
+                ),
+                if (chart != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Account equity (INR)',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  chart!,
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (_, box) {
+              final cols = box.maxWidth >= 260 ? 3 : 2;
+              final width = (box.maxWidth - (cols - 1) * 8) / cols;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (icon, label, value) in metrics)
+                    SizedBox(
+                      width: width,
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainer,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: colors.outlineVariant.withAlpha(120),
+                          ),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              metric.value,
-                              style: theme.textTheme.titleMedium,
+                            Icon(icon, size: 16, color: colors.primary),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                value,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
-                            Text(metric.key, style: theme.textTheme.bodySmall),
+                            Text(label, style: theme.textTheme.labelSmall),
                           ],
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Historical simulation. Kite did not reproduce this result.',
-              style: theme.textTheme.bodySmall,
-            ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              title: const Text('Test details'),
-              children: [
-                Text(variant, style: theme.textTheme.titleSmall),
-                const SizedBox(height: 10),
-                details,
-                const SizedBox(height: 8),
-              ],
-            ),
-          ],
-        ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          ?ledger,
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.info_outline,
+                size: 16,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'In-sample simulation, not live returns. Kite did not reproduce this result.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          details,
+        ],
       ),
     );
   }
@@ -163,10 +246,12 @@ class BacktestBreakdown extends StatelessWidget {
     required this.archiveSessions,
     required this.startingCapital,
     required this.modeledCost,
+    this.kiteComparison,
   });
 
   final int wins, losses, tradedSessions, archiveSessions;
   final String startingCapital, modeledCost;
+  final Map? kiteComparison;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +272,7 @@ class BacktestBreakdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Trade outcomes', style: theme.textTheme.labelLarge),
+        Text('Coverage & methodology', style: theme.textTheme.labelLarge),
         const SizedBox(height: 6),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -271,9 +356,29 @@ class BacktestBreakdown extends StatelessWidget {
           style: theme.textTheme.labelMedium,
         ),
         Text(
-          'Costs are modeled. Drawdown uses end-of-day realized equity.',
+          'Costs are modeled. Drawdown uses realized equity.',
           style: theme.textTheme.bodySmall,
         ),
+        if (kiteComparison != null) ...[
+          const SizedBox(height: 8),
+          Text('Kite replay comparison', style: theme.textTheme.labelLarge),
+          Text(
+            "${kiteComparison!['kite_completed']} completed / ${kiteComparison!['matched_date_symbol']} same date-symbol matches",
+            style: theme.textTheme.bodySmall,
+          ),
+          Text(
+            "${kiteComparison!['archive_only']} archive-only | ${kiteComparison!['kite_only']} Kite-only",
+            style: theme.textTheme.bodySmall,
+          ),
+          Text(
+            "Current universe: ${kiteComparison!['kite_universe']} stocks. 12 bp fees + 5 or 15 bp slippage per execution. Separate date slices; one unresolved exit.",
+            style: theme.textTheme.bodySmall,
+          ),
+          Text(
+            'Not a matched validation of the archive.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
       ],
     );
   }

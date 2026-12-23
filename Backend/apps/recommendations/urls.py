@@ -10,9 +10,15 @@ from apps.recommendations.views import (
 app_name = "recommendations"
 
 from .v55.api import PaperFeed
+from .v55.ledger import V55Ledger
+from .v55.operations import V55Operations
+from .performance.api import StrategyPerformance
 
 urlpatterns = [
     path("paper/", PaperFeed.as_view(), name="paper"),
+    path("v55-operations/", V55Operations.as_view(), name="v55-operations"),
+    path("v55-ledger/", V55Ledger.as_view(), name="v55-ledger"),
+    path("strategy-performance/", StrategyPerformance.as_view(), name="strategy-performance"),
     path("", RecommendationListView.as_view(), name="recommendation-list"),
     path(
         "<int:rec_id>/",

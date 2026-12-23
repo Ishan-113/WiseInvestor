@@ -18,6 +18,7 @@ class V55ScanEvidenceTests(TestCase):
         )
         universe = "SYMBOL,SERIES\n" + "".join(f"{symbol},EQ\n" for symbol in symbols)
         observed = []
+        candle_requests = []
 
         def read(path, **params):
             if path == "instruments/NSE":
@@ -29,6 +30,7 @@ class V55ScanEvidenceTests(TestCase):
 
         def candles(_read, _token, start, limit, step=1):
             date = start.date()
+            candle_requests.append((clock, _token, limit, step))
             if step == 5:
                 if not limit:
                     return {
@@ -69,6 +71,9 @@ class V55ScanEvidenceTests(TestCase):
                 "https://archives.nseindia.com/content/equities/EQUITY_L.csv", timeout=15
             )
 
+        demo_history = [c for c in candle_requests if c[1] == 0 and c[2:] == (0, 5)]
+        self.assertEqual(len(demo_history), 2)  # Initial connectivity test, then prefetch.
+        self.assertTrue(all(c[0].time() < dt.time(9,30) for c in demo_history))
         trade, = saved["trades"]
         first_trade, = observed[0]["trades"]
         self.assertTrue(saved["complete"])
@@ -91,6 +96,31 @@ class V55ScanEvidenceTests(TestCase):
         for price in ("entry", "stop", "target"):
             self.assertEqual(evidence[price], trade[price])
 
+
+    def test_opening_candles_use_only_current_session(self):
+        start = dt.datetime(2026, 12, 23, 9, 15, tzinfo=paper.IST)
+        calls = []
+        def read(path, **params):
+            calls.append(params)
+            return {"candles": []}
+        paper.candles(read, 1, start, 15, 5)
+        paper.candles(read, 1, start, 0, 5)
+        self.assertEqual(calls[0]["from"], "2026-12-23 09:15:00")
+        self.assertEqual(calls[0]["to"], "2026-12-23 09:29:59")
+        self.assertEqual(calls[1]["from"], (start-dt.timedelta(days=85)).strftime("%Y-%m-%d %H:%M:%S"))
+
+    def test_wait_rechecks_clock_after_short_sleep(self):
+        start=dt.datetime(2026,12,23,9,15,tzinfo=paper.IST)
+        clock=start
+        durations=[]
+        def sleep(seconds):
+            nonlocal clock
+            durations.append(seconds)
+            clock+=dt.timedelta(seconds=seconds)
+        with patch.object(paper,"now",side_effect=lambda:clock), patch.object(paper.time,"sleep",side_effect=sleep):
+            paper.wait(start,1)
+        self.assertEqual(sum(durations),64)
+        self.assertLessEqual(max(durations),15)
 
     def test_counts_extra_signals_without_changing_original_or_replay_fills(self):
         event = dict(d="2026-12-21", s="DEMO", h=499.99, m=490, t=540,

@@ -7,7 +7,9 @@ IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
 def now():return dt.datetime.now(IST)
 def offset(d):return d.hour*60+d.minute-555
 def wait(start,k):
-    time.sleep(max(0,(start+dt.timedelta(minutes=k,seconds=4)-now()).total_seconds()))
+    deadline=start+dt.timedelta(minutes=k,seconds=4)
+    while (remaining:=(deadline-now()).total_seconds())>0:
+        time.sleep(min(remaining, 15))
 
 def connect(org_id, *, require_scoped=False):
     from apps.marketdata.local_kite_quotes import active_local_kite_session, read_local_kite_session
@@ -21,19 +23,28 @@ def connect(org_id, *, require_scoped=False):
     headers={'X-Kite-Version':'3'}
     headers['Authorization']='token '+key+':'+token
     last={}
-    def read(path,**params):
+    def read(path, *, _retry_deadline=None, **params):
         kind=path.split('/')[0]
         if path not in ('quote','instruments/NSE') and not path.startswith('instruments/historical/'):
             raise ValueError('Market data only')
-        time.sleep(max(0,last.get(kind,0)+(1.1 if kind=='quote' else .36)-time.monotonic()))
+        delay=max(0,last.get(kind,0)+(1.1 if kind=='quote' else .36)-time.monotonic())
+        if _retry_deadline is not None and (_retry_deadline-now()).total_seconds() < delay+1:
+            raise TimeoutError("Quote retry budget exhausted")
+        time.sleep(delay)
+        timeout=12
+        if _retry_deadline is not None:
+            remaining=(_retry_deadline-now()).total_seconds()
+            if remaining<1:raise TimeoutError("Quote retry budget exhausted")
+            timeout=(min(2,remaining/2),min(4,remaining/2))
         last[kind]=time.monotonic()
-        res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=12,allow_redirects=False)
+        res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=timeout,allow_redirects=False)
         if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
         return res.content.decode('utf-8-sig') if path=='instruments/NSE' else res.json()['data']
     return read
 
 def candles(read,token,start,limit,step=1):
-    begin=start if step==1 else start-dt.timedelta(days=85)
+    # Only the prior-history request needs 85 days; opening bars are today's only.
+    begin=start-dt.timedelta(days=85) if step==5 and limit==0 else start
     end=start+dt.timedelta(minutes=limit)-dt.timedelta(seconds=1)
     interval='minute' if step==1 else '5minute'
     fmt='%Y-%m-%d %H:%M:%S'
@@ -93,14 +104,121 @@ def signal_evidence(start, event, trade):
     }
 
 
-def current_quote(quote, clock):
+def quote_timestamp_issue(quote, clock):
+    if not quote:
+        return "Quote absent from broker response"
     try:
         stamp = dt.datetime.fromisoformat(quote["timestamp"])
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=IST)
-        return 0 <= (clock - stamp).total_seconds() <= 90
+        age = (clock-stamp).total_seconds()
     except (TypeError, ValueError, KeyError):
-        return False
+        return "Missing or invalid quote timestamp"
+    if age < 0:
+        return "Future-dated quote timestamp"
+    if age > 90:
+        return "Quote older than 90 seconds"
+    return None
+
+
+def current_quote(quote, clock):
+    return quote_timestamp_issue(quote, clock) is None
+
+
+def opening_quote_issue(quote, clock):
+    issue = quote_timestamp_issue(quote, clock)
+    if issue:
+        return issue
+    try:
+        values = (quote["ohlc"]["close"], quote["ohlc"]["high"], quote["volume"])
+        if not all(isinstance(v, (int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in values):
+            raise ValueError
+    except (TypeError, ValueError, KeyError):
+        return "Malformed quote price or volume"
+    return None
+
+
+def collect_opening_quotes(read, symbols, start, progress):
+    """One opening pass, then one bounded retry per failed symbol for up to two batches.
+
+    Never change the 90-second timestamp gate or use later quotes after the retry cutoff.
+    Initial broker request errors propagate as before: do not publish a fake scan.
+    """
+    valid, failed, batches = {}, {}, []
+    first_issues = {}
+    attempted = set()
+    recovered = []
+    late = []
+    for i in range(0,len(symbols),300):
+        progress(f"Opening quote scan: {i}/{len(symbols)} checked", checked=i, universe=len(symbols))
+        batch = ["NSE:"+s for s in symbols[i:i+300]]
+        requested = now()
+        quotes = read("quote", i=batch)
+        received = now()
+        if not isinstance(quotes,dict):
+            raise ValueError("Invalid quote response")
+        batch_gaps = 0
+        for key in batch:
+            symbol = key[4:]
+            q = quotes.get(key)
+            issue = opening_quote_issue(q,received)
+            if issue:
+                failed[symbol] = issue
+                first_issues[symbol] = issue
+                batch_gaps += 1
+            else:
+                valid[symbol] = q
+        batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=received.isoformat(),
+                            requested=len(batch), gaps=batch_gaps))
+    # Opening window ends at 09:40; preserve time for candle checks. Recovery
+    # is optional and must finish by 09:31, with at most 12 seconds extra
+    # and two 300-symbol requests. No extra requests outside that budget.
+    retry_deadline = min(start+dt.timedelta(minutes=16), now()+dt.timedelta(seconds=12))
+    gaps_to_retry = list(failed)[:600]
+    for i in range(0,len(gaps_to_retry),300):
+        if (retry_deadline-now()).total_seconds() < 1:
+            break
+        symbols_batch = gaps_to_retry[i:i+300]
+        requested = now()
+        attempted.update(symbols_batch)
+        progress(f"Retrying quote gaps: {len(attempted)}/{len(gaps_to_retry)} checked",
+                 checked=len(symbols), universe=len(symbols))
+        try:
+            quotes = read("quote", i=["NSE:"+s for s in symbols_batch], _retry_deadline=retry_deadline)
+            if not isinstance(quotes,dict):
+                raise ValueError("Invalid retry response")
+        except (requests.RequestException,RuntimeError,ValueError,TimeoutError,KeyError) as exc:
+            batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=now().isoformat(),
+                                requested=len(symbols_batch),error=type(exc).__name__))
+            break
+        received = now()
+        if received > retry_deadline:
+            late.extend(symbols_batch)
+            batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=received.isoformat(),
+                                requested=len(symbols_batch),error="Late response discarded"))
+            break
+        batch_gaps = 0
+        for symbol in symbols_batch:
+            q = quotes.get("NSE:"+symbol)
+            issue = opening_quote_issue(q,received)
+            if issue:
+                failed[symbol] = issue
+                batch_gaps += 1
+            else:
+                valid[symbol] = q
+                failed.pop(symbol)
+                recovered.append(symbol)
+        batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=received.isoformat(),
+                            requested=len(symbols_batch),gaps=batch_gaps))
+    diagnostics = dict(initial_count=len(first_issues), remaining_count=len(failed),
+        recovered_count=len(recovered), recovered_symbols=sorted(recovered),
+        initial_reasons=dict(collections.Counter(first_issues.values())),
+        remaining_reasons=dict(collections.Counter(failed.values())),
+        per_symbol={s:dict(initial_reason=reason, final_reason=failed.get(s),
+                          retry_attempted=s in attempted, late_retry=s in late)
+                    for s,reason in first_issues.items()},
+        batches=batches, retry_deadline=retry_deadline.isoformat())
+    return valid, failed, diagnostics
 
 
 def main(folder, on_snapshot=None, *, require_scoped=False):
@@ -117,6 +235,13 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         balance=snapshot['balance']
     path=folder/(str(date)+'.json')
     if path.exists():raise ValueError('Session already exists')
+    def progress(message, **telemetry):
+        # Separate from the journal: a partial scan is not a completed observation.
+        tmp=path.with_suffix('.progress.tmp')
+        tmp.write_text(json.dumps({"message":message,"at":now().isoformat(timespec="seconds"),**telemetry}))
+        tmp.replace(path.with_suffix('.progress'))
+
+    progress("Loading NSE universe")
     org_id = int(folder.name)
     read = connect(org_id, require_scoped=True) if require_scoped else connect(org_id)
     master=csv.DictReader(io.StringIO(read('instruments/NSE')))
@@ -128,39 +253,62 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     read('quote',i='NSE:'+symbols[0])
     candles(read,stocks[symbols[0]],start,0,5)
     print('PAPER ONLY |',len(symbols),'NSE equities | starting INR',balance,'| waiting for 09:30 IST',flush=True)
+    history={}
+    # Warm likely candidates using 09:25 quotes. The final 09:30 screen is unchanged.
+    if now()<start+dt.timedelta(minutes=14):
+        progress("Waiting for 09:25 prefetch")
+        wait(start,10)
+        try:
+            for i in range(0,len(symbols),300):
+                if now()>=start+dt.timedelta(minutes=14):break
+                progress(f"Preloading candidate history: {len(history)} cached")
+                batch=['NSE:'+s for s in symbols[i:i+300]]
+                quotes=read('quote',i=batch)
+                for name in batch:
+                    if now()>=start+dt.timedelta(minutes=14):break
+                    q=quotes.get(name)
+                    if (q and current_quote(q,now()) and q['ohlc']['close']>0
+                            and q['ohlc']['high']>=max(100,1.04*q['ohlc']['close'])
+                            and q['volume']>100000):
+                        symbol=name[4:]
+                        history[symbol]=candles(read,stocks[symbol],start,0,5)
+        except (requests.RequestException, RuntimeError, ValueError, KeyError):
+            # Prefetch is optional; never change the final screen because it failed.
+            pass
+    progress("Waiting for the completed 09:15–09:30 candle")
     wait(start,15)
+    scan_started = time.monotonic()
+    print("V55 opening quote scan started", now().isoformat(timespec="seconds"), flush=True)
     decisions = {}
     counts = {"Scanned": len(symbols), "Price passed": 0, "Volume passed": 0, "Gain passed": 0}
     watch={}
-    missing=0
-    for i in range(0,len(symbols),300):
-        batch=['NSE:'+s for s in symbols[i:i+300]]
-        quotes=read('quote',i=batch)
-        for name in batch:
-            s = name[4:]
-            q=quotes.get(name)
-            if not q or not current_quote(q, now()):
-                decisions[s] = ("Data gap", "Missing or stale quote")
-                missing+=1
-                continue
-            prev=q['ohlc']['close']
-            if not prev>0:
-                decisions[s] = ("Data gap", "Invalid previous close")
-                continue
-            high = q['ohlc']['high']
-            if not high>=max(100,1.04*prev):
-                decisions[s] = ("Price", "High below ₹100" if high<100 else "High below 4% gain")
-                continue
-            counts["Price passed"] += 1
-            if not q['volume']>100000:
-                decisions[s] = ("Volume", "Volume at or below 1 lakh shares")
-                continue
-            counts["Volume passed"] += 1
-            watch[s] = prev
-    if missing==len(symbols):raise ValueError('No quotes today')
+    quotes, gaps, quote_diagnostics = collect_opening_quotes(read, symbols, start, progress)
+    missing=len(gaps)
+    for s in symbols:
+        if s in gaps:
+            decisions[s] = ("Data gap", gaps[s])
+            continue
+        q=quotes[s]
+        prev=q['ohlc']['close']
+        if not prev>0:
+            decisions[s] = ("Data gap", "Invalid previous close")
+            continue
+        high = q['ohlc']['high']
+        if not high>=max(100,1.04*prev):
+            decisions[s] = ("Price", "High below INR 100" if high<100 else "High below 4% gain")
+            continue
+        counts["Price passed"] += 1
+        if not q['volume']>100000:
+            decisions[s] = ("Volume", "Volume at or below 1 lakh shares")
+            continue
+        counts["Volume passed"] += 1
+        watch[s] = prev
+    progress("Opening quotes reconciled", counts=counts, missing_quotes=missing, quote_diagnostics=quote_diagnostics)
+    if missing==len(symbols):raise ValueError('No valid quotes today')
     pool={}
-    for s,prev in watch.items():
-        d=candles(read,stocks[s],start,15,5)[date]
+    for index,(s,prev) in enumerate(watch.items(),1):
+        progress(f"Checking opening candles: {index}/{len(watch)} ({s})")
+        d=candles(read,stocks[s],start,15,5).get(date,{})
         if len(d)!=3:
             decisions[s] = ("Data gap", "Incomplete opening candles")
             continue
@@ -168,11 +316,17 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             decisions[s] = ("Opening range", "Opening gain outside 4–10%")
             continue
         counts["Gain passed"] += 1
-        event=candidate(s,prev,date,[d[k] for k in range(3)],candles(read,stocks[s],start,0,5), decisions=decisions)
+        if s not in history:
+            progress(f"Loading prior candles: {index}/{len(watch)} ({s})")
+            history[s]=candles(read,stocks[s],start,0,5)
+        event=candidate(s,prev,date,[d[k] for k in range(3)],history[s], decisions=decisions)
         if event:pool[s]=event
-    print('Missing quotes',missing,'| watching',list(pool),flush=True)
+    print('Missing quotes',missing,'| watching',list(pool),
+          '| opening scan seconds',round(time.monotonic()-scan_started,1),flush=True)
     all_events=list(pool.values())
     counts["Shortlisted"] = len(pool)
+    shortlisted_symbols=sorted(pool)
+    progress(f"Opening scan finished: {len(pool)} shortlisted; checking completed minutes", counts=counts, shortlisted_symbols=shortlisted_symbols, missing_quotes=missing, quote_diagnostics=quote_diagnostics)
     seen={}
     for limit in range(16,362):
         if pool:wait(start,limit)
@@ -213,6 +367,8 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             groups[outcome].append(symbol)
         state["scanner"] = {
             "counts": dict(counts, Entered=n),
+            "shortlisted_symbols": shortlisted_symbols,
+            "quote_diagnostics": quote_diagnostics,
             "groups": [[stage, reason, names] for (stage, reason), names in groups.items()],
         }
         tmp=path.with_suffix('.tmp')

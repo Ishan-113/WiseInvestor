@@ -63,6 +63,10 @@ def reconcile(org, day, pool, first_by_symbol):
         if record != fill.settlement:
             fill.settlement = record
             fill.save(update_fields=["settlement"])
+            if record.get("remaining") == 0 and record.get("exit_time"):
+                from django.db import transaction
+                from ..performance.v55 import safe_export
+                transaction.on_commit(lambda o=org.pk, u=fill.user_id, w=fill.wallet, d=day: safe_export(o,u,w,d))
         if "net" not in record:
             active.add(symbol)
     return active
