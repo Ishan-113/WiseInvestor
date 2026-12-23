@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/api_recommendation_repository.dart';
 import 'strategy_card.dart';
 import 'v55_equity_curve.dart';
+import 'v55_trade_ledger.dart';
+import 'strategy_performance.dart';
+import 'v55_operations.dart';
 
 class PaperCalls extends StatefulWidget {
   const PaperCalls({super.key, required this.repo, this.onReviewOrder});
@@ -24,10 +27,16 @@ class _PaperCallsState extends State<PaperCalls> {
   bool loading = false, placing = false, failed = false;
   bool loaded = false;
   int _revision = 0;
+  late Future<Map<String, dynamic>> archive;
+  late Future<Map<String, dynamic>> operations;
+  Future<Map<String, dynamic>> loadOperations(String? date) async =>
+      widget.repo.v55Operations(date);
 
   @override
   void initState() {
     super.initState();
+    archive = widget.repo.v55Ledger("archive");
+    operations = loadOperations(null);
     refresh();
     if (widget.onReviewOrder != null) {
       refreshExits();
@@ -40,6 +49,11 @@ class _PaperCallsState extends State<PaperCalls> {
       final now = DateTime.now().toUtc().add(
         const Duration(hours: 5, minutes: 30),
       );
+      if (mounted && now.hour == 9 && now.minute <= 45) {
+        setState(() {
+          operations = loadOperations(null);
+        });
+      }
       final watching = calls.any(
         (c) => ((c['wallets'] as List?) ?? [c]).any(
           (w) => w['fill'] != null && w['settlement']?['net'] == null,
@@ -153,24 +167,79 @@ class _PaperCallsState extends State<PaperCalls> {
     final content = StrategyCard(
       title: 'V55 Long',
       subtitle: 'NSE cash equity · Intraday',
-      backtest: const StrategyBacktest(
-        variant: 'Original V55 · 15-minute 9 SMA exit',
-        period: '3 Jan 2022 – 13 Nov 2026',
-        net: '+₹2,04,875',
-        winRate: '41.3%',
-        trades: '690',
-        chart: V55EquityCurve(),
-        drawdown: '₹19,183',
-        details: BacktestBreakdown(
-          wins: 285,
-          losses: 405,
-          tradedSessions: 520,
-          archiveSessions: 1195,
-          startingCapital: '\u20b91,00,000',
-          modeledCost: '0.20%',
-        ),
+      backtest: null,
+      evidenceOverride: FutureBuilder<Map<String, dynamic>>(
+        future: archive,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Column(
+              children: [
+                const Text('Historical backtest unavailable'),
+                TextButton(
+                  onPressed: () => setState(() {
+                    archive = widget.repo.v55Ledger('archive');
+                  }),
+                  child: const Text('Retry'),
+                ),
+                StrategyPerformanceButton(
+                  load: widget.repo.strategyPerformance,
+                ),
+                V55DailyLedgerButton(load: widget.repo.v55Ledger),
+              ],
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final a = snapshot.data!;
+          final count = (a['trades'] as List).length;
+          final wins = a['wins'] as int;
+          final points = (a['equity_points'] as List)
+              .map((r) => ((r[0] as num).toInt(), (r[1] as num).toInt()))
+              .toList();
+          String rupees(num n) => '\u20b9${n.round()}';
+          return StrategyBacktest(
+            variant: a['strategy'] as String,
+            period: "${a['archive_start']} - ${a['archive_end']}",
+            net: "+${rupees(a['net_inr'] as num)}",
+            winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
+            trades: count.toString(),
+            chart: V55EquityCurve(
+              points: points,
+              start: a["archive_start"] as String,
+            ),
+            ledger: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                StrategyPerformanceButton(
+                  load: widget.repo.strategyPerformance,
+                ),
+                V55DailyLedgerButton(load: widget.repo.v55Ledger),
+              ],
+            ),
+            drawdown: rupees(a['max_drawdown_inr'] as num),
+            details: BacktestBreakdown(
+              wins: wins,
+              losses: a['losses'] as int,
+              tradedSessions: a['traded_sessions'] as int,
+              archiveSessions: a['archive_sessions'] as int,
+              startingCapital: rupees(a['starting_capital_inr'] as num),
+              modeledCost:
+                  '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
+              kiteComparison: a['kite_comparison'] as Map?,
+            ),
+          );
+        },
       ),
-      signals: _buildSignals(context),
+      signals: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (calls.isNotEmpty) _buildSignals(context),
+          V55OperationsPanel(current: operations, load: loadOperations),
+          if (calls.isEmpty) _buildSignals(context),
+        ],
+      ),
     );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
@@ -219,7 +288,12 @@ class _PaperCallsState extends State<PaperCalls> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           TextButton.icon(
-            onPressed: refresh,
+            onPressed: () {
+              setState(() {
+                operations = loadOperations(null);
+              });
+              refresh();
+            },
             icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
             label: Text(failed ? 'Retry' : 'Refresh'),
           ),
@@ -234,27 +308,45 @@ class _PaperCallsState extends State<PaperCalls> {
       else if (!loaded)
         const Text('Loading strategies...')
       else if (calls.isEmpty)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Icon(Icons.radar),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'No signals yet',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const Text('Published signals appear here.'),
-                    ],
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Theme.of(context).colorScheme.primary.withAlpha(18),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary.withAlpha(75),
                   ),
                 ),
-              ],
-            ),
+                child: Icon(
+                  Icons.radar,
+                  size: 28,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'No signals yet',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Published signals appear here.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ),
         ),
       for (final c in calls)

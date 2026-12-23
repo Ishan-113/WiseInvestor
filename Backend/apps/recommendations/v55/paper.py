@@ -120,10 +120,10 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         balance=snapshot['balance']
     path=folder/(str(date)+'.json')
     if path.exists():raise ValueError('Session already exists')
-    def progress(message):
+    def progress(message, **telemetry):
         # Separate from the journal: a partial scan is not a completed observation.
         tmp=path.with_suffix('.progress.tmp')
-        tmp.write_text(json.dumps({"message":message,"at":now().isoformat(timespec="seconds")}))
+        tmp.write_text(json.dumps({"message":message,"at":now().isoformat(timespec="seconds"),**telemetry}))
         tmp.replace(path.with_suffix('.progress'))
 
     progress("Loading NSE universe")
@@ -169,7 +169,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     watch={}
     missing=0
     for i in range(0,len(symbols),300):
-        progress(f"Opening quote scan: {i}/{len(symbols)} checked")
+        progress(f"Opening quote scan: {i}/{len(symbols)} checked", checked=i, universe=len(symbols))
         batch=['NSE:'+s for s in symbols[i:i+300]]
         quotes=read('quote',i=batch)
         for name in batch:
@@ -214,7 +214,8 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
           '| opening scan seconds',round(time.monotonic()-scan_started,1),flush=True)
     all_events=list(pool.values())
     counts["Shortlisted"] = len(pool)
-    progress(f"Opening scan finished: {len(pool)} shortlisted; checking completed minutes")
+    shortlisted_symbols=sorted(pool)
+    progress(f"Opening scan finished: {len(pool)} shortlisted; checking completed minutes", counts=counts, shortlisted_symbols=shortlisted_symbols, missing_quotes=missing)
     seen={}
     for limit in range(16,362):
         if pool:wait(start,limit)
@@ -255,6 +256,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             groups[outcome].append(symbol)
         state["scanner"] = {
             "counts": dict(counts, Entered=n),
+            "shortlisted_symbols": shortlisted_symbols,
             "groups": [[stage, reason, names] for (stage, reason), names in groups.items()],
         }
         tmp=path.with_suffix('.tmp')

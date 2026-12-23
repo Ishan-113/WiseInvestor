@@ -26,6 +26,37 @@ class ApiRecommendationRepository extends ChangeNotifier
     ),
   );
 
+  Future<Map<String, dynamic>> v55Ledger(String kind) async => ApiParsing.asMap(
+    await _apiClient.get(
+      "recommendations/v55-ledger/",
+      queryParameters: {"kind": kind},
+    ),
+  );
+
+  Future<Map<String, dynamic>> v55Operations(String? date) async =>
+      ApiParsing.asMap(
+        await _apiClient.get(
+          'recommendations/v55-operations/',
+          queryParameters: {if (date != null) 'date': date},
+        ),
+      );
+
+  Future<Map<String, dynamic>> strategyPerformance(
+    int wallet,
+    String from,
+    String to,
+  ) async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/strategy-performance/',
+      queryParameters: {
+        'strategy': 'v55_long',
+        'wallet': wallet.toString(),
+        if (from.isNotEmpty) 'from': from,
+        if (to.isNotEmpty) 'to': to,
+      },
+    ),
+  );
+
   Future<void> placePaper(int id, {Object wallet = 100000}) async {
     await _apiClient.post(
       'recommendations/paper/',

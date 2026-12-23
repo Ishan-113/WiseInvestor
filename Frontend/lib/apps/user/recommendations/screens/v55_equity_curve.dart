@@ -1,24 +1,32 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
-import 'v55_equity_data.dart';
-
 class V55EquityCurve extends StatelessWidget {
-  const V55EquityCurve({super.key});
+  const V55EquityCurve({
+    super.key,
+    required this.points,
+    this.start = '2022-01-03',
+  });
+  final List<(int, int)> points;
+  final String start;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (points.length < 2) return const Text('Not enough equity observations.');
     return LayoutBuilder(
       builder: (_, box) => Semantics(
         image: true,
-        label:
-            'Simulated equity, January 2022 to November 2026. '
-            'Starts at one lakh rupees and ends near 3.05 lakh. After modeled costs.',
+        label: 'Historical simulated equity in INR after modeled costs.',
         child: SizedBox(
           key: const Key('v55-equity-curve'),
           width: double.infinity,
-          height: box.maxWidth < 440 ? 142 : 207,
+          height: box.maxWidth < 440 ? 150 : 205,
           child: CustomPaint(
             painter: _Plot(
+              points,
+              DateTime.tryParse(start) ?? DateTime.utc(2022, 1, 3),
               theme.colorScheme.onSurfaceVariant,
               theme.colorScheme.outlineVariant,
               theme.brightness == Brightness.dark
@@ -33,16 +41,43 @@ class V55EquityCurve extends StatelessWidget {
 }
 
 class _Plot extends CustomPainter {
-  const _Plot(this.ink, this.grid, this.accent);
+  const _Plot(this.points, this.start, this.ink, this.grid, this.accent);
+  final List<(int, int)> points;
+  final DateTime start;
   final Color ink, grid, accent;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final plot = Rect.fromLTRB(38, 10, size.width - 12, size.height - 23);
+    final plot = Rect.fromLTRB(9, 10, size.width - 49, size.height - 25);
     if (plot.width <= 0 || plot.height <= 0) return;
-    double x(int day) => plot.left + plot.width * day / v55Equity.last.$1;
-    double y(num rupees) =>
-        plot.bottom - plot.height * (rupees - 90000) / 230000;
-    void label(String text, double left, double top) {
+    final values = points.map((p) => p.$2 / 100).toList();
+    final minValue = values.reduce(math.min);
+    final maxValue = values.reduce(math.max);
+    final interval = math.max(
+      1000.0,
+      math
+          .pow(
+            10,
+            (math.log(math.max(1000.0, (maxValue - minValue) / 4)) / math.ln10)
+                .floor(),
+          )
+          .toDouble(),
+    );
+    final rawStep = (maxValue - minValue) / 4;
+    final step = rawStep / interval > 5
+        ? interval * 10
+        : rawStep / interval > 2
+        ? interval * 5
+        : rawStep / interval > 1
+        ? interval * 2
+        : interval;
+    final low = (minValue / step).floor() * step;
+    final high = math.max(low + step, (maxValue / step).ceil() * step);
+    final first = points.first.$1, last = points.last.$1;
+    double x(int day) =>
+        plot.left + plot.width * (day - first) / math.max(1, last - first);
+    double y(num v) => plot.bottom - plot.height * (v - low) / (high - low);
+    void label(String text, double left, double top, {bool center = false}) {
       final p = TextPainter(
         text: TextSpan(
           text: text,
@@ -50,40 +85,48 @@ class _Plot extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      p.paint(canvas, Offset(left, top));
+      final dx = (center ? left - p.width / 2 : left)
+          .clamp(0.0, math.max(0.0, size.width - p.width))
+          .toDouble();
+      p.paint(canvas, Offset(dx, top));
       p.dispose();
     }
 
     final rule = Paint()
-      ..color = grid
-      ..strokeWidth = .8;
-    for (final level in [100000, 200000, 300000]) {
-      final yy = y(level);
+      ..color = grid.withAlpha(125)
+      ..strokeWidth = .7;
+    for (
+      double value = low.toDouble();
+      value <= high + step * .01;
+      value += step
+    ) {
+      final yy = y(value);
       canvas.drawLine(Offset(plot.left, yy), Offset(plot.right, yy), rule);
-      label('\u20b9' + (level ~/ 100000).toString() + 'L', 3, yy - 6);
+      label(
+        value >= 100000
+            ? '${(value / 100000).toStringAsFixed(value % 100000 == 0 ? 0 : 1)}L'
+            : '${(value / 1000).toStringAsFixed(0)}k',
+        plot.right + 5,
+        yy - 6,
+      );
     }
-    final curve = Path();
-    for (var i = 0; i < v55Equity.length; i++) {
-      final (day, paise) = v55Equity[i];
-      if (i == 0) {
-        curve.moveTo(x(day), y(paise / 100));
-      } else {
-        curve.lineTo(x(day), y(paise / 100));
-      }
+    final curve = Path()..moveTo(x(first), y(values.first));
+    for (var i = 1; i < points.length; i++) {
+      curve.lineTo(x(points[i].$1), y(values[i]));
     }
-    final fill = Path.from(curve)
-      ..lineTo(plot.right, plot.bottom)
-      ..lineTo(plot.left, plot.bottom)
+    final area = Path.from(curve)
+      ..lineTo(x(last), plot.bottom)
+      ..lineTo(x(first), plot.bottom)
       ..close();
     canvas.save();
     canvas.clipRect(plot.inflate(1));
     canvas.drawPath(
-      fill,
+      area,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [accent.withAlpha(82), accent.withAlpha(3)],
+          colors: [accent.withAlpha(68), accent.withAlpha(3)],
         ).createShader(plot),
     );
     canvas.drawPath(
@@ -91,29 +134,29 @@ class _Plot extends CustomPainter {
       Paint()
         ..color = accent
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..strokeJoin = StrokeJoin.round,
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
     );
     canvas.restore();
     canvas.drawCircle(
-      Offset(plot.right, y(v55Equity.last.$2 / 100)),
-      3.5,
+      Offset(x(last), y(values.last)),
+      3,
       Paint()..color = accent,
     );
-    for (final year
-        in (plot.width >= 375
-            ? [2022, 2023, 2024, 2025, 2026]
-            : [2022, 2024, 2026])) {
-      final day = year == 2022
-          ? 0
-          : DateTime.utc(year).difference(DateTime.utc(2022, 1, 3)).inDays;
-      label('$year', x(day), plot.bottom + 7);
+    final years = plot.width > 380 ? 5 : 3;
+    for (var i = 0; i < years; i++) {
+      final day = (first + (last - first) * i / (years - 1)).round();
+      final date = start.add(Duration(days: day));
+      label('${date.year}', x(day), plot.bottom + 8, center: true);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _Plot oldDelegate) =>
-      ink != oldDelegate.ink ||
-      grid != oldDelegate.grid ||
-      accent != oldDelegate.accent;
+  bool shouldRepaint(covariant _Plot old) =>
+      old.points != points ||
+      old.start != start ||
+      old.ink != ink ||
+      old.grid != grid ||
+      old.accent != accent;
 }

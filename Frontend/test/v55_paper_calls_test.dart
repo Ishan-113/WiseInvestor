@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +39,40 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   List<WiseRecommendation> getInitialRecommendations() => [];
   @override
   Future<List<WiseRecommendation>> fetchRecommendations() async => [];
+
+  @override
+  Future<Map<String, dynamic>> v55Operations(String? date) async => {
+    'scanner': {
+      'status': 'complete',
+      'date': '2026-12-23',
+      'shortlist': [
+        {
+          'symbol': 'SFCTECH',
+          'stage': 'Entered',
+          'reason': 'Paper entry at 09:30 IST',
+        },
+        {
+          'symbol': 'IREDA',
+          'stage': 'Breakout',
+          'reason': 'No breakout by 09:40 IST',
+        },
+        {
+          'symbol': 'NATCOPHARM',
+          'stage': 'Breakout',
+          'reason': 'No breakout by 09:40 IST',
+        },
+      ],
+      'counts': {'Scanned': 2459, 'Shortlisted': 3},
+      'signal_count': 1,
+    },
+    'lifecycle': {'executions': []},
+  };
+
+  @override
+  Future<Map<String, dynamic>> v55Ledger(String kind) async => jsonDecode(
+    File("../Backend/apps/recommendations/v55/v55_sma9_backtest.json")
+        .readAsStringSync(),
+  ) as Map<String, dynamic>;
 
   @override
   Future<List<Map<String, dynamic>>> paperCalls() async {
@@ -121,6 +157,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('V55 Long'), findsOneWidget);
     expect(find.text('DEMO'), findsOneWidget);
+    expect(find.text('View all 690 historical trades'), findsNothing);
+    expect(find.text('Daily performance'), findsOneWidget);
+    expect(find.text('SFCTECH'), findsOneWidget);
+    expect(find.text('IREDA'), findsOneWidget);
+    expect(find.text('NATCOPHARM'), findsOneWidget);
     expect(repo.reads, 1);
     final backtest = find.text('Historical backtest');
     final signals = find.textContaining('s signals');
@@ -128,8 +169,8 @@ void main() {
       tester.getTopLeft(backtest).dx,
       greaterThan(tester.getTopLeft(signals).dx),
     );
-    await tester.ensureVisible(find.text('Test details'));
-    await tester.tap(find.text('Test details'));
+    expect(find.text('Test details'), findsNothing);
+    await tester.ensureVisible(find.text('Coverage & methodology'));
     await tester.pumpAndSettle();
     expect(find.textContaining('not forward-tested'), findsOneWidget);
     expect(find.text('285 wins'), findsOneWidget);
@@ -300,8 +341,8 @@ void main() {
     );
     expect(find.text('41.3%').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Test details'));
-    await tester.tap(find.text('Test details'));
+    expect(find.text('Test details'), findsNothing);
+    await tester.ensureVisible(find.text('Coverage & methodology'));
     await tester.pumpAndSettle();
     expect(find.text('285 wins'), findsOneWidget);
     expect(find.text('0.20%'), findsOneWidget);
@@ -344,6 +385,7 @@ void main() {
     await tester.pumpAndSettle();
     final dynamic feed = tester.state(find.byType(PaperCalls));
     final pending = feed.refresh() as Future<void>;
+    await tester.ensureVisible(find.text('Simulate entry'));
     await tester.tap(find.text('Simulate entry'));
     await tester.pumpAndSettle();
     repo.old.complete([repo.row]);

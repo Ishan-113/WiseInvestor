@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "source": "Offline sealed Kite replay and reconciliation, 22 Dec 2026",
+  "archive_trades": 690,
+  "kite_completed": 194,
+  "matched_date_symbol": 155,
+  "archive_only": 535,
+  "kite_only": 39,
+  "kite_universe": 496,
+  "unmatched_reasons": {
+    "outside_downloaded_universe": 439,
+    "price_scale": 54,
+    "prior_history": 18,
+    "strength_room": 4,
+    "current_gate": 1,
+    "portfolio_selection": 19
+  },
+  "fee_roundtrip_bp": 12,
+  "slippage_per_execution_bp": [
+    5,
+    15
+  ],
+  "slices": [
+    {
+      "period": "2021-12-22 to 2024-04-22",
+      "completed": 57,
+      "net_5bp": -1124.72,
+      "net_15bp": -3395.3,
+      "unresolved": 1
+    },
+    {
+      "period": "2025",
+      "completed": 59,
+      "net_5bp": 3823.63,
+      "net_15bp": 610.36,
+      "unresolved": 0
+    },
+    {
+      "period": "2026 through Dec 21",
+      "completed": 78,
+      "net_5bp": 7209.92,
+      "net_15bp": 2935.63,
+      "unresolved": 0
+    }
+  ],
+  "limitation": "Not a matched universe or continuous portfolio. Early slice halted on unresolved HONASA exit. Same date and symbol is not proof of matched fills. Archive is in-sample and survivorship-biased."
+}

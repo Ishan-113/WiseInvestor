@@ -187,6 +187,8 @@ def scan_schedule():
     while True:
         try:
             auto_scan()
+            from ..performance.tasks import final_export_if_due
+            final_export_if_due()
         except Exception:
             logging.getLogger(__name__).exception("V55 paper scan could not start")
         finally:
