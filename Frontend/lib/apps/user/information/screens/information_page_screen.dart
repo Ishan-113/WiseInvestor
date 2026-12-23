@@ -21,6 +21,7 @@ class InformationPageScreen extends StatefulWidget {
     this.organization,
     this.onSelectOrganization,
     this.allowOrganizationChange = true,
+    this.platformScope = false,
   });
 
   final String slug;
@@ -31,6 +32,7 @@ class InformationPageScreen extends StatefulWidget {
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
   final bool allowOrganizationChange;
+  final bool platformScope;
 
   @override
   State<InformationPageScreen> createState() => _InformationPageScreenState();
@@ -54,7 +56,7 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
       oldWidget.organizationContext?.removeListener(_handleOrgChanged);
       widget.organizationContext?.addListener(_handleOrgChanged);
     }
-    final nextOrgSlug = _currentOrganization?.slug;
+    final nextOrgSlug = _scopeSlug;
     if (oldWidget.slug != widget.slug ||
         !identical(oldWidget.repository, widget.repository) ||
         nextOrgSlug != _loadedOrgSlug) {
@@ -68,13 +70,18 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
     super.dispose();
   }
 
-  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
-    explicitOrganization: widget.organization,
-    controller: widget.organizationContext,
-  );
+  OrganizationSummary? get _currentOrganization => widget.platformScope
+      ? null
+      : resolveInformationOrganization(
+          explicitOrganization: widget.organization,
+          controller: widget.organizationContext,
+        );
+
+  String? get _scopeSlug =>
+      widget.platformScope ? '' : _currentOrganization?.slug;
 
   void _handleOrgChanged() {
-    final nextSlug = _currentOrganization?.slug;
+    final nextSlug = _scopeSlug;
     if (nextSlug == _loadedOrgSlug) return;
     if (mounted) {
       setState(() {
@@ -84,19 +91,19 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
   }
 
   void _syncPageFuture({bool force = false}) {
-    final org = _currentOrganization;
-    if (org == null) {
+    final orgSlug = _scopeSlug;
+    if (orgSlug == null) {
       _loadedOrgSlug = null;
       _pageFuture = null;
       return;
     }
-    if (!force && _loadedOrgSlug == org.slug && _pageFuture != null) {
+    if (!force && _loadedOrgSlug == orgSlug && _pageFuture != null) {
       return;
     }
-    _loadedOrgSlug = org.slug;
+    _loadedOrgSlug = orgSlug;
     _pageFuture = widget.repository?.fetchPage(
       widget.slug,
-      organizationSlug: org.slug,
+      organizationSlug: orgSlug,
     );
   }
 
@@ -120,7 +127,7 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
                     ? () => widget.organizationContext!.clearSelection()
                     : null))
           : null,
-      child: selectedOrg == null
+      child: selectedOrg == null && !widget.platformScope
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,
               onSelectOrganization: widget.onSelectOrganization,
@@ -132,17 +139,14 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
               icon: Icon(Icons.info_outline_rounded),
             )
           : InformationLoadState<InformationPage>(
-              key: ValueKey<String>(
-                'info-page-${selectedOrg.slug}-${widget.slug}',
-              ),
+              key: ValueKey<String>('info-page-${_scopeSlug}-${widget.slug}'),
               future: _pageFuture!,
               onRetry: _retry,
               errorBuilder: (context, error) {
                 if (error is ApiException && error.statusCode == 404) {
                   return const AppEmptyState(
                     title: 'Content not published',
-                    description:
-                        'Approved information for this page is not currently available.',
+                    description: 'Approved information for this page is not currently available.',
                     icon: Icon(Icons.description_outlined),
                   );
                 }

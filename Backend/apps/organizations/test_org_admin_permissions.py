@@ -174,6 +174,53 @@ class OrganisationAdminAccessAndPermissionsTests(TestCase):
             res = client.get(reverse(url_name, kwargs={"organization_slug": self.org_alpha.slug}))
             self.assertEqual(res.status_code, 200, f"Failed opening {url_name}")
 
+    def test_research_analysts_navigation_lists_only_tenant_analysts(self):
+        client = self._login_org_user(self.org_admin)
+        kwargs = {"organization_slug": self.org_alpha.slug}
+        dashboard = client.get(reverse("org_portal:dashboard", kwargs=kwargs))
+        nav = next(item for item in dashboard.context["org_nav_items"] if item["nav_key"] == "org_members")
+        result = client.get(nav["url"])
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(
+            {member.user_id for member in result.context["page_obj"].object_list},
+            {self.analyst.pk},
+        )
+        self.assertContains(result, "+ Add Research Analyst")
+        create_url = reverse("org_portal:research_analyst_create", kwargs=kwargs)
+        form = client.get(create_url).context["form"]
+        self.assertEqual([key for key, label in form.fields["role_name"].choices],
+                         [Role.RoleName.RESEARCH_ANALYST])
+        invalid = client.post(create_url, {
+            "email": "not-analyst@alpha.test", "first_name": "Admin",
+            "role_name": Role.RoleName.ORG_ADMIN, "is_active": "on",
+        })
+        self.assertEqual(invalid.status_code, 200)
+        self.assertFalse(User.objects.filter(email="not-analyst@alpha.test").exists())
+        self.assertNotContains(client.get(create_url), "Module Permissions")
+        existing = client.post(create_url, {
+            "email": self.org_admin.email, "first_name": "Admin",
+            "role_name": Role.RoleName.RESEARCH_ANALYST, "is_active": "on",
+        })
+        self.assertEqual(existing.status_code, 200)
+        self.assertEqual(OrganizationMembership.objects.get(
+            organization=self.org_alpha, user=self.org_admin).role.role_name,
+            Role.RoleName.ORG_ADMIN)
+        created = client.post(create_url, {
+            "email": "fresh-analyst@alpha.test", "first_name": "Fresh",
+            "role_name": Role.RoleName.RESEARCH_ANALYST, "is_active": "on",
+            "password": self.password,
+        })
+        self.assertRedirects(created, nav["url"])
+        fresh = OrganizationMembership.objects.get(organization=self.org_alpha, user__email="fresh-analyst@alpha.test")
+        self.assertEqual(fresh.role.role_name, Role.RoleName.RESEARCH_ANALYST)
+        self.assertEqual(client.get(reverse("org_portal:research_analyst_members",
+            kwargs={"organization_slug": self.org_beta.slug})).status_code, 403)
+        general = client.get(reverse("org_portal:member_list", kwargs=kwargs))
+        self.assertEqual(
+            {member.user_id for member in general.context["page_obj"].object_list},
+            {self.org_admin.pk, self.analyst.pk, fresh.user_id},
+        )
+
     def test_org_admin_cannot_create_recommendations_via_ui_or_api_but_analyst_can(self):
         admin_client = self._login_org_user(self.org_admin)
 

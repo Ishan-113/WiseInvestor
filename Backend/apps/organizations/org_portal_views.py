@@ -597,6 +597,7 @@ class OrganizationMemberListView(OrganizationPortalMixin, View):
         "organizations.change_organizationmembership",
     )
     template_name = "organization/members/list.html"
+    analysts_only = False
 
     def get(self, request, organization_slug: str):
         qs = (
@@ -604,6 +605,8 @@ class OrganizationMemberListView(OrganizationPortalMixin, View):
             .select_related("user", "role")
             .order_by("-is_active", "role__role_name", "user__email")
         )
+        if self.analysts_only:
+            qs = qs.filter(role__role_name=Role.RoleName.RESEARCH_ANALYST)
         q = (request.GET.get("q") or "").strip()
         status_filter = (request.GET.get("status") or "").strip()
         if q:
@@ -627,7 +630,8 @@ class OrganizationMemberListView(OrganizationPortalMixin, View):
             {
                 **self.get_context_data(),
                 "active_nav": "org_members",
-                "page_title": f"{self.organization.name} Members",
+                "page_title": f"{self.organization.name} Research Analysts" if self.analysts_only else f"{self.organization.name} Members",
+                "analysts_only": self.analysts_only,
                 "pending_setup": pop_setup_link(request),
                 "search_query": q,
                 "status_filter": status_filter,
@@ -641,6 +645,15 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
     require_auth = True
     required_permissions = ("organizations.add_organizationmembership",)
     template_name = "organization/members/form.html"
+    analysts_only = False
+
+    def _form(self, request, data=None):
+        options = {"permissions_qs": _assignable_org_permissions(request.user)}
+        if self.analysts_only:
+            options["allowed_role_choices"] = [(Role.RoleName.RESEARCH_ANALYST, "Research Analyst")]
+            options["initial"] = {"role_name": Role.RoleName.RESEARCH_ANALYST}
+            options["permissions_qs"] = Permission.objects.none()
+        return MemberCreateForm(data, **options)
 
     def get(self, request, organization_slug: str):
         return render(
@@ -651,13 +664,18 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                 "active_nav": "org_members",
                 "page_title": f"Add Member — {self.organization.name}",
                 "mode": "create",
-                "form": MemberCreateForm(permissions_qs=_assignable_org_permissions(request.user)),
+                "form": self._form(request),
+                "analysts_only": self.analysts_only,
             },
         )
 
     def post(self, request, organization_slug: str):
         perms_qs = _assignable_org_permissions(request.user)
-        form = MemberCreateForm(request.POST, permissions_qs=perms_qs)
+        form = self._form(request, request.POST)
+        if self.analysts_only and form.is_valid() and OrganizationMembership.objects.filter(
+            organization=self.organization, user__email__iexact=form.cleaned_data["email"]
+        ).exists():
+            form.add_error("email", "This account is already a member. Manage its role in User Management.")
         if form.is_valid():
             cd = form.cleaned_data
             try:
@@ -680,7 +698,7 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                     ).exists(),
                 )
                 selected_perms = cd.get("permissions")
-                if "_permissions_submitted" in request.POST:
+                if not self.analysts_only and "_permissions_submitted" in request.POST:
                     user.user_permissions.remove(*perms_qs)
                     if selected_perms:
                         user.user_permissions.add(*selected_perms)
@@ -705,8 +723,8 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                     ("organizations.view_organizationmembership",),
                     membership=self.membership,
                 ):
-                    return redirect("org_portal:member_list", organization_slug=self.organization.slug)
-                return redirect("org_portal:member_create", organization_slug=self.organization.slug)
+                    return redirect("org_portal:research_analyst_members" if self.analysts_only else "org_portal:member_list", organization_slug=self.organization.slug)
+                return redirect("org_portal:research_analyst_create" if self.analysts_only else "org_portal:member_create", organization_slug=self.organization.slug)
 
         return render(
             request,
@@ -717,6 +735,7 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
                 "page_title": f"Add Member — {self.organization.name}",
                 "mode": "create",
                 "form": form,
+                "analysts_only": self.analysts_only,
             },
         )
 
@@ -932,11 +951,11 @@ class OrganizationMemberToggleActiveView(OrganizationPortalMixin, View):
         )
         if member.user_id == request.user.id:
             messages.error(request, "You cannot deactivate your own membership.")
-            return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+            return redirect("org_portal:research_analyst_members" if request.POST.get("analysts_only") == "1" else "org_portal:member_list", organization_slug=self.organization.slug)
         member.is_active = not member.is_active
         member.save(update_fields=["is_active", "updated_at"])
         messages.success(request, f"Updated status for {member.user.email}.")
-        return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+        return redirect("org_portal:research_analyst_members" if request.POST.get("analysts_only") == "1" else "org_portal:member_list", organization_slug=self.organization.slug)
 
 
 class OrganizationMemberSendSetupView(OrganizationPortalMixin, View):
@@ -957,7 +976,7 @@ class OrganizationMemberSendSetupView(OrganizationPortalMixin, View):
             request,
             f"Password setup link generated for {member.user.email}. Copy or open it below.",
         )
-        return redirect("org_portal:member_list", organization_slug=self.organization.slug)
+        return redirect("org_portal:research_analyst_members" if request.POST.get("analysts_only") == "1" else "org_portal:member_list", organization_slug=self.organization.slug)
 
 
 class OrganizationProfileView(OrganizationPortalMixin, View):

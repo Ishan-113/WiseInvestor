@@ -71,7 +71,7 @@
                       </button>
                     </form>
                     {% if not org.is_active and not org.is_platform_org %}
-                      <form method="post" action="{% url 'superadmin:org_delete' org_id=org.id %}" style="display:inline;" onsubmit="return confirm('Permanently delete inactive organization {{ org.name }}?');">
+                      <form method="post" action="{% url 'superadmin:org_delete' org_id=org.id %}" style="display:inline;" onsubmit="return confirm('Permanently delete this inactive organization? Exclusive member accounts will also be removed unless protected history requires retention. Shared and platform accounts are preserved.');">
                         {% csrf_token %}
                         <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Delete</button>
                       </form>

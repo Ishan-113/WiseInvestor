@@ -54,6 +54,7 @@ class SubscribeSerializer(serializers.Serializer):
 class SignupPlanSerializer(serializers.Serializer):
     organization_slug = serializers.SlugField(max_length=80)
     tier = serializers.ChoiceField(choices=[
+        OrganizationMembership.SignupPlan.FREE,
         OrganizationMembership.SignupPlan.SILVER,
         OrganizationMembership.SignupPlan.GOLD,
         OrganizationMembership.SignupPlan.PLATINUM,

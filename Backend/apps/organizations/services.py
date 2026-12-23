@@ -1,4 +1,6 @@
 """Business logic for organization lifecycle and multi-tenant memberships."""
+import re
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -8,6 +10,17 @@ from apps.accounts.models import Role, User
 from apps.accounts.services import ensure_default_role
 from apps.organizations.models import Organization, OrganizationMembership
 from common.exceptions import ConflictError, NotFoundError, ValidationError
+
+
+def generate_organization_code(name_or_slug: str) -> str:
+    """Return the same unique optional code for both organization creation forms."""
+    candidate = re.sub(r"[^A-Z0-9]", "", name_or_slug.upper())[:24] or "ORG"
+    suffix = 1
+    code = candidate
+    while Organization.objects.filter(code__iexact=code).exists():
+        code = f"{candidate[:20]}{suffix}"
+        suffix += 1
+    return code
 
 
 def _generate_unique_slug(name: str, requested_slug: str = "") -> str:

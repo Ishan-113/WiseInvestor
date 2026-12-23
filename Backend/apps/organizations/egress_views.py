@@ -45,7 +45,7 @@ class AssignmentForm(forms.Form):
         ).exclude(pk__in=active.values("endpoint_id")).order_by("public_ip")
         self.fields["membership"].queryset = OrganizationMembership.objects.filter(
             organization=organization, is_active=True, user__is_active=True
-        ).exclude(pk__in=active.values("membership_id")).select_related("user").order_by("user__email")
+        ).exclude(signup_plan="FREE").exclude(pk__in=active.values("membership_id")).select_related("user").order_by("user__email")
 
 
 class OrganizationEgressView(OrganizationPortalMixin, View):
@@ -76,7 +76,7 @@ class OrganizationEgressView(OrganizationPortalMixin, View):
             "egress_tab": tab,
             **self.get_context_data(),
             "active_nav": "org_brokers",
-            "page_title": "Zerodha static IPs",
+            "page_title": "Static IP",
             "endpoint_form": endpoint_form if endpoint_form is not None else EndpointForm(),
             "assignment_form": assignment_form,
             "pending_static_ip_requests": pending_static_ip_requests(self.organization),

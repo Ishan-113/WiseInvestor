@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}FAQs - {{ organization.name }}{% endblock %}
+{% block title %}FAQs - {{ information_name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
@@ -8,11 +9,11 @@
       <div>
         <h2 class="wi-section-title">FAQs</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Drafts are visible only inside this portal. Published FAQs appear in the public Information Hub for {{ organization.name }}.
+          Drafts are visible only inside this portal. Published FAQs appear in the public Information Hub for {{ information_name }}.
         </p>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information' %}">Back to Information</a>
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Public FAQs</a>
       </div>
     </div>
@@ -85,17 +86,17 @@
                 <td>{{ faq.updated_at|date:"M d, Y H:i" }}</td>
                 <td>
                   <div class="wi-table-actions">
-                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_faq_edit' organization_slug=organization.slug item_id=faq.id %}">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information_faq_edit' item_id=faq.id %}">
                       {% if can_change_faq %}Edit{% else %}View{% endif %}
                     </a>
                     {% if can_change_faq %}
                       {% if faq.status == 'DRAFT' %}
-                        <form method="post" action="{% url 'org_portal:information_faq_action' organization_slug=organization.slug item_id=faq.id action='publish' %}">
+                        <form method="post" action="{% information_url 'information_faq_action' item_id=faq.id action='publish' %}">
                           {% csrf_token %}
                           <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Publish</button>
                         </form>
                       {% elif faq.status == 'PUBLISHED' %}
-                        <form method="post" action="{% url 'org_portal:information_faq_action' organization_slug=organization.slug item_id=faq.id action='archive' %}">
+                        <form method="post" action="{% information_url 'information_faq_action' item_id=faq.id action='archive' %}">
                           {% csrf_token %}
                           <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Unpublish</button>
                         </form>
@@ -110,7 +111,7 @@
       </div>
       {% include "components/pagination.html" %}
     {% else %}
-      <div class="wi-empty">No FAQs created for {{ organization.name }} yet.</div>
+      <div class="wi-empty">No FAQs created for {{ information_name }} yet.</div>
     {% endif %}
   </section>
 {% endblock %}

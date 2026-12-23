@@ -27,20 +27,7 @@ from apps.organizations.org_portal_views import (
     OrganizationSubscriptionListView,
     OrganizationUserListView,
 )
-from apps.organizations.information_views import (
-    OrganizationInformationAnnouncementActionView,
-    OrganizationInformationAnnouncementEditView,
-    OrganizationInformationAnnouncementListView,
-    OrganizationInformationFAQActionView,
-    OrganizationInformationFAQEditView,
-    OrganizationInformationFAQListView,
-    OrganizationInformationIndexView,
-    OrganizationInformationPageActionView,
-    OrganizationInformationPageView,
-    OrganizationInformationRiskDisclosureEditView,
-    OrganizationInformationRiskDisclosureListView,
-    OrganizationInformationRiskDisclosureToggleView,
-)
+from apps.organizations.information_urls import information_urlpatterns
 from apps.organizations.researcher_views import (
     OrganizationAnalystDirectoryView,
     OrganizationAnalystProfileView,
@@ -85,64 +72,11 @@ urlpatterns = [
     path("workspace/v55/", PaperDesk.as_view(), name="v55"),
     path("workspace/", ResearcherWorkspaceView.as_view(), name="researcher_workspace"),
     path("dashboard/", OrganizationDashboardView.as_view(), name="dashboard"),
-    path("information/", OrganizationInformationIndexView.as_view(), name="information"),
-    path(
-        "information/pages/<slug:slug>/",
-        OrganizationInformationPageView.as_view(),
-        name="information_page",
-    ),
-    path(
-        "information/pages/<slug:slug>/<str:action>/",
-        OrganizationInformationPageActionView.as_view(),
-        name="information_page_action",
-    ),
-    path(
-        "information/faqs/",
-        OrganizationInformationFAQListView.as_view(),
-        name="information_faq_list",
-    ),
-    path(
-        "information/faqs/<int:item_id>/edit/",
-        OrganizationInformationFAQEditView.as_view(),
-        name="information_faq_edit",
-    ),
-    path(
-        "information/faqs/<int:item_id>/<str:action>/",
-        OrganizationInformationFAQActionView.as_view(),
-        name="information_faq_action",
-    ),
-    path(
-        "information/announcements/",
-        OrganizationInformationAnnouncementListView.as_view(),
-        name="information_announcement_list",
-    ),
-    path(
-        "information/announcements/<int:item_id>/edit/",
-        OrganizationInformationAnnouncementEditView.as_view(),
-        name="information_announcement_edit",
-    ),
-    path(
-        "information/announcements/<int:item_id>/<str:action>/",
-        OrganizationInformationAnnouncementActionView.as_view(),
-        name="information_announcement_action",
-    ),
-    path(
-        "information/risk-disclosure/",
-        OrganizationInformationRiskDisclosureListView.as_view(),
-        name="information_risk_disclosure_list",
-    ),
-    path(
-        "information/risk-disclosure/<int:item_id>/edit/",
-        OrganizationInformationRiskDisclosureEditView.as_view(),
-        name="information_risk_disclosure_edit",
-    ),
-    path(
-        "information/risk-disclosure/<int:item_id>/toggle/",
-        OrganizationInformationRiskDisclosureToggleView.as_view(),
-        name="information_risk_disclosure_toggle",
-    ),
+    *information_urlpatterns(),
     path("profile/", OrganizationProfileView.as_view(), name="profile"),
     path("members/", OrganizationMemberListView.as_view(), name="member_list"),
+    path("research-analysts/", OrganizationMemberListView.as_view(analysts_only=True), name="research_analyst_members"),
+    path("research-analysts/create/", OrganizationMemberCreateView.as_view(analysts_only=True), name="research_analyst_create"),
     path("members/create/", OrganizationMemberCreateView.as_view(), name="member_create"),
     path("members/<int:member_id>/", OrganizationMemberDetailView.as_view(), name="member_detail"),
     path("members/<int:member_id>/edit/", OrganizationMemberEditView.as_view(), name="member_edit"),

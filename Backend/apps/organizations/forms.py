@@ -15,6 +15,7 @@ from django.utils.text import slugify
 from apps.accounts.models import Role, User
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization
+from apps.organizations.services import generate_organization_code
 from apps.recommendations.models import (
     CATEGORY_ALLOWED_INSTRUMENT_TYPES, Recommendation, RecommendationLeg, product_error,
 )
@@ -139,8 +140,9 @@ class SuperAdminOrgCreateForm(forms.Form):
         widget=forms.TextInput(attrs={"class": "wi-input"}),
     )
     admin_password = forms.CharField(
-        required=False,
-        label="Initial Admin Password (leave blank to send password-setup invite)",
+        required=True,
+        strip=False,
+        label="Initial Admin Password",
         widget=forms.PasswordInput(attrs={"class": "wi-input", "autocomplete": "new-password"}),
     )
 
@@ -164,14 +166,7 @@ class SuperAdminOrgCreateForm(forms.Form):
     def clean(self):
         cleaned = super().clean()
         if not cleaned.get("code"):
-            base_source = cleaned.get("slug") or cleaned.get("name") or "ORG"
-            candidate = re.sub(r"[^A-Z0-9]", "", base_source.upper())[:24] or "ORG"
-            suffix = 1
-            unique_code = candidate
-            while Organization.objects.filter(code__iexact=unique_code).exists():
-                unique_code = f"{candidate[:20]}{suffix}"
-                suffix += 1
-            cleaned["code"] = unique_code
+            cleaned["code"] = generate_organization_code(cleaned.get("slug") or cleaned.get("name") or "ORG")
 
         pw = cleaned.get("admin_password") or ""
         if pw:

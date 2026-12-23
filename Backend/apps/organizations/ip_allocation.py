@@ -26,6 +26,8 @@ def eligible_for_static_ip(membership):
         or membership.organization.is_platform_org
     ):
         return False
+    if membership.signup_plan == "FREE":
+        return False
     if membership.signup_plan in _PLAN_TIERS:
         return True
     from apps.subscriptions.models import UserSubscription
@@ -41,6 +43,8 @@ def eligible_for_static_ip(membership):
 
 
 def assigned_public_ip(membership):
+    if membership.signup_plan == "FREE":
+        return None
     return _reservations().filter(
         membership=membership,
         endpoint__organization_id=membership.organization_id,
@@ -52,7 +56,7 @@ def pending_static_ip_requests(organization):
     return OrganizationMembership.objects.filter(
         organization=organization, is_active=True, user__is_active=True,
         static_ip_requested_at__isnull=False,
-    ).exclude(
+    ).exclude(signup_plan="FREE").exclude(
         pk__in=_reservations().filter(endpoint__is_active=True,
             endpoint__organization=organization).values("membership_id"),
     ).select_related("user").order_by("static_ip_requested_at", "pk")

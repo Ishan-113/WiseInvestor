@@ -1,5 +1,6 @@
 abstract final class UserRoutes {
   static const String home = '/';
+  static const String forOrganizations = '/for-organizations';
   static const String login = '/login';
   static const String register = '/register';
   static const String registerOtp = '/register/verify';

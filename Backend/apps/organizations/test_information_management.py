@@ -163,6 +163,38 @@ class OrganizationInformationManagementTests(TestCase):
         self.assertEqual(res.status_code, 200)
         return client
 
+    def test_platform_information_management_uses_global_records_only(self):
+        client = Client()
+        self.assertEqual(client.get("/superadmin/information/").status_code, 302)
+        client.force_login(self.alpha_admin)
+        self.assertEqual(client.get("/superadmin/information/").status_code, 403)
+        tenant = InformationPage.objects.create(
+            organization=self.org_alpha, slug="about-us", title="Tenant only",
+        )
+        client.force_login(self.superadmin)
+        index = client.get("/superadmin/information/")
+        self.assertEqual(index.status_code, 200)
+        self.assertEqual(len(index.context["page_entries"]), 11)
+        for entry in index.context["page_entries"] + index.context["resource_entries"]:
+            self.assertEqual(client.get(entry.get("editor_url", entry.get("url"))).status_code, 200)
+        url = "/superadmin/information/pages/about-us/"
+        result = client.post(url, {
+            "title": "Platform About", "summary": "Global summary",
+            "content_blocks": json.dumps([{"type": "paragraph", "text": "Global body"}]),
+            "display_order": 0, "organization": self.org_alpha.pk,
+        })
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(client.post(url + "publish/").status_code, 302)
+        global_page = InformationPage.objects.get(organization=None, slug="about-us")
+        self.assertTrue(global_page.is_current)
+        tenant.refresh_from_db()
+        self.assertEqual(tenant.title, "Tenant only")
+        self.assertEqual(tenant.status, PublicationStatus.DRAFT)
+        self.assertContains(Client().get("/information/about-us/"), "Global body")
+        self.assertEqual(Client().get("/information/about-us/?organization_slug=alpha-advisory").status_code, 404)
+        faq = InformationFAQ.objects.create(organization=self.org_alpha, question="Tenant FAQ")
+        self.assertEqual(client.get(f"/superadmin/information/faqs/{faq.pk}/edit/").status_code, 404)
+
     def test_single_sidebar_item_and_exact_14_entry_index_layout(self):
         client = self._login_portal(self.alpha_admin, self.org_alpha)
         index_url = reverse(

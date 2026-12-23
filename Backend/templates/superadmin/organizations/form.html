@@ -78,7 +78,7 @@
         {% if mode == 'create' %}
           <div class="wi-form-group wi-form-group--full" style="margin-top:6px;padding-top:14px;border-top:1px solid var(--wi-border-subtle);">
             <h3 style="margin:0 0 4px;font-size:15px;">Initial Organization Admin Setup</h3>
-            <p class="wi-text-muted" style="margin:0;font-size:12.5px;">Leave Initial Password empty to send a secure one-time password setup link instead of assigning a password manually.</p>
+            <p class="wi-text-muted" style="margin:0;font-size:12.5px;">An initial password is required for organization creation. It sets the password for a new admin account; existing accounts retain their current password.</p>
           </div>
           <div class="wi-form-group">
             <label class="wi-label" for="{{ form.admin_email.id_for_label }}">Admin Email</label>
@@ -86,7 +86,7 @@
             {% if form.admin_email.errors %}<span class="wi-field-error">{{ form.admin_email.errors|striptags }}</span>{% endif %}
           </div>
           <div class="wi-form-group">
-            <label class="wi-label" for="{{ form.admin_password.id_for_label }}">Initial Password (Optional)</label>
+            <label class="wi-label" for="{{ form.admin_password.id_for_label }}">Initial Password *</label>
             {{ form.admin_password }}
             {% if form.admin_password.errors %}<span class="wi-field-error">{{ form.admin_password.errors|striptags }}</span>{% endif %}
           </div>

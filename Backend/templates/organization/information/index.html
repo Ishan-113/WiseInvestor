@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}Information - {{ organization.name }}{% endblock %}
+{% block title %}Information - {{ information_name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
@@ -8,7 +9,7 @@
       <div>
         <h2 class="wi-section-title">Information Management</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Manage the published Information Hub content for {{ organization.name }}. Drafts stay private until you publish them.
+          Manage the published Information Hub content for {{ information_name }}. Drafts stay private until you publish them.
         </p>
       </div>
       <div class="wi-table-actions">

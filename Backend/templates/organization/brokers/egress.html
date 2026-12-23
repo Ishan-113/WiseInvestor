@@ -1,10 +1,10 @@
 {% extends "base/organization_base.html" %}
-{% block title %}Zerodha static IPs - {{ organization.name }}{% endblock %}
+{% block title %}Static IP - {{ organization.name }}{% endblock %}
 {% block content %}
 <section class="wi-glass-card">
   <div class="wi-section-head">
     <div>
-      <h2 class="wi-section-title">Zerodha static IPs</h2>
+      <h2 class="wi-section-title">Static IP</h2>
       <p class="wi-text-muted">IP inventory for {{ organization.name }} only. Assignments do not enable live trade routing.</p>
     </div>
     <a class="wi-btn wi-btn--sm" href="{% url 'org_portal:broker_list' organization_slug=organization.slug %}">Back to Brokers</a>

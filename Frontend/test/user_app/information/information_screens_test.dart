@@ -299,7 +299,7 @@ void main() {
       authService: FakeAuthService(),
       informationRepository: _FakeInformationRepository(),
     );
-    await tester.pumpWidget(_routerApp(router, UserRoutes.home));
+    await tester.pumpWidget(_routerApp(router, UserRoutes.guestPreview));
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in to your account'), findsOneWidget);
@@ -759,9 +759,7 @@ class _FakeInformationRepository implements InformationRepository {
     String? category,
   }) async {
     requestedOrganizationSlugs.add(organizationSlug);
-    return _response(
-      faqsByOrg[organizationSlug] ?? const <InformationFAQ>[],
-    );
+    return _response(faqsByOrg[organizationSlug] ?? const <InformationFAQ>[]);
   }
 
   @override
@@ -781,7 +779,6 @@ class _FakeInformationRepository implements InformationRepository {
     required String organizationSlug,
   }) async {
     requestedOrganizationSlugs.add(organizationSlug);
-    return disclosuresByOrg[organizationSlug] ??
-        const <PublicRiskDisclosure>[];
+    return disclosuresByOrg[organizationSlug] ?? const <PublicRiskDisclosure>[];
   }
 }

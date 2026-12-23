@@ -11,6 +11,8 @@ import '../../notifications/data/notification_repository.dart';
 import '../../notifications/widgets/notification_preferences_card.dart';
 import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
+import '../../shared/signup_plan_gate.dart';
+import 'subscription_screen.dart';
 import '../data/api_user_profile_repository.dart';
 import '../widgets/broker_connections_section.dart';
 import '../widgets/execution_ip_section.dart';
@@ -92,6 +94,36 @@ class AccountWorkspace extends StatelessWidget {
 
     final subscriptionSection = SubscriptionEntrySection(
       selectedTier: selectedSignupTier,
+      onOpenSubscription:
+          selectedSignupTier == 'FREE' &&
+              authService != null &&
+              apiClient != null &&
+              organizationContext?.selectedSlug != null
+          ? () {
+              final slug = organizationContext!.selectedSlug!;
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ListenableBuilder(
+                    listenable: authService!,
+                    builder: (_, _) {
+                      final tier = authService!.session.signupPlanTierFor(slug);
+                      return SubscriptionScreen(
+                        selectedTier: tier,
+                        onSelectTier: tier == 'FREE'
+                            ? (chosen) => saveSignupTier(
+                                authService!,
+                                apiClient,
+                                slug,
+                                chosen,
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+              );
+            }
+          : null,
     );
 
     return LayoutBuilder(

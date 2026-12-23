@@ -1,0 +1,23 @@
+{% extends "base/admin_base.html" %}
+{% block title %}Organization Enquiries - WiseInvestor{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head"><div><h2 class="wi-section-title">Organization Enquiries</h2>
+  <p class="wi-text-muted">Requests from the public partner page. Follow up separately before creating a workspace.</p></div>
+  <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:org_create' %}">Create Organization</a></div>
+  <div class="wi-table-scroll"><table class="wi-table">
+  <thead><tr><th>Received</th><th>Organization</th><th>Contact</th><th>Requirements</th><th>Status</th></tr></thead>
+  <tbody>{% for enquiry in page_obj %}
+  <tr><td>{{ enquiry.created_at }}</td><td>{{ enquiry.organization_name }}</td>
+  <td>{{ enquiry.contact_name }}<br>{{ enquiry.email }}{% if enquiry.phone %}<br>{{ enquiry.phone }}{% endif %}</td>
+  <td style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:380px;">{{ enquiry.requirements|default:"—" }}</td>
+  <td><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ enquiry.pk }}">
+  <select class="wi-select" aria-label="Enquiry status" name="status">{% for value,label in statuses %}
+  <option value="{{ value }}" {% if enquiry.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <button class="wi-btn wi-btn--sm" type="submit">Save</button></form></td></tr>
+  {% empty %}<tr><td colspan="5">No enquiries yet.</td></tr>{% endfor %}</tbody></table></div>
+  <p>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+  {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+  {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}</p>
+</section>
+{% endblock %}

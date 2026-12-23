@@ -39,6 +39,23 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 ### 23 December 2026 (IST)
 
+#### Ishan
+
+- Separated the organization Research Analysts list from general member management. The new analyst-only creation form assigns default role permissions automatically and rejects existing memberships and non-analyst roles. Existing member management and permissions remain available. Verified 35 organization/workflow tests plus the final 5 focused authorization tests; no migrations or live account changes.
+
+- Unified Super Admin and Django Admin creation: the organization code auto-generates when blank, and admin email and initial password are required on create. Existing passwords are never overwritten. Successful organization deletion now also removes exclusive ordinary member accounts that have no other membership or retained history; shared, platform and protected identities are preserved.
+
+- Added the public For Organizations landing page and private Super Admin Organization Enquiries inbox. Validated public write-only intake with rate limiting, no automatic tenant creation, and Super Admin-only review and status updates. Migration 0011 creates the enquiry table; local enquiry records must not be shared in Git.
+
+- Renamed the shared organization Static IP navigation, added the separate Flutter landing page and reference-style footer, and replaced the public guest dashboard entry with verified-account registration. The old guest URL now uses the normal login gate.
+- Added the Free signup tier (organization membership migration 0010). Free is not eligible for static IP reservation or requests; the organization portal excludes Free from manual assignment. Free investors can select Silver, Gold or Platinum in the existing no-charge development tier picker. Billing and paid entitlements remain separate; choosing Free does not silently release an existing reserved IP. Existing selections are preserved.
+
+
+- **Platform information management:** Both public landing pages share one responsive footer. Footer information links explicitly load existing published global records (organization is NULL), independently of the selected tenant. Super Admin > Information Pages reuses the tenant editors for all 11 pages, FAQs, announcements, and risk disclosures with a strict platform-admin guard. Tenant-specific content and drafts remain isolated. No new database tables or migration are needed.
+- **Organization landing refinements:** Replaced the demo CTA with Make an enquiry; six feature cards align in equal-height responsive rows (three, two, or one column). The work email remains the applicant contact saved in the private Super Admin Enquiries inbox; submitting does not send email or create an organization.
+
+- Verified new-org creation and sign-in with a missing ORG_ADMIN group through both admin paths. Any local data repair or SQLite backup stays local.
+
 #### Mayank
 
 - **Broker setup:** Matched the Zerodha return page to the app's teal theme. Back to WiseInvestor focuses the original tab where possible and attempts to close only the callback tab, with a manual fallback. No extra tab is opened. Reconnecting the same authorized Zerodha identity can reuse a removed account within the same user and organization; active and cross-organization links remain blocked. Historical order records are retained.

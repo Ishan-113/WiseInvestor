@@ -6,9 +6,9 @@
   <section class="wi-glass-card" style="max-width:740px;">
     <div class="wi-section-head">
       <h2 class="wi-section-title">
-        {% if mode == 'edit' %}Edit {{ member.user.email }}{% else %}Add Member to {{ organization.name }}{% endif %}
+        {% if mode == 'edit' %}Edit {{ member.user.email }}{% else %}Add {% if analysts_only %}Research Analyst{% else %}Member{% endif %} to {{ organization.name }}{% endif %}
       </h2>
-      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">Back to Members</a>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% if analysts_only or member.role.role_name == 'RESEARCH_ANALYST' %}{% url 'org_portal:research_analyst_members' organization_slug=organization.slug %}{% else %}{% url 'org_portal:member_list' organization_slug=organization.slug %}{% endif %}">Back to Members</a>
     </div>
 
     {% if form.non_field_errors %}
@@ -28,6 +28,7 @@
         <div class="wi-form-group">
           <label class="wi-label" for="{{ form.role_name.id_for_label }}">Role</label>
           {{ form.role_name }}
+          {% if form.role_name.errors %}<span class="wi-field-error">{{ form.role_name.errors|striptags }}</span>{% endif %}
         </div>
         <div class="wi-form-group">
           <label class="wi-label" for="{{ form.first_name.id_for_label }}">First Name</label>
@@ -49,7 +50,9 @@
             {{ form.is_active }} Active Membership
           </label>
         </div>
-        {% if form.permissions %}
+        {% if analysts_only %}
+          <div class="wi-form-group wi-form-group--full"><p class="wi-text-muted">Research Analyst permissions are assigned automatically.</p></div>
+        {% elif form.permissions %}
           <div class="wi-form-group wi-form-group--full">
             <input type="hidden" name="_permissions_submitted" value="1">
             <label class="wi-label">Module Permissions (Database-driven)</label>
@@ -68,9 +71,9 @@
 
       <div style="margin-top:18px;display:flex;gap:10px;">
         <button type="submit" class="wi-btn wi-btn--primary">
-          {% if mode == 'edit' %}Save Member Changes{% else %}Create Member{% endif %}
+          {% if mode == 'edit' %}Save Member Changes{% elif analysts_only %}Create Research Analyst{% else %}Create Member{% endif %}
         </button>
-        <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:member_list' organization_slug=organization.slug %}">Cancel</a>
+        <a class="wi-btn wi-btn--ghost" href="{% if analysts_only or member.role.role_name == 'RESEARCH_ANALYST' %}{% url 'org_portal:research_analyst_members' organization_slug=organization.slug %}{% else %}{% url 'org_portal:member_list' organization_slug=organization.slug %}{% endif %}">Cancel</a>
       </div>
     </form>
   </section>

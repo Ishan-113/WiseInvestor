@@ -52,6 +52,7 @@ class OrganizationMembership(models.Model):
 
     class SignupPlan(models.TextChoices):
         PENDING = "PENDING", "Plan choice pending"
+        FREE = "FREE", "Free"
         SILVER = "SILVER", "Silver"
         GOLD = "GOLD", "Gold"
         PLATINUM = "PLATINUM", "Platinum"
@@ -176,6 +177,8 @@ class OrganizationEgressAssignment(models.Model):
         if self.endpoint_id and self.membership_id:
             if self.endpoint.organization_id != self.membership.organization_id:
                 raise ValidationError("The IP and member must belong to the same organization.")
+            if self.released_at is None and self.membership.signup_plan == "FREE":
+                raise ValidationError("Free tier does not include a static IP.")
             if self.released_at is None and (
                 not self.endpoint.is_active or not self.membership.is_active
                 or not self.membership.user.is_active
@@ -194,3 +197,22 @@ class LocalZerodhaEgressCredential(models.Model):
     )
     credential_encrypted = models.TextField(editable=False)
     verified_at = models.DateTimeField()
+
+
+class OrganizationEnquiry(models.Model):
+    """Private inbound B2B enquiries; never provision a tenant automatically."""
+    class Status(models.TextChoices):
+        NEW = "NEW", "New"
+        CONTACTED = "CONTACTED", "Contacted"
+        CLOSED = "CLOSED", "Closed"
+
+    organization_name = models.CharField(max_length=150)
+    contact_name = models.CharField(max_length=120)
+    email = models.EmailField(max_length=254)
+    phone = models.CharField(max_length=40, blank=True)
+    requirements = models.TextField(blank=True, max_length=2000)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.NEW)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]

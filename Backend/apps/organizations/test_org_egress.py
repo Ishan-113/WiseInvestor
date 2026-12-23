@@ -45,6 +45,16 @@ class OrganizationEgressPortalTests(TestCase):
         dashboard = reverse("org_portal:dashboard", kwargs={"organization_slug": self.alpha.slug})
         self.assertContains(self.client.get(dashboard), self.url)
 
+    def test_static_ip_labels_do_not_name_a_broker(self):
+        inventory = self.client.get(self.url)
+        self.assertContains(inventory, "<title>Static IP - Alpha</title>", html=True)
+        self.assertContains(inventory, '<h2 class="wi-section-title">Static IP</h2>', html=True)
+        for route in ("org_portal:broker_list", "org_portal:dashboard"):
+            page = self.client.get(reverse(route, kwargs={"organization_slug": self.alpha.slug}))
+            self.assertContains(page, ">Static IP</a>")
+            self.assertNotContains(page, "Zerodha static IPs")
+
+
     def test_member_cannot_read_or_write_inventory(self):
         self.client.force_login(self.member)
         self.assertEqual(self.client.get(self.url).status_code, 403)

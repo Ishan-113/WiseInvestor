@@ -1,5 +1,7 @@
 """URL routing for `/superadmin/` Super Admin portal."""
 from django.urls import path
+from apps.organizations.information_urls import information_urlpatterns
+from apps.organizations.enquiries import SuperAdminEnquiryView
 
 from apps.organizations.superadmin_views import (
     SuperAdminAuditListView,
@@ -34,6 +36,8 @@ from apps.recommendations.v55.portal import SuperAdminKiteSessionView
 app_name = "superadmin"
 
 urlpatterns = [
+    *information_urlpatterns(platform_scope=True),
+    path("organization-enquiries/", SuperAdminEnquiryView.as_view(), name="enquiry_list"),
     path("login/", SuperAdminLoginView.as_view(), name="login"),
     path("logout/", SuperAdminLogoutView.as_view(), name="logout"),
     path(

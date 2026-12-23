@@ -6,8 +6,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.services import resolve_auth_organization
-from apps.organizations.ip_allocation import reserve_static_ip
-from apps.organizations.models import OrganizationMembership
+from apps.organizations.ip_allocation import reserve_static_ip, clear_static_ip_request
+from apps.organizations.models import OrganizationMembership, OrganizationEgressAssignment
 from apps.subscriptions import services
 from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from apps.subscriptions.serializers import (
@@ -101,12 +101,22 @@ class SignupPlanView(APIView):
         tier = data["tier"]
         if membership.signup_plan == tier:
             return success_response(data={"tier": tier})
-        if membership.signup_plan != OrganizationMembership.SignupPlan.PENDING:
+        if membership.signup_plan not in (OrganizationMembership.SignupPlan.PENDING, OrganizationMembership.SignupPlan.FREE):
             raise ConflictError(
                 message="There is no pending signup plan choice for this organization.",
                 code="SIGNUP_PLAN_NOT_PENDING",
             )
+        if tier == OrganizationMembership.SignupPlan.FREE and OrganizationEgressAssignment.objects.filter(
+            membership=membership, released_at__isnull=True,
+        ).exists():
+            raise ConflictError(
+                message="An IP is already reserved for this membership. Ask your organization to release it before choosing Free.",
+                code="STATIC_IP_ALREADY_ASSIGNED",
+            )
         membership.signup_plan = tier
         membership.save(update_fields=["signup_plan", "updated_at"])
-        reserve_static_ip(membership.pk)
+        if tier == OrganizationMembership.SignupPlan.FREE:
+            clear_static_ip_request(membership.pk)
+        else:
+            reserve_static_ip(membership.pk)
         return success_response(data={"tier": tier}, message="Signup plan selected.")

@@ -57,55 +57,61 @@ class SignupPlanGate extends StatelessWidget {
           key: ValueKey('signup-plan-$slug'),
           organizationName: membership['organization_name']?.toString(),
           onSignOut: authService.logout,
-          onSelectTier: (tier) => _selectTier(slug, tier),
+          onSelectTier: (tier) =>
+              saveSignupTier(authService, apiClient, slug, tier),
         );
       },
     );
   }
+}
 
-  Future<void> _selectTier(String organizationSlug, String tier) async {
-    final client = apiClient;
-    if (client == null) {
-      throw const ApiException(
-        message: 'The subscription service is not available. Sign in again to retry.',
-      );
-    }
-    final generation = authService.sessionGeneration;
-    final response = await client.post(
-      '/subscriptions/signup-plan/',
-      body: {'organization_slug': organizationSlug, 'tier': tier},
-    );
-    if (authService.sessionGeneration != generation ||
-        !authService.isAuthenticated) {
-      return;
-    }
-    if (response is! Map || response['tier'] != tier) {
-      throw const ApiException(
-        message: 'Could not confirm your plan. Please try again.',
-      );
-    }
-
-    final session = authService.session;
-    final profile = session.user!;
-    final memberships = profile['organizations'] as List;
-    authService.updateSession(
-      session.copyWith(
-        user: {
-          ...profile,
-          'organizations': [
-            for (final membership in memberships)
-              if (membership is Map<String, dynamic> &&
-                  membership['organization_slug'] == organizationSlug)
-                {
-                  ...membership,
-                  'signup_plan_required': false,
-                  'signup_plan_tier': tier,
-                }
-              else
-                membership,
-          ],
-        },
-      ),
+Future<void> saveSignupTier(
+  AuthService authService,
+  ApiClient? client,
+  String organizationSlug,
+  String tier,
+) async {
+  if (client == null) {
+    throw const ApiException(
+      message:
+          'The subscription service is not available. Sign in again to retry.',
     );
   }
+  final generation = authService.sessionGeneration;
+  final response = await client.post(
+    '/subscriptions/signup-plan/',
+    body: {'organization_slug': organizationSlug, 'tier': tier},
+  );
+  if (authService.sessionGeneration != generation ||
+      !authService.isAuthenticated) {
+    return;
+  }
+  if (response is! Map || response['tier'] != tier) {
+    throw const ApiException(
+      message: 'Could not confirm your plan. Please try again.',
+    );
+  }
+
+  final session = authService.session;
+  final profile = session.user!;
+  final memberships = profile['organizations'] as List;
+  authService.updateSession(
+    session.copyWith(
+      user: {
+        ...profile,
+        'organizations': [
+          for (final membership in memberships)
+            if (membership is Map<String, dynamic> &&
+                membership['organization_slug'] == organizationSlug)
+              {
+                ...membership,
+                'signup_plan_required': false,
+                'signup_plan_tier': tier,
+              }
+            else
+              membership,
+        ],
+      },
+    ),
+  );
 }

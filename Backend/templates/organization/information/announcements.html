@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}Announcements - {{ organization.name }}{% endblock %}
+{% block title %}Announcements - {{ information_name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
@@ -8,11 +9,11 @@
       <div>
         <h2 class="wi-section-title">Announcements</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Announcements are tenant-scoped. Published items appear publicly for {{ organization.name }} until their expiry.
+          Announcements are tenant-scoped. Published items appear publicly for {{ information_name }} until their expiry.
         </p>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information' %}">Back to Information</a>
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Public Announcements</a>
       </div>
     </div>
@@ -93,17 +94,17 @@
                 <td>{{ announcement.updated_at|date:"M d, Y H:i" }}</td>
                 <td>
                   <div class="wi-table-actions">
-                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_announcement_edit' organization_slug=organization.slug item_id=announcement.id %}">
+                    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information_announcement_edit' item_id=announcement.id %}">
                       {% if can_change_announcement %}Edit{% else %}View{% endif %}
                     </a>
                     {% if can_change_announcement %}
                       {% if announcement.status == 'DRAFT' %}
-                        <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='publish' %}">
+                        <form method="post" action="{% information_url 'information_announcement_action' item_id=announcement.id action='publish' %}">
                           {% csrf_token %}
                           <button type="submit" class="wi-btn wi-btn--primary wi-btn--sm">Publish</button>
                         </form>
                       {% elif announcement.status == 'PUBLISHED' %}
-                        <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='archive' %}">
+                        <form method="post" action="{% information_url 'information_announcement_action' item_id=announcement.id action='archive' %}">
                           {% csrf_token %}
                           <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Unpublish</button>
                         </form>
@@ -118,7 +119,7 @@
       </div>
       {% include "components/pagination.html" %}
     {% else %}
-      <div class="wi-empty">No announcements created for {{ organization.name }} yet.</div>
+      <div class="wi-empty">No announcements created for {{ information_name }} yet.</div>
     {% endif %}
   </section>
 {% endblock %}

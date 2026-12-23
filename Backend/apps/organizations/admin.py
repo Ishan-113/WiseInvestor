@@ -1,6 +1,7 @@
 """Django admin configuration for Organizations and Memberships."""
 from django import forms
 from django.contrib import admin
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.admin.utils import get_deleted_objects as admin_get_deleted_objects
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -20,6 +21,7 @@ from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.services import (
     _get_or_create_org_user,
     add_or_update_member,
+    generate_organization_code,
     provision_default_brokers_for_organization,
 )
 from common.permissions import (
@@ -140,6 +142,33 @@ class OrganizationAdminForm(forms.ModelForm):
         return cleaned
 
 
+class OrganizationCreateAdminForm(OrganizationAdminForm):
+    """Match the Super Admin portal's new-organization requirements."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["code"].required = False
+        self.fields["code"].help_text += " Leave blank to generate a unique code automatically."
+        self.fields["admin_email"].required = True
+        self.fields["admin_password"].required = True
+        self.fields["admin_password"].label = "Initial Admin Password"
+        self.fields["admin_password"].help_text = "Required for creation. Existing accounts retain their current password."
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("code"):
+            cleaned["code"] = generate_organization_code(cleaned.get("slug") or cleaned.get("name") or "ORG")
+        else:
+            cleaned["code"] = cleaned["code"].strip().upper()
+        password = cleaned.get("admin_password")
+        if password:
+            try:
+                validate_password(password)
+            except ValidationError as exc:
+                self.add_error("admin_password", exc)
+        return cleaned
+
+
 @admin.register(Organization)
 class OrganizationAdmin(admin.ModelAdmin):
     form = OrganizationAdminForm
@@ -199,7 +228,22 @@ class OrganizationAdmin(admin.ModelAdmin):
         ("Metadata", {"fields": ("created_by", "created_at", "updated_at")}),
     )
 
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        if obj is None:
+            kwargs["form"] = OrganizationCreateAdminForm
+        return super().get_form(request, obj, change, **kwargs)
+
     def get_fieldsets(self, request, obj=None):
+        if obj is None:
+            return [
+                ("Organization Details", {"fields": ("name", "code", "slug", "contact_email")}),
+                ("Initial Organization Admin Setup", {
+                    "fields": ("admin_email", "admin_password", "admin_first_name", "admin_last_name"),
+                    "description": "Enter the admin's email and initial password. Existing accounts keep their existing password.",
+                }),
+                ("Additional Details", {"fields": ("description", "is_active", "is_platform_org", "settings")}),
+                ("Metadata", {"fields": ("created_by", "created_at", "updated_at")}),
+            ]
         base = list(super().get_fieldsets(request, obj))
         if obj is not None:
             portal_section = (
@@ -384,6 +428,8 @@ class OrganizationAdmin(admin.ModelAdmin):
         )
         obj_list = list(objs)
         if obj_list:
+            if OrganizationMembership.objects.filter(organization__in=obj_list).exists():
+                to_delete.append("Exclusive member accounts will also be removed after successful deletion unless protected history requires retention. Shared and platform accounts are preserved.")
             org_brokers = list(Broker.objects.filter(organization__in=obj_list))
             if org_brokers:
                 b_to_delete, b_model_count, b_perms_needed, b_protected = (

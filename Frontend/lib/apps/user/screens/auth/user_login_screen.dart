@@ -212,12 +212,6 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                 Navigator.of(context).pushNamed(UserRoutes.register),
           ),
           const SizedBox(height: AppSpacing.s12),
-          OutlinedButton.icon(
-            onPressed: () =>
-                Navigator.of(context).pushNamed(UserRoutes.guestPreview),
-            icon: const Icon(Icons.explore_outlined),
-            label: const Text('Explore as guest'),
-          ),
           Align(
             alignment: Alignment.center,
             child: TextButton.icon(

@@ -5,7 +5,16 @@ import '../models/information_models.dart';
 import 'information_repository.dart';
 
 class ApiInformationRepository implements InformationRepository {
-  const ApiInformationRepository({required this.apiClient});
+  const ApiInformationRepository({
+    required this.apiClient,
+    this.platformScope = false,
+  });
+
+  final bool platformScope;
+
+  Map<String, String> _scopeQuery(String slug) => platformScope
+      ? const {}
+      : {'organization_slug': _requireOrganizationSlug(slug)};
 
   final ApiClient apiClient;
 
@@ -15,12 +24,11 @@ class ApiInformationRepository implements InformationRepository {
     int page = 1,
     int pageSize = 20,
   }) async {
-    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/pages/',
       queryParameters: <String, String>{
         ..._paginationQuery(page, pageSize),
-        'organization_slug': orgSlug,
+        ..._scopeQuery(organizationSlug),
       },
       includeAuth: false,
     );
@@ -32,10 +40,9 @@ class ApiInformationRepository implements InformationRepository {
     String slug, {
     required String organizationSlug,
   }) async {
-    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/pages/${Uri.encodeComponent(slug)}/',
-      queryParameters: <String, String>{'organization_slug': orgSlug},
+      queryParameters: _scopeQuery(organizationSlug),
       includeAuth: false,
     );
     return InformationPage.fromJson(ApiParsing.asMap(raw));
@@ -48,10 +55,9 @@ class ApiInformationRepository implements InformationRepository {
     int pageSize = 20,
     String? category,
   }) async {
-    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final query = <String, String>{
       ..._paginationQuery(page, pageSize),
-      'organization_slug': orgSlug,
+      ..._scopeQuery(organizationSlug),
     };
     final normalizedCategory = category?.trim() ?? '';
     if (normalizedCategory.isNotEmpty) {
@@ -71,12 +77,11 @@ class ApiInformationRepository implements InformationRepository {
     int page = 1,
     int pageSize = 20,
   }) async {
-    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/announcements/',
       queryParameters: <String, String>{
         ..._paginationQuery(page, pageSize),
-        'organization_slug': orgSlug,
+        ..._scopeQuery(organizationSlug),
       },
       includeAuth: false,
     );
@@ -87,10 +92,9 @@ class ApiInformationRepository implements InformationRepository {
   Future<List<PublicRiskDisclosure>> fetchRiskDisclosures({
     required String organizationSlug,
   }) async {
-    final orgSlug = _requireOrganizationSlug(organizationSlug);
     final raw = await apiClient.get(
       'information/risk-disclosure/',
-      queryParameters: <String, String>{'organization_slug': orgSlug},
+      queryParameters: _scopeQuery(organizationSlug),
       includeAuth: false,
     );
     if (raw is! List) {

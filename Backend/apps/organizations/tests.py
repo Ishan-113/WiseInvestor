@@ -627,35 +627,33 @@ class MultiTenantDjangoPortalTests(TestCase):
         from django.core import mail
         from django.test import override_settings
 
-        # 1. Super Admin logs in and creates ABC Securities (without initial password -> setup invite)
+        # 1. Super Admin must supply the initial password.
         super_web = Client()
         super_web.post(
             reverse("superadmin:login"),
             {"email": "platform.root@wiseinvestor.in", "password": "RootPassword!123"},
         )
-
-        abc_create = super_web.post(
-            reverse("superadmin:org_create"),
-            {
-                "name": "ABC Securities",
-                "slug": "abcsecurities",
-                "code": "ABCSEC",
-                "contact_email": "ops@abcsecurities.in",
-                "is_active": "on",
-                "admin_email": "admin@abcsecurities.in",
-                "admin_first_name": "ABC",
-                "admin_last_name": "Admin",
-            },
-        )
+        abc_data = {
+            "name": "ABC Securities",
+            "slug": "abcsecurities",
+            "code": "ABCSEC",
+            "contact_email": "ops@abcsecurities.in",
+            "is_active": "on",
+            "admin_email": "admin@abcsecurities.in",
+            "admin_first_name": "ABC",
+            "admin_last_name": "Admin",
+        }
+        rejected = super_web.post(reverse("superadmin:org_create"), abc_data)
+        self.assertEqual(rejected.status_code, 200)
+        self.assertIn("admin_password", rejected.context["form"].errors)
+        self.assertFalse(Organization.objects.filter(slug="abcsecurities").exists())
+        abc_create = super_web.post(reverse("superadmin:org_create"), {
+            **abc_data, "admin_password": "AbcStrongPassword!123",
+        })
         self.assertEqual(abc_create.status_code, 302)
         abc_org = Organization.objects.get(slug="abcsecurities")
-        self.assertTrue(len(mail.outbox) >= 1)
-        self.assertIn("/o/abcsecurities/password-setup/", mail.outbox[-1].body)
-
-        # Organization details displays canonical portal URL AND one-time setup link banner
         detail_res = super_web.get(reverse("superadmin:org_detail", kwargs={"org_id": abc_org.id}))
         self.assertContains(detail_res, "/o/abcsecurities/")
-        self.assertContains(detail_res, "/o/abcsecurities/password-setup/")
         with override_settings(PUBLIC_BASE_URL="https://portal.wiseinvestor.in"):
             prod_detail = super_web.get(reverse("superadmin:org_detail", kwargs={"org_id": abc_org.id}))
             self.assertContains(prod_detail, "https://portal.wiseinvestor.in/o/abcsecurities/")
@@ -665,15 +663,7 @@ class MultiTenantDjangoPortalTests(TestCase):
         self.assertContains(users_res, "admin@abcsecurities.in")
         self.assertContains(users_res, "ORG_ADMIN")
         self.assertContains(users_res, "ABC Securities")
-        self.assertContains(users_res, "Setup Pending")
-
-        # Trying to sign in before setting password shows clear setup-pending message
-        pending_login = Client().post(
-            "/o/abcsecurities/login/",
-            {"email": "admin@abcsecurities.in", "password": "AnyAttemptPassword"},
-        )
-        self.assertEqual(pending_login.status_code, 200)
-        self.assertContains(pending_login, "has not set a password yet")
+        self.assertTrue(User.objects.get(email="admin@abcsecurities.in").check_password("AbcStrongPassword!123"))
 
         super_web.post(
             reverse("superadmin:org_create"),
@@ -688,18 +678,6 @@ class MultiTenantDjangoPortalTests(TestCase):
                 "admin_password": "XyzStrongPassword!123",
             },
         )
-
-        # Complete password setup via one-time token link for ABC Admin
-        setup_url = [line for line in mail.outbox[-1].body.splitlines() if "/o/abcsecurities/password-setup/" in line][0]
-        setup_path = setup_url.split("://", 1)[1].split("/", 1)[1]
-        abc_setup = Client().post(
-            f"/{setup_path}",
-            {
-                "new_password1": "AbcStrongPassword!123",
-                "new_password2": "AbcStrongPassword!123",
-            },
-        )
-        self.assertEqual(abc_setup.status_code, 302)
 
         # 2. Fresh logged-out browser opens copied ABC & XYZ URLs -> shows org-branded login + forgot-password link
         abc_browser = Client()
@@ -1197,6 +1175,9 @@ class OrganizationDeletionIntegrityTests(TestCase):
             SystemSetting.objects.filter(organization_id=org_one.id).exists()
         )
 
+        self.assertFalse(User.objects.filter(email='admin1@del1.in').exists())
+        self.assertTrue(User.objects.filter(email='admin2@keep2.in').exists())
+
         # Existing audit log is preserved (SET_NULL) and deletion audit entry is logged
         existing_log.refresh_from_db()
         self.assertIsNone(existing_log.organization)
@@ -1252,6 +1233,38 @@ class OrganizationDeletionIntegrityTests(TestCase):
                     broker_code="MOCK",
                     broker_name="Duplicate Org Mock",
                 )
+
+    def test_successful_tenant_delete_removes_only_exclusive_accounts(self):
+        from apps.organizations.services import add_or_update_member
+        old = Organization.objects.create(name="Old fixture", slug="oldfixture", code="OLDFIX")
+        other = Organization.objects.create(name="Other fixture", slug="otherfixture", code="OTHERFIX")
+        exclusive = User.objects.create_user(email="exclusive@fixture.test", is_verified=True)
+        shared = User.objects.create_user(email="shared@fixture.test", is_verified=True)
+        unrelated = User.objects.create_user(email="unrelated@fixture.test", is_verified=True)
+        for user in (exclusive, shared, self.super_admin):
+            add_or_update_member(organization=old, user=user, role_name=Role.RoleName.ORG_MEMBER, is_active=True)
+        # Even an inactive membership elsewhere preserves the identity.
+        add_or_update_member(organization=other, user=shared, role_name=Role.RoleName.ORG_MEMBER, is_active=False)
+        old.delete()
+        self.assertFalse(User.objects.filter(pk=exclusive.pk).exists())
+        self.assertEqual(User.objects.filter(pk__in=[shared.pk, unrelated.pk, self.super_admin.pk]).count(), 3)
+
+        last = User.objects.create_user(email="bulkexclusive@fixture.test", is_verified=True)
+        add_or_update_member(organization=other, user=last, role_name=Role.RoleName.ORG_MEMBER, is_active=True)
+        Organization.objects.filter(pk=other.pk).delete()
+        self.assertFalse(User.objects.filter(pk__in=[shared.pk, last.pk]).exists())
+        self.assertEqual(User.objects.filter(pk__in=[unrelated.pk, self.super_admin.pk]).count(), 2)
+
+    def test_deletion_preserves_member_referenced_by_other_organization(self):
+        from apps.organizations.services import add_or_update_member
+        old = Organization.objects.create(name="Former fixture", slug="formerfixture", code="FORMFIX")
+        author = User.objects.create_user(email="creator@fixture.test", is_verified=True)
+        other = Organization.objects.create(name="Retained fixture", slug="retainedfixture", code="RETFIX", created_by=author)
+        add_or_update_member(organization=old, user=author, role_name=Role.RoleName.ORG_MEMBER, is_active=True)
+        old.delete()
+        self.assertTrue(User.objects.filter(pk=author.pk).exists())
+        other.refresh_from_db()
+        self.assertEqual(other.created_by_id, author.pk)
 
     def test_programmatic_delete_and_queryset_delete_clean_up_org_brokers(self):
         from apps.brokers.models import Broker

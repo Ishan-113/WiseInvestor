@@ -24,6 +24,7 @@ from apps.information.models import (
 )
 from apps.organizations.portal_utils import (
     OrganizationPortalMixin,
+    is_valid_superadmin_user,
     paginate_queryset,
     user_has_any_perm,
 )
@@ -145,7 +146,46 @@ def _is_risk_disclosure_immutable(organization, disclosure: RiskDisclosure) -> b
     )
 
 
-class OrganizationInformationIndexView(OrganizationPortalMixin, View):
+class InformationPortalMixin(OrganizationPortalMixin):
+    """Reuse the information editors with an explicit, server-selected scope."""
+    platform_scope = False
+
+    def dispatch(self, request, *args, **kwargs):
+        if not self.platform_scope:
+            return super().dispatch(request, *args, **kwargs)
+        if not request.user.is_authenticated:
+            return redirect(f"{reverse('superadmin:login')}?next={request.path}")
+        if not is_valid_superadmin_user(request.user):
+            return render(request, "authentication/forbidden.html", status=403)
+        self.organization = None
+        self.membership = None
+        return View.dispatch(self, request, *args, organization_slug="", **kwargs)
+
+    @property
+    def scope_name(self):
+        return "WiseInvestor" if self.platform_scope else self.organization.name
+
+    @property
+    def public_query(self):
+        return "" if self.platform_scope else f"?organization_slug={self.organization.slug}"
+
+    def portal_url(self, name, **kwargs):
+        if not self.platform_scope:
+            kwargs["organization_slug"] = self.organization.slug
+        namespace = "superadmin" if self.platform_scope else "org_portal"
+        return reverse(f"{namespace}:{name}", kwargs=kwargs)
+
+    def get_context_data(self, **kwargs):
+        ctx = {} if self.platform_scope else super().get_context_data(**kwargs)
+        return {
+            **ctx,
+            "information_base": "base/admin_base.html" if self.platform_scope else "base/organization_base.html",
+            "information_name": self.scope_name,
+            "information_platform_scope": self.platform_scope,
+        }
+
+
+class OrganizationInformationIndexView(InformationPortalMixin, View):
     """Central, tenant-scoped Information management page with all 14 entries."""
 
     require_auth = True
@@ -231,13 +271,7 @@ class OrganizationInformationIndexView(OrganizationPortalMixin, View):
                     "updated_at": latest.updated_at if latest else None,
                     "can_open": can_open_page,
                     "can_manage": can_manage_pages,
-                    "editor_url": reverse(
-                        "org_portal:information_page",
-                        kwargs={
-                            "organization_slug": self.organization.slug,
-                            "slug": slug,
-                        },
-                    ),
+                    "editor_url": self.portal_url("information_page", slug=slug),
                 }
             )
 
@@ -257,10 +291,7 @@ class OrganizationInformationIndexView(OrganizationPortalMixin, View):
                 ).count(),
                 "can_access": can_access_faqs,
                 "can_manage": can_manage_faqs,
-                "url": reverse(
-                    "org_portal:information_faq_list",
-                    kwargs={"organization_slug": self.organization.slug},
-                ),
+                "url": self.portal_url("information_faq_list"),
             },
             {
                 "key": "announcements",
@@ -271,10 +302,7 @@ class OrganizationInformationIndexView(OrganizationPortalMixin, View):
                 ).count(),
                 "can_access": can_access_announcements,
                 "can_manage": can_manage_announcements,
-                "url": reverse(
-                    "org_portal:information_announcement_list",
-                    kwargs={"organization_slug": self.organization.slug},
-                ),
+                "url": self.portal_url("information_announcement_list"),
             },
             {
                 "key": "risk-disclosure",
@@ -285,10 +313,7 @@ class OrganizationInformationIndexView(OrganizationPortalMixin, View):
                 ).count(),
                 "can_access": can_access_risk_disclosures,
                 "can_manage": can_manage_risk_disclosures,
-                "url": reverse(
-                    "org_portal:information_risk_disclosure_list",
-                    kwargs={"organization_slug": self.organization.slug},
-                ),
+                "url": self.portal_url("information_risk_disclosure_list"),
             },
         ]
 
@@ -298,20 +323,20 @@ class OrganizationInformationIndexView(OrganizationPortalMixin, View):
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Information - {self.organization.name}",
+                "page_title": f"Information - {self.scope_name}",
                 "page_entries": page_entries,
                 "resource_entries": resource_entries,
                 "can_access_pages": can_access_pages,
                 "can_manage_pages": can_manage_pages,
                 "public_hub_url": (
                     reverse("information_web:index")
-                    + f"?organization_slug={self.organization.slug}"
+                    + self.public_query
                 ),
             },
         )
 
 
-class OrganizationInformationPageView(OrganizationPortalMixin, View):
+class OrganizationInformationPageView(InformationPortalMixin, View):
     """Create/edit the draft version of one catalog information page."""
 
     require_auth = True
@@ -376,7 +401,7 @@ class OrganizationInformationPageView(OrganizationPortalMixin, View):
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"{INFORMATION_PAGE_TITLES[slug]} - {self.organization.name}",
+                "page_title": f"{INFORMATION_PAGE_TITLES[slug]} - {self.scope_name}",
                 "entry_slug": slug,
                 "entry_title": INFORMATION_PAGE_TITLES[slug],
                 "form": form,
@@ -388,7 +413,7 @@ class OrganizationInformationPageView(OrganizationPortalMixin, View):
                 "can_change_page": can_change_page,
                 "public_url": (
                     reverse("information_web:page", kwargs={"slug": slug})
-                    + f"?organization_slug={self.organization.slug}"
+                    + self.public_query
                 ),
             },
         )
@@ -443,11 +468,7 @@ class OrganizationInformationPageView(OrganizationPortalMixin, View):
                     after_data={"slug": slug, "version": page.version, "title": page.title},
                 )
                 messages.success(request, f"Created draft v{page.version} for {title}.")
-                return redirect(
-                    "org_portal:information_page",
-                    organization_slug=self.organization.slug,
-                    slug=slug,
-                )
+                return redirect(self.portal_url("information_page", slug=slug))
             return self._render(request, slug, form)
 
         if latest.status == PublicationStatus.DRAFT:
@@ -475,11 +496,7 @@ class OrganizationInformationPageView(OrganizationPortalMixin, View):
                     after_data={"slug": slug, "version": page.version, "title": page.title},
                 )
                 messages.success(request, f"Saved draft v{page.version} for {title}.")
-                return redirect(
-                    "org_portal:information_page",
-                    organization_slug=self.organization.slug,
-                    slug=slug,
-                )
+                return redirect(self.portal_url("information_page", slug=slug))
             return self._render(request, slug, form)
 
         if not user_has_any_perm(
@@ -529,15 +546,11 @@ class OrganizationInformationPageView(OrganizationPortalMixin, View):
                 after_data={"slug": slug, "version": draft.version, "title": draft.title},
             )
             messages.success(request, f"Created draft v{draft.version} for {title}.")
-            return redirect(
-                "org_portal:information_page",
-                organization_slug=self.organization.slug,
-                slug=slug,
-            )
+            return redirect(self.portal_url("information_page", slug=slug))
         return self._render(request, slug, form)
 
 
-class OrganizationInformationPageActionView(OrganizationPortalMixin, View):
+class OrganizationInformationPageActionView(InformationPortalMixin, View):
     """Publish or archive an information page using the existing model rules."""
 
     require_auth = True
@@ -598,14 +611,10 @@ class OrganizationInformationPageActionView(OrganizationPortalMixin, View):
                 after_data=after_data,
             )
             messages.success(request, success_msg)
-        return redirect(
-            "org_portal:information_page",
-            organization_slug=self.organization.slug,
-            slug=slug,
-        )
+        return redirect(self.portal_url("information_page", slug=slug))
 
 
-class OrganizationInformationFAQListView(OrganizationPortalMixin, View):
+class OrganizationInformationFAQListView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = FAQ_VIEW_PERMISSIONS
     template_name = "organization/information/faqs.html"
@@ -621,7 +630,7 @@ class OrganizationInformationFAQListView(OrganizationPortalMixin, View):
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"FAQs - {self.organization.name}",
+                "page_title": f"FAQs - {self.scope_name}",
                 "form": form or InformationFAQForm(),
                 "page_obj": page_obj,
                 "query_string": query_string,
@@ -637,7 +646,7 @@ class OrganizationInformationFAQListView(OrganizationPortalMixin, View):
                 ),
                 "public_url": (
                     reverse("information_web:faqs")
-                    + f"?organization_slug={self.organization.slug}"
+                    + self.public_query
                 ),
             },
         )
@@ -672,14 +681,11 @@ class OrganizationInformationFAQListView(OrganizationPortalMixin, View):
                 after_data={"question": faq.question, "status": faq.status},
             )
             messages.success(request, "Saved FAQ draft.")
-            return redirect(
-                "org_portal:information_faq_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_faq_list"))
         return self._render(request, form=form)
 
 
-class OrganizationInformationFAQEditView(OrganizationPortalMixin, View):
+class OrganizationInformationFAQEditView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = FAQ_VIEW_PERMISSIONS
     template_name = "organization/information/faq_form.html"
@@ -696,7 +702,7 @@ class OrganizationInformationFAQEditView(OrganizationPortalMixin, View):
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Edit FAQ - {self.organization.name}",
+                "page_title": f"Edit FAQ - {self.scope_name}",
                 "faq": faq,
                 "form": form,
                 "can_change_faq": user_has_any_perm(
@@ -738,14 +744,11 @@ class OrganizationInformationFAQEditView(OrganizationPortalMixin, View):
                 after_data={"question": faq.question, "status": faq.status},
             )
             messages.success(request, "Updated FAQ.")
-            return redirect(
-                "org_portal:information_faq_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_faq_list"))
         return self._render(request, faq, form)
 
 
-class OrganizationInformationFAQActionView(OrganizationPortalMixin, View):
+class OrganizationInformationFAQActionView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = ("information.change_informationfaq",)
 
@@ -776,13 +779,10 @@ class OrganizationInformationFAQActionView(OrganizationPortalMixin, View):
                 after_data={"question": faq.question, "status": faq.status},
             )
             messages.success(request, success_msg)
-        return redirect(
-            "org_portal:information_faq_list",
-            organization_slug=self.organization.slug,
-        )
+        return redirect(self.portal_url("information_faq_list"))
 
 
-class OrganizationInformationAnnouncementListView(OrganizationPortalMixin, View):
+class OrganizationInformationAnnouncementListView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = ANNOUNCEMENT_VIEW_PERMISSIONS
     template_name = "organization/information/announcements.html"
@@ -798,7 +798,7 @@ class OrganizationInformationAnnouncementListView(OrganizationPortalMixin, View)
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Announcements - {self.organization.name}",
+                "page_title": f"Announcements - {self.scope_name}",
                 "form": form or PublicAnnouncementForm(),
                 "page_obj": page_obj,
                 "query_string": query_string,
@@ -814,7 +814,7 @@ class OrganizationInformationAnnouncementListView(OrganizationPortalMixin, View)
                 ),
                 "public_url": (
                     reverse("information_web:announcements")
-                    + f"?organization_slug={self.organization.slug}"
+                    + self.public_query
                 ),
             },
         )
@@ -849,14 +849,11 @@ class OrganizationInformationAnnouncementListView(OrganizationPortalMixin, View)
                 after_data={"title": announcement.title, "status": announcement.status},
             )
             messages.success(request, "Saved announcement draft.")
-            return redirect(
-                "org_portal:information_announcement_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_announcement_list"))
         return self._render(request, form=form)
 
 
-class OrganizationInformationAnnouncementEditView(OrganizationPortalMixin, View):
+class OrganizationInformationAnnouncementEditView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = ANNOUNCEMENT_VIEW_PERMISSIONS
     template_name = "organization/information/announcement_form.html"
@@ -873,7 +870,7 @@ class OrganizationInformationAnnouncementEditView(OrganizationPortalMixin, View)
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Edit Announcement - {self.organization.name}",
+                "page_title": f"Edit Announcement - {self.scope_name}",
                 "announcement": announcement,
                 "form": form,
                 "can_change_announcement": user_has_any_perm(
@@ -917,14 +914,11 @@ class OrganizationInformationAnnouncementEditView(OrganizationPortalMixin, View)
                 after_data={"title": announcement.title, "status": announcement.status},
             )
             messages.success(request, "Updated announcement.")
-            return redirect(
-                "org_portal:information_announcement_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_announcement_list"))
         return self._render(request, announcement, form)
 
 
-class OrganizationInformationAnnouncementActionView(OrganizationPortalMixin, View):
+class OrganizationInformationAnnouncementActionView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = ("information.change_publicannouncement",)
 
@@ -955,13 +949,10 @@ class OrganizationInformationAnnouncementActionView(OrganizationPortalMixin, Vie
                 after_data={"title": announcement.title, "status": announcement.status},
             )
             messages.success(request, success_msg)
-        return redirect(
-            "org_portal:information_announcement_list",
-            organization_slug=self.organization.slug,
-        )
+        return redirect(self.portal_url("information_announcement_list"))
 
 
-class OrganizationInformationRiskDisclosureListView(OrganizationPortalMixin, View):
+class OrganizationInformationRiskDisclosureListView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = RISK_VIEW_PERMISSIONS
     template_name = "organization/information/risk_disclosures.html"
@@ -987,7 +978,7 @@ class OrganizationInformationRiskDisclosureListView(OrganizationPortalMixin, Vie
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Risk Disclosure - {self.organization.name}",
+                "page_title": f"Risk Disclosure - {self.scope_name}",
                 "form": form or RiskDisclosureForm(organization=self.organization),
                 "disclosure_rows": rows,
                 "can_add_risk": user_has_any_perm(
@@ -1002,7 +993,7 @@ class OrganizationInformationRiskDisclosureListView(OrganizationPortalMixin, Vie
                 ),
                 "public_url": (
                     reverse("information_web:risk-disclosure")
-                    + f"?organization_slug={self.organization.slug}"
+                    + self.public_query
                 ),
             },
         )
@@ -1048,14 +1039,11 @@ class OrganizationInformationRiskDisclosureListView(OrganizationPortalMixin, Vie
                     request,
                     f"Saved draft risk disclosure v{disclosure.version}.",
                 )
-            return redirect(
-                "org_portal:information_risk_disclosure_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_risk_disclosure_list"))
         return self._render(request, form=form)
 
 
-class OrganizationInformationRiskDisclosureEditView(OrganizationPortalMixin, View):
+class OrganizationInformationRiskDisclosureEditView(InformationPortalMixin, View):
     """Edit an unapproved/draft RiskDisclosure while keeping approved records immutable."""
 
     require_auth = True
@@ -1074,7 +1062,7 @@ class OrganizationInformationRiskDisclosureEditView(OrganizationPortalMixin, Vie
             {
                 **self.get_context_data(),
                 "active_nav": "org_information",
-                "page_title": f"Risk Disclosure v{disclosure.version} - {self.organization.name}",
+                "page_title": f"Risk Disclosure v{disclosure.version} - {self.scope_name}",
                 "disclosure": disclosure,
                 "form": form,
                 "is_immutable": is_immutable,
@@ -1109,11 +1097,7 @@ class OrganizationInformationRiskDisclosureEditView(OrganizationPortalMixin, Vie
                 request,
                 "Approved or accepted risk disclosure versions are immutable. Create a new version instead.",
             )
-            return redirect(
-                "org_portal:information_risk_disclosure_edit",
-                organization_slug=self.organization.slug,
-                item_id=disclosure.id,
-            )
+            return redirect(self.portal_url("information_risk_disclosure_edit", item_id=disclosure.id))
 
         form = RiskDisclosureForm(
             request.POST, instance=disclosure, organization=self.organization
@@ -1144,14 +1128,11 @@ class OrganizationInformationRiskDisclosureEditView(OrganizationPortalMixin, Vie
                     request,
                     f"Updated draft risk disclosure v{updated.version}.",
                 )
-            return redirect(
-                "org_portal:information_risk_disclosure_list",
-                organization_slug=self.organization.slug,
-            )
+            return redirect(self.portal_url("information_risk_disclosure_list"))
         return self._render(request, disclosure, form, False)
 
 
-class OrganizationInformationRiskDisclosureToggleView(OrganizationPortalMixin, View):
+class OrganizationInformationRiskDisclosureToggleView(InformationPortalMixin, View):
     require_auth = True
     required_permissions = ("configuration.change_riskdisclosure",)
 
@@ -1172,10 +1153,7 @@ class OrganizationInformationRiskDisclosureToggleView(OrganizationPortalMixin, V
                 missing.append("A version is required before activating.")
             if missing:
                 messages.error(request, " ".join(missing))
-                return redirect(
-                    "org_portal:information_risk_disclosure_list",
-                    organization_slug=self.organization.slug,
-                )
+                return redirect(self.portal_url("information_risk_disclosure_list"))
 
         disclosure.is_active = target_active
         disclosure.save(update_fields=["is_active"])
@@ -1195,7 +1173,4 @@ class OrganizationInformationRiskDisclosureToggleView(OrganizationPortalMixin, V
             messages.success(
                 request, f"Deactivated risk disclosure v{disclosure.version}."
             )
-        return redirect(
-            "org_portal:information_risk_disclosure_list",
-            organization_slug=self.organization.slug,
-        )
+        return redirect(self.portal_url("information_risk_disclosure_list"))

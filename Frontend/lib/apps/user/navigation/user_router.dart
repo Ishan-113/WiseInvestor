@@ -23,8 +23,9 @@ import '../screens/auth/user_login_screen.dart';
 import '../screens/auth/user_password_recovery_screen.dart';
 import '../screens/auth/user_registration_otp_screen.dart';
 import '../screens/auth/user_registration_screen.dart';
-import '../screens/user_guest_preview_screen.dart';
 import '../screens/user_home_screen.dart';
+import '../screens/user_landing_screen.dart';
+import '../screens/organization_landing_screen.dart';
 import '../shared/broker_onboarding_gate.dart';
 import '../shared/signup_plan_gate.dart';
 import 'user_routes.dart';
@@ -64,6 +65,16 @@ class UserRouter {
 
   Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final environmentLabel = config.environment.name;
+    final args = settings.arguments;
+    final platformInfo = args is Map && args['platform'] == true;
+    final publicRepository = platformInfo
+        ? (apiClient == null
+              ? null
+              : ApiInformationRepository(
+                  apiClient: apiClient!,
+                  platformScope: true,
+                ))
+        : informationRepository;
 
     Widget buildLogin(BuildContext _) => UserLoginScreen(
       authService: authService,
@@ -74,7 +85,28 @@ class UserRouter {
     );
 
     return switch (settings.name) {
-      UserRoutes.home || UserRoutes.login => _gatedRoute(settings, buildLogin),
+      UserRoutes.home => _gatedRoute(
+        settings,
+        (_) => const UserLandingScreen(),
+      ),
+      UserRoutes.login => _gatedRoute(settings, buildLogin),
+      UserRoutes.forOrganizations => _publicRoute(
+        settings,
+        (_) => OrganizationLandingScreen(
+          submit: (details) async {
+            final client = apiClient;
+            if (client == null) throw StateError('Enquiry service unavailable');
+            final result = await client.post(
+              '/organizations/enquiries/',
+              body: details,
+              includeAuth: false,
+              allowAuthRetry: false,
+            );
+            if (result is! Map || result['received'] != true)
+              throw StateError('Enquiry not confirmed');
+          },
+        ),
+      ),
       UserRoutes.register => _gatedRoute(
         settings,
         (_) => UserRegistrationScreen(
@@ -92,10 +124,7 @@ class UserRouter {
           organizationContext: organizationContext,
         ),
       ),
-      UserRoutes.guestPreview => _publicRoute(
-        settings,
-        (_) => const UserGuestPreviewScreen(),
-      ),
+      UserRoutes.guestPreview => _gatedRoute(settings, buildLogin),
       UserRoutes.loginOtp => _gatedRoute(settings, (context) {
         final arguments = settings.arguments;
         if (arguments
@@ -146,12 +175,13 @@ class UserRouter {
         return InformationPageScreen(
           slug: arguments.slug,
           title: arguments.title,
-          repository: informationRepository,
+          repository: publicRepository,
+          platformScope: platformInfo,
           imageBaseUri: _imageBaseUri,
-          organizationContext: organizationContext,
+          organizationContext: platformInfo ? null : organizationContext,
           organization: arguments.organization,
-          allowOrganizationChange: allowChange,
-          onSelectOrganization: allowChange
+          allowOrganizationChange: allowChange && !platformInfo,
+          onSelectOrganization: allowChange && !platformInfo
               ? () => Navigator.of(context)
                     .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
@@ -161,11 +191,12 @@ class UserRouter {
         final orgArg = _organizationFrom(settings.arguments);
         final allowChange = !authService.session.isAuthenticated;
         return InformationFaqScreen(
-          repository: informationRepository,
-          organizationContext: organizationContext,
+          repository: publicRepository,
+          platformScope: platformInfo,
+          organizationContext: platformInfo ? null : organizationContext,
           organization: orgArg,
-          allowOrganizationChange: allowChange,
-          onSelectOrganization: allowChange
+          allowOrganizationChange: allowChange && !platformInfo,
+          onSelectOrganization: allowChange && !platformInfo
               ? () => Navigator.of(context)
                     .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
@@ -175,18 +206,21 @@ class UserRouter {
         final orgArg = _organizationFrom(settings.arguments);
         final allowChange = !authService.session.isAuthenticated;
         return InformationAnnouncementsScreen(
-          repository: informationRepository,
-          organizationContext: organizationContext,
+          repository: publicRepository,
+          platformScope: platformInfo,
+          organizationContext: platformInfo ? null : organizationContext,
           organization: orgArg,
-          allowOrganizationChange: allowChange,
-          onSelectOrganization: allowChange
+          allowOrganizationChange: allowChange && !platformInfo,
+          onSelectOrganization: allowChange && !platformInfo
               ? () => Navigator.of(context)
                     .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
         );
       }),
       UserRoutes.informationAnnouncementDetail => _publicRoute(settings, (_) {
-        final announcement = settings.arguments;
+        final announcement = platformInfo
+            ? (args as Map)['announcement']
+            : settings.arguments;
         if (announcement is! PublicAnnouncement) {
           return const InformationUnavailableScreen(
             title: 'Announcement',
@@ -196,18 +230,21 @@ class UserRouter {
         return InformationAnnouncementDetailScreen(
           announcement: announcement,
           imageBaseUri: _imageBaseUri,
-          organization: organizationContext.selectedOrganization,
+          organization: platformInfo
+              ? null
+              : organizationContext.selectedOrganization,
         );
       }),
       UserRoutes.informationRiskDisclosure => _publicRoute(settings, (context) {
         final orgArg = _organizationFrom(settings.arguments);
         final allowChange = !authService.session.isAuthenticated;
         return InformationRiskDisclosureScreen(
-          repository: informationRepository,
-          organizationContext: organizationContext,
+          repository: publicRepository,
+          platformScope: platformInfo,
+          organizationContext: platformInfo ? null : organizationContext,
           organization: orgArg,
-          allowOrganizationChange: allowChange,
-          onSelectOrganization: allowChange
+          allowOrganizationChange: allowChange && !platformInfo,
+          onSelectOrganization: allowChange && !platformInfo
               ? () => Navigator.of(context)
                     .pushNamedAndRemoveUntil(UserRoutes.login, (route) => false)
               : null,
@@ -257,6 +294,16 @@ class UserRouter {
     WidgetBuilder unauthenticatedBuilder,
   ) {
     final environmentLabel = config.environment.name;
+    final args = settings.arguments;
+    final platformInfo = args is Map && args['platform'] == true;
+    final publicRepository = platformInfo
+        ? (apiClient == null
+              ? null
+              : ApiInformationRepository(
+                  apiClient: apiClient!,
+                  platformScope: true,
+                ))
+        : informationRepository;
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (_) => AuthGate(

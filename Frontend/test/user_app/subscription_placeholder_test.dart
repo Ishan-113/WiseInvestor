@@ -21,10 +21,31 @@ class _ForbiddenHttpOverrides extends HttpOverrides {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Free can choose a higher tier but not reselect itself', (
+    tester,
+  ) async {
+    String? selected;
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubscriptionScreen(
+          selectedTier: 'FREE',
+          onSelectTier: (tier) async {
+            selected = tier;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Your selected tier: Free'), findsOneWidget);
+    expect(find.text('Choose Free'), findsNothing);
+    await tester.tap(find.text('Choose Gold'));
+    await tester.pumpAndSettle();
+    expect(selected, 'GOLD');
+  });
   group('Subscription plan previews', () {
-    testWidgets('shows three equivalent plans without making HTTP calls', (
-      tester,
-    ) async {
+    testWidgets('shows four plans without making HTTP calls', (tester) async {
       await HttpOverrides.runZoned(() async {
         await tester.pumpWidget(
           MaterialApp(theme: UserTheme.light, home: const SubscriptionScreen()),
@@ -32,6 +53,8 @@ void main() {
         await tester.pumpAndSettle();
       }, createHttpClient: _ForbiddenHttpOverrides().createHttpClient);
 
+      expect(find.text('No static IP included'), findsOneWidget);
+      expect(find.text('Free plan'), findsOneWidget);
       for (final name in ['Silver', 'Gold', 'Platinum']) {
         final card = find.byKey(ValueKey('subscription-$name'));
         expect(card, findsOneWidget);
@@ -48,7 +71,7 @@ void main() {
           );
         }
       }
-      expect(find.text('Coming Soon'), findsNWidgets(3));
+      expect(find.text('Coming Soon'), findsNWidgets(4));
       expect(find.text('Subscribe Now'), findsNothing);
       expect(find.text('Pay Now'), findsNothing);
       expect(find.byType(TextField), findsNothing);
@@ -223,7 +246,7 @@ void main() {
                   .brightness,
               isDark ? Brightness.dark : Brightness.light,
             );
-            expect(find.text('Coming Soon'), findsNWidgets(3));
+            expect(find.text('Coming Soon'), findsNWidgets(4));
             final surfaces = ['Silver', 'Gold', 'Platinum'].map((tier) {
               final card = find.descendant(
                 of: find.byKey(ValueKey('subscription-$tier')),
@@ -239,7 +262,7 @@ void main() {
             final gold = tester.getTopLeft(
               find.byKey(const ValueKey('subscription-Gold')),
             );
-            if (width == 360) {
+            if (width < 900) {
               expect(gold.dy, greaterThan(silver.dy));
             } else {
               expect(gold.dy, silver.dy);

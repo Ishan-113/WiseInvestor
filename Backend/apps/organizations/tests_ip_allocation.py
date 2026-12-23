@@ -78,3 +78,27 @@ class StaticIPSignupTests(APITestCase):
         self.client.force_authenticate(member.user)
         out = self.client.post(self.endpoint, {}, format="json", HTTP_X_ORGANIZATION_SLUG=self.org.slug)
         self.assertEqual(out.data["data"], {"status": "not_eligible", "ip": None})
+
+    def test_free_tier_cannot_request_ip_and_upgrade_reserves_one(self):
+        ip = self.make_ip(self.org, "192.0.2.10")
+        member = self.make_member("free@example.com")
+        self.client.force_authenticate(member.user)
+        headers = {"HTTP_X_ORGANIZATION_SLUG": self.org.slug}
+        data = {"organization_slug": self.org.slug, "tier": "FREE"}
+        self.assertEqual(self.client.post(self.choose_plan, data, format="json").status_code, 200)
+        self.assertFalse(OrganizationEgressAssignment.objects.exists())
+        for method in (self.client.get, self.client.post):
+            response = method(self.endpoint, **headers)
+            self.assertEqual(response.data["data"], {"status": "not_eligible", "ip": None})
+        member.refresh_from_db()
+        self.assertIsNone(member.static_ip_requested_at)
+        self.select(member)
+        self.assertTrue(OrganizationEgressAssignment.objects.filter(membership=member, endpoint=ip).exists())
+        self.assertEqual(self.client.post(self.choose_plan, data, format="json").status_code, 409)
+
+    def test_free_not_manually_assignable(self):
+        from django.core.exceptions import ValidationError
+        member = self.make_member("manual-free@example.com", tier="FREE")
+        ip = self.make_ip(self.org, "192.0.2.11")
+        with self.assertRaises(ValidationError):
+            OrganizationEgressAssignment(membership=member, endpoint=ip).full_clean()

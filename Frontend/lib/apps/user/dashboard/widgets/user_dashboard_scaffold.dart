@@ -14,6 +14,7 @@ import '../../account/screens/account_workspace.dart';
 import '../../account/screens/broker_connections_screen.dart';
 import '../../account/screens/help_support_screen.dart';
 import '../../account/screens/subscription_screen.dart';
+import '../../shared/signup_plan_gate.dart';
 import '../../notifications/data/notification_repository.dart';
 import '../../notifications/screens/notifications_screen.dart';
 import '../../portfolio/data/api_broker_portfolio_repository.dart';
@@ -913,6 +914,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       return SubscriptionScreen(
         embedded: true,
         selectedTier: _selectedSignupTier,
+        onSelectTier:
+            _selectedSignupTier == 'FREE' &&
+                widget.authService != null &&
+                widget.apiClient != null &&
+                widget.organizationContext?.selectedSlug != null
+            ? (tier) => saveSignupTier(
+                widget.authService!,
+                widget.apiClient,
+                widget.organizationContext!.selectedSlug!,
+                tier,
+              )
+            : null,
       );
     }
 

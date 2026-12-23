@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}Edit Announcement - {{ organization.name }}{% endblock %}
+{% block title %}Edit Announcement - {{ information_name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
@@ -8,10 +9,10 @@
       <div>
         <h2 class="wi-section-title">Edit Announcement</h2>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          This announcement belongs to {{ organization.name }} only.
+          This announcement belongs to {{ information_name }} only.
         </p>
       </div>
-      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_announcement_list' organization_slug=organization.slug %}">Back to Announcements</a>
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information_announcement_list' %}">Back to Announcements</a>
     </div>
 
     {% if form.non_field_errors %}
@@ -58,12 +59,12 @@
     {% if can_change_announcement %}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
         {% if announcement.status == 'DRAFT' %}
-          <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='publish' %}">
+          <form method="post" action="{% information_url 'information_announcement_action' item_id=announcement.id action='publish' %}">
             {% csrf_token %}
             <button type="submit" class="wi-btn wi-btn--primary">Publish Announcement</button>
           </form>
         {% elif announcement.status == 'PUBLISHED' %}
-          <form method="post" action="{% url 'org_portal:information_announcement_action' organization_slug=organization.slug item_id=announcement.id action='archive' %}">
+          <form method="post" action="{% information_url 'information_announcement_action' item_id=announcement.id action='archive' %}">
             {% csrf_token %}
             <button type="submit" class="wi-btn wi-btn--danger">Unpublish Announcement</button>
           </form>

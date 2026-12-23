@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}Risk Disclosure - {{ organization.name }}{% endblock %}
+{% block title %}Risk Disclosure - {{ information_name }}{% endblock %}
 
 {% block content %}
   <section class="wi-glass-card">
@@ -12,7 +13,7 @@
         </p>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information' %}">Back to Information</a>
         <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Public Disclosure</a>
       </div>
     </div>
@@ -94,11 +95,11 @@
                   </td>
                   <td>
                     <div class="wi-table-actions">
-                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information_risk_disclosure_edit' organization_slug=organization.slug item_id=disclosure.id %}">
+                      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information_risk_disclosure_edit' item_id=disclosure.id %}">
                         {% if not row.is_immutable and can_change_risk %}Edit Draft{% else %}View{% endif %}
                       </a>
                       {% if can_change_risk %}
-                        <form method="post" action="{% url 'org_portal:information_risk_disclosure_toggle' organization_slug=organization.slug item_id=disclosure.id %}">
+                        <form method="post" action="{% information_url 'information_risk_disclosure_toggle' item_id=disclosure.id %}">
                           {% csrf_token %}
                           {% if disclosure.is_active %}
                             <button type="submit" class="wi-btn wi-btn--danger wi-btn--sm">Deactivate</button>
@@ -116,7 +117,7 @@
         </table>
       </div>
     {% else %}
-      <div class="wi-empty">No risk disclosures configured for {{ organization.name }}.</div>
+      <div class="wi-empty">No risk disclosures configured for {{ information_name }}.</div>
     {% endif %}
   </section>
 {% endblock %}

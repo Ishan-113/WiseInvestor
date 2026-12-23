@@ -16,6 +16,7 @@ class InformationRiskDisclosureScreen extends StatefulWidget {
     this.organization,
     this.onSelectOrganization,
     this.allowOrganizationChange = true,
+    this.platformScope = false,
   });
 
   final InformationRepository? repository;
@@ -23,6 +24,7 @@ class InformationRiskDisclosureScreen extends StatefulWidget {
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
   final bool allowOrganizationChange;
+  final bool platformScope;
 
   @override
   State<InformationRiskDisclosureScreen> createState() =>
@@ -48,7 +50,7 @@ class _InformationRiskDisclosureScreenState
       oldWidget.organizationContext?.removeListener(_handleOrgChanged);
       widget.organizationContext?.addListener(_handleOrgChanged);
     }
-    final nextOrgSlug = _currentOrganization?.slug;
+    final nextOrgSlug = _scopeSlug;
     if (!identical(oldWidget.repository, widget.repository) ||
         nextOrgSlug != _loadedOrgSlug) {
       _syncDisclosuresFuture(force: true);
@@ -61,13 +63,18 @@ class _InformationRiskDisclosureScreenState
     super.dispose();
   }
 
-  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
-    explicitOrganization: widget.organization,
-    controller: widget.organizationContext,
-  );
+  OrganizationSummary? get _currentOrganization => widget.platformScope
+      ? null
+      : resolveInformationOrganization(
+          explicitOrganization: widget.organization,
+          controller: widget.organizationContext,
+        );
+
+  String? get _scopeSlug =>
+      widget.platformScope ? '' : _currentOrganization?.slug;
 
   void _handleOrgChanged() {
-    final nextSlug = _currentOrganization?.slug;
+    final nextSlug = _scopeSlug;
     if (nextSlug == _loadedOrgSlug) return;
     if (mounted) {
       setState(() {
@@ -77,18 +84,18 @@ class _InformationRiskDisclosureScreenState
   }
 
   void _syncDisclosuresFuture({bool force = false}) {
-    final org = _currentOrganization;
-    if (org == null) {
+    final orgSlug = _scopeSlug;
+    if (orgSlug == null) {
       _loadedOrgSlug = null;
       _disclosuresFuture = null;
       return;
     }
-    if (!force && _loadedOrgSlug == org.slug && _disclosuresFuture != null) {
+    if (!force && _loadedOrgSlug == orgSlug && _disclosuresFuture != null) {
       return;
     }
-    _loadedOrgSlug = org.slug;
+    _loadedOrgSlug = orgSlug;
     _disclosuresFuture = widget.repository?.fetchRiskDisclosures(
-      organizationSlug: org.slug,
+      organizationSlug: orgSlug,
     );
   }
 
@@ -110,7 +117,7 @@ class _InformationRiskDisclosureScreenState
                     ? () => widget.organizationContext!.clearSelection()
                     : null))
           : null,
-      child: selectedOrg == null
+      child: selectedOrg == null && !widget.platformScope
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,
               onSelectOrganization: widget.onSelectOrganization,
@@ -121,15 +128,14 @@ class _InformationRiskDisclosureScreenState
               description: 'Risk disclosures cannot be loaded right now.',
             )
           : InformationLoadState<List<PublicRiskDisclosure>>(
-              key: ValueKey<String>('info-risk-${selectedOrg.slug}'),
+              key: ValueKey<String>('info-risk-${_scopeSlug}'),
               future: _disclosuresFuture!,
               onRetry: _retry,
               builder: (context, disclosures) {
                 if (disclosures.isEmpty) {
                   return const AppEmptyState(
                     title: 'No active public risk disclosures',
-                    description:
-                        'Active public risk disclosures for this organization will appear here.',
+                    description: 'Active public risk disclosures for this organization will appear here.',
                     icon: Icon(Icons.shield_outlined),
                   );
                 }

@@ -96,6 +96,8 @@ void main() {
       expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.byType(UserHomeScreen), findsNothing);
 
+      expect(find.text('Choose Free'), findsOneWidget);
+      expect(find.text('No static IP included'), findsOneWidget);
       final gold = find.text('Choose Gold');
       await tester.ensureVisible(gold);
       await tester.tap(gold);

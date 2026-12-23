@@ -439,10 +439,10 @@ class SuperAdminOrgCreateView(SuperAdminRequiredMixin, View):
                     settings=settings_data,
                     created_by=request.user,
                     admin_email=cd.get("admin_email") or None,
-                    admin_password=cd.get("admin_password") or "",
+                    admin_password=cd["admin_password"],
                     admin_first_name=cd.get("admin_first_name") or "",
                     admin_last_name=cd.get("admin_last_name") or "",
-                    allow_invite_without_password=True,
+                    allow_invite_without_password=False,
                 )
             except WiseInvestorError as exc:
                 form.add_error(None, exc.message)
@@ -456,19 +456,6 @@ class SuperAdminOrgCreateView(SuperAdminRequiredMixin, View):
                     after_data={"name": org.name, "slug": org.slug, "code": org.code},
                     ip_address=get_client_ip(request),
                 )
-                if cd.get("admin_email") and not cd.get("admin_password"):
-                    admin_mem = (
-                        OrganizationMembership.objects.select_related("user")
-                        .filter(organization=org, user__email__iexact=cd["admin_email"].strip())
-                        .first()
-                    )
-                    if admin_mem and not admin_mem.user.has_usable_password():
-                        stash_setup_link(request, admin_mem.user, organization=org)
-                        messages.info(
-                            request,
-                            f"Password setup link generated for {admin_mem.user.email}. Copy and open it below to set the password.",
-                        )
-
                 messages.success(
                     request,
                     f"Organization '{org.name}' created with portal URL {build_organization_portal_url(request, org)}.",

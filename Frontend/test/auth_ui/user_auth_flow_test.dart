@@ -76,7 +76,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -86,7 +86,7 @@ void main() {
       expect(find.text('Organization'), findsOneWidget);
       expect(find.text('Portfolio Overview'), findsNothing);
       expect(find.text('Sign in with OTP'), findsNothing);
-      expect(find.text('Explore as guest'), findsOneWidget);
+      expect(find.text('Explore as guest'), findsNothing);
       expect(find.text('Create an account'), findsOneWidget);
     },
   );
@@ -223,7 +223,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -252,7 +252,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -340,7 +340,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -427,7 +427,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -483,7 +483,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
           organizationContext: orgContext,
         ),
       );
@@ -534,7 +534,7 @@ void main() {
         authTestApp(
           authService: auth,
           flavor: AppFlavor.user,
-          initialRoute: UserRoutes.home,
+          initialRoute: UserRoutes.login,
         ),
       );
       await pumpAuthFrame(tester);

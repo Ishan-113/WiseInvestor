@@ -17,6 +17,7 @@ class InformationFaqScreen extends StatefulWidget {
     this.organization,
     this.onSelectOrganization,
     this.allowOrganizationChange = true,
+    this.platformScope = false,
   });
 
   final InformationRepository? repository;
@@ -24,6 +25,7 @@ class InformationFaqScreen extends StatefulWidget {
   final OrganizationSummary? organization;
   final VoidCallback? onSelectOrganization;
   final bool allowOrganizationChange;
+  final bool platformScope;
 
   @override
   State<InformationFaqScreen> createState() => _InformationFaqScreenState();
@@ -47,7 +49,7 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
       oldWidget.organizationContext?.removeListener(_handleOrgChanged);
       widget.organizationContext?.addListener(_handleOrgChanged);
     }
-    final nextOrgSlug = _currentOrganization?.slug;
+    final nextOrgSlug = _scopeSlug;
     if (!identical(oldWidget.repository, widget.repository) ||
         nextOrgSlug != _loadedOrgSlug) {
       _syncFaqsFuture(force: true);
@@ -60,13 +62,18 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
     super.dispose();
   }
 
-  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
-    explicitOrganization: widget.organization,
-    controller: widget.organizationContext,
-  );
+  OrganizationSummary? get _currentOrganization => widget.platformScope
+      ? null
+      : resolveInformationOrganization(
+          explicitOrganization: widget.organization,
+          controller: widget.organizationContext,
+        );
+
+  String? get _scopeSlug =>
+      widget.platformScope ? '' : _currentOrganization?.slug;
 
   void _handleOrgChanged() {
-    final nextSlug = _currentOrganization?.slug;
+    final nextSlug = _scopeSlug;
     if (nextSlug == _loadedOrgSlug) return;
     if (mounted) {
       setState(() {
@@ -76,17 +83,17 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
   }
 
   void _syncFaqsFuture({bool force = false}) {
-    final org = _currentOrganization;
-    if (org == null) {
+    final orgSlug = _scopeSlug;
+    if (orgSlug == null) {
       _loadedOrgSlug = null;
       _faqsFuture = null;
       return;
     }
-    if (!force && _loadedOrgSlug == org.slug && _faqsFuture != null) {
+    if (!force && _loadedOrgSlug == orgSlug && _faqsFuture != null) {
       return;
     }
-    _loadedOrgSlug = org.slug;
-    _faqsFuture = widget.repository?.fetchFaqs(organizationSlug: org.slug);
+    _loadedOrgSlug = orgSlug;
+    _faqsFuture = widget.repository?.fetchFaqs(organizationSlug: orgSlug);
   }
 
   void _retry() {
@@ -107,7 +114,7 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
                     ? () => widget.organizationContext!.clearSelection()
                     : null))
           : null,
-      child: selectedOrg == null
+      child: selectedOrg == null && !widget.platformScope
           ? InformationOrganizationPrompt(
               organizationContext: widget.organizationContext,
               onSelectOrganization: widget.onSelectOrganization,
@@ -118,15 +125,14 @@ class _InformationFaqScreenState extends State<InformationFaqScreen> {
               description: 'Published FAQs cannot be loaded right now.',
             )
           : InformationLoadState<PaginatedResponse<InformationFAQ>>(
-              key: ValueKey<String>('info-faqs-${selectedOrg.slug}'),
+              key: ValueKey<String>('info-faqs-${_scopeSlug}'),
               future: _faqsFuture!,
               onRetry: _retry,
               builder: (context, response) {
                 if (response.results.isEmpty) {
                   return const AppEmptyState(
                     title: 'No published FAQs',
-                    description:
-                        'Approved questions and answers will appear here after publication.',
+                    description: 'Approved questions and answers will appear here after publication.',
                     icon: Icon(Icons.quiz_outlined),
                   );
                 }

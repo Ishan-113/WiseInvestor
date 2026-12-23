@@ -40,7 +40,7 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
     {
         "nav_key": "org_members",
         "label": "Research Analysts",
-        "url_name": "org_portal:member_list",
+        "url_name": "org_portal:research_analyst_members",
         "fallback_create_url_name": "org_portal:member_create",
         "permissions": (
             "organizations.view_organizationmembership",

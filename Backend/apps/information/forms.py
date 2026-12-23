@@ -221,7 +221,7 @@ class RiskDisclosureForm(forms.ModelForm):
 
     def clean_version(self):
         version = (self.cleaned_data.get("version") or "").strip()
-        if version and self.organization is not None:
+        if version:
             qs = RiskDisclosure.objects.filter(
                 organization=self.organization, version__iexact=version
             )

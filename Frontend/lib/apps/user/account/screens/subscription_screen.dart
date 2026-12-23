@@ -20,6 +20,7 @@ class SubscriptionScreen extends StatefulWidget {
   final String? selectedTier;
 
   static String? tierLabel(String? tier) => switch (tier) {
+    'FREE' => 'Free',
     'SILVER' => 'Silver',
     'GOLD' => 'Gold',
     'PLATINUM' => 'Platinum',
@@ -58,6 +59,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   static const _tiers = <(String, Color, Color)>[
+    ('Free', Color(0xFF52675F), Color(0xFFB0C8BD)),
     ('Silver', Color(0xFF627083), Color(0xFFBAC6D6)),
     ('Gold', Color(0xFF8E5F12), Color(0xFFF2CE7E)),
     ('Platinum', Color(0xFF336B6E), Color(0xFFA2DFDB)),
@@ -74,7 +76,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       appBar: widget.embedded
           ? null
           : AppBar(
-              automaticallyImplyLeading: !isSignup,
+              automaticallyImplyLeading: !isSignup || selectedName != null,
               title: const Text('Subscription'),
               actions: [
                 if (widget.onSignOut != null)
@@ -99,7 +101,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       selectionMode: isSignup,
                       isSelected: name == selectedName,
                       isLoading: _submittingTier == name,
-                      onSelect: isSignup && _submittingTier == null
+                      onSelect:
+                          isSignup &&
+                              _submittingTier == null &&
+                              name != selectedName
                           ? () => _select(name)
                           : null,
                       accent: theme.brightness == Brightness.dark
@@ -107,13 +112,15 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           : light,
                     ),
                 ];
-                final wide = constraints.maxWidth >= 720;
+                final wide = constraints.maxWidth >= 900;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       isSignup
-                          ? 'Choose your subscription'
+                          ? (selectedName == 'Free'
+                                ? 'Upgrade your subscription'
+                                : 'Choose your subscription')
                           : 'Subscription plans',
                       style: theme.textTheme.headlineSmall,
                     ),
@@ -123,7 +130,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           ? 'Select a tier to finish signing up${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. No payment will be collected.'
                           : selectedName != null
                           ? 'Your choice is saved. Pricing and billing are not active.'
-                          : 'Preview only. All three tiers have the same example features for now. Pricing and billing are not active.',
+                          : 'Free includes no static IP. Silver, Gold and Platinum include IP eligibility. Pricing and billing are not active.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -232,7 +239,10 @@ class _PlanCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Pricing to be announced', style: theme.textTheme.titleSmall),
+          Text(
+            name == 'Free' ? 'Free plan' : 'Pricing to be announced',
+            style: theme.textTheme.titleSmall,
+          ),
           const SizedBox(height: AppSpacing.s12),
           for (final feature in _features)
             Padding(
@@ -245,8 +255,12 @@ class _PlanCard extends StatelessWidget {
                 ],
               ),
             ),
+          Text(
+            name == 'Free' ? 'No static IP included' : 'Static IP eligibility',
+            style: theme.textTheme.bodySmall,
+          ),
           const SizedBox(height: AppSpacing.s12),
-          if (selectionMode)
+          if (selectionMode && !isSelected)
             AppButton(
               text: 'Choose $name',
               onPressed: onSelect,

@@ -1,6 +1,7 @@
-{% extends "base/organization_base.html" %}
+{% extends information_base %}
+{% load information_portal %}
 
-{% block title %}{{ entry_title }} - {{ organization.name }}{% endblock %}
+{% block title %}{{ entry_title }} - {{ information_name }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -190,11 +191,11 @@
           {% endif %}
         </div>
         <p class="wi-text-muted" style="margin:4px 0 0;font-size:13px;">
-          Content here is isolated to {{ organization.name }}. Summary and page content are required before publishing.
+          Content here is isolated to {{ information_name }}. Summary and page content are required before publishing.
         </p>
       </div>
       <div class="wi-table-actions">
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:information' organization_slug=organization.slug %}">Back to Information</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% information_url 'information' %}">Back to Information</a>
         {% if current %}
           <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ public_url }}" target="_blank" rel="noopener">View Live Page</a>
         {% endif %}
@@ -313,13 +314,13 @@
     {% if can_change_page %}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
         {% if draft %}
-          <form method="post" action="{% url 'org_portal:information_page_action' organization_slug=organization.slug slug=entry_slug action='publish' %}">
+          <form method="post" action="{% information_url 'information_page_action' slug=entry_slug action='publish' %}">
             {% csrf_token %}
             <button type="submit" class="wi-btn wi-btn--primary">Publish v{{ draft.version }}</button>
           </form>
         {% endif %}
         {% if current %}
-          <form method="post" action="{% url 'org_portal:information_page_action' organization_slug=organization.slug slug=entry_slug action='archive' %}">
+          <form method="post" action="{% information_url 'information_page_action' slug=entry_slug action='archive' %}">
             {% csrf_token %}
             <button type="submit" class="wi-btn wi-btn--danger">Unpublish / Archive v{{ current.version }}</button>
           </form>

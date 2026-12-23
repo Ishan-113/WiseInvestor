@@ -47,6 +47,50 @@ http.Response _response(String status, {String? ip}) => http.Response(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('Free membership cannot request an IP', (tester) async {
+    final auth = FakeAuthService(
+      initialSession: FakeAuthService.authenticatedSession().copyWith(
+        user: {
+          'id': 7,
+          'organizations': [
+            {
+              'organization_id': 11,
+              'organization_slug': 'alpha',
+              'signup_plan_tier': 'FREE',
+            },
+          ],
+        },
+      ),
+    );
+    final orgs = OrganizationContextController(
+      initialSelectedOrganization: _alpha,
+    );
+    var calls = 0;
+    final api = ApiClient(
+      config: _config,
+      authService: auth,
+      client: MockClient((_) async {
+        calls++;
+        return _response('assigned', ip: '192.0.2.123');
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ExecutionIpSection(
+            apiClient: api,
+            authService: auth,
+            organizationContext: orgs,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No static IP is assigned'), findsOneWidget);
+    expect(find.textContaining('Silver, Gold or Platinum'), findsOneWidget);
+    expect(find.text('Request a static IP'), findsNothing);
+    expect(calls, 0);
+  });
 
   testWidgets(
     'requests once for the active org and drops stale results on org switch',

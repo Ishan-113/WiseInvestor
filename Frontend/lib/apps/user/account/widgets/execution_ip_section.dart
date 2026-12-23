@@ -45,6 +45,15 @@ class ExecutionIpSection extends StatelessWidget {
           );
         }
 
+        if (session.signupPlanTierFor(slug) == 'FREE') {
+          return const AppCard(
+            header: AppSectionHeader(title: 'Execution IP'),
+            child: Text(
+              'No static IP is assigned. Choose Silver, Gold or Platinum to become eligible for a static IP.',
+            ),
+          );
+        }
+
         return _ExecutionIpCard(
           key: ValueKey((user?['id'] ?? user?['email'], slug)),
           apiClient: apiClient,
@@ -160,9 +169,9 @@ class _ExecutionIpCardState extends State<_ExecutionIpCard> {
         'Your request is saved. Check back for an assigned IP.',
       ),
       'not_eligible' => (
-        'Not eligible',
+        'Not assigned',
         AppStatusVariant.neutral,
-        'An eligible subscription tier is required to request a static IP.',
+        'No static IP is assigned. Choose Silver, Gold or Platinum to become eligible for a static IP.',
       ),
       'unavailable' => (
         'Unavailable',
