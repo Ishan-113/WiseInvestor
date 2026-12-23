@@ -138,10 +138,17 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
     }
   }
 
+  Future<void> _changePage(int page) async {
+    final repo = widget.recommendationRepository;
+    if (repo is! ApiRecommendationRepository || _isRefreshing) return;
+    await repo.fetchRecommendationsPage(page);
+  }
+
   List<WiseRecommendation> _filteredSuggestions(DateTime now) {
     final q = _query.trim().toLowerCase();
     return _suggestions
         .where((rec) {
+          if (rec.isArchivedFromFeedAt(now)) return false;
           if (_categoryFilter != null && rec.category != _categoryFilter) {
             return false;
           }
@@ -189,6 +196,18 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
         ),
       ),
     );
+  }
+
+  int _columnCount(BuildContext context, double width) {
+    final screenType = AppBreakpoints.getScreenType(
+      MediaQuery.sizeOf(context).width,
+    );
+    if (screenType == AppScreenType.mobile) return 1;
+    if (screenType == AppScreenType.desktop) {
+      if (width >= 1080) return 4;
+      if (width >= 660) return 3;
+    }
+    return width >= 430 ? 2 : 1;
   }
 
   void _resetFilters() {
@@ -331,12 +350,44 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                     },
                   ),
                   const SizedBox(height: AppSpacing.s12),
+                  if (widget.recommendationRepository
+                      case final ApiRecommendationRepository repo)
+                    if (repo.totalPages > 1)
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'Previous recommendations page',
+                            onPressed: !_isRefreshing && repo.currentPage > 1
+                                ? () => _changePage(repo.currentPage - 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_left),
+                          ),
+                          Text(
+                            'Page ${repo.currentPage} of ${repo.totalPages} (${repo.totalCount} total)',
+                          ),
+                          IconButton(
+                            tooltip: 'Next recommendations page',
+                            onPressed:
+                                !_isRefreshing &&
+                                    repo.currentPage < repo.totalPages
+                                ? () => _changePage(repo.currentPage + 1)
+                                : null,
+                            icon: const Icon(Icons.chevron_right),
+                          ),
+                          const Text(
+                            'Search and personal status filters apply to the current page.',
+                          ),
+                        ],
+                      ),
                   if (filtered.isEmpty && _isRefreshing)
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final cols = constraints.maxWidth >= 660
-                            ? 3
-                            : (constraints.maxWidth >= 430 ? 2 : 1);
+                        final cols = _columnCount(
+                          context,
+                          constraints.maxWidth,
+                        );
                         return Row(
                           children: [
                             for (var c = 0; c < cols; c++) ...[
@@ -364,19 +415,10 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                   else
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final screenWidth = MediaQuery.sizeOf(context).width;
-                        final screenType = AppBreakpoints.getScreenType(
-                          screenWidth,
+                        final columnCount = _columnCount(
+                          context,
+                          constraints.maxWidth,
                         );
-                        final columnCount = switch (screenType) {
-                          AppScreenType.desktop =>
-                            (screenWidth >= 1280 || constraints.maxWidth >= 660)
-                                ? 3
-                                : (constraints.maxWidth >= 430 ? 2 : 1),
-                          AppScreenType.tablet =>
-                            constraints.maxWidth >= 430 ? 2 : 1,
-                          AppScreenType.mobile => 1,
-                        };
 
                         if (columnCount == 1) {
                           return ListView.separated(
@@ -432,6 +474,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
                                 ),
                               );
                             } else {
+                              // Preserve the grid geometry in a partial last row.
                               rowChildren.add(
                                 const Expanded(child: SizedBox.shrink()),
                               );

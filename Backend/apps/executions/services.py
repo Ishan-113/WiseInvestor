@@ -178,6 +178,11 @@ def initiate_execution(
             )
         return existing, False
 
+    from apps.organizations.risk_controls import require_entries_enabled
+    if execution_mode != TradeExecution.ExecutionMode.MANUAL:
+        require_entries_enabled(user.pk, (getattr(organization, "pk", None),
+            recommendation.organization_id), v55=recommendation.recommendation_code.startswith("V55-SIGNAL-"))
+
     # BR-009: Block execution of HISTORICAL recommendations
     if recommendation.recommendation_type == Recommendation.RecommendationType.HISTORICAL:
         raise ValidationError(
@@ -310,6 +315,11 @@ def initiate_execution(
             code="BROKER_ORGANIZATION_MISMATCH",
         )
 
+    if execution_mode != TradeExecution.ExecutionMode.MANUAL:
+        require_entries_enabled(user.pk, (getattr(organization, "pk", None),
+            recommendation.organization_id, getattr(broker_account, "organization_id", None)),
+            v55=v55_entry)
+
     rec_legs = list(
         recommendation.legs.select_related("instrument__exchange").order_by("leg_number")
     )
@@ -360,6 +370,8 @@ def initiate_execution(
         raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
                               code="DHAN_SINGLE_LEG_REQUIRED")
     snapshot = serialize_recommendation_snapshot(recommendation)
+    if organization is not None:
+        snapshot["risk_scope_organization_id"] = organization.pk
     if after_market:
         snapshot["order_session"] = order_session
     snapshot_legs_by_num = {l["leg_number"]: l for l in snapshot.get("legs", [])}
@@ -667,6 +679,10 @@ def process_assisted_execution_orders(
 
         acknowledged = False
         try:
+            from apps.organizations.risk_controls import require_entries_enabled
+            scope_ids = (account.organization_id, execution.recommendation.organization_id,
+                         execution.recommendation_snapshot.get("risk_scope_organization_id"))
+            require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
             if v55_entry and not v55_review.review_is_current(
                     execution.recommendation, execution.user, v55_review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
@@ -714,6 +730,8 @@ def process_assisted_execution_orders(
 
             try:
                 from .kite_replay import ReplayAdapter
+                # Recheck at dispatch, not only when a queued request was created.
+                require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)
                 else:

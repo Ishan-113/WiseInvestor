@@ -31,6 +31,12 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   @override
   bool get hasLoaded => true;
   @override
+  int get totalPages => 1;
+  @override
+  int get currentPage => 1;
+  @override
+  int get totalCount => 0;
+  @override
   bool get isLoading => false;
   @override
   void addListener(VoidCallback listener) {}
@@ -182,6 +188,43 @@ void main() {
     expect(repo.orders, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('Signals only shows actionable review and never simulates', (
+    tester,
+  ) async {
+    final repo = _PaperRepo();
+    repo.row['live_review_id'] = 42;
+    int? reviewed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PaperCalls(
+            repo: repo,
+            signalsOnly: true,
+            onReviewOrder: (id) => reviewed = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Historical backtest'), findsNothing);
+    expect(find.text('Simulate entry'), findsNothing);
+    expect(find.text('Review & place trade'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review & place trade'));
+    await tester.tap(find.text('Review & place trade'));
+    expect(reviewed, 42);
+    expect(repo.orders, 0);
+    // API removes the live review ID on expiry or when publication is withdrawn.
+    await tester.ensureVisible(find.text('Refresh'));
+    await tester.tap(find.text('Refresh'));
+    repo.old.complete([
+      {...repo.row, 'live_review_id': null, 'active': false},
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Review & place trade'), findsNothing);
+    expect(find.text('No actionable signals'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Only the investor Strategies tab loads the V55 paper feed', (
     tester,
   ) async {
@@ -247,6 +290,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Historical backtest'), findsNothing);
     expect(tester.getTopLeft(heading).dy, lessThan(140));
+    expect(repo.orders, 0);
+    repo.old.complete([
+      {...repo.row, 'live_review_id': 42},
+    ]);
+    await tester.tap(find.text('Signals').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('investor-signals-heading')), findsOneWidget);
+    expect(find.text('Review & place trade'), findsOneWidget);
+    expect(find.text('Historical backtest'), findsNothing);
     expect(repo.orders, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });

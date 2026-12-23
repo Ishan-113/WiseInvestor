@@ -28,6 +28,7 @@ from apps.marketdata.local_kite_quotes import (
     read_local_kite_session, save_local_kite_session,
 )
 from apps.organizations.models import Organization, OrganizationMembership
+from apps.organizations.risk_controls import blocked_scopes
 from apps.organizations.portal_utils import SuperAdminRequiredMixin, is_valid_superadmin_user, user_has_any_perm
 from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from ..models import PaperCall
@@ -360,6 +361,8 @@ def _kite_terms(trade, user, org):
 
 
 def _kite_review(request, org, queue, publisher_key):
+    if blocked_scopes(request.user.pk, (org.pk,), v55=True):
+        return HttpResponseForbidden("New entries are paused by Risk Controls.")
     raw = request.POST.get("ticket", "")
     if not publisher_key or not raw or len(raw) > 4096 or "mode" in request.POST:
         return HttpResponseForbidden("Kite hosted review is unavailable.")
@@ -453,7 +456,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         preview_key = request.GET.get("preview", "").strip().upper()
         preview = next((t for t in queue if t["ticker"] == preview_key and t["previewable"]), None)
         kite_review_token = (signing.dumps(_kite_terms(preview, request.user, org), salt=_KITE_REVIEW_SALT)
-                             if preview and publisher_key else "")
+                             if preview and publisher_key and not blocked_scopes(request.user.pk,(org.pk,),v55=True) else "")
         symbol = None if "preview" in request.GET else request.POST.get("symbol") or request.GET.get("symbol")
         chosen = next((t for t in queue if t["ticker"] == symbol and t["reason"] == "pending"
                        and not t.get("duplicate")), None)

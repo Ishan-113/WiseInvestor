@@ -762,7 +762,7 @@ void main() {
     );
 
     testWidgets(
-      'SuggestionsWorkspace uses 3 columns on desktop (1024/1440), 2 columns on tablet (600/768), and 1 column on mobile (360) without overflow',
+      'SuggestionsWorkspace uses a stable 4-column wide desktop grid and adapts to smaller screens',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -784,7 +784,7 @@ void main() {
           ),
         );
 
-        // 1440px Desktop -> 3 columns
+        // 1440px Desktop -> 4 columns
         tester.view.physicalSize = const Size(1440, 900);
         await tester.pumpWidget(buildStandalone());
         await tester.pumpAndSettle();
@@ -800,7 +800,32 @@ void main() {
         );
         expect(
           tester.getTopLeft(title4).dy,
-          greaterThan(tester.getTopLeft(title1).dy),
+          closeTo(tester.getTopLeft(title1).dy, 2.0),
+        );
+        expect(tester.takeException(), isNull);
+
+        // A single search result must retain its original column width.
+        Finder card(Finder title) =>
+            find.ancestor(of: title, matching: find.byType(InkWell)).first;
+        final fullRowWidth = tester.getSize(card(title4)).width;
+        await tester.enterText(find.byType(TextField).first, 'REC-DEMO-104');
+        await tester.pumpAndSettle();
+        expect(title1, findsNothing);
+        expect(tester.getSize(card(title4)).width, closeTo(fullRowWidth, 0.01));
+        await tester.enterText(find.byType(TextField).first, '');
+        await tester.pumpAndSettle();
+
+        // 1920px desktop -> full workspace width and four columns.
+        tester.view.physicalSize = const Size(1920, 1080);
+        await tester.pumpWidget(buildStandalone());
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title4).dy,
+          closeTo(tester.getTopLeft(title1).dy, 2),
+        );
+        expect(
+          tester.getSize(find.byType(SuggestionsWorkspace)).width,
+          greaterThan(1800),
         );
         expect(tester.takeException(), isNull);
 
@@ -839,6 +864,19 @@ void main() {
         expect(
           tester.getTopLeft(title4).dy,
           greaterThan(tester.getTopLeft(title1).dy),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Check the partial row and four-column layout in the actual sidebar.
+        expect(
+          tester.getSize(card(title4)).width,
+          closeTo(tester.getSize(card(title1)).width, 0.01),
+        );
+        tester.view.physicalSize = const Size(1536, 900);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(title4).dy,
+          closeTo(tester.getTopLeft(title1).dy, 2),
         );
         expect(tester.takeException(), isNull);
 

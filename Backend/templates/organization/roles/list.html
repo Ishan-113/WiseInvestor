@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Role &amp; Permissions — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -67,7 +69,7 @@
             {% for m in members %}
               <tr>
                 <td style="font-weight:600;">{{ m.user.full_name|default:"—" }}</td>
-                <td class="wi-font-mono">{{ m.user.email }}</td>
+                <td class="wi-font-mono">{% privacy_field m.user.email "email" %}</td>
                 <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
                 <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
                 <td>

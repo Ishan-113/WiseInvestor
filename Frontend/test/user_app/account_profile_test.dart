@@ -171,7 +171,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Guest Investor'), findsWidgets);
-        expect(find.text('guest@example.com'), findsWidgets);
+        expect(find.text('g***@e***.com'), findsWidgets);
+        expect(find.text('guest@example.com'), findsNothing);
         expect(find.text('Not provided'), findsOneWidget);
         expect(find.text('Verification Unavailable'), findsOneWidget);
         expect(find.text('Unavailable in current session'), findsOneWidget);
@@ -267,7 +268,8 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('Rohan Verma'), findsWidgets);
-          expect(find.text('+919876501234'), findsOneWidget);
+          expect(find.text('****1234'), findsOneWidget);
+          expect(find.text('+919876501234'), findsNothing);
 
           // Survives switching to Dashboard and back to Account
           await tester.tap(find.text('Dashboard'));
@@ -465,6 +467,12 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(auth.didCall('logout'), isTrue);
+          // Since 4493dca, clearing the session routes to the public landing.
+          // The explicit Sign in action still opens the normal authentication form.
+          expect(find.text('Sign in'), findsOneWidget);
+          await tester.ensureVisible(find.text('Sign in'));
+          await tester.tap(find.text('Sign in'));
+          await tester.pumpAndSettle();
           expect(find.text('Sign in to your account'), findsOneWidget);
         },
       );
@@ -627,6 +635,12 @@ void main() {
 
           expect(changePasswordCalls, 2);
           expect(bootstrap.authService.isAuthenticated, isFalse);
+          // Since 4493dca, clearing the session routes to the public landing.
+          // The explicit Sign in action still opens the normal authentication form.
+          expect(find.text('Sign in'), findsOneWidget);
+          await tester.ensureVisible(find.text('Sign in'));
+          await tester.tap(find.text('Sign in'));
+          await tester.pumpAndSettle();
           expect(find.text('Sign in to your account'), findsOneWidget);
         },
       );

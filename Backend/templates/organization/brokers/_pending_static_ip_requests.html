@@ -1,3 +1,4 @@
+{% load privacy_mask %}
 {% if pending_static_ip_requests %}
 <section class="wi-alert wi-alert--warning" aria-labelledby="static-ip-requests-title">
   <h2 class="wi-section-title" id="static-ip-requests-title">Pending static IP requests</h2>
@@ -5,8 +6,8 @@
   <ul>
     {% for member in pending_static_ip_requests %}
       <li>
-        {% firstof member.user.full_name member.user.email %}
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" aria-label="Assign IP to {{ member.user.email }}"
+        {{ member.user.full_name|default:member.user.email|mask_identity }}
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" aria-label="Assign IP to member {{ member.pk }}"
            href="{% url 'org_portal:broker_egress' organization_slug=organization.slug %}?tab=users&amp;member={{ member.pk }}#assign-ip">Assign IP</a>
       </li>
     {% endfor %}

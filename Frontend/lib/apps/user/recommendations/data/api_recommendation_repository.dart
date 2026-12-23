@@ -33,6 +33,21 @@ class ApiRecommendationRepository extends ChangeNotifier
     ),
   );
 
+  Future<Map<String, dynamic>> v55LedgerPage(
+    String kind,
+    int page,
+    String search,
+  ) async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/v55-ledger/',
+      queryParameters: {
+        'kind': kind,
+        'page': '$page',
+        if (search.isNotEmpty) 'search': search,
+      },
+    ),
+  );
+
   Future<Map<String, dynamic>> v55Operations(String? date) async =>
       ApiParsing.asMap(
         await _apiClient.get(
@@ -44,13 +59,33 @@ class ApiRecommendationRepository extends ChangeNotifier
   Future<Map<String, dynamic>> strategyPerformance(
     int wallet,
     String from,
-    String to,
-  ) async => ApiParsing.asMap(
+    String to, [
+    int page = 1,
+  ]) async => ApiParsing.asMap(
     await _apiClient.get(
       'recommendations/strategy-performance/',
       queryParameters: {
         'strategy': 'v55_long',
         'wallet': wallet.toString(),
+        'page': page.toString(),
+        if (from.isNotEmpty) 'from': from,
+        if (to.isNotEmpty) 'to': to,
+      },
+    ),
+  );
+
+  Future<Map<String, dynamic>> exportPerformancePdf(
+    int wallet,
+    String from,
+    String to,
+    String mode,
+  ) async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/strategy-performance/',
+      queryParameters: {
+        'wallet': wallet.toString(),
+        'export': 'pdf',
+        'mode': mode,
         if (from.isNotEmpty) 'from': from,
         if (to.isNotEmpty) 'to': to,
       },
@@ -73,6 +108,10 @@ class ApiRecommendationRepository extends ChangeNotifier
   String? _errorMessage;
 
   bool get isLoading => _isLoading;
+  int _currentPage = 1, _totalPages = 1, _totalCount = 0;
+  int get currentPage => _currentPage;
+  int get totalPages => _totalPages;
+  int get totalCount => _totalCount;
   bool get hasLoaded => _hasLoaded;
   String? get errorMessage => _errorMessage;
 
@@ -81,13 +120,24 @@ class ApiRecommendationRepository extends ChangeNotifier
       List<WiseRecommendation>.unmodifiable(_items);
 
   @override
-  Future<List<WiseRecommendation>> fetchRecommendations() async {
+  Future<List<WiseRecommendation>> fetchRecommendations() =>
+      fetchRecommendationsPage(1);
+
+  Future<List<WiseRecommendation>> fetchRecommendationsPage(int page) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final raw = await _apiClient.get('recommendations/');
+      final raw = await _apiClient.get(
+        'recommendations/',
+        queryParameters: {'page': '$page'},
+      );
+      final envelope = ApiParsing.asMap(raw);
+      _currentPage = envelope['current_page'] as int? ?? 1;
+      _totalPages = envelope['total_pages'] as int? ?? 1;
+      _totalCount =
+          envelope['count'] as int? ?? ApiParsing.extractList(raw).length;
       final existingById = <int, WiseRecommendation>{
         for (final item in _items) item.id: item,
       };
@@ -97,7 +147,7 @@ class ApiRecommendationRepository extends ChangeNotifier
             final prev = existingById[summary.id];
             if (prev != null && summary.legs.isEmpty && prev.legs.isNotEmpty) {
               // List endpoint omits `legs`, `version`, `description`, `entry_start`,
-              // `entry_end`, `target_value`, `stop_loss_value`, `estimated_capital`.
+              // `target_value`, `stop_loss_value`, `estimated_capital`.
               // Preserve cached detail attributes while updating summary status.
               return WiseRecommendation(
                 id: summary.id,
@@ -119,10 +169,14 @@ class ApiRecommendationRepository extends ChangeNotifier
                 publishedAt: summary.publishedAt,
                 legs: prev.legs,
                 version: prev.version,
-                updatedAt: prev.updatedAt,
+                updatedAt: summary.updatedAt ?? prev.updatedAt,
                 entryStart: prev.entryStart,
-                entryEnd: prev.entryEnd,
-                expiryDate: summary.expiryDate ?? prev.expiryDate,
+                entryEnd: row.containsKey("entry_end")
+                    ? summary.entryEnd
+                    : prev.entryEnd,
+                expiryDate: row.containsKey("expiry_date")
+                    ? summary.expiryDate
+                    : prev.expiryDate,
                 entryZoneMin: summary.entryZoneMin ?? prev.entryZoneMin,
                 entryZoneMax: summary.entryZoneMax ?? prev.entryZoneMax,
                 targetValue: summary.targetValue ?? prev.targetValue,

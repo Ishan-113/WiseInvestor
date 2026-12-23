@@ -59,9 +59,11 @@ def write_day(base,strategy,mode,day,rows):
         return payload
 
 
-def read_days(base,strategy,mode):
+def read_days(base,strategy,mode,start=None,end=None):
     docs=[]
     for path in sorted((base/"daily").glob("*.json")):
+        if (start and path.stem < start) or (end and path.stem > end):
+            continue
         doc=validate_daily(json.loads(path.read_text(encoding="utf-8")))
         if doc["date"]!=path.stem or doc["strategy"]!=strategy or doc["mode"]!=mode:
             raise ValueError("Mismatched archive file: "+path.name)

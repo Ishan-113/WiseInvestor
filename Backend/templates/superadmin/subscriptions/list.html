@@ -1,8 +1,10 @@
 {% extends "base/admin_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Subscriptions — WiseInvestor Super Admin{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <h2 class="wi-section-title">Subscription Plans</h2>
@@ -70,7 +72,7 @@
           <tbody>
             {% for sub in page_obj.object_list %}
               <tr>
-                <td>{{ sub.user.email }}</td>
+                <td>{% privacy_field sub.user.email "email" %}</td>
                 <td style="font-weight:600;">{{ sub.subscription_plan.plan_name }}</td>
                 <td>{% if sub.subscription_plan.organization %}{{ sub.subscription_plan.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>
                 <td><span class="wi-badge wi-badge--info">{{ sub.status }}</span></td>

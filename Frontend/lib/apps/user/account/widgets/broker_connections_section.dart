@@ -15,6 +15,7 @@ import '../../shared/broker_boundary.dart';
 import '../data/broker_repository.dart';
 import '../screens/zerodha_setup_screen.dart';
 import 'broker_setup_layout.dart';
+import 'privacy_value.dart';
 
 /// Shared Broker Connections management widget used inside the Account
 /// workspace, Broker Onboarding, and the standalone [BrokerConnectionsScreen].
@@ -1006,6 +1007,7 @@ class _UpstoxSetupPage extends StatelessWidget {
                 BrokerCopyBox(
                   label: 'Assigned static IP',
                   value: executionIp,
+                  maskIp: true,
                   copyLabel: 'Copy Upstox IP',
                   copiedMessage: 'Execution IP copied',
                 )
@@ -1087,6 +1089,7 @@ class _AssignedExecutionIpCard extends StatelessWidget {
             BrokerCopyBox(
               label: 'Assigned static IP',
               value: ip,
+              maskIp: true,
               copyLabel: 'Copy IP',
               copiedMessage: 'Execution IP copied',
             ),
@@ -1338,8 +1341,12 @@ class _ConnectedAccountCard extends StatelessWidget {
                     ),
                     if (account.executionIp.isNotEmpty) ...[
                       const SizedBox(height: 2),
-                      SelectableText(
-                        'Assigned Execution IP: ${account.executionIp}',
+                      PrivacyValue(
+                        key: ValueKey(account.id),
+                        value: account.executionIp,
+                        kind: PrivacyKind.ip,
+                        label: 'broker execution IP',
+                        prefix: 'Assigned Execution IP: ',
                       ),
                     ],
                     const SizedBox(height: 2),
@@ -2453,6 +2460,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                     BrokerCopyBox(
                       label: 'Assigned static IP',
                       value: widget.provider.executionIp,
+                      maskIp: true,
                       copyLabel: 'Copy assigned IP',
                       copiedMessage: 'Execution IP copied',
                     ),

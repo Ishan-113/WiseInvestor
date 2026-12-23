@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Audit Logs — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -35,8 +37,8 @@
                 <td class="wi-font-mono">#{{ log.id }}</td>
                 <td style="font-weight:600;">{{ log.action }}</td>
                 <td>{{ log.entity_type }} #{{ log.entity_id }}</td>
-                <td>{% if log.actor %}{{ log.actor.email }}{% else %}System{% endif %}</td>
-                <td class="wi-font-mono">{{ log.ip_address|default:"—" }}</td>
+                <td>{% if log.actor %}{% privacy_field log.actor.email "email" %}{% else %}System{% endif %}</td>
+                <td class="wi-font-mono">{% privacy_field log.ip_address "ip" %}</td>
                 <td>{{ log.created_at|date:"M d, Y H:i" }}</td>
               </tr>
             {% endfor %}

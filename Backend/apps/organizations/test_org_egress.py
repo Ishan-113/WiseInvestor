@@ -37,13 +37,31 @@ class OrganizationEgressPortalTests(TestCase):
         )
 
     def test_only_current_organization_rows_and_portal_link(self):
-        self.assertContains(self.client.get(self.url), self.a_ip.proxy_host)
+        masked = self.client.get(self.url)
+        self.assertContains(masked, "192.***.***.10")
+        self.assertNotContains(masked, self.a_ip.public_ip)
+        self.assertNotContains(masked, self.a_ip.proxy_host)
+        self.assertContains(self.client.get(self.url, {"reveal":self.a_ip.pk}), self.a_ip.proxy_host)
+        self.assertNotContains(self.client.get(self.url, {"reveal":self.b_ip.pk}), self.b_ip.proxy_host)
         self.assertNotContains(self.client.get(self.url), self.b_ip.proxy_host)
         self.assertEqual(self.client.get(self.beta_url).status_code, 403)
         brokers = reverse("org_portal:broker_list", kwargs={"organization_slug": self.alpha.slug})
         self.assertContains(self.client.get(brokers), self.url)
         dashboard = reverse("org_portal:dashboard", kwargs={"organization_slug": self.alpha.slug})
         self.assertContains(self.client.get(dashboard), self.url)
+
+    def test_inventory_pages_stay_inside_organization(self):
+        for i in range(30,48):
+            self.endpoint(self.alpha,f"192.0.2.{i}",f"local-{i}.example.test")
+        first=self.client.get(self.url,{"tab":"add","page":1})
+        second=self.client.get(self.url,{"tab":"add","page":2})
+        self.assertEqual(first.context["page_obj"].paginator.count,19)
+        self.assertEqual(len(first.context["endpoints"]),15)
+        self.assertEqual(len(second.context["endpoints"]),4)
+        self.assertFalse({x.pk for x in first.context["endpoints"]}&{x.pk for x in second.context["endpoints"]})
+        self.assertNotContains(second,self.b_ip.proxy_host)
+        self.assertContains(first,"Page 1 of 2")
+        self.assertContains(second,"Page 2 of 2")
 
     def test_static_ip_labels_do_not_name_a_broker(self):
         inventory = self.client.get(self.url)
@@ -117,8 +135,10 @@ class OrganizationEgressPortalTests(TestCase):
         users = self.client.get(self.url + "?tab=users")
         self.assertContains(users, "Add IP")
         self.assertContains(users, 'value="assign"')
-        self.assertContains(users, self.member.email)
-        self.assertContains(users, self.a_ip.public_ip)
+        self.assertContains(users, "m***@e***.test")
+        self.assertContains(users, "192.***.***.10")
+        self.assertNotContains(users, self.member.email)
+        self.assertNotContains(users, self.a_ip.public_ip)
         self.assertNotContains(users, 'name="proxy_host"')
         self.assertNotContains(users, self.a_ip.proxy_host)
 

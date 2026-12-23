@@ -1,8 +1,10 @@
 {% extends "base/admin_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Users — WiseInvestor Super Admin{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <h2 class="wi-section-title">Global Users &amp; Members</h2>
@@ -50,8 +52,8 @@
             {% for u in page_obj.object_list %}
               <tr>
                 <td class="wi-font-mono">#{{ u.id }}</td>
-                <td style="font-weight:600;">{{ u.full_name|default:u.email }}</td>
-                <td>{{ u.email }}</td>
+                <td style="font-weight:600;">{% privacy_field u.full_name|default:u.email "identity" %}</td>
+                <td>{% privacy_field u.email "email" %}</td>
                 <td>
                   {% if u.is_super_admin_user %}
                     <span class="wi-badge wi-badge--warning">SUPER_ADMIN</span>

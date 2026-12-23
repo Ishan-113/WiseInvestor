@@ -1,4 +1,5 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 {% block title %}Static IP - {{ organization.name }}{% endblock %}
 {% block content %}
 <section class="wi-glass-card">
@@ -33,13 +34,14 @@
       <thead><tr><th>Public IP</th><th>Proxy host</th><th>Status</th></tr></thead>
       <tbody>
         {% for endpoint in endpoints %}
-        <tr><td>{{ endpoint.public_ip }}</td><td>{{ endpoint.proxy_host }}</td><td>{{ endpoint.is_active|yesno:"Active,Inactive" }}</td></tr>
+        <tr><td>#{{ endpoint.pk }} · {% if request.GET.reveal == endpoint.pk|stringformat:"s" %}{{ endpoint.public_ip }} <a href="?tab=add&amp;page={{ page_obj.number }}">Hide</a>{% else %}{{ endpoint.public_ip|mask_ip }} <a href="?tab=add&amp;page={{ page_obj.number }}&amp;reveal={{ endpoint.pk }}">Show IP</a>{% endif %}</td><td>{% if request.GET.reveal == endpoint.pk|stringformat:"s" %}{{ endpoint.proxy_host }}{% else %}****{% endif %}</td><td>{{ endpoint.is_active|yesno:"Active,Inactive" }}</td></tr>
         {% empty %}
         <tr><td colspan="3">No static IPs registered for this organization.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% include "components/pagination.html" %}
 </section>
 
 {% else %}
@@ -57,7 +59,7 @@
       <tbody>
         {% for assignment in assignments %}
         <tr>
-          <td>{{ assignment.membership.user.email }}</td><td>{{ assignment.endpoint.public_ip }}</td>
+          <td>{{ assignment.membership.user.email|mask_email }} · #{{ assignment.membership.pk }}</td><td>#{{ assignment.endpoint.pk }} · {% if request.GET.reveal == assignment.pk|stringformat:"s" %}{{ assignment.endpoint.public_ip }} <a href="?tab=users&amp;page={{ page_obj.number }}">Hide</a>{% else %}{{ assignment.endpoint.public_ip|mask_ip }} <a href="?tab=users&amp;page={{ page_obj.number }}&amp;reveal={{ assignment.pk }}">Show IP</a>{% endif %}</td>
           <td>{{ assignment.assigned_at }}</td><td>{{ assignment.released_at|default_if_none:"Active" }}</td>
           <td>{% if not assignment.released_at %}
             <form method="post">
@@ -74,6 +76,7 @@
       </tbody>
     </table>
   </div>
+  {% include "components/pagination.html" %}
 </section>
 {% endif %}
 {% endblock %}

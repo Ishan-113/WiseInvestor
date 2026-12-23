@@ -1,8 +1,10 @@
 {% extends "base/admin_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Research — WiseInvestor Super Admin{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <h2 class="wi-section-title">Research Articles</h2>
@@ -38,7 +40,7 @@
               <tr>
                 <td class="wi-font-mono">#{{ art.id }}</td>
                 <td style="font-weight:600;">{{ art.title }}</td>
-                <td>{{ art.author.email }}</td>
+                <td>{% privacy_field art.author.email "email" %}</td>
                 <td>{% if art.organization %}{{ art.organization.name }}{% else %}<span class="wi-text-muted">Global</span>{% endif %}</td>
                 <td>{{ art.visibility }}</td>
                 <td><span class="wi-badge wi-badge--info">{{ art.status }}</span></td>

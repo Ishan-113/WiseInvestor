@@ -216,3 +216,19 @@ class OrganizationEnquiry(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class TradingPause(models.Model):
+    '''A distinct, audited source of an entry pause; one scope cannot override another.'''
+    key = models.CharField(max_length=96, unique=True)
+    organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.CASCADE)
+    investor = models.ForeignKey(django_settings.AUTH_USER_MODEL, null=True, blank=True,
+                                 on_delete=models.CASCADE, related_name="entry_pauses")
+    active = models.BooleanField(default=False)
+    reason = models.CharField(max_length=240, blank=True)
+    updated_by = models.ForeignKey(django_settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="updated_entry_pauses")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["key"]

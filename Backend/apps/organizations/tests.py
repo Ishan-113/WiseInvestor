@@ -660,7 +660,13 @@ class MultiTenantDjangoPortalTests(TestCase):
 
         # Task 4: ABC Admin user appears in Users section with ORG_ADMIN role & ABC Securities org
         users_res = super_web.get(reverse("superadmin:user_list"))
-        self.assertContains(users_res, "admin@abcsecurities.in")
+        self.assertContains(users_res, "a***@a***.in")
+        self.assertNotContains(users_res, "admin@abcsecurities.in")
+        self.assertContains(users_res, "Show sensitive data")
+        unhidden = super_web.get(reverse("superadmin:user_list"), {"unhide":"1"})
+        self.assertContains(unhidden, "admin@abcsecurities.in")
+        self.assertContains(unhidden, "Hide sensitive data")
+        self.assertIn("no-store", unhidden["Cache-Control"])
         self.assertContains(users_res, "ORG_ADMIN")
         self.assertContains(users_res, "ABC Securities")
         self.assertTrue(User.objects.get(email="admin@abcsecurities.in").check_password("AbcStrongPassword!123"))
@@ -800,7 +806,8 @@ class MultiTenantDjangoPortalTests(TestCase):
 
         # New member appears in Super Admin Users section linked to ABC Securities
         users_after = super_web.get(reverse("superadmin:user_list"))
-        self.assertContains(users_after, "trader1@abcsecurities.in")
+        self.assertContains(users_after, "t***@a***.in")
+        self.assertNotContains(users_after, "trader1@abcsecurities.in")
         self.assertContains(users_after, "ORG_MEMBER")
 
         # XYZ Admin cannot view or edit ABC member ID via URL tampering (IDOR test)
@@ -871,7 +878,8 @@ class MultiTenantDjangoPortalTests(TestCase):
         abc_settings_page = abc_browser.get("/o/abcsecurities/settings/")
         self.assertNotContains(abc_settings_page, "xyz_secret_key")
         abc_users_page = abc_browser.get("/o/abcsecurities/users/")
-        self.assertContains(abc_users_page, "trader1@abcsecurities.in")
+        self.assertContains(abc_users_page, "t***@a***.in")
+        self.assertNotContains(abc_users_page, "trader1@abcsecurities.in")
         self.assertNotContains(abc_users_page, "admin@xyzbrokers.in")
         self.assertEqual(
             abc_browser.post(f"/o/abcsecurities/brokers/{xyz_broker.id}/toggle-active/").status_code,

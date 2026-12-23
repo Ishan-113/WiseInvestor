@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'privacy_value.dart';
+
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 
@@ -158,12 +160,14 @@ class BrokerCopyBox extends StatelessWidget {
     required this.value,
     required this.copyLabel,
     required this.copiedMessage,
+    this.maskIp = false,
   });
 
   final String label;
   final String value;
   final String copyLabel;
   final String copiedMessage;
+  final bool maskIp;
 
   @override
   Widget build(BuildContext context) {
@@ -173,7 +177,14 @@ class BrokerCopyBox extends StatelessWidget {
       children: [
         Text(label, style: theme.textTheme.labelMedium),
         const SizedBox(height: AppSpacing.s4),
-        SelectableText(value),
+        if (maskIp)
+          PrivacyValue(
+            value: value,
+            kind: PrivacyKind.ip,
+            label: "assigned static IP",
+          )
+        else
+          SelectableText(value),
       ],
     );
     final copy = TextButton.icon(

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'privacy_value.dart';
+
 import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/organizations/organization_context_controller.dart';
@@ -205,7 +207,13 @@ class _ExecutionIpCardState extends State<_ExecutionIpCard> {
           if (_ip case final ip?)
             Row(
               children: [
-                Flexible(child: SelectableText(ip)),
+                Flexible(
+                  child: PrivacyValue(
+                    value: ip,
+                    kind: PrivacyKind.ip,
+                    label: "execution IP",
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Copy execution IP',
                   onPressed: () => _copy(ip),

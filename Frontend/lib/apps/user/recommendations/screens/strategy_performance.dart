@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'strategy_format.dart';
+import 'performance_pdf_download.dart'
+    if (dart.library.html) 'performance_pdf_download_web.dart';
 
 typedef PerformanceLoader = Future<Map<String, dynamic>> Function(
   int wallet,
@@ -10,23 +13,72 @@ typedef PerformanceLoader = Future<Map<String, dynamic>> Function(
   String to,
 );
 
+typedef PagedPerformanceLoader = Future<Map<String, dynamic>> Function(
+  int wallet,
+  String from,
+  String to,
+  int page,
+);
+typedef PerformanceExporter = Future<Map<String, dynamic>> Function(
+  int wallet,
+  String from,
+  String to,
+  String mode,
+);
+
+String performanceDate(dynamic value) {
+  if (value is! String) return '-';
+  final p = value.split('T').first.split('-');
+  if (p.length != 3 || p[0].length != 4) return value;
+  return '${p[1]}/${p[2]}/${p[0].substring(2)}';
+}
+
+String _isoDate(String text) {
+  if (text.trim().isEmpty) return '';
+  final input = text.trim();
+  final parts = input.split('/');
+  final iso = parts.length == 3 && parts[2].length == 2
+      ? '20${parts[2]}-${parts[0].padLeft(2, '0')}-${parts[1].padLeft(2, '0')}'
+      : input;
+  final parsed = DateTime.tryParse(iso);
+  if (parsed == null ||
+      iso.length != 10 ||
+      parsed.toIso8601String().substring(0, 10) != iso) {
+    throw const FormatException('Use MM/DD/YY');
+  }
+  return iso;
+}
+
 class StrategyPerformanceButton extends StatelessWidget {
-  const StrategyPerformanceButton({super.key, required this.load});
+  const StrategyPerformanceButton({
+    super.key,
+    required this.load,
+    this.loadPage,
+    this.exportPdf,
+  });
   final PerformanceLoader load;
+  final PagedPerformanceLoader? loadPage;
+  final PerformanceExporter? exportPdf;
   @override
   Widget build(BuildContext context) => FilledButton.icon(
     icon: const Icon(Icons.analytics_outlined),
     label: const Text('Daily performance'),
     onPressed: () => showDialog<void>(
       context: context,
-      builder: (_) => _PerformanceDialog(load: load),
+      builder: (_) => _PerformanceDialog(
+        load: load,
+        loadPage: loadPage,
+        exportPdf: exportPdf,
+      ),
     ),
   );
 }
 
 class _PerformanceDialog extends StatefulWidget {
-  const _PerformanceDialog({required this.load});
+  const _PerformanceDialog({required this.load, this.loadPage, this.exportPdf});
   final PerformanceLoader load;
+  final PagedPerformanceLoader? loadPage;
+  final PerformanceExporter? exportPdf;
   @override
   State<_PerformanceDialog> createState() => _PerformanceDialogState();
 }
@@ -35,11 +87,14 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
   static const referenceCapital = 100000;
   final from = TextEditingController(), to = TextEditingController();
   String mode = 'backtest';
+  String appliedFrom = '', appliedTo = '';
+  int page = 1;
+  bool exporting = false;
   late Future<Map<String, dynamic>> current;
   @override
   void initState() {
     super.initState();
-    current = widget.load(referenceCapital, '', '');
+    current = _load();
   }
 
   @override
@@ -49,15 +104,71 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
     super.dispose();
   }
 
+  Future<Map<String, dynamic>> _load() =>
+      widget.loadPage?.call(referenceCapital, appliedFrom, appliedTo, page) ??
+      widget.load(referenceCapital, appliedFrom, appliedTo);
+
   void reload() {
-    final request = widget.load(
-      referenceCapital,
-      from.text.trim(),
-      to.text.trim(),
-    );
+    try {
+      final f = _isoDate(from.text), t = _isoDate(to.text);
+      if (f.isNotEmpty && t.isNotEmpty && f.compareTo(t) > 0) {
+        throw const FormatException('From must not be after To');
+      }
+      setState(() {
+        appliedFrom = f;
+        appliedTo = t;
+        page = 1;
+        current = _load();
+      });
+    } on FormatException catch (err) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(err.message)));
+    }
+  }
+
+  void selectMode(String next) {
+    if (next == mode) return;
     setState(() {
-      current = request;
+      mode = next;
+      if (page != 1) {
+        page = 1;
+        current = _load();
+      }
     });
+  }
+
+  void changePage(int next) => setState(() {
+    page = next;
+    if (widget.loadPage != null) current = _load();
+  });
+
+  Future<void> exportSelected() async {
+    if (exporting || widget.exportPdf == null) return;
+    setState(() => exporting = true);
+    try {
+      final doc = await widget.exportPdf!(
+        referenceCapital,
+        appliedFrom,
+        appliedTo,
+        mode,
+      );
+      final filename = doc['filename'] as String;
+      final bytes = base64Decode(doc['pdf_base64'] as String);
+      final saved = await downloadPerformancePdf(bytes, filename);
+      if (mounted && saved != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('PDF saved: $saved')));
+      }
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('PDF export unavailable or not authorized.'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => exporting = false);
+    }
   }
 
   void clear() {
@@ -72,7 +183,7 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
       controller: c,
       decoration: InputDecoration(
         labelText: label,
-        hintText: 'YYYY-MM-DD',
+        hintText: 'MM/DD/YY',
         floatingLabelBehavior: FloatingLabelBehavior.always,
         isDense: true,
         prefixIcon: const Icon(Icons.calendar_today_outlined, size: 16),
@@ -155,7 +266,7 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
                       selected: mode == 'backtest',
                       showCheckmark: false,
                       onSelected: (v) {
-                        if (v) setState(() => mode = 'backtest');
+                        if (v) selectMode('backtest');
                       },
                     ),
                     ChoiceChip(
@@ -164,7 +275,7 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
                       selected: mode == 'forward',
                       showCheckmark: false,
                       onSelected: (v) {
-                        if (v) setState(() => mode = 'forward');
+                        if (v) selectMode('forward');
                       },
                     ),
                   ],
@@ -200,7 +311,23 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
                         snap.data!['forward'] as Map,
                       );
                       final active = mode == 'backtest' ? a : b;
-                      final days = (active['days'] as List).cast<Map>();
+                      final allDays = (active['days'] as List).cast<Map>();
+                      final pagination = active['pagination'] as Map?;
+                      final totalDays =
+                          (pagination?['count'] as int?) ?? allDays.length;
+                      final pages =
+                          (pagination?['pages'] as int?) ??
+                          math.max(1, (totalDays / 20).ceil());
+                      final visiblePage =
+                          (pagination?['page'] as int?) ?? page.clamp(1, pages);
+                      final days = pagination != null
+                          ? allDays
+                          : allDays.reversed
+                                .skip((visiblePage - 1) * 20)
+                                .take(20)
+                                .toList()
+                                .reversed
+                                .toList();
                       final checks = b['checks'] as Map;
                       final mismatch = checks['mismatched_days'] as List? ?? [];
                       final missing = checks['missing_days'] as List? ?? [];
@@ -226,166 +353,217 @@ class _PerformanceDialogState extends State<_PerformanceDialog> {
                             b['export_ready'] != true)
                           'An export is not available yet.',
                       ];
-                      return ListView.builder(
-                        key: const Key('performance-scroll'),
-                        itemCount: days.length + 1,
-                        itemBuilder: (context, i) {
-                          if (i == 0) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (alerts.isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    margin: const EdgeInsets.only(bottom: 10),
-                                    decoration: BoxDecoration(
-                                      color: colors.errorContainer,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      alerts.join('\n'),
-                                      style: TextStyle(
-                                        color: colors.onErrorContainer,
-                                      ),
-                                    ),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              IconButton(
+                                tooltip: 'Previous page',
+                                onPressed: visiblePage > 1
+                                    ? () => changePage(visiblePage - 1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_left),
+                              ),
+                              Text('Page $visiblePage of $pages'),
+                              IconButton(
+                                tooltip: 'Next page',
+                                onPressed: visiblePage < pages
+                                    ? () => changePage(visiblePage + 1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_right),
+                              ),
+                              if (snap.data!['can_export_pdf'] == true &&
+                                  widget.exportPdf != null)
+                                OutlinedButton.icon(
+                                  onPressed: exporting ? null : exportSelected,
+                                  icon: const Icon(
+                                    Icons.picture_as_pdf_outlined,
                                   ),
-                                LayoutBuilder(
-                                  builder: (_, box) => box.maxWidth >= 700
-                                      ? Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Expanded(
-                                              child: _Metrics(
-                                                title: 'Historical backtest',
-                                                data: a,
-                                                selected: mode == 'backtest',
-                                                onTap: () => setState(
-                                                  () => mode = 'backtest',
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: _Metrics(
-                                                title: 'Your forward test',
-                                                data: b,
-                                                selected: mode == 'forward',
-                                                onTap: () => setState(
-                                                  () => mode = 'forward',
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        )
-                                      : Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            _Metrics(
-                                              title: 'Historical backtest',
-                                              data: a,
-                                              selected: mode == 'backtest',
-                                              onTap: () => setState(
-                                                () => mode = 'backtest',
-                                              ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                            _Metrics(
-                                              title: 'Your forward test',
-                                              data: b,
-                                              selected: mode == 'forward',
-                                              onTap: () => setState(
-                                                () => mode = 'forward',
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                ),
-                                const SizedBox(height: 14),
-                                _EquityPanel(
-                                  summary: active['summary'] as Map,
-                                  mode: mode,
-                                ),
-                                const SizedBox(height: 18),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'Daily results',
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${days.length} trading days',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                if (days.isEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 16),
-                                    child: Text(
-                                      'No completed trades in this date range.',
-                                    ),
+                                  label: Text(
+                                    exporting ? 'Exporting...' : 'Export PDF',
                                   ),
-                                LayoutBuilder(
-                                  builder: (_, box) => box.maxWidth >= 650
-                                      ? Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 8,
+                                ),
+                            ],
+                          ),
+                          Expanded(
+                            child: ListView.builder(
+                              key: const Key('performance-scroll'),
+                              itemCount: days.length + 1,
+                              itemBuilder: (context, i) {
+                                if (i == 0) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (alerts.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.all(10),
+                                          margin: const EdgeInsets.only(
+                                            bottom: 10,
                                           ),
                                           decoration: BoxDecoration(
-                                            color:
-                                                colors.surfaceContainerHighest,
+                                            color: colors.errorContainer,
                                             borderRadius: BorderRadius.circular(
                                               6,
                                             ),
                                           ),
-                                          child: Row(
-                                            children: [
-                                              for (final h in [
-                                                'Date',
-                                                'Trades',
-                                                'Wins / losses',
-                                                'Day P&L',
-                                                'Running P&L',
-                                              ])
-                                                Expanded(
-                                                  child: Text(
-                                                    h,
-                                                    style: theme
-                                                        .textTheme
-                                                        .labelMedium
-                                                        ?.copyWith(
-                                                          color: colors
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                  ),
-                                                ),
-                                            ],
+                                          child: Text(
+                                            alerts.join('\n'),
+                                            style: TextStyle(
+                                              color: colors.onErrorContainer,
+                                            ),
                                           ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
-                            );
-                          }
-                          final d = days[days.length - i];
-                          return _DayRow(
-                            key: PageStorageKey('$mode:${d['date']}'),
-                            day: d,
-                            mode: mode,
-                          );
-                        },
+                                        ),
+                                      LayoutBuilder(
+                                        builder: (_, box) => box.maxWidth >= 700
+                                            ? Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    child: _Metrics(
+                                                      title:
+                                                          'Historical backtest',
+                                                      data: a,
+                                                      selected:
+                                                          mode == 'backtest',
+                                                      onTap: () => selectMode(
+                                                        'backtest',
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child: _Metrics(
+                                                      title:
+                                                          'Your forward test',
+                                                      data: b,
+                                                      selected:
+                                                          mode == 'forward',
+                                                      onTap: () =>
+                                                          selectMode('forward'),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.stretch,
+                                                children: [
+                                                  _Metrics(
+                                                    title:
+                                                        'Historical backtest',
+                                                    data: a,
+                                                    selected:
+                                                        mode == 'backtest',
+                                                    onTap: () =>
+                                                        selectMode('backtest'),
+                                                  ),
+                                                  const SizedBox(height: 8),
+                                                  _Metrics(
+                                                    title: 'Your forward test',
+                                                    data: b,
+                                                    selected: mode == 'forward',
+                                                    onTap: () =>
+                                                        selectMode('forward'),
+                                                  ),
+                                                ],
+                                              ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      _EquityPanel(
+                                        summary: active['summary'] as Map,
+                                        mode: mode,
+                                      ),
+                                      const SizedBox(height: 18),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              'Daily results',
+                                              style: theme.textTheme.titleMedium
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '$totalDays trading days',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      if (days.isEmpty)
+                                        const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: 16,
+                                          ),
+                                          child: Text(
+                                            'No completed trades in this date range.',
+                                          ),
+                                        ),
+                                      LayoutBuilder(
+                                        builder: (_, box) => box.maxWidth >= 650
+                                            ? Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 16,
+                                                      vertical: 8,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: colors
+                                                      .surfaceContainerHighest,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    for (final h in [
+                                                      'Date',
+                                                      'Trades',
+                                                      'Wins / losses',
+                                                      'Day P&L',
+                                                      'Running P&L',
+                                                    ])
+                                                      Expanded(
+                                                        child: Text(
+                                                          h,
+                                                          style: theme
+                                                              .textTheme
+                                                              .labelMedium
+                                                              ?.copyWith(
+                                                                color: colors
+                                                                    .onSurfaceVariant,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  );
+                                }
+                                final d = days[days.length - i];
+                                return _DayRow(
+                                  key: PageStorageKey('$mode:${d['date']}'),
+                                  day: d,
+                                  mode: mode,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       );
                     },
                   ),
@@ -661,7 +839,7 @@ class _DayRow extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        '${day['date']}',
+                        performanceDate(day['date']),
                         style: theme.textTheme.titleSmall,
                       ),
                     ),
@@ -693,7 +871,7 @@ class _DayRow extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            '${day['date']}',
+                            performanceDate(day['date']),
                             style: theme.textTheme.titleSmall,
                           ),
                         ),

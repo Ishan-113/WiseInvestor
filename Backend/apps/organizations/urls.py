@@ -1,6 +1,7 @@
 """URL routing for `/api/v1/organizations/`."""
 from django.urls import path
 from apps.organizations.enquiries import PublicEnquiryView
+from apps.organizations.risk_views import PersonalRiskControlView
 
 from apps.organizations.views import (
     MemberExecutionIPView,
@@ -12,6 +13,7 @@ from apps.organizations.views import (
 app_name = "organizations"
 
 urlpatterns = [
+    path("risk-controls/", PersonalRiskControlView.as_view(), name="risk-controls"),
     path("enquiries/", PublicEnquiryView.as_view(), name="enquiry-create"),
     path("", PublicOrganizationListView.as_view(), name="organization-list"),
     path("execution-ip/", MemberExecutionIPView.as_view(), name="execution-ip"),

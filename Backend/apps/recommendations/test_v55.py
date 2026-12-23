@@ -121,6 +121,16 @@ class PaperTests(TestCase):
             from common.exceptions import ValidationError
             self.assertTrue(review.review_is_current(rec, self.member_user, clock))
             self.assertEqual(row()["live_review_id"], rec.pk)
+            from apps.organizations.risk_controls import set_pause, strategy_key
+            set_pause(key=strategy_key(self.org_alpha.pk),active=True,reason="Fixture pause",
+                      actor=self.alpha_admin,organization=self.org_alpha)
+            self.assertIsNone(row()["live_review_id"])
+            with self.assertRaises(ValidationError) as paused:
+                initiate_execution(user=self.member_user,recommendation=rec)
+            self.assertEqual(paused.exception.code,"TRADING_PAUSED")
+            set_pause(key=strategy_key(self.org_alpha.pk),active=False,reason="Fixture resume",
+                      actor=self.alpha_admin,organization=self.org_alpha)
+            self.assertEqual(row()["live_review_id"],rec.pk)
             with self.assertRaises(ValidationError) as automatic:
                 initiate_execution(user=self.member_user, recommendation=rec, execution_mode="AUTOMATED")
             self.assertEqual(automatic.exception.code, "V55_REVIEW_UNAVAILABLE")

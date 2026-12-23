@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Settings — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   {% if is_org_admin and can_save_setting %}
   <section class="wi-glass-card">
     <form method="post" class="wi-section-head" style="flex-wrap:wrap;gap:16px;margin:0">
@@ -71,7 +73,7 @@
               <tr>
                 <td class="wi-font-mono" style="font-weight:600;">{{ s.setting_key }}</td>
                 <td class="wi-font-mono" style="font-size:12px;">{{ s.setting_value }}</td>
-                <td>{% if s.updated_by %}{{ s.updated_by.email }}{% else %}—{% endif %}</td>
+                <td>{% if s.updated_by %}{% privacy_field s.updated_by.email "email" %}{% else %}—{% endif %}</td>
                 <td>{{ s.updated_at|date:"M d, Y H:i" }}</td>
               </tr>
             {% endfor %}

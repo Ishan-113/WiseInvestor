@@ -1,5 +1,9 @@
 """Subscriber and Admin/Analyst API views for recommendations."""
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
 from django.db.models import Q
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -82,8 +86,18 @@ def _get_admin_recommendation(request, rec_id: int) -> Recommendation:
     return rec
 
 
+def _retain_recent_recommendations(qs, now):
+    """Hide cards seven days after actual expiry without deleting audit or execution records."""
+    cutoff = now - timedelta(days=7)
+    # Date-only expiry lasts through the NSE calendar day (IST).
+    cutoff_day = cutoff.astimezone(ZoneInfo("Asia/Kolkata")).date()
+    expired_long_ago = Q(entry_end__lte=cutoff) | Q(expiry_date__lt=cutoff_day)
+    # Preserve the explicit Cancelled state, not an expired recommendation card.
+    return qs.exclude(expired_long_ago & ~Q(status=Recommendation.Status.CANCELLED))
+
+
 class RecommendationListView(APIView):
-    """Browse, search, and filter live & historical recommendations."""
+    """Browse recommendations; expired cards remain visible for seven days."""
 
     permission_classes = [IsVerifiedUser]
 
@@ -93,7 +107,7 @@ class RecommendationListView(APIView):
         responses={200: RecommendationSummarySerializer(many=True)},
     )
     def get(self, request):
-        qs = _get_subscriber_recommendations_qs(request)
+        qs = _retain_recent_recommendations(_get_subscriber_recommendations_qs(request), timezone.now())
         rec_type = request.query_params.get("recommendation_type")
         category = request.query_params.get("category")
         strategy_type = request.query_params.get("strategy_type")

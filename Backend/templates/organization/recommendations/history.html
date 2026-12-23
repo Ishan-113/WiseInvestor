@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Version History — {{ rec.recommendation_code }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -27,7 +29,7 @@
                 <strong>{{ entry.change_reason|default:"Recommendation updated" }}</strong>
               </div>
               <span class="wi-text-muted" style="font-size:12px;">
-                {% if entry.changed_by %}{{ entry.changed_by.full_name|default:entry.changed_by.email }}{% else %}System{% endif %}
+                {% if entry.changed_by %}{% privacy_field entry.changed_by.full_name|default:entry.changed_by.email "identity" %}{% else %}System{% endif %}
                 • {{ entry.changed_at|date:"M d, Y H:i:s" }}
               </span>
             </div>

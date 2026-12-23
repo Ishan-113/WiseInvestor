@@ -1,8 +1,10 @@
 {% extends "base/admin_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Settings — WiseInvestor Super Admin{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <h2 class="wi-section-title">Save System Setting</h2>
@@ -62,7 +64,7 @@
                 <td>{% if s.organization %}{{ s.organization.name }}{% else %}<span class="wi-badge wi-badge--info">Global</span>{% endif %}</td>
                 <td class="wi-font-mono" style="font-weight:600;">{{ s.setting_key }}</td>
                 <td class="wi-font-mono" style="font-size:12px;">{{ s.setting_value }}</td>
-                <td>{% if s.updated_by %}{{ s.updated_by.email }}{% else %}—{% endif %}</td>
+                <td>{% if s.updated_by %}{% privacy_field s.updated_by.email "email" %}{% else %}—{% endif %}</td>
                 <td>{{ s.updated_at|date:"M d, Y H:i" }}</td>
               </tr>
             {% endfor %}

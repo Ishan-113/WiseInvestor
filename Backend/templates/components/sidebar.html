@@ -50,6 +50,11 @@
 
       <div class="wi-nav-group">
         <div class="wi-nav-group__label">Organisation Management</div>
+        {% if is_org_admin %}
+        <a class="wi-nav-link {% if active_nav == 'org_risk_controls' %}is-active{% endif %}" href="{% url 'org_portal:risk_controls' organization_slug=organization.slug %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 4v5c0 5-3 8-9 10-6-2-9-5-9-10V7z"/><path d="M12 8v5m0 3h.01"/></svg><span class="wi-nav-label">Risk Controls</span>
+        </a>
+        {% endif %}
         {% for item in org_nav_items %}
           {% if item.nav_key == "org_users" or item.nav_key == "org_members" or item.nav_key == "org_roles" or item.nav_key == "org_information" or item.nav_key == "org_brokers" %}
             <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
@@ -89,6 +94,9 @@
         <a class="wi-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="{% url 'superadmin:dashboard' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="wi-nav-label">Dashboard</span>
+        </a>
+        <a class="wi-nav-link {% if active_nav == 'risk_controls' %}is-active{% endif %}" href="{% url 'superadmin:risk_controls' %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 4v5c0 5-3 8-9 10-6-2-9-5-9-10V7z"/><path d="M12 8v5m0 3h.01"/></svg><span class="wi-nav-label">Risk Controls</span>
         </a>
         <a class="wi-nav-link {% if active_nav == 'kite_sessions' %}is-active{% endif %}" href="{% url 'superadmin:kite_sessions' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 4 6 6-8 8-6-6zM10 16l-6 4"/></svg>

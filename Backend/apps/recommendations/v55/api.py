@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
 from common.permissions import IsVerifiedUser
+from apps.organizations.risk_controls import blocked_scopes, require_entries_enabled
 from common.utilities import success_response
 from ..models import PaperCall, PaperFill
 from . import paper, review
@@ -66,7 +67,7 @@ class PaperFeed(APIView):
             if call.organization_id not in ledgers:
                 ledgers[call.organization_id] = balances(request.user, call.organization_id, call.day)
             accounts, fills = ledgers[call.organization_id]
-            active = available(call)
+            active = available(call) and not blocked_scopes(request.user.pk, (call.organization_id,), v55=True)
             folder = journal(call.organization)
             stale = not ((folder / f"{call.day}.lock").exists()
                          and fresh(snapshot(folder, call.day), paper.now()))
@@ -113,6 +114,7 @@ class PaperFeed(APIView):
         accounts, fills = balances(request.user, call.organization_id, call.day)
         pending = [size for size in sizes if (call.pk, size) not in fills]
         if pending:
+            require_entries_enabled(request.user.pk, (call.organization_id,), v55=True)
             if not available(call):
                 raise ValidationError("Entry closed.")
             price = quote(call.symbol, call.organization_id)

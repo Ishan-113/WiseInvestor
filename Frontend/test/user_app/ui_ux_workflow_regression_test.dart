@@ -123,13 +123,14 @@ void main() {
       'Dashboard',
       'Recommendations',
       'Strategies',
+      'Signals',
       'My Trades',
       'Subscription',
       'Help & Support',
     ];
 
     testWidgets(
-      'enforces exact 6-item nav order across Desktop, Tablet, and Mobile Drawer without Account item',
+      'enforces exact 7-item nav order across Desktop, Tablet, and Mobile Drawer without Account item',
       (WidgetTester tester) async {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);

@@ -11,6 +11,7 @@ import '../../../../shared/themes/theme_scope.dart';
 import '../../account/data/api_broker_repository.dart';
 import '../../account/data/api_user_profile_repository.dart';
 import '../../account/screens/account_workspace.dart';
+import '../../account/widgets/trading_risk_controls.dart';
 import '../../account/screens/broker_connections_screen.dart';
 import '../../account/screens/help_support_screen.dart';
 import '../../account/screens/subscription_screen.dart';
@@ -130,6 +131,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   static const String _navDashboard = 'dashboard';
   static const String _navSuggestions = 'suggestions';
   static const String _navStrategies = 'strategies';
+  static const String _navSignals = 'signals';
   static const String _navMyTrades = 'my_trades';
   static const String _navAccount = 'account';
   static const String _navSubscription = 'subscription';
@@ -153,6 +155,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       label: 'Strategies',
       icon: Icons.insights_outlined,
       activeIcon: Icons.insights,
+    ),
+    AppNavItem(
+      id: _navSignals,
+      label: 'Signals',
+      icon: Icons.radar_outlined,
+      activeIcon: Icons.radar,
     ),
     AppNavItem(
       id: _navMyTrades,
@@ -581,8 +589,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             padding: const EdgeInsets.all(AppSpacing.s24),
             child: Align(
               alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+              child: SizedBox(
+                width: double.infinity,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -873,6 +881,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           selectedId: _selectedNavId,
           onItemSelected: _selectNav,
           mobilePrimaryIds: _mobilePrimaryNavIds,
+          defaultDesktopSidebarCollapsed:
+              widget.apiClient != null && !widget.guestPreview,
           header: screenType == AppScreenType.tablet ? null : navHeader,
           footer: isDesktop ? navFooter : null,
           body: _buildBody(context),
@@ -947,8 +957,8 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             physics: const AlwaysScrollableScrollPhysics(),
             child: Align(
               alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
+              child: SizedBox(
+                width: double.infinity,
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: horizontalPadding,
@@ -979,6 +989,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                           const SizedBox(height: AppSpacing.s8),
                         ],
                       ],
+                      if (!widget.guestPreview &&
+                          widget.apiClient != null &&
+                          widget.apiClient!.authService.isAuthenticated)
+                        TradingRiskControls(
+                          key: ValueKey((
+                            widget.apiClient,
+                            _lastOrganizationId,
+                          )),
+                          apiClient: widget.apiClient!,
+                          organizationId: _lastOrganizationId,
+                          showControls: _selectedNavId == _navAccount,
+                        ),
                       _buildActiveSectionContent(
                         context,
                         snapshot: snapshot,
@@ -992,10 +1014,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             ),
           ),
         );
-        // The desktop nav Row otherwise centers a shrink-wrapped scroll view
-        // when the Strategies card collapses below the screen height.
-        if (_selectedNavId == _navStrategies && constraints.hasBoundedHeight) {
-          return SizedBox(height: constraints.maxHeight, child: viewport);
+        // Keep workspace content top-aligned and fill the available viewport.
+        if (constraints.hasBoundedHeight) {
+          return SizedBox(
+            width: constraints.maxWidth,
+            height: constraints.maxHeight,
+            child: viewport,
+          );
         }
         return viewport;
       },
@@ -1040,15 +1065,48 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             'Strategy signals and research backtests. Simulated entries do not use broker funds.',
           ),
           const SizedBox(height: AppSpacing.s12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () => _selectNav(_navSignals),
+              icon: const Icon(Icons.radar),
+              label: const Text('Open Signals'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s12),
           if (_recommendationRepository
               case final ApiRecommendationRepository repo)
             PaperCalls(
-              key: ObjectKey(repo),
+              key: ValueKey((repo, _lastOrganizationId, false)),
               repo: repo,
               onReviewOrder: _openRecommendationById,
+              onOpenSignals: () => _selectNav(_navSignals),
             )
           else
             const Text('No strategy signals published today.'),
+        ],
+      ),
+      _navSignals => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Signals',
+            key: const Key('investor-signals-heading'),
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: AppSpacing.s8),
+          const Text('Review live strategy entries before placing a trade.'),
+          const SizedBox(height: AppSpacing.s12),
+          if (_recommendationRepository
+              case final ApiRecommendationRepository repo)
+            PaperCalls(
+              key: ValueKey((repo, _lastOrganizationId, true)),
+              repo: repo,
+              signalsOnly: true,
+              onReviewOrder: _openRecommendationById,
+            )
+          else
+            const Text('No actionable signals'),
         ],
       ),
       _navMyTrades => OrdersAndActivityWorkspace(

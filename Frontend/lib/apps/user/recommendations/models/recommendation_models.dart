@@ -434,6 +434,35 @@ class WiseRecommendation {
     return false;
   }
 
+  /// Feed-only retention; this never deletes a recommendation or a trade.
+  /// A date-only expiry ends at midnight IST after the stated expiry date.
+  bool isArchivedFromFeedAt(DateTime now) {
+    if (isCancelled) return false;
+    DateTime? deadline = entryEnd;
+    final rawExpiry = expiryDate?.trim();
+    if (rawExpiry != null && rawExpiry.isNotEmpty) {
+      final parsed = DateTime.tryParse(rawExpiry);
+      if (parsed != null) {
+        final dateOnly = !rawExpiry.contains('T') && !rawExpiry.contains(' ');
+        final expiry = dateOnly
+            ? DateTime.utc(
+                parsed.year,
+                parsed.month,
+                parsed.day + 1,
+              ).subtract(const Duration(hours: 5, minutes: 30))
+            : parsed;
+        if (deadline == null || expiry.isBefore(deadline)) deadline = expiry;
+      }
+    }
+    // UI-only legacy EXPIRED status may lack an explicit entry/expiry date.
+    // Use the last recorded update only if the backend provided it.
+    if (deadline == null && status == RecommendationStatus.expired) {
+      deadline = updatedAt;
+    }
+    return deadline != null &&
+        !now.isBefore(deadline.add(const Duration(days: 7)));
+  }
+
   bool isActionableAt(DateTime now) =>
       status.isActionable && !isExpiredAt(now) && !isCancelled && !isHistorical;
 
@@ -443,10 +472,7 @@ class WiseRecommendation {
   /// Derives the displayed leg status from terminal leg states, recommendation
   /// lifecycle (cancelled / expired / closed / paused), and stored leg status so
   /// an expired or cancelled recommendation never presents its legs as active.
-  ResolvedLegStatus resolveLegStatus(
-    RecommendationLegModel leg,
-    DateTime now,
-  ) {
+  ResolvedLegStatus resolveLegStatus(RecommendationLegModel leg, DateTime now) {
     final raw = leg.legStatus.trim().toUpperCase();
     if (raw == 'CANCELLED' || raw == 'CANCELED' || raw == 'REJECTED') {
       return ResolvedLegStatus.cancelled;

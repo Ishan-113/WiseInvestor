@@ -3,6 +3,7 @@
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,6 +17,8 @@ from apps.organizations.models import (
     OrganizationMembership,
 )
 from apps.organizations.portal_utils import OrganizationPortalMixin
+from apps.organizations.templatetags.privacy_mask import mask_email, mask_ip
+from django.utils.cache import patch_cache_control
 
 
 class EndpointForm(forms.ModelForm):
@@ -30,11 +33,16 @@ class EndpointForm(forms.ModelForm):
 
 class MemberChoice(forms.ModelChoiceField):
     def label_from_instance(self, membership):
-        return membership.user.email
+        return f"{mask_email(membership.user.email)} (# {membership.pk})"
+
+
+class EndpointChoice(forms.ModelChoiceField):
+    def label_from_instance(self, endpoint):
+        return f"{mask_ip(endpoint.public_ip)} (# {endpoint.pk})"
 
 
 class AssignmentForm(forms.Form):
-    endpoint = forms.ModelChoiceField(queryset=OrganizationEgressEndpoint.objects.none())
+    endpoint = EndpointChoice(queryset=OrganizationEgressEndpoint.objects.none())
     membership = MemberChoice(queryset=OrganizationMembership.objects.none(), label="Member")
 
     def __init__(self, *args, organization, **kwargs):
@@ -72,7 +80,12 @@ class OrganizationEgressView(OrganizationPortalMixin, View):
                 if (member.isascii() and member.isdecimal() and len(member) <= 18
                         and assignment_form.fields["membership"].queryset.filter(pk=int(member)).exists()):
                     assignment_form.initial["membership"] = int(member)
-        return render(request, "organization/brokers/egress.html", {
+        endpoints = OrganizationEgressEndpoint.objects.filter(
+            organization=self.organization).order_by("public_ip","pk")
+        assignments = self.assignments().select_related(
+            "endpoint","membership__user").order_by("-assigned_at","-pk")
+        page_obj = Paginator(assignments if tab == "users" else endpoints, 15).get_page(request.GET.get("page"))
+        response = render(request, "organization/brokers/egress.html", {
             "egress_tab": tab,
             **self.get_context_data(),
             "active_nav": "org_brokers",
@@ -80,13 +93,13 @@ class OrganizationEgressView(OrganizationPortalMixin, View):
             "endpoint_form": endpoint_form if endpoint_form is not None else EndpointForm(),
             "assignment_form": assignment_form,
             "pending_static_ip_requests": pending_static_ip_requests(self.organization),
-            "endpoints": OrganizationEgressEndpoint.objects.filter(
-                organization=self.organization
-            ).order_by("public_ip"),
-            "assignments": self.assignments().select_related(
-                "endpoint", "membership__user"
-            ).order_by("-assigned_at"),
+            "endpoints": page_obj if tab == "add" else [],
+            "assignments": page_obj if tab == "users" else [],
+            "page_obj": page_obj,
+            "query_string": "tab=" + tab,
         }, status=status)
+        patch_cache_control(response, private=True, no_store=True)
+        return response
 
     def get(self, request, organization_slug):
         return self.page(request)

@@ -795,7 +795,11 @@ class SuperAdminRequiredMixin:
                 },
                 status=403,
             )
-        return super().dispatch(request, *args, **kwargs)
+        response = super().dispatch(request, *args, **kwargs)
+        if request.GET.get("unhide") == "1":
+            from django.utils.cache import patch_cache_control
+            patch_cache_control(response, private=True, no_store=True)
+        return response
 
 
 class OrganizationPortalMixin:
@@ -912,7 +916,11 @@ class OrganizationPortalMixin:
                 ).content
             )
 
-        return super().dispatch(request, *args, **kwargs)
+        response = super().dispatch(request, *args, **kwargs)
+        if request.GET.get("unhide") == "1":
+            from django.utils.cache import patch_cache_control
+            patch_cache_control(response, private=True, no_store=True)
+        return response
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs) if hasattr(super(), "get_context_data") else {}

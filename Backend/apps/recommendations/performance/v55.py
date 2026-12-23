@@ -94,10 +94,12 @@ def export_archive(start=None,end=None,base=None):
     return write_backtest(base or archive_base(),STRATEGY,rows,starting_capital=100000)
 
 
-def db_rows(org_id,user_id,wallet,day=None):
+def db_rows(org_id,user_id,wallet,day=None,start=None,end=None):
     q=PaperFill.objects.filter(call__organization_id=org_id,user_id=user_id,wallet=wallet).select_related("call")
     if day is not None:
         q=q.filter(call__day=day)
+    if start: q=q.filter(call__day__gte=start)
+    if end: q=q.filter(call__day__lte=end)
     rows=[]
     for f in q.order_by("placed_at","pk"):
         r=f.settlement
@@ -189,8 +191,7 @@ def comparison(org_id,user_id,wallet,start=None,end=None):
     sources={}
     for mode,base,capital in (("backtest",archive_base(),100000),
             ("forward",forward_base(org_id,user_id,wallet),wallet)):
-        docs=read_days(base,STRATEGY,mode)
-        docs=[d for d in docs if (not start or d["date"]>=start) and (not end or d["date"]<=end)]
+        docs=read_days(base,STRATEGY,mode,start,end)
         rows=[r for doc in docs for r in doc["trades"]]
         summary=summarize(rows,capital)
         summary_mismatch=False
@@ -206,8 +207,7 @@ def comparison(org_id,user_id,wallet,start=None,end=None):
             running+=dec(metric)
             doc["running_total"]=money(running)
         sources[mode]=dict(summary=summary,days=docs,export_ready=(base/"summary.json").is_file(),summary_mismatch=summary_mismatch)
-    db=db_rows(org_id,user_id,wallet)
-    db=[r for r in db if (not start or r["entry_time"][:10]>=start) and (not end or r["entry_time"][:10]<=end)]
+    db=db_rows(org_id,user_id,wallet,start=start,end=end)
     by_id={r["trade_id"]:r for r in db}
     saved={r["trade_id"]:r for doc in sources["forward"]["days"] for r in doc["trades"]}
     mismatches=sorted({(by_id.get(i) or saved[i])["entry_time"][:10] for i in set(by_id)|set(saved) if by_id.get(i)!=saved.get(i)})

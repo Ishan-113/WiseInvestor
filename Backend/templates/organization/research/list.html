@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Research — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -34,7 +36,7 @@
               <tr>
                 <td class="wi-font-mono">#{{ art.id }}</td>
                 <td style="font-weight:600;">{{ art.title }}</td>
-                <td>{{ art.author.email }}</td>
+                <td>{% privacy_field art.author.email "email" %}</td>
                 <td>{{ art.visibility }}</td>
                 <td><span class="wi-badge wi-badge--info">{{ art.status }}</span></td>
                 <td>{% if art.published_at %}{{ art.published_at|date:"M d, Y" }}{% else %}—{% endif %}</td>

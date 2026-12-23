@@ -1,0 +1,7 @@
+{% load trading_risk %}
+{% portal_risk_warning as risk_warning %}
+{% if risk_warning %}
+<div role="alert" class="wi-alert wi-alert--error" style="margin-bottom:12px;color:#ef7777;border:1px solid #b94747;padding:10px">
+  Trading restriction: {{ risk_warning }}. Check Risk Controls before attempting new entries; existing positions are not liquidated.
+</div>
+{% endif %}

@@ -1,0 +1,17 @@
+{% extends "base/organization_base.html" %}
+{% load privacy_mask %}
+{% block title %}Risk Controls — {{ organization.name }}{% endblock %}
+{% block content %}
+<h1>Trading Kill Switch</h1>
+{% if platform_paused %}<p style="color:#ef7777">Platform entries are paused by Super Admin. Organization controls cannot override that pause.</p>{% endif %}
+<p class="wi-text-muted">Only new entries are blocked. Existing positions, cancellations, exit monitoring and settlement remain available. An already submitted broker order is not withdrawn.</p>
+{% for control in controls %}{% include "components/risk_control_card.html" %}{% endfor %}
+<h2 class="wi-section-title">Investor entry lockouts</h2>
+{% for row in users %}
+  <section class="wi-glass-card" style="margin-bottom:12px">
+    <h3>{{ row.label|mask_email }} · Investor #{{ row.investor_id }}</h3>
+    {% with control=row %}{% include "components/risk_control_card.html" %}{% endwith %}
+  </section>
+{% empty %}<p>No active members.</p>{% endfor %}
+{% include "components/pagination.html" %}
+{% endblock %}

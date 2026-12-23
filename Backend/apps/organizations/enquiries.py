@@ -2,6 +2,7 @@
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
+from django.utils.cache import patch_cache_control
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.throttling import SimpleRateThrottle
@@ -41,10 +42,12 @@ class PublicEnquiryView(APIView):
 class SuperAdminEnquiryView(SuperAdminRequiredMixin, View):
     def get(self, request):
         page, _ = paginate_queryset(request, OrganizationEnquiry.objects.all(), per_page=25)
-        return render(request, "superadmin/organization_enquiries.html", {
+        response = render(request, "superadmin/organization_enquiries.html", {
             "active_nav": "enquiries", "page_title": "Organization Enquiries",
             "page_obj": page, "statuses": OrganizationEnquiry.Status.choices,
         })
+        patch_cache_control(response, private=True, no_store=True)
+        return response
 
     def post(self, request):
         new_status = request.POST.get("status")

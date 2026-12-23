@@ -145,3 +145,39 @@ class ForwardTests(TestCase):
                 force_authenticate(req,self.member_user)
                 response=StrategyPerformance.as_view()(req)
                 self.assertEqual(response.status_code==200,allowed)
+
+    def test_paginated_performance_and_admin_only_pdf(self):
+        from base64 import b64decode
+        from rest_framework.test import APIRequestFactory,force_authenticate
+        from .performance.api import StrategyPerformance
+        with TemporaryDirectory() as tmp,override_settings(STRATEGY_PERFORMANCE_ROOT=tmp):
+            v55.export_archive()
+            factory=APIRequestFactory()
+            def get(user, **params):
+                req=factory.get("/api/v1/recommendations/strategy-performance/",params,
+                    HTTP_X_ORGANIZATION_ID=str(self.org_alpha.pk))
+                force_authenticate(req,user)
+                return StrategyPerformance.as_view()(req)
+            first=get(self.member_user,page=1)
+            self.assertEqual(first.status_code,200)
+            data=first.data["data"]
+            self.assertFalse(data["can_export_pdf"])
+            back=data["backtest"]
+            self.assertEqual(len(back["days"]),20)
+            self.assertEqual(back["pagination"]["count"],520)
+            self.assertEqual(back["summary"]["total_trades"],690)
+            second=get(self.member_user,page=2).data["data"]["backtest"]
+            self.assertEqual(second["summary"],back["summary"])
+            self.assertFalse({d["date"] for d in back["days"]}&{d["date"] for d in second["days"]})
+            self.assertEqual(get(self.member_user,export="pdf").status_code,403)
+            self.assertEqual(get(self.analyst_a,export="pdf").status_code,403)
+            admin=get(self.alpha_admin,page=1)
+            self.assertTrue(admin.data["data"]["can_export_pdf"])
+            out=get(self.alpha_admin,export="pdf",mode="backtest",**{"from":"2026-11-02","to":"2026-11-06"})
+            self.assertEqual(out.status_code,200)
+            pdf=b64decode(out.data["data"]["pdf_base64"])
+            self.assertTrue(pdf.startswith(b"%PDF-"))
+            self.assertIn(b"11/06/26",pdf)
+            self.assertNotIn(b"10/30/26",pdf)
+            self.assertIn(b"Simulated performance",pdf)
+            self.assertIn(b"%%EOF",pdf)

@@ -18,7 +18,7 @@
     })();
   </script>
   <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=graphite-teal-3">
-  <link rel="stylesheet" href="{% static 'css/layout.css' %}?v=graphite-teal-2">
+  <link rel="stylesheet" href="{% static 'css/layout.css' %}?v=workspace-width-1">
   <link rel="stylesheet" href="{% static 'css/components.css' %}?v=graphite-teal-2">
   <link rel="stylesheet" href="{% static 'css/dashboard.css' %}?v=graphite-teal-3">
   <link rel="stylesheet" href="{% static 'css/tables.css' %}">
@@ -31,6 +31,7 @@
     <div class="wi-main">
       {% include "components/topbar.html" with portal_mode="organization" %}
       <main class="wi-content">
+        {% include "components/risk_warning.html" %}
         {% if messages %}
           <div class="wi-alerts">
             {% for message in messages %}

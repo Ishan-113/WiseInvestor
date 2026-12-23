@@ -8,6 +8,7 @@ from apps.executions.models import TradeExecutionLeg
 
 class PreflightFailureTests(SimpleTestCase):
     def test_mapping_failure_does_not_place_order(self):
+        self.enterContext(patch("apps.organizations.risk_controls.require_entries_enabled"))
         leg = MagicMock()
         leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PENDING
         leg.leg_number = 1

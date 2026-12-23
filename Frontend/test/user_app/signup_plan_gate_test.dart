@@ -51,6 +51,23 @@ void main() {
         config: _config,
         authService: auth,
         client: MockClient((request) async {
+          if (request.url.path.endsWith('/organizations/')) {
+            expect(request.url.queryParameters['slug'], 'ainextech');
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': 7,
+                    'name': 'Ainextech',
+                    'slug': 'ainextech',
+                    'code': 'AIN',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
           if (request.url.path.endsWith('/subscriptions/signup-plan/')) {
             expect(request.method, 'POST');
             expect(request.headers['Authorization'], startsWith('Bearer '));
@@ -84,7 +101,13 @@ void main() {
         apiClient: api,
       );
       await tester.pumpWidget(
-        MaterialApp(onGenerateRoute: router.onGenerateRoute),
+        MaterialApp(
+          onGenerateRoute: router.onGenerateRoute,
+          initialRoute: '/p/ainextech/login',
+          onGenerateInitialRoutes: (name) => [
+            router.onGenerateRoute(RouteSettings(name: name)),
+          ],
+        ),
       );
       await tester.pumpAndSettle();
 

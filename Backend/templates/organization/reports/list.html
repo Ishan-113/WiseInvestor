@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Reports &amp; Analytics — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -80,8 +82,8 @@
           <tbody>
             {% for a in analyst_stats %}
               <tr>
-                <td style="font-weight:600;">{{ a.name }}</td>
-                <td class="wi-font-mono">{{ a.email }}</td>
+                <td style="font-weight:600;">{% privacy_field a.name "identity" %}</td>
+                <td class="wi-font-mono">{% privacy_field a.email "email" %}</td>
                 <td>{% include "components/status_badge.html" with active=a.is_active %}</td>
                 <td class="wi-font-mono">{{ a.total_calls }}</td>
                 <td class="wi-font-mono">{{ a.published_calls }}</td>

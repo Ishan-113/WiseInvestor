@@ -1,0 +1,18 @@
+<section class="wi-glass-card" style="margin-bottom:12px">
+  <div class="wi-section-head" style="align-items:center;flex-wrap:wrap">
+    <h2 class="wi-section-title">{{ control.label }}</h2>
+    <strong style="color:{% if control.active %}#ef7777{% else %}#55b89c{% endif %}">
+      {{ control.active|yesno:"ENTRIES PAUSED,ENTRIES ENABLED AT THIS SCOPE" }}
+    </strong>
+  </div>
+  {% if control.updated_at %}<p class="wi-text-muted">Last change: {{ control.updated_at }} · {{ control.reason }}</p>{% endif %}
+  <form method="post" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+    {% csrf_token %}
+    <input type="hidden" name="scope" value="{{ control.scope }}">
+    {% if control.investor_id %}<input type="hidden" name="investor_id" value="{{ control.investor_id }}">{% endif %}
+    <input type="hidden" name="action" value="{{ control.active|yesno:'resume,pause' }}">
+    <label>Reason <input class="wi-input" name="reason" maxlength="240" required placeholder="Reason for change"></label>
+    <label><input type="checkbox" required name="confirmation" value="{{ control.active|yesno:'RESUME,PAUSE' }}"> Confirm {{ control.active|yesno:"resume,pause" }}</label>
+    <button class="wi-btn {% if control.active %}wi-btn--success{% else %}wi-btn--danger{% endif %}" type="submit">{{ control.active|yesno:"Resume new entries,Pause new entries" }}</button>
+  </form>
+</section>

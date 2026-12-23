@@ -1,5 +1,6 @@
 """URL routing for `/o/<organization_slug>/` tenant portals."""
 from django.urls import path
+from apps.organizations.risk_views import OrganizationRiskControlView
 
 from apps.organizations.egress_views import OrganizationEgressView
 from apps.organizations.org_portal_views import (
@@ -54,6 +55,7 @@ app_name = "org_portal"
 from apps.recommendations.v55.portal import PaperDesk
 
 urlpatterns = [
+    path("risk-controls/", OrganizationRiskControlView.as_view(), name="risk_controls"),
     path("", OrganizationPortalLandingView.as_view(), name="landing"),
     path("login/", OrganizationPortalLoginView.as_view(), name="login"),
     path("logout/", OrganizationPortalLogoutView.as_view(), name="logout"),

@@ -29,6 +29,7 @@ class AppResponsiveNav extends StatefulWidget {
     this.appBar,
     this.topTickerHeader,
     this.mobilePrimaryIds,
+    this.defaultDesktopSidebarCollapsed = false,
   });
 
   /// List of navigation items.
@@ -61,6 +62,7 @@ class AppResponsiveNav extends StatefulWidget {
   /// Optional ordered list of item IDs to prioritize in the mobile bottom bar
   /// when [items] has more than 5 destinations (max 4 shown alongside "More").
   final List<String>? mobilePrimaryIds;
+  final bool defaultDesktopSidebarCollapsed;
 
   @override
   State<AppResponsiveNav> createState() => _AppResponsiveNavState();
@@ -72,8 +74,8 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
       'wiseinvestor.navigation.desktop_sidebar_collapsed.v1';
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _isDesktopSidebarCollapsed = false;
-  bool _isDesktopSidebarCompact = false;
+  late bool _isDesktopSidebarCollapsed;
+  late bool _isDesktopSidebarCompact;
 
   List<AppNavItem> get items => widget.items;
   String get selectedId => widget.selectedId;
@@ -89,6 +91,8 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
   @override
   void initState() {
     super.initState();
+    _isDesktopSidebarCollapsed = widget.defaultDesktopSidebarCollapsed;
+    _isDesktopSidebarCompact = _isDesktopSidebarCollapsed;
     _restoreSidebarPreference();
   }
 
@@ -96,11 +100,12 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
     try {
       final preferences = await SharedPreferences.getInstance();
       final collapsed =
-          preferences.getBool(_desktopSidebarPreferenceKey) ?? false;
+          preferences.getBool(_desktopSidebarPreferenceKey) ??
+          widget.defaultDesktopSidebarCollapsed;
       if (mounted && collapsed != _isDesktopSidebarCollapsed) {
         setState(() {
           _isDesktopSidebarCollapsed = collapsed;
-          _isDesktopSidebarCompact = collapsed;
+          if (collapsed) _isDesktopSidebarCompact = true;
         });
       }
     } catch (error) {
@@ -311,8 +316,7 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
             ? Icons.chevron_right_rounded
             : Icons.chevron_left_rounded,
       ),
-      onPressed: () =>
-          _setDesktopSidebarCollapsed(!_isDesktopSidebarCollapsed),
+      onPressed: () => _setDesktopSidebarCollapsed(!_isDesktopSidebarCollapsed),
     );
 
     if (_isDesktopSidebarCompact) return Center(child: toggle);

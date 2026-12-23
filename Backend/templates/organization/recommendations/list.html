@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Recommendations — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -70,7 +72,7 @@
                 <td class="wi-font-mono"><a href="{% url 'org_portal:recommendation_detail' organization_slug=organization.slug rec_id=rec.id %}">{{ rec.recommendation_code }}</a></td>
                 <td style="font-weight:600;">{{ rec.title }}</td>
                 <td class="wi-font-mono">{{ rec.underlying_symbol }}</td>
-                <td>{{ rec.created_by.full_name|default:rec.created_by.email }}</td>
+                <td>{% privacy_field rec.created_by.full_name|default:rec.created_by.email "identity" %}</td>
                 <td>{{ rec.leg_count }}</td>
                 <td>{{ rec.risk_level }}</td>
                 <td>{% include "components/rec_status_badge.html" with status=rec.status %}</td>

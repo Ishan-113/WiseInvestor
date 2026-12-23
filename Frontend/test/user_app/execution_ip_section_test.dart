@@ -151,15 +151,23 @@ void main() {
 
       await organizations.selectOrganization(_beta);
       await tester.pumpAndSettle();
-      expect(find.text('93.184.216.34'), findsOneWidget);
+      expect(find.text('93.***.***.34'), findsOneWidget);
+      expect(find.text('93.184.216.34'), findsNothing);
       expect(find.byTooltip('Copy execution IP'), findsOneWidget);
+      await tester.tap(find.byTooltip('Show execution IP'));
+      await tester.pumpAndSettle();
+      expect(find.text('93.184.216.34'), findsOneWidget);
+      await tester.tap(find.byTooltip('Hide execution IP'));
+      await tester.pumpAndSettle();
+      expect(find.text('93.184.216.34'), findsNothing);
       expect(find.text('anything-private.invalid'), findsNothing);
       expect(action, findsNothing);
 
       delayedPost.complete(_response('requested'));
       await tester.pumpAndSettle();
       expect(calls, [('GET', 'alpha'), ('POST', 'alpha'), ('GET', 'beta')]);
-      expect(find.text('93.184.216.34'), findsOneWidget);
+      expect(find.text('93.***.***.34'), findsOneWidget);
+      expect(find.text('93.184.216.34'), findsNothing);
       expect(find.text('Request pending'), findsNothing);
     },
   );

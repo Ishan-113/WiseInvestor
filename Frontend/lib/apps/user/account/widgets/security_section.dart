@@ -6,6 +6,7 @@ import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../dashboard/widgets/dashboard_header.dart';
 import '../screens/user_change_password_screen.dart';
+import 'privacy_value.dart';
 
 /// Account security, current session summary, password change entry point,
 /// and confirmed sign-out controls.
@@ -121,7 +122,16 @@ class SecuritySection extends StatelessWidget {
           ),
           if (isAuthenticated && signedInEmail != null) ...[
             const AppDivider(),
-            AppInfoRow(label: 'Signed-in Account', value: signedInEmail),
+            AppInfoRow(
+              label: 'Signed-in Account',
+              value: '',
+              valueWidget: PrivacyValue(
+                value: signedInEmail,
+                kind: PrivacyKind.email,
+                label: 'signed-in email',
+                alignment: TextAlign.end,
+              ),
+            ),
           ],
           if (isAuthenticated && roles.isNotEmpty) ...[
             const AppDivider(),

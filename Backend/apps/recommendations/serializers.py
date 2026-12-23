@@ -129,6 +129,8 @@ class RecommendationSummarySerializer(serializers.ModelSerializer):
             "underlying_symbol",
             "exchange_code",
             "expiry_date",
+            "entry_end",
+            "updated_at",
             "risk_level",
             "validity",
             "recommendation_type",

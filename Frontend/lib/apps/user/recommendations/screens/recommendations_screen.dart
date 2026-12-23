@@ -52,8 +52,8 @@ class RecommendationsScreen extends StatelessWidget {
             ),
             child: Align(
               alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
+              child: SizedBox(
+                width: double.infinity,
                 child: SuggestionsWorkspace(
                   recommendationRepository: recommendationRepository,
                   decisionRepository: decisionRepository,

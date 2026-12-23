@@ -222,7 +222,7 @@ class StrategyBacktest extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'In-sample simulation, not live returns. Kite did not reproduce this result.',
+                  'In-sample only; Kite did not reproduce the result.',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -352,31 +352,25 @@ class BacktestBreakdown extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          'Survivorship bias \u00b7 not forward-tested',
-          style: theme.textTheme.labelMedium,
-        ),
-        Text(
-          'Costs are modeled. Drawdown uses realized equity.',
+          'Survivorship bias \u00b7 not forward-tested \u00b7 modeled costs; realized drawdown.',
           style: theme.textTheme.bodySmall,
         ),
         if (kiteComparison != null) ...[
           const SizedBox(height: 8),
-          Text('Kite replay comparison', style: theme.textTheme.labelLarge),
-          Text(
-            "${kiteComparison!['kite_completed']} completed / ${kiteComparison!['matched_date_symbol']} same date-symbol matches",
-            style: theme.textTheme.bodySmall,
-          ),
-          Text(
-            "${kiteComparison!['archive_only']} archive-only | ${kiteComparison!['kite_only']} Kite-only",
-            style: theme.textTheme.bodySmall,
-          ),
-          Text(
-            "Current universe: ${kiteComparison!['kite_universe']} stocks. 12 bp fees + 5 or 15 bp slippage per execution. Separate date slices; one unresolved exit.",
-            style: theme.textTheme.bodySmall,
-          ),
-          Text(
-            'Not a matched validation of the archive.',
-            style: theme.textTheme.bodySmall,
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            title: Text(
+              "Kite replay: ${kiteComparison!['kite_completed']} completed, ${kiteComparison!['matched_date_symbol']} matched",
+              style: theme.textTheme.labelMedium,
+            ),
+            subtitle: const Text('Not independently reproduced.'),
+            children: [
+              Text(
+                "${kiteComparison!['archive_only']} archive-only; ${kiteComparison!['kite_only']} Kite-only. Universe: ${kiteComparison!['kite_universe']} stocks; 12 bp fees + 5/15 bp slippage; one unresolved exit. Separate date slices.",
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ),
         ],
       ],

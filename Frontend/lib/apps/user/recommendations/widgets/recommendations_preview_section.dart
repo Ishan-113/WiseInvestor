@@ -37,7 +37,10 @@ class RecommendationsPreviewSection extends StatelessWidget {
     final palette = isDark ? AppColors.dark : AppColors.light;
     final now = (clock ?? DateTime.now)();
 
-    final displayed = recommendations.take(maxItems).toList(growable: false);
+    final displayed = recommendations
+        .where((rec) => !rec.isArchivedFromFeedAt(now))
+        .take(maxItems)
+        .toList(growable: false);
 
     return AppCard(
       showHeaderDivider: true,

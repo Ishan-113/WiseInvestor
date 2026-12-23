@@ -828,7 +828,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Assigned Execution IP'), findsOneWidget);
-        expect(find.text('192.0.2.10'), findsOneWidget);
+        expect(find.text('192.***.***.10'), findsOneWidget);
+        expect(find.text('192.0.2.10'), findsNothing);
         expect(find.text('Copy IP'), findsOneWidget);
 
         // Expired account shows Reconnect Required, masked API key, and Reconnect action

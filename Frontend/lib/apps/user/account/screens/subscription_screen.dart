@@ -90,7 +90,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         padding: AppSpacing.pagePadding,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
+            constraints: BoxConstraints(
+              maxWidth: widget.embedded ? double.infinity : 1040,
+            ),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final cards = [

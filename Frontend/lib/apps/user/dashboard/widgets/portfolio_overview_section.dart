@@ -23,7 +23,9 @@ class PortfolioOverviewSection extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final palette = isDark ? AppColors.dark : AppColors.light;
     final hasData = summary.hasData;
-    final value = hasData ? InrFormatter.format(summary.currentValue) : '—';
+    final value = summary.availableFunds == null
+        ? '\u2014'
+        : InrFormatter.format(summary.availableFunds!);
     final invested = hasData
         ? 'Invested ${InrFormatter.format(summary.totalInvested)}'
               '${summary.totalHoldingsCount > 0 ? ' · ${summary.totalHoldingsCount} holdings' : ''}'
@@ -57,10 +59,8 @@ class PortfolioOverviewSection extends StatelessWidget {
         color: hasData ? pnlColor(summary.isProfit) : palette.textSecondary,
       ),
       _StatementMetric(
-        label: 'Available Funds',
-        value: summary.availableFunds == null
-            ? '—'
-            : InrFormatter.format(summary.availableFunds!),
+        label: 'Current Portfolio Value',
+        value: hasData ? InrFormatter.format(summary.currentValue) : '\u2014',
         color: palette.textPrimary,
       ),
     ];
@@ -121,7 +121,7 @@ class PortfolioOverviewSection extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.s8),
                     Text(
-                      'CURRENT PORTFOLIO VALUE',
+                      'AVAILABLE FUNDS',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: const Color(0xFFBDE0D7),
                         fontWeight: FontWeight.w700,
@@ -133,6 +133,7 @@ class PortfolioOverviewSection extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         value,
+                        key: const ValueKey('portfolio-available-funds-value'),
                         maxLines: 1,
                         style: AppTypography.financialNumber(
                           fontSize: wide ? 38 : 30,
@@ -170,7 +171,10 @@ class PortfolioOverviewSection extends StatelessWidget {
                     if (wide && onOpenBrokerPortfolio != null)
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: _holdingsLink(theme, palette.interactiveLink),
+                        child: Transform.translate(
+                          offset: const Offset(0, -14),
+                          child: _holdingsLink(theme, palette.interactiveLink),
+                        ),
                       ),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

@@ -11,9 +11,17 @@ import 'strategy_performance.dart';
 import 'v55_operations.dart';
 
 class PaperCalls extends StatefulWidget {
-  const PaperCalls({super.key, required this.repo, this.onReviewOrder});
+  const PaperCalls({
+    super.key,
+    required this.repo,
+    this.onReviewOrder,
+    this.onOpenSignals,
+    this.signalsOnly = false,
+  });
   final ApiRecommendationRepository repo;
   final ValueChanged<int>? onReviewOrder;
+  final VoidCallback? onOpenSignals;
+  final bool signalsOnly;
   @override
   State<PaperCalls> createState() => _PaperCallsState();
 }
@@ -35,7 +43,7 @@ class _PaperCallsState extends State<PaperCalls> {
   @override
   void initState() {
     super.initState();
-    archive = widget.repo.v55Ledger("archive");
+    if (!widget.signalsOnly) archive = widget.repo.v55Ledger("archive");
     refresh();
     if (widget.onReviewOrder != null) {
       refreshExits();
@@ -55,6 +63,8 @@ class _PaperCallsState extends State<PaperCalls> {
       );
       if (!placing &&
           (watching ||
+              (widget.signalsOnly &&
+                  calls.any((c) => c['live_review_id'] is int)) ||
               (now.hour == 9 && now.minute >= 30 && now.minute <= 41))) {
         refresh();
       }
@@ -111,6 +121,7 @@ class _PaperCallsState extends State<PaperCalls> {
   Future<void> refresh() async {
     if (loading) return;
     loading = true;
+    if (widget.signalsOnly && mounted) setState(() {});
     final revision = ++_revision;
     try {
       final rows = await widget.repo.paperCalls();
@@ -126,7 +137,10 @@ class _PaperCallsState extends State<PaperCalls> {
         setState(() => failed = true);
       }
     } finally {
-      if (revision == _revision) loading = false;
+      if (revision == _revision) {
+        loading = false;
+        if (widget.signalsOnly && mounted) setState(() {});
+      }
     }
   }
 
@@ -158,78 +172,90 @@ class _PaperCallsState extends State<PaperCalls> {
 
   @override
   Widget build(BuildContext context) {
-    final content = StrategyCard(
-      title: 'V55 Long',
-      subtitle: 'NSE cash equity · Intraday',
-      backtest: null,
-      evidenceOverride: FutureBuilder<Map<String, dynamic>>(
-        future: archive,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Column(
-              children: [
-                const Text('Historical backtest unavailable'),
-                TextButton(
-                  onPressed: () => setState(() {
-                    archive = widget.repo.v55Ledger('archive');
-                  }),
-                  child: const Text('Retry'),
-                ),
-                StrategyPerformanceButton(
-                  load: widget.repo.strategyPerformance,
-                ),
-                V55DailyLedgerButton(load: widget.repo.v55Ledger),
-              ],
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final a = snapshot.data!;
-          final count = (a['trades'] as List).length;
-          final wins = a['wins'] as int;
-          final points = (a['equity_points'] as List)
-              .map((r) => ((r[0] as num).toInt(), (r[1] as num).toInt()))
-              .toList();
-          return StrategyBacktest(
-            variant: a['strategy'] as String,
-            period: "${a['archive_start']} - ${a['archive_end']}",
-            net: a['net_inr'] as num,
-            winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
-            trades: count.toString(),
-            chart: V55EquityCurve(
-              points: points,
-              start: a["archive_start"] as String,
+    final content = widget.signalsOnly
+        ? _buildLiveSignals(context)
+        : StrategyCard(
+            title: 'V55 Long',
+            subtitle: 'NSE cash equity · Intraday',
+            backtest: null,
+            evidenceOverride: FutureBuilder<Map<String, dynamic>>(
+              future: archive,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Column(
+                    children: [
+                      const Text('Historical backtest unavailable'),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          archive = widget.repo.v55Ledger('archive');
+                        }),
+                        child: const Text('Retry'),
+                      ),
+                      StrategyPerformanceButton(
+                        load: widget.repo.strategyPerformance,
+                        loadPage: widget.repo.strategyPerformance,
+                        exportPdf: widget.repo.exportPerformancePdf,
+                      ),
+                      V55DailyLedgerButton(
+                        load: widget.repo.v55Ledger,
+                        loadPage: widget.repo.v55LedgerPage,
+                      ),
+                    ],
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final a = snapshot.data!;
+                final count = (a['trades'] as List).length;
+                final wins = a['wins'] as int;
+                final points = (a['equity_points'] as List)
+                    .map((r) => ((r[0] as num).toInt(), (r[1] as num).toInt()))
+                    .toList();
+                return StrategyBacktest(
+                  variant: a['strategy'] as String,
+                  period: "${a['archive_start']} - ${a['archive_end']}",
+                  net: a['net_inr'] as num,
+                  winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
+                  trades: count.toString(),
+                  chart: V55EquityCurve(
+                    points: points,
+                    start: a["archive_start"] as String,
+                  ),
+                  ledger: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      StrategyPerformanceButton(
+                        load: widget.repo.strategyPerformance,
+                        loadPage: widget.repo.strategyPerformance,
+                        exportPdf: widget.repo.exportPerformancePdf,
+                      ),
+                      V55DailyLedgerButton(
+                        load: widget.repo.v55Ledger,
+                        loadPage: widget.repo.v55LedgerPage,
+                      ),
+                    ],
+                  ),
+                  drawdown: strategyInr(a['max_drawdown_inr']),
+                  details: BacktestBreakdown(
+                    wins: wins,
+                    losses: a['losses'] as int,
+                    tradedSessions: a['traded_sessions'] as int,
+                    archiveSessions: a['archive_sessions'] as int,
+                    startingCapital: strategyInr(
+                      a['starting_capital_inr'],
+                      decimals: 0,
+                    ),
+                    modeledCost:
+                        '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
+                    kiteComparison: a['kite_comparison'] as Map?,
+                  ),
+                );
+              },
             ),
-            ledger: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                StrategyPerformanceButton(
-                  load: widget.repo.strategyPerformance,
-                ),
-                V55DailyLedgerButton(load: widget.repo.v55Ledger),
-              ],
-            ),
-            drawdown: strategyInr(a['max_drawdown_inr']),
-            details: BacktestBreakdown(
-              wins: wins,
-              losses: a['losses'] as int,
-              tradedSessions: a['traded_sessions'] as int,
-              archiveSessions: a['archive_sessions'] as int,
-              startingCapital: strategyInr(
-                a['starting_capital_inr'],
-                decimals: 0,
-              ),
-              modeledCost:
-                  '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
-              kiteComparison: a['kite_comparison'] as Map?,
-            ),
+            signals: _buildSignals(context),
           );
-        },
-      ),
-      signals: _buildSignals(context),
-    );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
           ? SingleChildScrollView(child: content)
@@ -237,37 +263,179 @@ class _PaperCallsState extends State<PaperCalls> {
     );
   }
 
+  List<Widget> _exitAlertCards(BuildContext context) => [
+    if (exitUnavailable)
+      const Text('Live exit monitoring unavailable. Check Kite.'),
+    for (final open in monitored)
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${open['symbol']} • ${open['quantity']} confirmed shares'),
+              Text(
+                '${open['account']} · Stop ${open['stop']} · Target ${open['target']}',
+              ),
+              if (open['quote_fresh'] != true)
+                const Text('Kite price is stale. Check Positions.'),
+              if (open['quote_fresh'] == true && open['sma_checked'] != true)
+                const Text('Waiting for a verified SMA9 close.'),
+              for (final trigger in (open['triggers'] as List? ?? const []))
+                Text(
+                  '$trigger · Review exit in Kite',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+            ],
+          ),
+        ),
+      ),
+  ];
+
+  Widget _buildLiveSignals(BuildContext context) {
+    // Only backend-approved, still actionable review IDs qualify. The
+    // simulation feed is never itself a live order authorization.
+    final ready = calls
+        .where(
+          (call) =>
+              call['live_review_id'] is int &&
+              (call['window_open'] == true || call['active'] == true),
+        )
+        .toList();
+    final theme = Theme.of(context);
+    final canReview = !failed && !loading && widget.onReviewOrder != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ..._exitAlertCards(context),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text('Published entry signals', style: theme.textTheme.titleLarge),
+            TextButton.icon(
+              onPressed: loading ? null : refresh,
+              icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
+              label: Text(failed ? 'Retry' : 'Refresh'),
+            ),
+          ],
+        ),
+        if (failed)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Signals unavailable. Retry before reviewing a trade.',
+              ),
+            ),
+          )
+        else if (!loaded)
+          const LinearProgressIndicator()
+        else if (ready.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                children: [
+                  Icon(Icons.radar, size: 40, color: theme.colorScheme.primary),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No actionable signals',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Published signals appear automatically while the entry window is open.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          LayoutBuilder(
+            builder: (context, box) {
+              final columns = box.maxWidth >= 1020
+                  ? 3
+                  : box.maxWidth >= 640
+                  ? 2
+                  : 1;
+              const gap = 12.0;
+              final width = (box.maxWidth - (columns - 1) * gap) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final call in ready)
+                    SizedBox(
+                      width: width,
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    call['symbol'].toString(),
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                  const Chip(label: Text('BUY')),
+                                ],
+                              ),
+                              Text(
+                                'V55 Long | NSE equity | Intraday',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const Divider(),
+                              Wrap(
+                                spacing: 16,
+                                runSpacing: 10,
+                                children: [
+                                  _Price(
+                                    'Entry range',
+                                    '₹${call["entry_min"]} – ₹${call["entry_max"]}',
+                                  ),
+                                  _Price('Stop-loss', '₹${call["stop"]}'),
+                                  _Price('Target', '₹${call["target"]}'),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Review entry and account-specific quantity. SL and target are reference levels, not attached orders.',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: canReview
+                                    ? () => widget.onReviewOrder!(
+                                        call['live_review_id'] as int,
+                                      )
+                                    : null,
+                                icon: const Icon(Icons.arrow_forward),
+                                label: const Text('Review & place trade'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   Widget _buildSignals(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (exitUnavailable)
-        const Text('Live exit monitoring unavailable. Check Kite.'),
-      for (final open in monitored)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${open['symbol']} • ${open['quantity']} confirmed shares',
-                ),
-                Text(
-                  '${open['account']} · Stop ${open['stop']} · Target ${open['target']}',
-                ),
-                if (open['quote_fresh'] != true)
-                  const Text('Kite price is stale. Check Positions.'),
-                if (open['quote_fresh'] == true && open['sma_checked'] != true)
-                  const Text('Waiting for a verified SMA9 close.'),
-                for (final trigger in (open['triggers'] as List? ?? const []))
-                  Text(
-                    '$trigger · Review exit in Kite',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-              ],
-            ),
-          ),
-        ),
+      ..._exitAlertCards(context),
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -402,8 +570,14 @@ class _PaperCallsState extends State<PaperCalls> {
                   if (c['live_review_id'] case final int id)
                     if (widget.onReviewOrder != null)
                       OutlinedButton(
-                        onPressed: () => widget.onReviewOrder!(id),
-                        child: const Text('Review live order'),
+                        onPressed:
+                            widget.onOpenSignals ??
+                            () => widget.onReviewOrder!(id),
+                        child: Text(
+                          widget.onOpenSignals == null
+                              ? 'Review live order'
+                              : 'Open Signals',
+                        ),
                       ),
                 if ((c['note'] as String).trim().isNotEmpty)
                   Text('Analyst note · ${c["note"]}'),

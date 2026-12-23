@@ -2,6 +2,8 @@
 import json
 from datetime import date
 from pathlib import Path
+from django.core.paginator import Paginator
+from django.db.models import Q
 
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
@@ -53,7 +55,7 @@ def daily_history(org):
                 sessions=sessions, trades=trades)
 
 
-def broker_fills(user, org):
+def broker_fills(user, org, page=None, search=""):
     """Only actual persisted exchange fills from this user's V55 orders."""
     fills = BrokerOrderFill.objects.filter(
         broker_order__trade_execution_leg__trade_execution__user=user,
@@ -63,7 +65,18 @@ def broker_fills(user, org):
         broker_order__user_broker_account__organization=org,
         fill_quantity__gt=0,
     ).exclude(broker_trade_id="").exclude(broker_trade_id__startswith="FILL-").exclude(broker_order__broker_order_id="").select_related("broker_order").order_by("-exchange_timestamp", "-pk")
-    return dict(kind="broker_reported_fills", time_zone="Asia/Kolkata", fills=[
+    if search:
+        try: day=date.fromisoformat(search)
+        except ValueError: day=None
+        condition=Q(broker_order__trading_symbol__icontains=search)
+        if day: condition |= Q(exchange_timestamp__date=day)
+        fills=fills.filter(condition)
+    pagination={}
+    if page is not None:
+        current=Paginator(fills,20).get_page(page)
+        pagination={"pagination":dict(page=current.number,pages=current.paginator.num_pages,count=current.paginator.count)}
+        fills=current.object_list
+    return dict(**pagination, kind="broker_reported_fills", time_zone="Asia/Kolkata", fills=[
         dict(symbol=f.broker_order.trading_symbol, side=f.broker_order.transaction_type,
              time=f.exchange_timestamp.astimezone(paper.IST).isoformat(),
              quantity=f.fill_quantity, price=str(f.fill_price),
@@ -73,8 +86,19 @@ def broker_fills(user, org):
     ])
 
 
-def forward_fills(user, org):
+def forward_fills(user, org, page=None, search=""):
     fills = PaperFill.objects.filter(call__organization=org, user=user).select_related("call").order_by("-placed_at", "-pk")
+    if search:
+        try: day=date.fromisoformat(search)
+        except ValueError: day=None
+        condition=Q(call__symbol__icontains=search)
+        if day: condition |= Q(call__day=day)
+        fills=fills.filter(condition)
+    pagination={}
+    if page is not None:
+        current=Paginator(fills,20).get_page(page)
+        pagination={"pagination":dict(page=current.number,pages=current.paginator.num_pages,count=current.paginator.count)}
+        fills=current.object_list
     trades = []
     for f in fills:
         result = f.settlement
@@ -85,7 +109,7 @@ def forward_fills(user, org):
                                            "partial_qty", "partial_price", "partial_time")}))
     for trade in trades:
         trade["exit"] = trade.pop("exit_price")
-    return dict(kind="subscriber_forward_simulation", time_zone="Asia/Kolkata", trades=trades)
+    return dict(**pagination,kind="subscriber_forward_simulation", time_zone="Asia/Kolkata", trades=trades)
 
 
 class V55Ledger(APIView):
@@ -103,9 +127,25 @@ class V55Ledger(APIView):
                 user=request.user, is_active=True
             ).exists():
                 raise PermissionDenied("Active organization membership required.")
+            page=request.query_params.get("page")
+            search=request.query_params.get("search","").strip()[:80]
+            if page is not None:
+                try: page=int(page)
+                except ValueError: raise ValidationError("Invalid page.")
+                if page<1: raise ValidationError("Invalid page.")
+            scope_args = (request.user, org) if page is None and not search else (request.user, org, page, search)
             data = (daily_history(org) if kind == "daily" else
-                    forward_fills(request.user, org) if kind == "forward" else
-                    broker_fills(request.user, org))
+                    forward_fills(*scope_args) if kind == "forward" else
+                    broker_fills(*scope_args))
+            if kind == "daily" and page is not None:
+                q=search.upper()
+                sessions=[("sessions",r) for r in data["sessions"] if q in r["date"]]
+                trades=[("trades",r) for r in data["trades"]
+                    if q in f"{r['date']} {r['ticker']}".upper()]
+                current=Paginator(sessions+trades,20).get_page(page)
+                data.update(sessions=[],trades=[],pagination=dict(
+                    page=current.number,pages=current.paginator.num_pages,count=current.paginator.count))
+                for group,row in current.object_list: data[group].append(row)
         else:
             raise ValidationError("Unknown ledger kind.")
         response = success_response(data=data)

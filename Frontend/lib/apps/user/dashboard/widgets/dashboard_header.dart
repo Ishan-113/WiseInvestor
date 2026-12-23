@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../../account/widgets/privacy_value.dart';
+
 import '../../../../core/authentication/auth_session.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
@@ -247,11 +249,14 @@ class DashboardHeader extends StatelessWidget {
     final themeController = ThemeScope.maybeOf(context);
     final dateText = InrFormatter.formatFullDate(now);
 
-    final greeting = resolvedProfile.greetingHeadline(now);
+    final greeting =
+        resolvedProfile.displayName == null && resolvedProfile.email != null
+        ? '${resolvedProfile.greetingPrefix(now)}, ${maskPrivateValue(resolvedProfile.email!, PrivacyKind.email)}'
+        : resolvedProfile.greetingHeadline(now);
     final subtitleParts = <String>[
       dateText,
       if (resolvedProfile.displayName != null && resolvedProfile.email != null)
-        resolvedProfile.email!,
+        maskPrivateValue(resolvedProfile.email!, PrivacyKind.email),
     ];
 
     final identityBadgeContent = Padding(
@@ -279,8 +284,12 @@ class DashboardHeader extends StatelessWidget {
           const SizedBox(width: AppSpacing.s8),
           Text(
             resolvedProfile.displayName ??
-                resolvedProfile.email ??
-                'Investor Account',
+                (resolvedProfile.email == null
+                    ? 'Investor Account'
+                    : maskPrivateValue(
+                        resolvedProfile.email!,
+                        PrivacyKind.email,
+                      )),
             style: theme.textTheme.labelMedium?.copyWith(
               color: palette.textPrimary,
               fontWeight: FontWeight.w600,

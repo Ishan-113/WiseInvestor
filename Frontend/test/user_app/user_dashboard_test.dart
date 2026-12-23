@@ -174,9 +174,17 @@ void main() {
 
         // 1. Portfolio Overview
         expect(find.text('Portfolio Overview'), findsOneWidget);
-        expect(find.text('CURRENT PORTFOLIO VALUE'), findsOneWidget);
+        expect(find.text('AVAILABLE FUNDS'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('portfolio-available-funds-value')),
+              )
+              .data,
+          '\u20b92,45,000.00',
+        );
         expect(find.text('₹12,65,000.00'), findsWidgets);
-        expect(find.text('Available Funds'), findsOneWidget);
+        expect(find.text('Current Portfolio Value'), findsOneWidget);
         expect(find.text('₹2,45,000.00'), findsOneWidget);
         expect(find.text("Today's P&L"), findsOneWidget);
         expect(find.text('+₹8,450.00'), findsOneWidget);
@@ -347,7 +355,10 @@ void main() {
 
       await tester.tap(find.text('Strategies'));
       await tester.pumpAndSettle();
-      expect(find.text('V55 Paper Trader'), findsOneWidget);
+      expect(
+        find.byKey(const Key('investor-strategies-heading')),
+        findsOneWidget,
+      );
       expect(find.text('Unable to Load Dashboard'), findsNothing);
 
       await tester.tap(find.text('Dashboard'));
@@ -402,10 +413,7 @@ void main() {
         expect(mobileSubscription.top, lessThan(mobileHelpSupport.top));
         await tester.tap(find.text('Subscription'));
         await tester.pumpAndSettle();
-        expect(
-          find.text('Subscription plans'),
-          findsOneWidget,
-        );
+        expect(find.text('Subscription plans'), findsOneWidget);
 
         await tester.tap(find.text('More'));
         await tester.pumpAndSettle();
@@ -437,10 +445,7 @@ void main() {
         );
         await tester.tap(tabletSubscription);
         await tester.pumpAndSettle();
-        expect(
-          find.text('Subscription plans'),
-          findsOneWidget,
-        );
+        expect(find.text('Subscription plans'), findsOneWidget);
         await tester.tap(tabletHelpSupport);
         await tester.pumpAndSettle();
         expect(find.text('Platform Model'), findsOneWidget);
@@ -469,10 +474,7 @@ void main() {
         );
         await tester.tap(desktopSubscription);
         await tester.pumpAndSettle();
-        expect(
-          find.text('Subscription plans'),
-          findsOneWidget,
-        );
+        expect(find.text('Subscription plans'), findsOneWidget);
         await tester.tap(desktopHelpSupport);
         await tester.pumpAndSettle();
         expect(find.text('Platform Model'), findsOneWidget);
@@ -665,7 +667,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Strategies'));
       await tester.pumpAndSettle();
-      expect(find.text('V55 Paper Trader'), findsOneWidget);
+      expect(
+        find.byKey(const Key('investor-strategies-heading')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byTooltip('Account menu'));
       await tester.pumpAndSettle();

@@ -1,8 +1,10 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}Subscriptions — {{ organization.name }}{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -64,7 +66,7 @@
           <tbody>
             {% for sub in page_obj.object_list %}
               <tr>
-                <td>{{ sub.user.email }}</td>
+                <td>{% privacy_field sub.user.email "email" %}</td>
                 <td style="font-weight:600;">{{ sub.subscription_plan.plan_name }}</td>
                 <td><span class="wi-badge wi-badge--info">{{ sub.status }}</span></td>
                 <td>{{ sub.start_date|date:"M d, Y" }} → {{ sub.end_date|date:"M d, Y" }}</td>

@@ -1,0 +1,13 @@
+{% extends "base/admin_base.html" %}
+{% block title %}Risk Controls — Super Admin{% endblock %}
+{% block content %}
+<h1>Trading Kill Switch</h1>
+<p class="wi-text-muted">Blocks new entries through WiseInvestor. Existing orders, exits, synchronization and positions are not cancelled. In-flight or externally opened broker orders may still complete.</p>
+{% for control in controls %}{% include "components/risk_control_card.html" %}{% endfor %}
+<section class="wi-glass-card">
+  <h2 class="wi-section-title">Organization risk controls</h2>
+  <table class="wi-table"><thead><tr><th>Organization</th><th>Manage</th></tr></thead><tbody>
+  {% for org in organizations %}<tr><td>{{ org.name }}</td><td><a class="wi-btn wi-btn--sm" href="{% url 'org_portal:risk_controls' organization_slug=org.slug %}">Risk controls</a></td></tr>{% empty %}<tr><td colspan="2">No active organizations.</td></tr>{% endfor %}
+  </tbody></table>{% include "components/pagination.html" %}
+</section>
+{% endblock %}

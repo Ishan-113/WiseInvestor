@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'privacy_value.dart';
+
 import '../../../../shared/authentication/auth_validators.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
@@ -257,8 +259,7 @@ class _ProfileSectionState extends State<ProfileSection> {
         }
         _isSaving = false;
         _isEditing = false;
-        _successMessage =
-            'Display profile updated in local draft only. Changes have not been saved to your account.';
+        _successMessage = 'Display profile updated in local draft only. Changes have not been saved to your account.';
       });
     } catch (error) {
       if (!mounted) return;
@@ -382,8 +383,12 @@ class _ProfileSectionState extends State<ProfileSection> {
                   children: [
                     Text(
                       profile.displayName ??
-                          profile.email ??
-                          'Investor Account',
+                          (profile.email == null
+                              ? 'Investor Account'
+                              : maskPrivateValue(
+                                  profile.email!,
+                                  PrivacyKind.email,
+                                )),
                       style: theme.textTheme.titleSmall?.copyWith(
                         color: palette.textPrimary,
                         fontWeight: FontWeight.w700,
@@ -391,8 +396,10 @@ class _ProfileSectionState extends State<ProfileSection> {
                     ),
                     if (profile.email != null) ...[
                       const SizedBox(height: 2),
-                      Text(
-                        profile.email!,
+                      PrivacyValue(
+                        value: profile.email!,
+                        kind: PrivacyKind.email,
+                        label: 'profile header email',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: palette.textSecondary,
                         ),
@@ -462,12 +469,28 @@ class _ProfileSectionState extends State<ProfileSection> {
         const AppDivider(),
         AppInfoRow(
           label: 'Email Address',
-          value: profile.email ?? 'Not available',
+          value: 'Not available',
+          valueWidget: profile.email == null
+              ? null
+              : PrivacyValue(
+                  value: profile.email!,
+                  kind: PrivacyKind.email,
+                  label: 'profile email',
+                  alignment: TextAlign.end,
+                ),
         ),
         const AppDivider(),
         AppInfoRow(
           label: 'Mobile Number',
-          value: profile.mobile ?? 'Not provided',
+          value: 'Not provided',
+          valueWidget: profile.mobile == null
+              ? null
+              : PrivacyValue(
+                  value: profile.mobile!,
+                  kind: PrivacyKind.phone,
+                  label: 'profile phone',
+                  alignment: TextAlign.end,
+                ),
         ),
         const AppDivider(),
         AppInfoRow(label: 'Account Verification', value: verificationText),

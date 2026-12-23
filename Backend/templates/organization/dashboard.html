@@ -1,9 +1,11 @@
 {% extends "base/organization_base.html" %}
+{% load privacy_mask %}
 {% load static %}
 
 {% block title %}{{ organization.name }} Dashboard — WiseInvestor{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -91,8 +93,8 @@
                 <div class="wi-member-col wi-member-col--identity">
                   <span class="wi-member-avatar" aria-hidden="true">{{ m.display_name|slice:":1"|upper }}</span>
                   <div class="wi-member-identity-text">
-                    <h4 class="wi-member-row__name" title="{{ m.display_name }}">{{ m.display_name }}</h4>
-                    <div class="wi-member-row__email wi-font-mono" title="{{ m.email }}">{{ m.email }}</div>
+                    <h4 class="wi-member-row__name" title="{% privacy_field m.display_name "identity" %}">{% privacy_field m.display_name "identity" %}</h4>
+                    <div class="wi-member-row__email wi-font-mono" title="{% privacy_field m.email "email" %}">{% privacy_field m.email "email" %}</div>
                     <div class="wi-member-row__role">
                       <span class="wi-badge wi-badge--info">{{ m.role_label }}</span>
                     </div>

@@ -225,6 +225,36 @@ void main() {
       expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
     });
 
+    testWidgets('configured compact default retains explicit user expansion', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      Widget shell() => MaterialApp(
+        home: AppResponsiveNav(
+          items: testNavItems,
+          selectedId: 'home',
+          onItemSelected: (_) {},
+          body: const Text('Main content'),
+          defaultDesktopSidebarCollapsed: true,
+        ),
+      );
+      await tester.pumpWidget(shell());
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 72);
+      await tester.tap(find.byTooltip('Expand navigation'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(shell());
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(AppSidebarNav)).width, 260);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('mobile hamburger opens drawer and selection closes it', (
       WidgetTester tester,
     ) async {

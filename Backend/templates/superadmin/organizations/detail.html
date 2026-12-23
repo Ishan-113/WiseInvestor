@@ -1,8 +1,10 @@
 {% extends "base/admin_base.html" %}
+{% load privacy_mask %}
 
 {% block title %}{{ org.name }} — Organization Details{% endblock %}
 
 {% block content %}
+  {% privacy_toggle %}
   {% include "components/setup_link_banner.html" %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
@@ -143,8 +145,8 @@
             <tbody>
               {% for m in memberships %}
                 <tr>
-                  <td style="font-weight:600;">{{ m.user.full_name|default:m.user.email }}</td>
-                  <td>{{ m.user.email }}</td>
+                  <td style="font-weight:600;">{% privacy_field m.user.full_name|default:m.user.email "identity" %}</td>
+                  <td>{% privacy_field m.user.email "email" %}</td>
                   <td><span class="wi-badge wi-badge--info">{{ m.role.role_name }}</span></td>
                   <td>{% include "components/status_badge.html" with active=m.is_active %}</td>
                   <td>
