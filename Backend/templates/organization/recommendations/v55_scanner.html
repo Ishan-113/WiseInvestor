@@ -43,5 +43,7 @@
 <p>Simulated entries · {{ state.trades|length }} &nbsp; Missing quotes · {{ state.missing_quotes|default_if_none:"—" }}</p>
 <small>This session did not record individual stock decisions. The next scan will include them.</small>
 {% elif failed %}<small>The session stopped before the first report was saved.</small>
+{% elif running and scan_progress %}<p role="status">{{ scan_progress.message }}</p><small>Last progress: {{ scan_progress.at }}. No final count until the first completed scan.</small>
+{% elif running %}<small>Worker started; waiting for the first progress update. No final count yet.</small>
 {% else %}<small>Stock decisions will appear after the first scan.</small>{% endif %}
 </section>

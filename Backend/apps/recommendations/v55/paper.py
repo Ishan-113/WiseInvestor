@@ -7,7 +7,9 @@ IST=dt.timezone(dt.timedelta(hours=5,minutes=30))
 def now():return dt.datetime.now(IST)
 def offset(d):return d.hour*60+d.minute-555
 def wait(start,k):
-    time.sleep(max(0,(start+dt.timedelta(minutes=k,seconds=4)-now()).total_seconds()))
+    deadline=start+dt.timedelta(minutes=k,seconds=4)
+    while (remaining:=(deadline-now()).total_seconds())>0:
+        time.sleep(min(remaining, 15))
 
 def connect(org_id, *, require_scoped=False):
     from apps.marketdata.local_kite_quotes import active_local_kite_session, read_local_kite_session
@@ -33,7 +35,8 @@ def connect(org_id, *, require_scoped=False):
     return read
 
 def candles(read,token,start,limit,step=1):
-    begin=start if step==1 else start-dt.timedelta(days=85)
+    # Only the prior-history request needs 85 days; opening bars are today's only.
+    begin=start-dt.timedelta(days=85) if step==5 and limit==0 else start
     end=start+dt.timedelta(minutes=limit)-dt.timedelta(seconds=1)
     interval='minute' if step==1 else '5minute'
     fmt='%Y-%m-%d %H:%M:%S'
@@ -117,6 +120,13 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         balance=snapshot['balance']
     path=folder/(str(date)+'.json')
     if path.exists():raise ValueError('Session already exists')
+    def progress(message):
+        # Separate from the journal: a partial scan is not a completed observation.
+        tmp=path.with_suffix('.progress.tmp')
+        tmp.write_text(json.dumps({"message":message,"at":now().isoformat(timespec="seconds")}))
+        tmp.replace(path.with_suffix('.progress'))
+
+    progress("Loading NSE universe")
     org_id = int(folder.name)
     read = connect(org_id, require_scoped=True) if require_scoped else connect(org_id)
     master=csv.DictReader(io.StringIO(read('instruments/NSE')))
@@ -128,12 +138,38 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     read('quote',i='NSE:'+symbols[0])
     candles(read,stocks[symbols[0]],start,0,5)
     print('PAPER ONLY |',len(symbols),'NSE equities | starting INR',balance,'| waiting for 09:30 IST',flush=True)
+    history={}
+    # Warm likely candidates using 09:25 quotes. The final 09:30 screen is unchanged.
+    if now()<start+dt.timedelta(minutes=14):
+        progress("Waiting for 09:25 prefetch")
+        wait(start,10)
+        try:
+            for i in range(0,len(symbols),300):
+                if now()>=start+dt.timedelta(minutes=14):break
+                progress(f"Preloading candidate history: {len(history)} cached")
+                batch=['NSE:'+s for s in symbols[i:i+300]]
+                quotes=read('quote',i=batch)
+                for name in batch:
+                    if now()>=start+dt.timedelta(minutes=14):break
+                    q=quotes.get(name)
+                    if (q and current_quote(q,now()) and q['ohlc']['close']>0
+                            and q['ohlc']['high']>=max(100,1.04*q['ohlc']['close'])
+                            and q['volume']>100000):
+                        symbol=name[4:]
+                        history[symbol]=candles(read,stocks[symbol],start,0,5)
+        except (requests.RequestException, RuntimeError, ValueError, KeyError):
+            # Prefetch is optional; never change the final screen because it failed.
+            pass
+    progress("Waiting for the completed 09:15–09:30 candle")
     wait(start,15)
+    scan_started = time.monotonic()
+    print("V55 opening quote scan started", now().isoformat(timespec="seconds"), flush=True)
     decisions = {}
     counts = {"Scanned": len(symbols), "Price passed": 0, "Volume passed": 0, "Gain passed": 0}
     watch={}
     missing=0
     for i in range(0,len(symbols),300):
+        progress(f"Opening quote scan: {i}/{len(symbols)} checked")
         batch=['NSE:'+s for s in symbols[i:i+300]]
         quotes=read('quote',i=batch)
         for name in batch:
@@ -159,8 +195,9 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             watch[s] = prev
     if missing==len(symbols):raise ValueError('No quotes today')
     pool={}
-    for s,prev in watch.items():
-        d=candles(read,stocks[s],start,15,5)[date]
+    for index,(s,prev) in enumerate(watch.items(),1):
+        progress(f"Checking opening candles: {index}/{len(watch)} ({s})")
+        d=candles(read,stocks[s],start,15,5).get(date,{})
         if len(d)!=3:
             decisions[s] = ("Data gap", "Incomplete opening candles")
             continue
@@ -168,11 +205,16 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             decisions[s] = ("Opening range", "Opening gain outside 4–10%")
             continue
         counts["Gain passed"] += 1
-        event=candidate(s,prev,date,[d[k] for k in range(3)],candles(read,stocks[s],start,0,5), decisions=decisions)
+        if s not in history:
+            progress(f"Loading prior candles: {index}/{len(watch)} ({s})")
+            history[s]=candles(read,stocks[s],start,0,5)
+        event=candidate(s,prev,date,[d[k] for k in range(3)],history[s], decisions=decisions)
         if event:pool[s]=event
-    print('Missing quotes',missing,'| watching',list(pool),flush=True)
+    print('Missing quotes',missing,'| watching',list(pool),
+          '| opening scan seconds',round(time.monotonic()-scan_started,1),flush=True)
     all_events=list(pool.values())
     counts["Shortlisted"] = len(pool)
+    progress(f"Opening scan finished: {len(pool)} shortlisted; checking completed minutes")
     seen={}
     for limit in range(16,362):
         if pool:wait(start,limit)

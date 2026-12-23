@@ -107,6 +107,12 @@ def worker(folder, lock, org, analyst, *, require_scoped=False):
         else:
             paper.main(folder, update)
     except Exception as exc:
+        stage = "before first progress"
+        try:
+            stage = json.loads(lock.with_suffix(".progress").read_text()).get("message", stage)
+        except (OSError, ValueError, AttributeError):
+            pass
+        logging.getLogger(__name__).error("V55 scan stopped: %s; stage=%s", type(exc).__name__, stage)
         lock.with_suffix(".error").write_text(type(exc).__name__)
     finally:
         close_old_connections()
@@ -435,6 +441,12 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
                 messages.error(request, error)
             return redirect(request.path)
         running = lock.exists()
+        scan_progress = None
+        if running:
+            try:
+                scan_progress = json.loads(lock.with_suffix(".progress").read_text())
+            except (OSError, ValueError):
+                pass
         queue = list(review_queue(state, clock, running and local))
         preview_key = request.GET.get("preview", "").strip().upper()
         preview = next((t for t in queue if t["ticker"] == preview_key and t["previewable"]), None)
@@ -463,8 +475,9 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             "queue": queue, "preview": preview, "preview_requested": "preview" in request.GET,
             "kite_review_token": kite_review_token,
             "replay": replay, "replay_day": replay_day,
-            "report": scanner_report(state, request.GET),
+            "report": scanner_report(state, request.GET), "scan_progress": scan_progress,
             "before_opening_close": paper.offset(clock) < 15,
+            "scan_late": paper.offset(clock) >= 25 and not state.get("asof") and running,
             "refresh": running or (not state.get("complete") and clock.weekday() < 5 and paper.offset(clock) < 15),
             "calls": calls, "form": form, "chosen": chosen, "page_title": "Strategies",
         })

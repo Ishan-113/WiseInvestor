@@ -52,8 +52,8 @@
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete and not preview_requested and before_opening_close %}
 <form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start scan now</button></form>{% endif %}</div></header>
 <section class="desk-status" aria-labelledby="v55-status-title"><div>
-<h2 id="v55-status-title">{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
-<p>{% if failed %}Check the local worker and journal before restarting.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
+<h2 id="v55-status-title">{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif scan_late %}Opening scan delayed{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
+<p>{% if failed %}Check the local worker and journal before restarting.{% elif scan_late %}No opening report arrived before 09:40 IST. No new live review is eligible; any later result is historical only.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
 </div><span class="pill">NO AUTO-ORDERS</span>
 </section>
 <div class="desk-grid">
