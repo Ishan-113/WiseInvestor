@@ -13,6 +13,17 @@
 </style>
 <section id="scanner">
 <h2>V55 Scanner Report</h2>
+{% if quote_diagnostics %}
+<p><strong>Quote recovery:</strong> {{ quote_diagnostics.initial_count }} initial gaps, {{ quote_diagnostics.recovered_count }} recovered, {{ quote_diagnostics.remaining_count }} still excluded.</p>
+{% if quote_diagnostics.remaining_reasons %}<div class="metrics">{% for label,count in quote_diagnostics.remaining_reasons.items %}<div><small>{{ label }}</small><strong>{{ count }}</strong></div>{% endfor %}</div>{% endif %}
+<details><summary>Quote recovery details</summary>
+{% for label,count in quote_diagnostics.initial_reasons.items %}<p>{{ label }}: {{ count }} initially</p>{% endfor %}
+<p>{% if quote_diagnostics.recovered_symbols %}Recovered: {{ quote_diagnostics.recovered_symbols|join:", " }}{% else %}No gaps recovered.{% endif %}</p>
+<p>Retry cutoff: {{ quote_diagnostics.retry_deadline }}. Remaining symbols are listed under Data gap in scanner decisions when saved.</p>
+</details>
+<small>Retries use the same freshness gate. No stale or late retry packet is accepted.</small>
+{% elif report %}<small>Legacy journal: missing and stale quote causes were grouped together.</small>{% endif %}
+
 {% if report %}
 <small>Today’s NSE scan · Counts show successive filters. Search a symbol to view its outcome.</small>
 <div class="metrics">{% for label,count in report.counts.items %}

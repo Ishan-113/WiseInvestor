@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api_recommendation_repository.dart';
 import 'strategy_card.dart';
+import 'strategy_format.dart';
 import 'v55_equity_curve.dart';
 import 'v55_trade_ledger.dart';
 import 'strategy_performance.dart';
@@ -28,7 +29,6 @@ class _PaperCallsState extends State<PaperCalls> {
   bool loaded = false;
   int _revision = 0;
   late Future<Map<String, dynamic>> archive;
-  late Future<Map<String, dynamic>> operations;
   Future<Map<String, dynamic>> loadOperations(String? date) async =>
       widget.repo.v55Operations(date);
 
@@ -36,7 +36,6 @@ class _PaperCallsState extends State<PaperCalls> {
   void initState() {
     super.initState();
     archive = widget.repo.v55Ledger("archive");
-    operations = loadOperations(null);
     refresh();
     if (widget.onReviewOrder != null) {
       refreshExits();
@@ -49,11 +48,6 @@ class _PaperCallsState extends State<PaperCalls> {
       final now = DateTime.now().toUtc().add(
         const Duration(hours: 5, minutes: 30),
       );
-      if (mounted && now.hour == 9 && now.minute <= 45) {
-        setState(() {
-          operations = loadOperations(null);
-        });
-      }
       final watching = calls.any(
         (c) => ((c['wallets'] as List?) ?? [c]).any(
           (w) => w['fill'] != null && w['settlement']?['net'] == null,
@@ -197,11 +191,10 @@ class _PaperCallsState extends State<PaperCalls> {
           final points = (a['equity_points'] as List)
               .map((r) => ((r[0] as num).toInt(), (r[1] as num).toInt()))
               .toList();
-          String rupees(num n) => '\u20b9${n.round()}';
           return StrategyBacktest(
             variant: a['strategy'] as String,
             period: "${a['archive_start']} - ${a['archive_end']}",
-            net: "+${rupees(a['net_inr'] as num)}",
+            net: a['net_inr'] as num,
             winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
             trades: count.toString(),
             chart: V55EquityCurve(
@@ -218,13 +211,16 @@ class _PaperCallsState extends State<PaperCalls> {
                 V55DailyLedgerButton(load: widget.repo.v55Ledger),
               ],
             ),
-            drawdown: rupees(a['max_drawdown_inr'] as num),
+            drawdown: strategyInr(a['max_drawdown_inr']),
             details: BacktestBreakdown(
               wins: wins,
               losses: a['losses'] as int,
               tradedSessions: a['traded_sessions'] as int,
               archiveSessions: a['archive_sessions'] as int,
-              startingCapital: rupees(a['starting_capital_inr'] as num),
+              startingCapital: strategyInr(
+                a['starting_capital_inr'],
+                decimals: 0,
+              ),
               modeledCost:
                   '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
               kiteComparison: a['kite_comparison'] as Map?,
@@ -232,14 +228,7 @@ class _PaperCallsState extends State<PaperCalls> {
           );
         },
       ),
-      signals: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (calls.isNotEmpty) _buildSignals(context),
-          V55OperationsPanel(current: operations, load: loadOperations),
-          if (calls.isEmpty) _buildSignals(context),
-        ],
-      ),
+      signals: _buildSignals(context),
     );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
@@ -287,13 +276,9 @@ class _PaperCallsState extends State<PaperCalls> {
             'Today’s signals',
             style: Theme.of(context).textTheme.titleMedium,
           ),
+          V55OperationsButton(load: loadOperations),
           TextButton.icon(
-            onPressed: () {
-              setState(() {
-                operations = loadOperations(null);
-              });
-              refresh();
-            },
+            onPressed: refresh,
             icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
             label: Text(failed ? 'Retry' : 'Refresh'),
           ),

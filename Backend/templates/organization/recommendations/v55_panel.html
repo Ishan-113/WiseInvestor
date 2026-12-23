@@ -29,7 +29,7 @@
 .v55 .stock details{border-top:1px solid var(--wi-border,#8797ad44);margin-top:8px}
 .v55 .stock .evidence{grid-template-columns:repeat(auto-fit,minmax(min(100%,91px),1fr))}
 .v55 .empty-state{border:1px dashed var(--wi-border,#8797ad55);border-radius:8px;padding:10px 12px;margin-top:12px;background:#559b890c}
-.v55 .watchlist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.v55 .shortlist-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin:10px 0 16px}.v55 .shortlist-item{border:1px solid var(--wi-border,#8797ad55);border-radius:8px;padding:10px;min-width:0}.v55 .shortlist-item strong{display:block;overflow-wrap:anywhere}.v55 .shortlist-item .pill{margin:5px 0}.v55 .watchlist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .v55 .watchlist a,.v55 .desk-link{display:inline-flex;align-items:center;min-height:44px}
 .v55 .watchlist a{border:1px solid var(--wi-border,#8797ad55);padding:4px 9px;border-radius:6px}
 .v55 .price-plan{margin:14px 0;padding:12px;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:#52948912}
@@ -96,6 +96,18 @@
 <a href="?#queue">Back to queue</a>
 </section>
 {% endif %}
+<section id="shortlist" aria-labelledby="v55-shortlist-title">
+<div class="stock-head"><h2 id="v55-shortlist-title">Today's shortlisted stocks</h2>{% if shortlist is not None %}<span class="pill">{{ shortlist|length }} STOCK{{ shortlist|length|pluralize|upper }}</span>{% endif %}</div>
+<small>Stocks passing the opening shortlist. Outcomes are scanner observations, not broker fills.</small>
+{% if shortlist is None %}<p class="muted">No verified shortlist recorded yet.</p>
+{% elif shortlist %}<div class="shortlist-grid">
+{% for row in shortlist %}<article class="shortlist-item">
+<strong>{{ row.symbol }}</strong>
+<span class="pill{% if row.stage != 'Entered' %} warning{% endif %}">{% if row.stage == 'Entered' %}SIMULATED ENTRY{% else %}{{ row.stage|upper }}{% endif %}</span>
+<small>{{ row.reason }}</small>
+</article>{% endfor %}</div>
+{% else %}<p class="muted">No stocks qualified for the shortlist.</p>{% endif %}
+</section>
 <section id="queue" aria-labelledby="v55-queue-title">
 <div class="stock-head"><h2 id="v55-queue-title">Analyst review queue</h2><span class="pill">{{ queue|length }} SIGNAL{{ queue|length|pluralize|upper }}</span></div>
 <small>Today's V55 stocks. Signal times are in IST; quantities are simulated.</small>
@@ -134,11 +146,7 @@
 {% else %}<small>No qualifying signals yet.</small>{% endif %}</div>
 {% endfor %}
 {% if queue %}</div>{% endif %}
-{% if running and report.watchlist %}
-<h3>Watching for a breakout ({{ report.watch_count }})</h3>
-<div class="watchlist">{% for symbol,reason in report.watchlist %}<a href="?stock={{ symbol|urlencode }}&amp;stage=Watching#scanner" title="{{ reason }}">{{ symbol }}</a>{% endfor %}</div>
-<a href="?stage=Watching#scanner">View all watched stocks</a>
-{% endif %}
+
 
 </section>
 {% if form %}<section><h2>New Recommendation · BUY {{ chosen.ticker }}</h2>

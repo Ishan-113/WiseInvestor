@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'strategy_format.dart';
+
 class V55EquityCurve extends StatelessWidget {
   const V55EquityCurve({
     super.key,
@@ -29,9 +31,7 @@ class V55EquityCurve extends StatelessWidget {
               DateTime.tryParse(start) ?? DateTime.utc(2022, 1, 3),
               theme.colorScheme.onSurfaceVariant,
               theme.colorScheme.outlineVariant,
-              theme.brightness == Brightness.dark
-                  ? const Color(0xff78dace)
-                  : const Color(0xff087660),
+              strategyPnlColor(context, points.last.$2 - points.first.$2),
             ),
           ),
         ),

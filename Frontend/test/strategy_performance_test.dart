@@ -7,9 +7,9 @@ Map<String, dynamic> dataset(String date, String symbol, int n) {
     'net_pnl': n,
     'gross_pnl': n,
     'total_trades': 1,
-    'wins': 1,
-    'losses': 0,
-    'win_rate': 100,
+    'wins': n > 0 ? 1 : 0,
+    'losses': n < 0 ? 1 : 0,
+    'win_rate': n > 0 ? 100 : 0,
     'profit_factor': null,
     'max_drawdown': 0,
     'pnl_basis': 'net',
@@ -66,7 +66,7 @@ void main() {
         expect(wallet, 100000);
         return {
           'backtest': dataset('2026-10-01', 'ARCHIVE', 30),
-          'forward': dataset('2026-12-22', 'SCI', 40),
+          'forward': dataset('2026-12-22', 'SCI', -24875),
         };
       }
 
@@ -85,8 +85,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final mode = find.byKey(const Key("forward-mode"));
-      await tester.tap(mode);
+      final forwardCard = find.byKey(
+        const ValueKey<String>('performance-card:Your forward test'),
+      );
+      final historicalCard = find.byKey(
+        const ValueKey<String>('performance-card:Historical backtest'),
+      );
+      final forwardBody = find.descendant(
+        of: forwardCard,
+        matching: find.text('Net P&L after modeled costs'),
+      );
+      await tester.ensureVisible(forwardBody);
       await tester.pumpAndSettle();
+      await tester.tap(forwardBody);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(mode).selected, isTrue);
+      final historicalBody = find.descendant(
+        of: historicalCard,
+        matching: find.text('Net P&L after modeled costs'),
+      );
+      await tester.ensureVisible(historicalBody);
+      await tester.pumpAndSettle();
+      await tester.tap(historicalBody);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(mode).selected, isFalse);
+      await tester.ensureVisible(forwardBody);
+      await tester.pumpAndSettle();
+      await tester.tap(forwardBody);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(mode).selected, isTrue);
+      final curve = find.byKey(const Key('performance-equity-curve'));
+      await tester.ensureVisible(curve);
+      await tester.pumpAndSettle();
+      final dynamic painter = tester.widget<CustomPaint>(curve).painter;
+      expect(painter.accent, Theme.of(tester.element(curve)).colorScheme.error);
+      expect(find.text('-₹24,875.00'), findsWidgets);
       final day = find.text('2026-12-22');
       await tester.scrollUntilVisible(
         day,

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'strategy_format.dart';
+
 typedef PerformanceLoader = Future<Map<String, dynamic>> Function(
   int wallet,
   String from,
@@ -402,43 +404,15 @@ String _n(dynamic value) => value == null
     : value is num
     ? value.toStringAsFixed(2)
     : value.toString();
-String _money(dynamic value, {bool signed = false}) {
-  if (value is! num) return '—';
-  final parts = value.abs().toStringAsFixed(2).split('.');
-  var integer = parts[0];
-  String grouped = '';
-  if (integer.length > 3) {
-    grouped = integer.substring(integer.length - 3);
-    integer = integer.substring(0, integer.length - 3);
-    while (integer.length > 2) {
-      grouped = '${integer.substring(integer.length - 2)},$grouped';
-      integer = integer.substring(0, integer.length - 2);
-    }
-    grouped = '$integer,$grouped';
-  } else {
-    grouped = integer;
-  }
-  return '${value < 0
-      ? "−"
-      : signed && value > 0
-      ? "+"
-      : ""}₹$grouped.${parts[1]}';
-}
+String _money(dynamic value, {bool signed = false}) =>
+    strategyInr(value, signed: signed);
 
 String _time(dynamic v) {
   if (v is! String) return '—';
   return v.contains('T') ? v.split('T').last.split('+').first : v;
 }
 
-Color _pnlColor(BuildContext c, dynamic value) {
-  if (value is! num || value == 0)
-    return Theme.of(c).colorScheme.onSurfaceVariant;
-  return value < 0
-      ? Theme.of(c).colorScheme.error
-      : Theme.of(c).brightness == Brightness.dark
-      ? const Color(0xff66d9b5)
-      : const Color(0xff087a59);
-}
+Color _pnlColor(BuildContext c, dynamic value) => strategyPnlColor(c, value);
 
 class _Metrics extends StatelessWidget {
   const _Metrics({
@@ -479,15 +453,16 @@ class _Metrics extends StatelessWidget {
           width: selected ? 1.4 : 1,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(6),
-              child: Row(
+      child: InkWell(
+        key: ValueKey<String>('performance-card:$title'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
                   Expanded(
                     child: Text(
@@ -503,152 +478,159 @@ class _Metrics extends StatelessWidget {
                     Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
                 ],
               ),
-            ),
-            Text(
-              range,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+              Text(
+                range,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              ready ? _money(pnl, signed: true) : 'Not available',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: _pnlColor(context, pnl),
+              const SizedBox(height: 12),
+              Text(
+                ready ? _money(pnl, signed: true) : 'Not available',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: _pnlColor(context, pnl),
+                ),
               ),
-            ),
-            Text(
-              s['pnl_basis'] == 'net'
-                  ? 'Net P&L after modeled costs'
-                  : 'Gross P&L · costs incomplete',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+              Text(
+                s['pnl_basis'] == 'net'
+                    ? 'Net P&L after modeled costs'
+                    : 'Gross P&L · costs incomplete',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (_, box) => Wrap(
-                spacing: 12,
-                runSpacing: 12,
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (_, box) => Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final metric in metrics.entries)
+                      SizedBox(
+                        width: box.maxWidth >= 430
+                            ? (box.maxWidth - 36) / 4
+                            : (box.maxWidth - 12) / 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              metric.key,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              ready ? metric.value : '—',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (wins + losses + flats > 0)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: SizedBox(
+                    height: 5,
+                    child: Row(
+                      children: [
+                        if (wins > 0)
+                          Expanded(
+                            flex: wins,
+                            child: ColoredBox(color: _pnlColor(context, 1)),
+                          ),
+                        if (losses > 0)
+                          Expanded(
+                            flex: losses,
+                            child: ColoredBox(color: colors.error),
+                          ),
+                        if (flats > 0)
+                          Expanded(
+                            flex: flats,
+                            child: ColoredBox(color: colors.outline),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 5),
+              Row(
                 children: [
-                  for (final metric in metrics.entries)
-                    SizedBox(
-                      width: box.maxWidth >= 430
-                          ? (box.maxWidth - 36) / 4
-                          : (box.maxWidth - 12) / 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  Text(
+                    '$wins wins',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: _pnlColor(context, 1),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    '$losses losses',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.error,
+                    ),
+                  ),
+                  if (flats > 0)
+                    Text('  $flats flat', style: theme.textTheme.labelSmall),
+                ],
+              ),
+              ExpansionTile(
+                onExpansionChanged: (expanded) {
+                  if (expanded) onTap();
+                },
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: Text(
+                  'Detailed metrics',
+                  style: theme.textTheme.labelLarge,
+                ),
+                children: [
+                  for (final metric in <String, String>{
+                    'Gross P&L': _money(s['gross_pnl']),
+                    'Costs': _money(s['charges']),
+                    'Entry turnover': _money(s['entry_turnover']),
+                    'Return on turnover':
+                        '${_n(s['return_on_entry_notional_pct'])}%',
+                    'Traded / profitable days':
+                        '${s['trading_days'] ?? "—"} / ${s['profitable_days'] ?? "—"}',
+                    'Longest losing streak':
+                        '${s['longest_losing_streak'] ?? "—"}',
+                    'Average win / loss':
+                        '${_money(s['avg_win'])} / ${_money(s['avg_loss'])}',
+                    'CE / PE':
+                        '${s['ce_trades'] ?? 0} / ${s['pe_trades'] ?? 0}',
+                  }.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
                         children: [
-                          Text(
-                            metric.key,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
+                          Expanded(
+                            child: Text(
+                              metric.key,
+                              style: theme.textTheme.bodySmall,
                             ),
                           ),
-                          const SizedBox(height: 3),
                           Text(
-                            ready ? metric.value : '—',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            metric.value,
+                            style: theme.textTheme.labelMedium,
                           ),
                         ],
                       ),
                     ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            if (wins + losses + flats > 0)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: SizedBox(
-                  height: 5,
-                  child: Row(
-                    children: [
-                      if (wins > 0)
-                        Expanded(
-                          flex: wins,
-                          child: ColoredBox(color: _pnlColor(context, 1)),
-                        ),
-                      if (losses > 0)
-                        Expanded(
-                          flex: losses,
-                          child: ColoredBox(color: colors.error),
-                        ),
-                      if (flats > 0)
-                        Expanded(
-                          flex: flats,
-                          child: ColoredBox(color: colors.outline),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            const SizedBox(height: 5),
-            Row(
-              children: [
-                Text(
-                  '$wins wins',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: _pnlColor(context, 1),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  '$losses losses',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.error,
-                  ),
-                ),
-                if (flats > 0)
-                  Text('  $flats flat', style: theme.textTheme.labelSmall),
-              ],
-            ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
-              title: Text(
-                'Detailed metrics',
-                style: theme.textTheme.labelLarge,
-              ),
-              children: [
-                for (final metric in <String, String>{
-                  'Gross P&L': _money(s['gross_pnl']),
-                  'Costs': _money(s['charges']),
-                  'Entry turnover': _money(s['entry_turnover']),
-                  'Return on turnover':
-                      '${_n(s['return_on_entry_notional_pct'])}%',
-                  'Traded / profitable days':
-                      '${s['trading_days'] ?? "—"} / ${s['profitable_days'] ?? "—"}',
-                  'Longest losing streak':
-                      '${s['longest_losing_streak'] ?? "—"}',
-                  'Average win / loss':
-                      '${_money(s['avg_win'])} / ${_money(s['avg_loss'])}',
-                  'CE / PE': '${s['ce_trades'] ?? 0} / ${s['pe_trades'] ?? 0}',
-                }.entries)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            metric.key,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                        Text(metric.value, style: theme.textTheme.labelMedium),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -901,9 +883,10 @@ class _EquityPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final series = (summary['equity_curve'] as List? ?? []).cast<Map>();
     final theme = Theme.of(context), colors = theme.colorScheme;
-    final lineColor = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xff65d9b5)
-        : const Color(0xff087a59);
+    final lineColor = strategyPnlColor(
+      context,
+      summary['pnl_basis'] == 'net' ? summary['net_pnl'] : summary['gross_pnl'],
+    );
     return Container(
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,

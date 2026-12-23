@@ -12,6 +12,7 @@ import 'package:wise_investor/apps/user/recommendations/screens/paper_calls.dart
 
 class _PaperRepo extends Fake implements ApiRecommendationRepository {
   final old = Completer<List<Map<String, dynamic>>>();
+  double? scenarioNet;
   int reads = 0;
   int orders = 0;
   Object? selected;
@@ -69,10 +70,20 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   };
 
   @override
-  Future<Map<String, dynamic>> v55Ledger(String kind) async => jsonDecode(
-    File("../Backend/apps/recommendations/v55/v55_sma9_backtest.json")
-        .readAsStringSync(),
-  ) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> v55Ledger(String kind) async {
+    final archive = jsonDecode(
+      File("../Backend/apps/recommendations/v55/v55_sma9_backtest.json")
+          .readAsStringSync(),
+    ) as Map<String, dynamic>;
+    if (scenarioNet != null) {
+      archive['net_inr'] = scenarioNet;
+      archive['equity_points'] = [
+        [0, 10000000],
+        [1, 10000000 + (scenarioNet! * 100).round()],
+      ];
+    }
+    return archive;
+  }
 
   @override
   Future<List<Map<String, dynamic>>> paperCalls() async {
@@ -108,6 +119,46 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  for (final (net, expectedText) in [
+    (204875.13, '+₹2,04,875.13'),
+    (-24875.13, '-₹24,875.13'),
+    (0.0, '₹0.00'),
+  ]) {
+    testWidgets('historical result and curve match numeric sign $net', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _PaperRepo()..scenarioNet = net;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final result = find.byKey(const Key('strategy-net-result'));
+      expect(tester.widget<Text>(result).data, expectedText);
+      final colors = Theme.of(tester.element(result)).colorScheme;
+      final expected = net < 0
+          ? colors.error
+          : net > 0
+          ? const Color(0xff087a59)
+          : colors.onSurfaceVariant;
+      expect(tester.widget<Text>(result).style?.color, expected);
+      final plot = find.descendant(
+        of: find.byKey(const Key('v55-equity-curve')),
+        matching: find.byType(CustomPaint),
+      );
+      final dynamic painter = tester.widget<CustomPaint>(plot).painter;
+      expect(painter.accent, expected);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('Review live order opens review without using the simulator', (
     tester,
   ) async {
@@ -159,9 +210,10 @@ void main() {
     expect(find.text('DEMO'), findsOneWidget);
     expect(find.text('View all 690 historical trades'), findsNothing);
     expect(find.text('Daily performance'), findsOneWidget);
-    expect(find.text('SFCTECH'), findsOneWidget);
-    expect(find.text('IREDA'), findsOneWidget);
-    expect(find.text('NATCOPHARM'), findsOneWidget);
+    expect(find.text('SFCTECH'), findsNothing);
+    expect(find.text('IREDA'), findsNothing);
+    expect(find.text('NATCOPHARM'), findsNothing);
+    expect(find.text('Trade details'), findsOneWidget);
     expect(repo.reads, 1);
     final backtest = find.text('Historical backtest');
     final signals = find.textContaining('s signals');

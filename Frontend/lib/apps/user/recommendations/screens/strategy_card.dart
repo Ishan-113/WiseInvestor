@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'strategy_format.dart';
+
 /// Reusable strategy shelf item. Its feed and evidence are independent.
 class StrategyCard extends StatelessWidget {
   const StrategyCard({
@@ -70,7 +72,8 @@ class StrategyBacktest extends StatelessWidget {
     this.ledger,
   });
 
-  final String variant, period, net, winRate, trades, drawdown;
+  final String variant, period, winRate, trades, drawdown;
+  final num net;
 
   final Widget? chart, ledger;
   final Widget details;
@@ -79,7 +82,7 @@ class StrategyBacktest extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final gain = net.startsWith('-') ? colors.error : colors.primary;
+    final gain = strategyPnlColor(context, net);
     final metrics = [
       (Icons.pie_chart_outline, 'Win rate', winRate),
       (Icons.receipt_long_outlined, 'Closed trades', trades),
@@ -142,7 +145,8 @@ class StrategyBacktest extends StatelessWidget {
                   style: theme.textTheme.labelMedium,
                 ),
                 Text(
-                  net,
+                  strategyInr(net, signed: true),
+                  key: const Key('strategy-net-result'),
                   style: theme.textTheme.headlineMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: gain,

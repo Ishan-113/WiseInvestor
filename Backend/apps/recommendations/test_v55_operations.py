@@ -112,6 +112,34 @@ class LifecycleTests(TestCase):
             self.assertEqual(len(own["executions"]),1)
             self.assertEqual(own["simulations"][0]["net"],"12.50")
             self.assertEqual(other["executions"],[])
+            payload={"complete":True,"asof":CLOCK.isoformat(),"trades":[],
+                "scanner":{"counts":{"Scanned":5,"Shortlisted":3,"Entered":1},
+                    "shortlisted_symbols":["SFCTECH","IREDA","NATCOPHARM"],
+                    "groups":[["Entered","Paper entry at 09:30 IST",["SFCTECH"]],
+                              ["Breakout","No breakout by 09:40 IST",["IREDA","NATCOPHARM"]],
+                              ["Data gap","Quote older than 90 seconds",["PRIVATESTOCK"]]],
+                    "quote_diagnostics":{"initial_count":2,"remaining_count":1,"recovered_count":1,
+                        "remaining_reasons":{"Quote older than 90 seconds":1}}}}
+            with patch.object(portal,"snapshot",return_value=payload):
+                from django.test import Client
+                client=Client()
+                client.force_login(self.analyst_a)
+                # Force-login uses the same active membership resolver as the workspace.
+                page=client.get("/o/alpha-advisory/workspace/v55/")
+                self.assertEqual(page.status_code,200)
+                self.assertContains(page,"Today's shortlisted stocks")
+                for symbol in ["SFCTECH","IREDA","NATCOPHARM"]:
+                    self.assertContains(page,symbol)
+                self.assertContains(page,"No breakout by 09:40 IST")
+                self.assertContains(page,"Quote recovery")
+                req=APIRequestFactory().get("/api/v1/recommendations/v55-operations/",HTTP_X_ORGANIZATION_ID=str(self.org_alpha.pk))
+                force_authenticate(req,self.member_user)
+                response=operations.V55Operations.as_view()(req)
+                self.assertEqual(response.status_code,200)
+                scanner=response.data["data"]["scanner"]
+                for key in ["shortlist","groups","progress","quote_diagnostics"]:
+                    self.assertNotIn(key,scanner)
+                self.assertNotIn("PRIVATESTOCK",str(response.data))
             for org,ok in ((self.org_alpha,True),(self.org_beta,False)):
                 req=APIRequestFactory().get("/api/v1/recommendations/v55-operations/",HTTP_X_ORGANIZATION_ID=str(org.pk))
                 force_authenticate(req,self.member_user)

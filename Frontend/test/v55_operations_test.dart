@@ -61,21 +61,22 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: V55OperationsPanel(current: load(null), load: load),
-            ),
+            body: SingleChildScrollView(child: V55OperationsButton(load: load)),
           ),
         ),
       );
       await tester.pumpAndSettle();
       for (final symbol in ['SFCTECH', 'IREDA', 'NATCOPHARM']) {
-        expect(find.text(symbol), findsOneWidget);
+        expect(find.text(symbol), findsNothing);
       }
-      expect(find.text('No breakout by 09:40 IST'), findsNWidgets(2));
-      expect(find.text('Session completed | saved journal'), findsOneWidget);
-      await tester.tap(find.text('Scanner & trade lifecycle'));
+      expect(find.text('Scanner health'), findsNothing);
+      expect(find.text('Shortlist (3)'), findsNothing);
+      await tester.tap(find.text('Trade details'));
       await tester.pumpAndSettle();
-      expect(find.text('V55 operations'), findsOneWidget);
+      expect(find.text('V55 trade lifecycle'), findsOneWidget);
+      expect(find.text('Shortlisted stocks'), findsNothing);
+      expect(find.text('No breakout by 09:40 IST'), findsNothing);
+      expect(find.text('SFCTECH'), findsNothing);
       await tester.enterText(find.byType(TextField).first, '2026-12-22');
       await tester.tap(find.text('Load session'));
       await tester.pumpAndSettle();

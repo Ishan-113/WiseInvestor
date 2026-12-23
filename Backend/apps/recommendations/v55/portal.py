@@ -471,6 +471,9 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         elif request.method == "POST":
             messages.error(request, "No open signal for this symbol.")
         replay, replay_day = _completed_replay(folder, today, state)
+        from .operations import scan_status
+        operations_scan = scan_status(org, today, clock)
+        shortlist = operations_scan["shortlist"]
         return render(request, "organization/recommendations/v55.html", {
             **self.get_context_data(), "active_nav": "org_strategies", "state": state,
             "ready": ready, "local": local, "running": running, "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
@@ -478,6 +481,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             "kite_review_token": kite_review_token,
             "replay": replay, "replay_day": replay_day,
             "report": scanner_report(state, request.GET), "scan_progress": scan_progress,
+            "shortlist": shortlist, "quote_diagnostics": operations_scan.get("quote_diagnostics"),
             "before_opening_close": paper.offset(clock) < 15,
             "scan_late": paper.offset(clock) >= 25 and not state.get("asof") and running,
             "refresh": running or (not state.get("complete") and clock.weekday() < 5 and paper.offset(clock) < 15),

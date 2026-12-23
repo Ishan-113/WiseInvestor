@@ -93,7 +93,7 @@ def scan_status(org, day, clock):
                 progress=progress, last_completed=previous, running=running,
                 counts={key: counts.get(key) for key in ("Scanned", "Price passed", "Volume passed", "Gain passed", "Shortlisted", "Entered")},
                 missing_quotes=state.get("missing_quotes",telemetry.get("missing_quotes")), groups=groups,
-                shortlist=shortlist, checked=counts.get("Scanned",telemetry.get("checked")), universe=telemetry.get("universe"),
+                shortlist=shortlist, quote_diagnostics=scan.get("quote_diagnostics",telemetry.get("quote_diagnostics")), checked=counts.get("Scanned",telemetry.get("checked")), universe=telemetry.get("universe"),
                 signal_count=len(state["trades"]) if base.with_suffix(".json").exists() and not state.get("invalid") else None)
 
 
@@ -254,8 +254,9 @@ class V55Operations(APIView):
 
     def get(self, request):
         org = resolve_request_organization(request, required=True)
-        if not OrganizationMembership.objects.filter(organization=org, organization__is_active=True,
-                user=request.user, is_active=True).exists():
+        membership = OrganizationMembership.objects.select_related("role").filter(
+            organization=org, organization__is_active=True, user=request.user, is_active=True).first()
+        if not membership:
             raise PermissionDenied("Active organization membership required.")
         clock = paper.now()
         try:
@@ -264,6 +265,16 @@ class V55Operations(APIView):
                 raise ValueError()
         except (ValueError, TypeError):
             raise ValidationError("Choose an existing session date.")
-        response = success_response(data=get_operations(org, request.user, day, clock))
+        data = get_operations(org, request.user, day, clock)
+        # Unpublished scan candidates and per-symbol rejection/quote evidence
+        # belong to the analyst desk, not the investor API.
+        allowed = (membership.role.role_name == Role.RoleName.RESEARCH_ANALYST
+                   and user_has_any_perm(request.user, portal.PaperDesk.required_permissions, membership=membership))
+        if not allowed:
+            scanner = data["scanner"]
+            data["scanner"] = {key: scanner.get(key) for key in
+                               ("date", "status", "asof", "last_completed", "running")}
+            data.pop("readiness", None)
+        response = success_response(data=data)
         response["Cache-Control"] = "private, no-store"
         return response

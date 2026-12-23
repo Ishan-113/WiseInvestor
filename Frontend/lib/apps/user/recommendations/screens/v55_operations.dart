@@ -14,177 +14,17 @@ Map _map(dynamic value) => value is Map ? value : const {};
 List<Map> _rows(dynamic value) =>
     value is List ? value.whereType<Map>().toList() : [];
 
-class V55OperationsPanel extends StatelessWidget {
-  const V55OperationsPanel({
-    super.key,
-    required this.current,
-    required this.load,
-  });
-  final Future<Map<String, dynamic>> current;
+class V55OperationsButton extends StatelessWidget {
+  const V55OperationsButton({super.key, required this.load});
   final OperationsLoader load;
-
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
-    future: current,
-    builder: (context, snapshot) {
-      final theme = Theme.of(context);
-      final scan = _map(snapshot.data?['scanner']);
-      final counts = _map(scan['counts']);
-      final state = snapshot.hasError
-          ? 'Unavailable'
-          : scan.isEmpty
-          ? 'Loading'
-          : _display(scan['status']);
-      final bad = [
-        'Unavailable',
-        'failed',
-        'invalid',
-        'interrupted',
-        'delayed',
-      ].contains(state);
-      final color = bad ? theme.colorScheme.error : theme.colorScheme.primary;
-      final lifecycle = _map(snapshot.data?['lifecycle']);
-      final attempts = _rows(lifecycle['executions']);
-      return Card(
-        margin: const EdgeInsets.only(bottom: 12),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.radar, size: 20, color: color),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Scanner health',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withAlpha(20),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      state.replaceAll('_', ' ').toUpperCase(),
-                      style: theme.textTheme.labelSmall?.copyWith(color: color),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _display(
-                  _map(scan['progress'])['message'] ??
-                      (state == 'complete'
-                          ? 'Session completed | saved journal'
-                          : 'Waiting for scanner telemetry'),
-                ),
-                style: theme.textTheme.bodySmall,
-              ),
-              Text(
-                'Processed through: ${_time(scan['asof'])}',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  _metric(context, 'Checked', scan['checked']),
-                  _metric(context, 'Shortlisted', counts['Shortlisted']),
-                  _metric(context, 'Signals', scan['signal_count']),
-                  _metric(
-                    context,
-                    'My attempts',
-                    snapshot.hasData ? attempts.length : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('Shortlisted stocks', style: theme.textTheme.titleSmall),
-              if (scan['shortlist'] == null)
-                Text(
-                  'Shortlist not available yet.',
-                  style: theme.textTheme.bodySmall,
-                )
-              else if (_rows(scan['shortlist']).isEmpty)
-                Text('No stocks qualified.', style: theme.textTheme.bodySmall),
-              for (final row in _rows(scan['shortlist']))
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        row['stage'] == 'Entered'
-                            ? Icons.check_circle_outline
-                            : Icons.remove_circle_outline,
-                        size: 18,
-                        color: row['stage'] == 'Entered'
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _display(row['symbol']),
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            Text(
-                              _display(row['reason'])
-                                  .replaceAll('Paper entry', 'Simulated entry'),
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.monitor_heart_outlined),
-                label: const Text('Scanner & trade lifecycle'),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => _OperationsDialog(load: load),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (_) => _OperationsDialog(load: load),
+    ),
+    child: const Text('Trade details'),
   );
-
-  Widget _metric(BuildContext context, String label, dynamic value) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _display(value),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(label, style: Theme.of(context).textTheme.labelSmall),
-          ],
-        ),
-      );
 }
 
 class _OperationsDialog extends StatefulWidget {
@@ -195,9 +35,8 @@ class _OperationsDialog extends StatefulWidget {
 }
 
 class _OperationsDialogState extends State<_OperationsDialog> {
-  final day = TextEditingController(), query = TextEditingController();
+  final day = TextEditingController();
   late Future<Map<String, dynamic>> current;
-  String filter = '';
   @override
   void initState() {
     super.initState();
@@ -207,7 +46,6 @@ class _OperationsDialogState extends State<_OperationsDialog> {
   @override
   void dispose() {
     day.dispose();
-    query.dispose();
     super.dispose();
   }
 
@@ -237,7 +75,7 @@ class _OperationsDialogState extends State<_OperationsDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      'V55 operations',
+                      'V55 trade lifecycle',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -294,151 +132,12 @@ class _OperationsDialogState extends State<_OperationsDialog> {
                         ),
                       );
                     final data = snapshot.data!;
-                    final scan = _map(data['scanner']);
-                    final counts = _map(scan['counts']);
-                    final ready = _map(data['readiness']);
                     final life = _map(data['lifecycle']);
-                    final groups = _rows(scan['groups']);
                     final signals = _rows(data['signals']);
                     final entries = _rows(life['executions']);
                     final simulations = _rows(life['simulations']);
-                    final search = filter.trim().toUpperCase();
                     return ListView(
                       children: [
-                        _section(context, 'Scanner status', Icons.radar, [
-                          Text(
-                            '${scan['date']} | ${_display(scan['status']).replaceAll('_', ' ')}',
-                          ),
-                          Text('Latest processed data: ${_time(scan['asof'])}'),
-                          Text(
-                            'Progress: ${_display(_map(scan['progress'])['message'])}',
-                          ),
-                          Text(
-                            'Progress updated: ${_time(_map(scan['progress'])['at'])}',
-                          ),
-                          Text(
-                            'Last completed session: ${_display(scan['last_completed'])}',
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 6,
-                            children: [
-                              for (final key in [
-                                'Scanned',
-                                'Price passed',
-                                'Volume passed',
-                                'Gain passed',
-                                'Shortlisted',
-                                'Entered',
-                              ])
-                                Chip(
-                                  label: Text('$key: ${_display(counts[key])}'),
-                                ),
-                              Chip(
-                                label: Text(
-                                  'Missing quotes: ${_display(scan['missing_quotes'])}',
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: query,
-                            onChanged: (v) => setState(() => filter = v),
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(Icons.search),
-                              labelText: 'Search stock or rejection reason',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          if (groups.isEmpty)
-                            const Text(
-                              'No recorded decisions yet. Missing telemetry does not mean zero signals.',
-                            ),
-                          for (final row in groups)
-                            if (search.isEmpty ||
-                                '${row['stage']} ${row['reason']}'
-                                    .toUpperCase()
-                                    .contains(search) ||
-                                (row['symbols'] as List? ?? const []).any(
-                                  (s) => s.toString().toUpperCase().contains(
-                                    search,
-                                  ),
-                                ))
-                              ExpansionTile(
-                                tilePadding: EdgeInsets.zero,
-                                title: Text(
-                                  '${row['stage']} | ${row['reason']}',
-                                ),
-                                subtitle: Text('${row['count']} stocks'),
-                                initiallyExpanded: search.isNotEmpty,
-                                children: [
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      (row['symbols'] as List? ?? const [])
-                                          .where(
-                                            (s) =>
-                                                search.isEmpty ||
-                                                '${row['stage']} ${row['reason']}'
-                                                    .toUpperCase()
-                                                    .contains(search) ||
-                                                s
-                                                    .toString()
-                                                    .toUpperCase()
-                                                    .contains(search),
-                                          )
-                                          .join(', '),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                        ]),
-                        _section(
-                          context,
-                          'Next-session readiness',
-                          Icons.checklist,
-                          [
-                            Text(
-                              'Next scheduled session: ${_display(ready['next_session'])}',
-                            ),
-                            for (final (key, label) in [
-                              ('backend', 'Backend responding'),
-                              ('configured', 'Local scanner enabled'),
-                              ('scheduler_running', 'Scheduler started'),
-                              (
-                                'scoped_session',
-                                'Current organization session',
-                              ),
-                              ('analyst_ready', 'Eligible research analyst'),
-                            ])
-                              Row(
-                                children: [
-                                  Icon(
-                                    ready[key] == true
-                                        ? Icons.check_circle_outline
-                                        : Icons.warning_amber,
-                                    size: 18,
-                                    color: ready[key] == true
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).colorScheme.error,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: Text(label)),
-                                ],
-                              ),
-                            Text(
-                              _display(ready['note']),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
                         _section(context, 'Trade lifecycle', Icons.timeline, [
                           Text(
                             '${signals.length} published signals | ${entries.length} recorded entry attempts',
