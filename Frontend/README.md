@@ -114,3 +114,7 @@ Frontend/
    flutter test test/auth_ui/
    flutter test test/user_app/information/
    ```
+
+### Fast localhost preview (compiled Flutter Web)
+
+From `Frontend`, run `powershell -ExecutionPolicy Bypass -File .\run_preview.ps1` to build the optimized web app and serve it on `http://127.0.0.1:5173/`. Stop the old server on that port first. The first build takes time; subsequent page visits load the compiled JS rather than the debug module graph. Use `-ReuseBuild` to serve the same build without compiling again. Rebuild after editing Dart; use `run_dev.ps1` for hot reload. The preview is loopback-only, supports direct `/p/<slug>/landing` and login/register paths, preserves broker callback files, and revalidates cached assets. Backend must run on port 8000. This is development preview tooling, not production hosting.

@@ -428,6 +428,10 @@ class PublicOrganizationListView(APIView):
             is_platform_org=False,
         ).order_by("name", "id")
 
+        slug = request.query_params.get("slug")
+        if slug is not None:
+            qs = qs.filter(slug=slug.strip())
+
         search = request.query_params.get("search")
         if search and search.strip():
             term = search.strip()

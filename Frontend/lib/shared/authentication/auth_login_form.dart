@@ -19,6 +19,7 @@ class AuthLoginForm extends StatefulWidget {
     this.headerContent,
     this.initialEmail = '',
     this.submitLabel = 'Sign in',
+    this.submittingLabel,
     this.submitSemanticsLabel = 'Sign in',
   });
 
@@ -29,6 +30,7 @@ class AuthLoginForm extends StatefulWidget {
   final Widget? headerContent;
   final String initialEmail;
   final String submitLabel;
+  final String? submittingLabel;
   final String submitSemanticsLabel;
 
   @override
@@ -106,7 +108,9 @@ class _AuthLoginFormState extends State<AuthLoginForm> {
           ),
           const SizedBox(height: AppSpacing.s24),
           AppButton(
-            text: widget.submitLabel,
+            text: _isSubmitting
+                ? widget.submittingLabel ?? widget.submitLabel
+                : widget.submitLabel,
             semanticsLabel: widget.submitSemanticsLabel,
             isFullWidth: true,
             size: AppButtonSize.large,

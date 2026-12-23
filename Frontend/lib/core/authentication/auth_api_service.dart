@@ -1,4 +1,5 @@
 import '../network/api_client.dart';
+import '../config/app_environment.dart';
 
 /// Service layer connecting Flutter frontend to Django backend authentication endpoints.
 ///
@@ -7,6 +8,14 @@ class AuthApiService {
   const AuthApiService({required this.apiClient});
 
   final ApiClient apiClient;
+
+  // Local development sends OTP mail synchronously. Keep other request
+  // deadlines unchanged, and never retry a timed-out submission automatically.
+  Duration? get _localOtpTimeout =>
+      apiClient.config.environment == AppEnvironment.development &&
+          apiClient.config.requestTimeout < const Duration(seconds: 60)
+      ? const Duration(seconds: 60)
+      : null;
 
   Map<String, String>? _organizationHeaders(String? organizationSlug) {
     final normalized = organizationSlug?.trim();
@@ -107,6 +116,7 @@ class AuthApiService {
       headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
+      requestTimeout: _localOtpTimeout,
     );
     return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }
@@ -130,6 +140,7 @@ class AuthApiService {
       headers: _organizationHeaders(normalizedOrgSlug),
       includeAuth: false,
       allowAuthRetry: false,
+      requestTimeout: _localOtpTimeout,
     );
     return response is Map<String, dynamic> ? response : <String, dynamic>{};
   }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/authentication/authentication.dart';
 import '../../navigation/user_routes.dart';
 
@@ -11,11 +12,13 @@ class UserRegistrationScreen extends StatefulWidget {
     required this.authService,
     required this.environmentLabel,
     this.organizationContext,
+    this.lockedOrganization,
   });
 
   final AuthService authService;
   final String environmentLabel;
   final OrganizationContextController? organizationContext;
+  final OrganizationSummary? lockedOrganization;
 
   @override
   State<UserRegistrationScreen> createState() => _UserRegistrationScreenState();
@@ -26,7 +29,8 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
   void initState() {
     super.initState();
     final orgContext = widget.organizationContext;
-    if (orgContext != null &&
+    if (widget.lockedOrganization == null &&
+        orgContext != null &&
         !orgContext.hasLoaded &&
         !orgContext.isLoading &&
         orgContext.canLoad) {
@@ -43,21 +47,20 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
     final orgContext = widget.organizationContext;
 
     return AuthScreenScaffold(
-      appBarTitle: 'WiseInvestor',
+      appBarTitle: widget.lockedOrganization?.name ?? 'WiseInvestor',
       eyebrow: 'Create your account',
-      headline: 'Register for WiseInvestor',
-      description:
-          'Create an account with your email, then verify the six-digit code we send you.',
+      headline:
+          'Register for ${widget.lockedOrganization?.name ?? 'WiseInvestor'}',
+      description: 'Create an account with your email, then verify the six-digit code we send you.',
       icon: Icons.person_add_outlined,
       showBackButton: true,
       child: AuthRegistrationForm(
-        headerContent: orgContext == null
+        headerContent: widget.lockedOrganization != null || orgContext == null
             ? null
             : OrganizationSelectorField(
                 controller: orgContext,
                 isRequired: true,
-                helperText:
-                    'Selected organization context is preserved across sign up.',
+                helperText: 'Selected organization context is preserved across sign up.',
               ),
         onSubmit:
             ({
@@ -73,15 +76,29 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
                 email: email,
                 password: password,
                 mobile: mobile,
-                organizationSlug: orgContext?.selectedSlug,
+                organizationSlug:
+                    widget.lockedOrganization?.slug ?? orgContext?.selectedSlug,
               );
               if (context.mounted) {
-                await Navigator.of(
-                  context,
-                ).pushNamed(UserRoutes.registerOtp, arguments: email);
+                await Navigator.of(context).pushNamed(
+                  widget.lockedOrganization == null
+                      ? UserRoutes.registerOtp
+                      : UserRoutes.tenant(
+                          widget.lockedOrganization!.slug,
+                          UserRoutes.registerOtp,
+                        ),
+                  arguments: email,
+                );
               }
             },
-        onSignIn: () => Navigator.of(context).maybePop(),
+        onSignIn: () => widget.lockedOrganization == null
+            ? Navigator.of(context).maybePop()
+            : Navigator.of(context).pushReplacementNamed(
+                UserRoutes.tenant(
+                  widget.lockedOrganization!.slug,
+                  UserRoutes.login,
+                ),
+              ),
       ),
     );
   }

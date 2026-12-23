@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/authentication/authentication.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
@@ -16,6 +17,7 @@ class UserLoginScreen extends StatefulWidget {
     required this.environmentLabel,
     this.initialEmail = '',
     this.organizationContext,
+    this.lockedOrganization,
     this.informationRepository,
     this.imageBaseUri,
   });
@@ -24,6 +26,7 @@ class UserLoginScreen extends StatefulWidget {
   final String environmentLabel;
   final String initialEmail;
   final OrganizationContextController? organizationContext;
+  final OrganizationSummary? lockedOrganization;
   final InformationRepository? informationRepository;
   final Uri? imageBaseUri;
 
@@ -50,7 +53,8 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
 
   void _scheduleLoadOrganizations() {
     final orgContext = widget.organizationContext;
-    if (orgContext == null ||
+    if (widget.lockedOrganization != null ||
+        orgContext == null ||
         orgContext.hasLoaded ||
         orgContext.isLoading ||
         !orgContext.canLoad) {
@@ -68,7 +72,9 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
     final orgContext = widget.organizationContext;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('WiseInvestor')),
+      appBar: AppBar(
+        title: Text(widget.lockedOrganization?.name ?? 'WiseInvestor'),
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -176,7 +182,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           ),
           const SizedBox(height: AppSpacing.s8),
           Text(
-            'Access your portfolio, research and recommendations with your WiseInvestor account.',
+            'Access your portfolio, research and recommendations with your ${widget.lockedOrganization?.name ?? 'WiseInvestor'} account.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
@@ -184,11 +190,14 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           const SizedBox(height: AppSpacing.s24),
           AuthLoginForm(
             initialEmail: widget.initialEmail,
-            headerContent: orgContext == null
+            submittingLabel: 'Preparing verification code…',
+            headerContent:
+                widget.lockedOrganization != null || orgContext == null
                 ? null
                 : OrganizationSelectorField(controller: orgContext),
             onSubmit: (email, password) async {
-              final organizationSlug = orgContext?.selectedSlug;
+              final organizationSlug =
+                  widget.lockedOrganization?.slug ?? orgContext?.selectedSlug;
               final challenge = await widget.authService.login(
                 email: email,
                 password: password,
@@ -196,7 +205,12 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
               );
               if (!context.mounted) return;
               Navigator.of(context).pushNamed(
-                UserRoutes.loginOtp,
+                widget.lockedOrganization == null
+                    ? UserRoutes.loginOtp
+                    : UserRoutes.tenant(
+                        widget.lockedOrganization!.slug,
+                        UserRoutes.loginOtp,
+                      ),
                 arguments: (
                   email: email,
                   challenge: challenge,
@@ -205,11 +219,22 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
               );
             },
             onForgotPassword: () => Navigator.of(context).pushNamed(
-              UserRoutes.passwordRecovery,
+              widget.lockedOrganization == null
+                  ? UserRoutes.passwordRecovery
+                  : UserRoutes.tenant(
+                      widget.lockedOrganization!.slug,
+                      UserRoutes.passwordRecovery,
+                    ),
               arguments: widget.initialEmail,
             ),
-            onRegister: () =>
-                Navigator.of(context).pushNamed(UserRoutes.register),
+            onRegister: () => Navigator.of(context).pushNamed(
+              widget.lockedOrganization == null
+                  ? UserRoutes.register
+                  : UserRoutes.tenant(
+                      widget.lockedOrganization!.slug,
+                      UserRoutes.register,
+                    ),
+            ),
           ),
           const SizedBox(height: AppSpacing.s12),
           Align(
@@ -269,7 +294,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (orgContext != null)
+              if (widget.lockedOrganization == null && orgContext != null)
                 ListenableBuilder(
                   listenable: orgContext,
                   builder: (context, _) {
@@ -292,7 +317,10 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
               InformationHubContent(
                 repository: widget.informationRepository,
                 imageBaseUri: widget.imageBaseUri,
-                organizationContext: orgContext,
+                organizationContext: widget.lockedOrganization == null
+                    ? orgContext
+                    : null,
+                organization: widget.lockedOrganization,
                 promptActionLabel: 'Back to Sign In',
                 onSelectOrganization: () => setState(() => _selectedTab = 0),
               ),

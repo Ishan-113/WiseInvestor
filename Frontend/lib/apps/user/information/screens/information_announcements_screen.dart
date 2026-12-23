@@ -155,7 +155,12 @@ class _InformationAnnouncementsScreenState
                         padding: const EdgeInsets.only(bottom: AppSpacing.s12),
                         child: AppCard(
                           onTap: () => Navigator.of(context).pushNamed(
-                            UserRoutes.informationAnnouncementDetail,
+                            widget.platformScope || selectedOrg == null
+                                ? UserRoutes.informationAnnouncementDetail
+                                : UserRoutes.tenant(
+                                    selectedOrg.slug,
+                                    UserRoutes.informationAnnouncementDetail,
+                                  ),
                             arguments: widget.platformScope
                                 ? {
                                     'platform': true,

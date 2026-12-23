@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../navigation/user_routes.dart';
+import '../../../core/organizations/organization_model.dart';
 
 const _ink = Color(0xff081312);
 const _panel = Color(0xff102523);
@@ -9,7 +10,9 @@ const _white = Color(0xffeffaf7);
 const _muted = Color(0xffaac3bd);
 
 class UserLandingScreen extends StatelessWidget {
-  const UserLandingScreen({super.key});
+  const UserLandingScreen({super.key, this.organization, this.imageBaseUri});
+  final OrganizationSummary? organization;
+  final Uri? imageBaseUri;
 
   @override
   Widget build(BuildContext context) {
@@ -37,18 +40,34 @@ class UserLandingScreen extends StatelessWidget {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               spacing: 10,
                               children: [
-                                const Row(
+                                Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.insights_rounded,
-                                      color: _mint,
-                                      size: 25,
-                                    ),
+                                    if (organization != null &&
+                                        organization!.logoUrl.isNotEmpty)
+                                      Image.network(
+                                        imageBaseUri
+                                                ?.resolve(organization!.logoUrl)
+                                                .toString() ??
+                                            organization!.logoUrl,
+                                        width: 32,
+                                        height: 32,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, _, _) => const Icon(
+                                          Icons.insights_rounded,
+                                          color: _mint,
+                                        ),
+                                      )
+                                    else
+                                      const Icon(
+                                        Icons.insights_rounded,
+                                        color: _mint,
+                                        size: 25,
+                                      ),
                                     const SizedBox(width: 9),
-                                    const Text(
-                                      'WiseInvestor',
-                                      style: TextStyle(
+                                    Text(
+                                      organization?.name ?? 'WiseInvestor',
+                                      style: const TextStyle(
                                         color: _white,
                                         fontSize: 20,
                                         fontWeight: FontWeight.w700,
@@ -56,17 +75,18 @@ class UserLandingScreen extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                                TextButton(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: _mint,
+                                if (organization == null)
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: _mint,
+                                    ),
+                                    onPressed: () => Navigator.of(context)
+                                        .pushNamed(UserRoutes.forOrganizations),
+                                    child: const Text(
+                                      'For organizations',
+                                      textAlign: TextAlign.end,
+                                    ),
                                   ),
-                                  onPressed: () => Navigator.of(context)
-                                      .pushNamed(UserRoutes.forOrganizations),
-                                  child: const Text(
-                                    'For organizations',
-                                    textAlign: TextAlign.end,
-                                  ),
-                                ),
                               ],
                             ),
                             SizedBox(height: wide ? 82 : 38),
@@ -86,7 +106,12 @@ class UserLandingScreen extends StatelessWidget {
                               child: wide
                                   ? Row(
                                       children: [
-                                        Expanded(child: _Intro(wide: wide)),
+                                        Expanded(
+                                          child: _Intro(
+                                            wide: wide,
+                                            organization: organization,
+                                          ),
+                                        ),
                                         const SizedBox(width: 44),
                                         const Expanded(child: _DemoCard()),
                                       ],
@@ -95,7 +120,10 @@ class UserLandingScreen extends StatelessWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        _Intro(wide: wide),
+                                        _Intro(
+                                          wide: wide,
+                                          organization: organization,
+                                        ),
                                         const SizedBox(height: 32),
                                         const _DemoCard(),
                                       ],
@@ -151,7 +179,7 @@ class UserLandingScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              const LandingFooter(),
+              LandingFooter(organization: organization),
             ],
           ),
         ),
@@ -161,19 +189,24 @@ class UserLandingScreen extends StatelessWidget {
 }
 
 class LandingFooter extends StatelessWidget {
-  const LandingFooter({super.key, this.organizationPage = false});
+  const LandingFooter({
+    super.key,
+    this.organizationPage = false,
+    this.organization,
+  });
+  final OrganizationSummary? organization;
 
   final bool organizationPage;
 
   @override
   Widget build(BuildContext context) {
-    const groups = <(String, List<(String, String, String?)>)>[
+    final groups = <(String, List<(String, String, String?)>)>[
       (
         'Platform',
         [
           ('Home', '', null),
-          ('Register', UserRoutes.register, null),
-          ('Account', UserRoutes.login, null),
+          if (!organizationPage) ('Register', UserRoutes.register, null),
+          if (!organizationPage) ('Account', UserRoutes.login, null),
         ],
       ),
       (
@@ -195,7 +228,8 @@ class LandingFooter extends StatelessWidget {
       (
         'Company',
         [
-          ('For organizations', UserRoutes.forOrganizations, null),
+          if (organization == null)
+            ('For organizations', UserRoutes.forOrganizations, null),
           ('About us', UserRoutes.informationPage, 'about-us'),
           ('Contact us', UserRoutes.informationPage, 'contact-us'),
         ],
@@ -206,7 +240,8 @@ class LandingFooter extends StatelessWidget {
           ('Questions and answers', UserRoutes.informationFaqs, null),
           ('Help & support', UserRoutes.informationPage, 'help-support'),
           ('Announcements', UserRoutes.informationAnnouncements, null),
-          ('Forgot password?', UserRoutes.passwordRecovery, null),
+          if (!organizationPage)
+            ('Forgot password?', UserRoutes.passwordRecovery, null),
         ],
       ),
       (
@@ -264,21 +299,21 @@ class LandingFooter extends StatelessWidget {
                       children: [
                         SizedBox(
                           width: brandWidth,
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.insights_rounded,
                                     color: _mint,
                                     size: 22,
                                   ),
-                                  SizedBox(width: 8),
+                                  const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      'WiseInvestor',
-                                      style: TextStyle(
+                                      organization?.name ?? 'WiseInvestor',
+                                      style: const TextStyle(
                                         color: _white,
                                         fontSize: 22,
                                         fontWeight: FontWeight.w800,
@@ -287,10 +322,18 @@ class LandingFooter extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                              SizedBox(height: 9),
+                              const SizedBox(height: 9),
                               Text(
-                                'A workspace for your portfolio, analyst research, and live strategy signals.',
-                                style: TextStyle(color: _muted, height: 1.5),
+                                organizationPage
+                                    ? 'A platform for research and advisory organizations.'
+                                    : (organization?.description.isNotEmpty ==
+                                              true
+                                          ? organization!.description
+                                          : 'A workspace for your portfolio, analyst research, and live strategy signals.'),
+                                style: const TextStyle(
+                                  color: _muted,
+                                  height: 1.5,
+                                ),
                               ),
                             ],
                           ),
@@ -342,7 +385,16 @@ class LandingFooter extends StatelessWidget {
                                         }
                                       } else {
                                         Navigator.of(context).pushNamed(
-                                          route,
+                                          organization == null
+                                              ? route
+                                              : UserRoutes.tenant(
+                                                  organization!.slug,
+                                                  route ==
+                                                          UserRoutes
+                                                              .informationPage
+                                                      ? '$route/$slug'
+                                                      : route,
+                                                ),
                                           arguments:
                                               route ==
                                                       UserRoutes
@@ -356,7 +408,11 @@ class LandingFooter extends StatelessWidget {
                                                   route ==
                                                       UserRoutes
                                                           .informationAnnouncements
-                                              ? {'platform': true, 'slug': slug}
+                                              ? {
+                                                  'platform':
+                                                      organization == null,
+                                                  'slug': slug,
+                                                }
                                               : slug,
                                         );
                                       }
@@ -376,9 +432,9 @@ class LandingFooter extends StatelessWidget {
                       spacing: 14,
                       runSpacing: 8,
                       children: [
-                        const Text(
-                          '© 2026 WiseInvestor',
-                          style: TextStyle(color: _muted, fontSize: 12),
+                        Text(
+                          '2026 ${organization?.name ?? 'WiseInvestor'}',
+                          style: const TextStyle(color: _muted, fontSize: 12),
                         ),
                         Text(
                           organizationPage
@@ -400,8 +456,9 @@ class LandingFooter extends StatelessWidget {
 }
 
 class _Intro extends StatelessWidget {
-  const _Intro({required this.wide});
+  const _Intro({required this.wide, this.organization});
   final bool wide;
+  final OrganizationSummary? organization;
 
   @override
   Widget build(BuildContext context) {
@@ -430,8 +487,12 @@ class _Intro extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        const Text(
-          'See your portfolio, read analyst recommendations, and review live strategy signals in one workspace.',
+        Text(
+          organization?.welcomeMessage.isNotEmpty == true
+              ? organization!.welcomeMessage
+              : organization?.description.isNotEmpty == true
+              ? organization!.description
+              : 'See your portfolio, read analyst recommendations, and review live strategy signals in one workspace.',
           style: TextStyle(color: _muted, fontSize: 17, height: 1.5),
         ),
         const SizedBox(height: 24),
@@ -445,7 +506,14 @@ class _Intro extends StatelessWidget {
                 backgroundColor: _mint,
                 foregroundColor: _ink,
               ),
-              onPressed: () => navigator.pushNamed(UserRoutes.register),
+              onPressed: () => navigator.pushNamed(
+                organization == null
+                    ? UserRoutes.register
+                    : UserRoutes.tenant(
+                        organization!.slug,
+                        UserRoutes.register,
+                      ),
+              ),
               child: const Text('Create account'),
             ),
             OutlinedButton(
@@ -453,7 +521,11 @@ class _Intro extends StatelessWidget {
                 foregroundColor: _white,
                 side: const BorderSide(color: _muted),
               ),
-              onPressed: () => navigator.pushNamed(UserRoutes.login),
+              onPressed: () => navigator.pushNamed(
+                organization == null
+                    ? UserRoutes.login
+                    : UserRoutes.tenant(organization!.slug, UserRoutes.login),
+              ),
               child: const Text('Sign in'),
             ),
           ],
@@ -491,23 +563,13 @@ class _DemoCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Wrap(
-          spacing: 14,
-          runSpacing: 6,
-          children: [
-            Text(
-              'Portfolio preview',
-              style: TextStyle(
-                color: _white,
-                fontWeight: FontWeight.w700,
-                fontSize: 17,
-              ),
-            ),
-            Text(
-              'Demo data',
-              style: TextStyle(color: _mint, fontWeight: FontWeight.w700),
-            ),
-          ],
+        const Text(
+          'Portfolio preview',
+          style: TextStyle(
+            color: _white,
+            fontWeight: FontWeight.w700,
+            fontSize: 17,
+          ),
         ),
         const SizedBox(height: 24),
         const Text(

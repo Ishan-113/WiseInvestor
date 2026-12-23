@@ -92,7 +92,7 @@ class AuthErrorMessage {
       case 'THROTTLED':
         return 'Too many attempts. Please wait a moment before trying again.';
       case 'ORGANIZATION_ACCESS_DENIED':
-        return 'Your account does not belong to the selected organization.';
+        return 'Account does not exist.';
       case 'ORGANIZATION_NOT_FOUND':
         return 'The selected organization could not be found.';
       case 'ORGANIZATION_INACTIVE':

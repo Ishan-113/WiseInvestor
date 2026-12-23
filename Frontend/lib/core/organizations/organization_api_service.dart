@@ -6,6 +6,20 @@ class OrganizationApiService {
 
   final ApiClient apiClient;
 
+  Future<OrganizationSummary?> fetchBySlug(String slug) async {
+    final raw = await apiClient.get(
+      '/organizations/',
+      queryParameters: {'slug': slug},
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    for (final item in _extractList(raw)) {
+      final org = OrganizationSummary.fromJson(item);
+      if (org.slug == slug) return org;
+    }
+    return null;
+  }
+
   Future<List<OrganizationSummary>> fetchOrganizations({String? search}) async {
     final trimmedSearch = search?.trim() ?? '';
     final raw = await apiClient.get(

@@ -1,0 +1,8 @@
+{% if user_landing_url %}
+  <div class="wi-copy-box" style="margin-top:12px;flex-wrap:wrap;">
+    <label class="wi-label" style="margin:0;" for="user-landing-url">User landing page URL</label>
+    <input id="user-landing-url" class="wi-input wi-font-mono" style="max-width:480px;padding:6px 10px;font-size:12px;" type="text" readonly value="{{ user_landing_url }}">
+    <button type="button" class="wi-btn wi-btn--ghost wi-btn--sm" data-copy-target="user-landing-url">Copy URL</button>
+    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ user_landing_url }}" target="_blank" rel="noopener noreferrer">Open Portal</a>
+  </div>
+{% endif %}

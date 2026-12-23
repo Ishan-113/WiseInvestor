@@ -25,7 +25,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Demo data'), findsOneWidget);
+      expect(find.text('Demo data'), findsNothing);
+      expect(find.text('ILLUSTRATIVE BALANCE'), findsOneWidget);
+      expect(find.textContaining('not actual performance'), findsOneWidget);
       expect(find.text('Live strategies'), findsOneWidget);
       expect(find.text('Paper strategies'), findsNothing);
       expect(find.text('Explore as guest'), findsNothing);

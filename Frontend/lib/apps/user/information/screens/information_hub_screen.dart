@@ -156,10 +156,11 @@ class _InformationHubContentState extends State<InformationHubContent> {
     super.dispose();
   }
 
-  OrganizationSummary? get _currentOrganization => resolveInformationOrganization(
-    explicitOrganization: widget.organization,
-    controller: widget.organizationContext,
-  );
+  OrganizationSummary? get _currentOrganization =>
+      resolveInformationOrganization(
+        explicitOrganization: widget.organization,
+        controller: widget.organizationContext,
+      );
 
   void _handleOrganizationChange() {
     final nextSlug = _currentOrganization?.slug;
@@ -253,7 +254,13 @@ class _InformationHubContentState extends State<InformationHubContent> {
                     description: 'Browse published questions and answers.',
                     icon: Icons.quiz_outlined,
                     onTap: () => Navigator.of(context).pushNamed(
-                      UserRoutes.informationFaqs,
+                      widget.organizationContext == null &&
+                              widget.organization != null
+                          ? UserRoutes.tenant(
+                              selectedOrg.slug,
+                              UserRoutes.informationFaqs,
+                            )
+                          : UserRoutes.informationFaqs,
                       arguments: selectedOrg,
                     ),
                   ),
@@ -265,7 +272,13 @@ class _InformationHubContentState extends State<InformationHubContent> {
                     description: 'Read current public announcements.',
                     icon: Icons.campaign_outlined,
                     onTap: () => Navigator.of(context).pushNamed(
-                      UserRoutes.informationAnnouncements,
+                      widget.organizationContext == null &&
+                              widget.organization != null
+                          ? UserRoutes.tenant(
+                              selectedOrg.slug,
+                              UserRoutes.informationAnnouncements,
+                            )
+                          : UserRoutes.informationAnnouncements,
                       arguments: selectedOrg,
                     ),
                   ),
@@ -277,7 +290,13 @@ class _InformationHubContentState extends State<InformationHubContent> {
                     description: 'Read active public risk disclosures.',
                     icon: Icons.shield_outlined,
                     onTap: () => Navigator.of(context).pushNamed(
-                      UserRoutes.informationRiskDisclosure,
+                      widget.organizationContext == null &&
+                              widget.organization != null
+                          ? UserRoutes.tenant(
+                              selectedOrg.slug,
+                              UserRoutes.informationRiskDisclosure,
+                            )
+                          : UserRoutes.informationRiskDisclosure,
                       arguments: selectedOrg,
                     ),
                   ),
@@ -335,6 +354,9 @@ class _InformationHubContentState extends State<InformationHubContent> {
                       summary: bySlug[entry.slug]?.summary ?? '',
                       isPublished: bySlug.containsKey(entry.slug),
                       organization: selectedOrg,
+                      tenantScoped:
+                          widget.organizationContext == null &&
+                          widget.organization != null,
                     ),
                   ),
                 for (final page in additionalPages)
@@ -346,6 +368,9 @@ class _InformationHubContentState extends State<InformationHubContent> {
                       summary: page.summary,
                       isPublished: true,
                       organization: selectedOrg,
+                      tenantScoped:
+                          widget.organizationContext == null &&
+                          widget.organization != null,
                     ),
                   ),
               ],
@@ -364,6 +389,7 @@ class _PageCatalogCard extends StatelessWidget {
     required this.summary,
     required this.isPublished,
     required this.organization,
+    this.tenantScoped = false,
   });
 
   final String slug;
@@ -371,13 +397,19 @@ class _PageCatalogCard extends StatelessWidget {
   final String summary;
   final bool isPublished;
   final OrganizationSummary organization;
+  final bool tenantScoped;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AppCard(
       onTap: () => Navigator.of(context).pushNamed(
-        UserRoutes.informationPage,
+        tenantScoped
+            ? UserRoutes.tenant(
+                organization.slug,
+                '${UserRoutes.informationPage}/$slug',
+              )
+            : UserRoutes.informationPage,
         arguments: InformationPageRouteArguments(
           slug: slug,
           title: title,

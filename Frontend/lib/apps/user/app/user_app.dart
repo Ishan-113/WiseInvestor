@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_environment.dart';
@@ -32,10 +33,20 @@ class _UserAppState extends State<UserApp> {
   bool _ownsController = false;
   bool _isLoading = true;
   int _asyncGeneration = 0;
+  late final String _initialRoute;
 
   @override
   void initState() {
     super.initState();
+    // Capture the link before asynchronous preferences/session initialization.
+    // A temporary MaterialApp would create a Navigator and could replace the URL.
+    _initialRoute = kIsWeb
+        ? (Uri.base.fragment.startsWith('/')
+              ? Uri.base.fragment
+              : Uri.base.path.isEmpty
+              ? '/'
+              : Uri.base.path)
+        : UserRoutes.home;
     widget.bootstrap.authService.addListener(_syncOrganizationContext);
     _syncOrganizationContext();
     widget.bootstrap.initializeAuthentication();
@@ -130,13 +141,13 @@ class _UserAppState extends State<UserApp> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading || _themeController == null) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: UserTheme.dark,
-        home: const Scaffold(
-          backgroundColor: Color(0xFF08152E),
-          body: Center(
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Theme(
+          data: UserTheme.dark,
+          child: const Material(
+            color: Color(0xFF08152E),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
           ),
         ),
       );
@@ -161,7 +172,10 @@ class _UserAppState extends State<UserApp> {
             theme: UserTheme.light,
             darkTheme: UserTheme.dark,
             themeMode: controller.themeMode,
-            initialRoute: UserRoutes.home,
+            initialRoute: _initialRoute,
+            onGenerateInitialRoutes: (name) => [
+              router.onGenerateRoute(RouteSettings(name: name)),
+            ],
             onGenerateRoute: router.onGenerateRoute,
             onUnknownRoute: router.onUnknownRoute,
           );

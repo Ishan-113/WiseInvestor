@@ -88,14 +88,8 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
         appBar: AppBar(
           backgroundColor: _background,
           foregroundColor: _white,
-          title: const Text('WiseInvestor  /  For organizations'),
-          leading: IconButton(
-            tooltip: 'Investor site',
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () =>
-                Navigator.of(context)
-                    .pushNamedAndRemoveUntil('/', (_) => false),
-          ),
+          title: const Text('WiseInvestor'),
+          automaticallyImplyLeading: false,
         ),
         body: SafeArea(
           child: SingleChildScrollView(

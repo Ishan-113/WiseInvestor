@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/organizations/organization_context_controller.dart';
+import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/authentication/authentication.dart';
 
 class UserRegistrationOtpScreen extends StatelessWidget {
@@ -12,6 +13,7 @@ class UserRegistrationOtpScreen extends StatelessWidget {
     required this.email,
     this.initialCooldownSeconds = 0,
     this.organizationContext,
+    this.lockedOrganization,
   });
 
   final AuthService authService;
@@ -19,13 +21,14 @@ class UserRegistrationOtpScreen extends StatelessWidget {
   final String email;
   final int initialCooldownSeconds;
   final OrganizationContextController? organizationContext;
+  final OrganizationSummary? lockedOrganization;
 
   @override
   Widget build(BuildContext context) {
     final orgContext = organizationContext;
 
     return AuthScreenScaffold(
-      appBarTitle: 'WiseInvestor',
+      appBarTitle: lockedOrganization?.name ?? 'WiseInvestor',
       eyebrow: 'Verify your account',
       headline: 'Confirm your email',
       description:
@@ -38,7 +41,9 @@ class UserRegistrationOtpScreen extends StatelessWidget {
         initialCooldownSeconds: initialCooldownSeconds,
         verifyLabel: 'Verify and sign in',
         verifySemanticsLabel: 'Verify registration code and sign in',
-        headerContent: orgContext == null
+        headerContent: lockedOrganization != null
+            ? OrganizationContextBadge(organization: lockedOrganization)
+            : orgContext == null
             ? null
             : ListenableBuilder(
                 listenable: orgContext,
@@ -55,7 +60,8 @@ class UserRegistrationOtpScreen extends StatelessWidget {
           email: email,
           otp: otp,
           purpose: 'REGISTER_VERIFY',
-          organizationSlug: orgContext?.selectedSlug,
+          organizationSlug:
+              lockedOrganization?.slug ?? orgContext?.selectedSlug,
         ),
         onResend: (email) async {
           await authService.resendOtp(email: email, purpose: 'REGISTER_VERIFY');

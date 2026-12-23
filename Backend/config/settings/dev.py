@@ -3,6 +3,7 @@ from .base import *  # noqa: F401, F403
 from .base import BASE_DIR, EMAIL_HOST_USER, env
 
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
+PUBLIC_FRONTEND_BASE_URL = PUBLIC_FRONTEND_BASE_URL or "http://127.0.0.1:5173"
 # The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)

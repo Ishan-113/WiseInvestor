@@ -26,6 +26,45 @@ class MockHttpClient extends http.BaseClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('local login keeps a single slow OTP request alive', (
+    tester,
+  ) async {
+    var requests = 0;
+    final client = ApiClient(
+      config: const AppConfig(
+        environment: AppEnvironment.development,
+        flavor: AppFlavor.user,
+        apiBaseUrl: 'http://127.0.0.1:8000/api/v1',
+      ),
+      authService: AuthService(),
+      client: MockHttpClient((request) async {
+        requests++;
+        await Future<void>.delayed(const Duration(seconds: 35));
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'challenge': 'test-challenge'},
+          }),
+          200,
+        );
+      }),
+    );
+    final login = AuthApiService(apiClient: client).login(
+      email: 'user@example.com',
+      password: 'Password123!',
+      organizationSlug: 'alpha',
+    );
+    final assertion = expectLater(
+      login,
+      completion(containsPair('challenge', 'test-challenge')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 35));
+    await tester.pump();
+    await assertion;
+    expect(requests, 1);
+  });
+
   group('AuthApiService Integration Tests', () {
     late AuthService authService;
     late MockHttpClient mockClient;

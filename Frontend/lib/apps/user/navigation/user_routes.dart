@@ -1,5 +1,8 @@
 abstract final class UserRoutes {
   static const String home = '/';
+  static String tenant(String slug, String route) =>
+      '/p/${Uri.encodeComponent(slug)}${route == home ? '/landing' : route}';
+
   static const String forOrganizations = '/for-organizations';
   static const String login = '/login';
   static const String register = '/register';

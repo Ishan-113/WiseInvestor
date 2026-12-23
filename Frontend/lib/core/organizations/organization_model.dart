@@ -5,6 +5,8 @@ class OrganizationSummary {
     required this.slug,
     this.code = '',
     this.description = '',
+    this.logoUrl = '',
+    this.welcomeMessage = '',
   });
 
   final int id;
@@ -12,6 +14,8 @@ class OrganizationSummary {
   final String slug;
   final String code;
   final String description;
+  final String logoUrl;
+  final String welcomeMessage;
 
   factory OrganizationSummary.fromJson(Map<String, dynamic> json) {
     final id = _parseId(json['id']);
@@ -25,6 +29,8 @@ class OrganizationSummary {
       slug: slug,
       code: code,
       description: description,
+      logoUrl: json['logo_url']?.toString().trim() ?? '',
+      welcomeMessage: json['welcome_message']?.toString().trim() ?? '',
     );
   }
 
@@ -49,6 +55,8 @@ class OrganizationSummary {
     'slug': slug,
     'code': code,
     'description': description,
+    'logo_url': logoUrl,
+    'welcome_message': welcomeMessage,
   };
 
   @override

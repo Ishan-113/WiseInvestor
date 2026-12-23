@@ -1,4 +1,6 @@
 """Serializers for organizations and organization memberships."""
+from urllib.parse import urlsplit
+
 from rest_framework import serializers
 
 from apps.accounts.models import Role
@@ -28,7 +30,35 @@ class OrganizationSerializer(serializers.ModelSerializer):
 
 
 class PublicOrganizationSerializer(serializers.ModelSerializer):
-    """Minimal public organization metadata exposed for login & info hub discovery."""
+    """Public organization identity for landing pages, login and information."""
+
+    logo_url = serializers.SerializerMethodField()
+    welcome_message = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_logo_url(obj):
+        branding = obj.settings if isinstance(obj.settings, dict) else {}
+        url = branding.get("logo_url", "")
+        if not isinstance(url, str):
+            return ""
+        url = url.strip()
+        if not url or any(char.isspace() or ord(char) < 32 for char in url) or "\\" in url:
+            return ""
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username and not parsed.password:
+                return url
+            if not parsed.scheme and not parsed.netloc and parsed.path.startswith("/media/"):
+                return url
+        except ValueError:
+            pass
+        return ""
+
+    @staticmethod
+    def get_welcome_message(obj):
+        branding = obj.settings if isinstance(obj.settings, dict) else {}
+        message = branding.get("welcome_message", "")
+        return message.strip()[:250] if isinstance(message, str) else ""
 
     class Meta:
         model = Organization
@@ -38,6 +68,8 @@ class PublicOrganizationSerializer(serializers.ModelSerializer):
             "slug",
             "code",
             "description",
+            "logo_url",
+            "welcome_message",
         ]
         read_only_fields = fields
 

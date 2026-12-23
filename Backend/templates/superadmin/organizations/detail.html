@@ -34,13 +34,14 @@
     </div>
 
     <div style="padding:14px 16px;border-radius:14px;background:var(--wi-primary-soft);border:1px solid var(--wi-primary-border);">
-      <div class="wi-label" style="margin-bottom:8px;">Tenant Organization Portal URL</div>
+      <div class="wi-label" style="margin-bottom:8px;">Admin Workspace URL</div>
       <div class="wi-copy-box">
         <input id="org-portal-url-input" type="text" class="wi-input wi-font-mono" readonly value="{{ portal_url }}" style="max-width:460px;">
         <button type="button" class="wi-btn wi-btn--primary wi-btn--sm" data-copy-target="org-portal-url-input">Copy Link</button>
-        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ portal_url }}" target="_blank" rel="noopener">Visit Portal</a>
+        <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{{ portal_url }}" target="_blank" rel="noopener">Open Admin Workspace</a>
       </div>
     </div>
+    {% include "organization/_user_landing_url.html" %}
   </section>
 
   <section class="wi-kpi-grid">

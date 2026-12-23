@@ -187,6 +187,7 @@ class OrganizationAdmin(admin.ModelAdmin):
     search_fields = ["name", "code", "slug", "contact_email", "memberships__user__email"]
     readonly_fields = [
         "organization_portal_link",
+        "user_landing_page_link",
         "research_analysts_section",
         "created_at",
         "updated_at",
@@ -251,6 +252,7 @@ class OrganizationAdmin(admin.ModelAdmin):
                 {
                     "fields": (
                         "organization_portal_link",
+                        "user_landing_page_link",
                         "research_analysts_section",
                     )
                 },
@@ -258,7 +260,7 @@ class OrganizationAdmin(admin.ModelAdmin):
             return [base[0], portal_section, *base[1:]]
         return base
 
-    @admin.display(description="Organization Portal URL")
+    @admin.display(description="Admin Workspace URL")
     def organization_portal_link(self, obj):
         if not obj or not obj.pk:
             return "Save organization to generate portal URL."
@@ -271,10 +273,32 @@ class OrganizationAdmin(admin.ModelAdmin):
             "onclick=\"var inp=this.previousElementSibling;var v=window.location.origin+inp.value;"
             "if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(v);}}"
             "else{{inp.select();document.execCommand('copy');}}\">Copy URL</button>"
-            '<a class="button" href="{}" target="_blank" rel="noopener">Open Portal</a>'
+            '<a class="button" href="{}" target="_blank" rel="noopener">Open Admin Workspace</a>'
             "</div>",
             portal_path,
             portal_path,
+        )
+
+    @admin.display(description="User landing page URL")
+    def user_landing_page_link(self, obj):
+        if not obj or not obj.pk:
+            return "Save organization to generate public landing URL."
+        if not obj.is_active or obj.is_platform_org:
+            return "Public investor portal is unavailable."
+        from apps.organizations.portal_utils import build_user_landing_url
+
+        url = build_user_landing_url(None, obj)
+        return format_html(
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+            '<input type="text" readonly value="{}" '
+            'style="min-width:280px;padding:4px 8px;font-family:monospace;">'
+            '<button type="button" class="button" '
+            "onclick=\"var inp=this.previousElementSibling;if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(inp.value);}}"
+            "else{{inp.select();document.execCommand('copy');}}\">Copy URL</button>"
+            '<a class="button" href="{}" target="_blank" rel="noopener noreferrer">Open Portal</a>'
+            "</div>",
+            url,
+            url,
         )
 
     @admin.display(description="Research Analysts")

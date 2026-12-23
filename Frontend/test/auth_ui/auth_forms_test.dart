@@ -91,6 +91,11 @@ void main() {
         'Your Google account email is not verified.',
       );
 
+      expect(
+        AuthErrorMessage.from(authFailure('ORGANIZATION_ACCESS_DENIED')),
+        'Account does not exist.',
+      );
+
       final cooldown = ApiException(
         message: 'Please wait',
         code: 'OTP_COOLDOWN',
@@ -208,6 +213,7 @@ void main() {
           MaterialApp(
             home: Scaffold(
               body: AuthLoginForm(
+                submittingLabel: 'Preparing verification code',
                 onSubmit: (_, _) {
                   submissions++;
                   return completer.future;
@@ -229,7 +235,8 @@ void main() {
           isTrue,
         );
 
-        await tapAuth(tester, find.text('Sign in'));
+        expect(find.text('Preparing verification code'), findsOneWidget);
+        await tapAuth(tester, find.text('Preparing verification code'));
         expect(submissions, 1);
 
         completer.completeError(authFailure('INVALID_CREDENTIALS'));

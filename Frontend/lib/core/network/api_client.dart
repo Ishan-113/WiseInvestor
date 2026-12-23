@@ -148,6 +148,7 @@ class ApiClient {
     Map<String, String>? headers,
     bool includeAuth = true,
     bool allowAuthRetry = true,
+    Duration? requestTimeout,
   }) async {
     return _sendRequest(
       HttpMethod.post,
@@ -157,6 +158,7 @@ class ApiClient {
       headers: headers,
       includeAuth: includeAuth,
       allowAuthRetry: allowAuthRetry,
+      requestTimeout: requestTimeout,
     );
   }
 
@@ -226,6 +228,7 @@ class ApiClient {
     bool includeAuth = true,
     bool allowAuthRetry = true,
     bool isRetryAfterRefresh = false,
+    Duration? requestTimeout,
   }) async {
     final uri = buildUri(endpoint, queryParameters: queryParameters);
     final hasExplicitAuth = _hasExplicitAuthorizationHeader(headers);
@@ -253,27 +256,27 @@ class ApiClient {
         case HttpMethod.get:
           response = await _client
               .get(uri, headers: requestHeaders)
-              .timeout(config.requestTimeout);
+              .timeout(requestTimeout ?? config.requestTimeout);
           break;
         case HttpMethod.post:
           response = await _client
               .post(uri, headers: requestHeaders, body: encodedBody)
-              .timeout(config.requestTimeout);
+              .timeout(requestTimeout ?? config.requestTimeout);
           break;
         case HttpMethod.put:
           response = await _client
               .put(uri, headers: requestHeaders, body: encodedBody)
-              .timeout(config.requestTimeout);
+              .timeout(requestTimeout ?? config.requestTimeout);
           break;
         case HttpMethod.patch:
           response = await _client
               .patch(uri, headers: requestHeaders, body: encodedBody)
-              .timeout(config.requestTimeout);
+              .timeout(requestTimeout ?? config.requestTimeout);
           break;
         case HttpMethod.delete:
           response = await _client
               .delete(uri, headers: requestHeaders, body: encodedBody)
-              .timeout(config.requestTimeout);
+              .timeout(requestTimeout ?? config.requestTimeout);
           break;
       }
 
@@ -336,6 +339,7 @@ class ApiClient {
             includeAuth: includeAuth,
             allowAuthRetry: false,
             isRetryAfterRefresh: true,
+            requestTimeout: requestTimeout,
           );
         }
       } else if (isRetryAfterRefresh &&

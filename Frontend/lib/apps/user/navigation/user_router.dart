@@ -26,6 +26,7 @@ import '../screens/auth/user_registration_screen.dart';
 import '../screens/user_home_screen.dart';
 import '../screens/user_landing_screen.dart';
 import '../screens/organization_landing_screen.dart';
+import 'tenant_entry.dart';
 import '../shared/broker_onboarding_gate.dart';
 import '../shared/signup_plan_gate.dart';
 import 'user_routes.dart';
@@ -64,6 +65,16 @@ class UserRouter {
   Uri get _imageBaseUri => Uri.parse(config.apiBaseUrl);
 
   Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    final path = settings.name ?? '/';
+    final tenantMatch = RegExp(r'^/p/([a-zA-Z0-9_-]+)/(.+?)/?$')
+        .firstMatch(path);
+    if (tenantMatch != null) {
+      return _tenantRoute(
+        settings,
+        tenantMatch.group(1)!,
+        '/${tenantMatch.group(2)!}',
+      );
+    }
     final environmentLabel = config.environment.name;
     final args = settings.arguments;
     final platformInfo = args is Map && args['platform'] == true;
@@ -85,12 +96,8 @@ class UserRouter {
     );
 
     return switch (settings.name) {
-      UserRoutes.home => _gatedRoute(
-        settings,
-        (_) => const UserLandingScreen(),
-      ),
       UserRoutes.login => _gatedRoute(settings, buildLogin),
-      UserRoutes.forOrganizations => _publicRoute(
+      UserRoutes.home || UserRoutes.forOrganizations => _publicRoute(
         settings,
         (_) => OrganizationLandingScreen(
           submit: (details) async {
@@ -254,6 +261,156 @@ class UserRouter {
     };
   }
 
+  Route<dynamic> _tenantRoute(
+    RouteSettings settings,
+    String slug,
+    String route,
+  ) {
+    final args = settings.arguments;
+    final authRoute = [
+      UserRoutes.login,
+      UserRoutes.register,
+      UserRoutes.registerOtp,
+      UserRoutes.loginOtp,
+      UserRoutes.passwordRecovery,
+    ].contains(route);
+    final service = apiClient == null
+        ? organizationContext.apiService
+        : OrganizationApiService(apiClient: apiClient!);
+    return _publicRoute(
+      settings,
+      (_) => TenantEntry(
+        slug: slug,
+        service: service,
+        authService: authService,
+        organizationContext: organizationContext,
+        selectForAuth: authRoute,
+        builder: (context, org) {
+          final environment = config.environment.name;
+          Widget login(BuildContext _) => UserLoginScreen(
+            authService: authService,
+            environmentLabel: environment,
+            lockedOrganization: org,
+            organizationContext: organizationContext,
+            informationRepository: informationRepository,
+            imageBaseUri: _imageBaseUri,
+          );
+          if (route == '/landing')
+            return UserLandingScreen(
+              organization: org,
+              imageBaseUri: _imageBaseUri,
+            );
+          if (route == UserRoutes.login) return _gate(login, tenant: org);
+          if (route == UserRoutes.register)
+            return _gate(
+              (_) => UserRegistrationScreen(
+                authService: authService,
+                environmentLabel: environment,
+                lockedOrganization: org,
+                organizationContext: organizationContext,
+              ),
+              tenant: org,
+            );
+          if (route == UserRoutes.registerOtp) {
+            final email = emailFrom(args);
+            return _gate(
+              email == null || email.isEmpty
+                  ? login
+                  : (_) => UserRegistrationOtpScreen(
+                      authService: authService,
+                      environmentLabel: environment,
+                      email: email,
+                      lockedOrganization: org,
+                      organizationContext: organizationContext,
+                    ),
+              tenant: org,
+            );
+          }
+          if (route == UserRoutes.loginOtp) {
+            if (args
+                    is! ({
+                      String email,
+                      String challenge,
+                      String? organizationSlug,
+                    }) ||
+                args.organizationSlug != slug)
+              return _gate(login, tenant: org);
+            return _gate(
+              (_) => UserLoginOtpScreen(
+                authService: authService,
+                email: args.email,
+                challenge: args.challenge,
+                organizationSlug: slug,
+                lockedOrganization: org,
+                organizationContext: organizationContext,
+              ),
+              tenant: org,
+            );
+          }
+          if (route == UserRoutes.passwordRecovery)
+            return _gate(
+              (_) => UserPasswordRecoveryScreen(
+                authService: authService,
+                environmentLabel: environment,
+                initialEmail: emailFrom(args) ?? '',
+                lockedOrganization: org,
+                organizationContext: organizationContext,
+              ),
+              tenant: org,
+            );
+          if (route.startsWith('${UserRoutes.informationPage}/')) {
+            final page = route.substring(UserRoutes.informationPage.length + 1);
+            return InformationPageScreen(
+              slug: page,
+              title: informationPageTitle(page),
+              repository: informationRepository,
+              organization: org,
+              imageBaseUri: _imageBaseUri,
+              allowOrganizationChange: false,
+            );
+          }
+          if (route == UserRoutes.informationFaqs)
+            return InformationFaqScreen(
+              repository: informationRepository,
+              organization: org,
+              allowOrganizationChange: false,
+            );
+          if (route == UserRoutes.informationAnnouncements)
+            return InformationAnnouncementsScreen(
+              repository: informationRepository,
+              organization: org,
+              allowOrganizationChange: false,
+            );
+          if (route == UserRoutes.informationRiskDisclosure)
+            return InformationRiskDisclosureScreen(
+              repository: informationRepository,
+              organization: org,
+              allowOrganizationChange: false,
+            );
+          if (route == UserRoutes.informationHub)
+            return InformationHubScreen(
+              repository: informationRepository,
+              imageBaseUri: _imageBaseUri,
+              organization: org,
+              allowOrganizationChange: false,
+            );
+          if (route == UserRoutes.informationAnnouncementDetail &&
+              args is PublicAnnouncement) {
+            return InformationAnnouncementDetailScreen(
+              announcement: args,
+              imageBaseUri: _imageBaseUri,
+              organization: org,
+            );
+          }
+          return const InformationUnavailableScreen(
+            title: 'Page unavailable',
+            description: 'This page is not available.',
+          );
+        },
+      ),
+    );
+  }
+
   Route<dynamic> _publicRoute(RouteSettings settings, WidgetBuilder builder) {
     return MaterialPageRoute<void>(settings: settings, builder: builder);
   }
@@ -293,49 +450,62 @@ class UserRouter {
     RouteSettings settings,
     WidgetBuilder unauthenticatedBuilder,
   ) {
-    final environmentLabel = config.environment.name;
-    final args = settings.arguments;
-    final platformInfo = args is Map && args['platform'] == true;
-    final publicRepository = platformInfo
-        ? (apiClient == null
-              ? null
-              : ApiInformationRepository(
-                  apiClient: apiClient!,
-                  platformScope: true,
-                ))
-        : informationRepository;
     return MaterialPageRoute<void>(
       settings: settings,
-      builder: (_) => AuthGate(
-        authService: authService,
-        builder: (_) => SignupPlanGate(
-          authService: authService,
-          apiClient: apiClient,
-          organizationContext: organizationContext,
-          builder: (_) => BrokerOnboardingGate(
-            authService: authService,
-            environmentLabel: environmentLabel,
-            apiClient: apiClient,
-            organizationContext: organizationContext,
-            builder: (_) => UserHomeScreen(
+      builder: (_) => _gate(unauthenticatedBuilder),
+    );
+  }
+
+  Widget _gate(
+    WidgetBuilder unauthenticatedBuilder, {
+    OrganizationSummary? tenant,
+  }) {
+    final environmentLabel = config.environment.name;
+    return AuthGate(
+      authService: authService,
+      builder: (_) =>
+          tenant != null && !sessionBelongsTo(authService, tenant.slug)
+          ? Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Sign out before accessing ${tenant.name}.'),
+                    FilledButton(
+                      onPressed: authService.clearSession,
+                      child: const Text('Sign out'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : SignupPlanGate(
               authService: authService,
-              environmentLabel: environmentLabel,
               apiClient: apiClient,
               organizationContext: organizationContext,
+              builder: (_) => BrokerOnboardingGate(
+                authService: authService,
+                environmentLabel: environmentLabel,
+                apiClient: apiClient,
+                organizationContext: organizationContext,
+                builder: (_) => UserHomeScreen(
+                  authService: authService,
+                  environmentLabel: environmentLabel,
+                  apiClient: apiClient,
+                  organizationContext: organizationContext,
+                ),
+              ),
             ),
-          ),
-        ),
-        restoringBuilder: (_) => RestoringSessionScreen(
-          appBarTitle: config.appTitle,
-          environmentLabel: environmentLabel,
-          icon: Icons.trending_up_outlined,
-          isRetrying: authService.isRestoringSession,
-          errorMessage: authService.restoreErrorMessage,
-          onRetry: authService.restoreSession,
-          onSignOut: authService.clearSession,
-        ),
-        unauthenticatedBuilder: unauthenticatedBuilder,
+      restoringBuilder: (_) => RestoringSessionScreen(
+        appBarTitle: config.appTitle,
+        environmentLabel: environmentLabel,
+        icon: Icons.trending_up_outlined,
+        isRetrying: authService.isRestoringSession,
+        errorMessage: authService.restoreErrorMessage,
+        onRetry: authService.restoreSession,
+        onSignOut: authService.clearSession,
       ),
+      unauthenticatedBuilder: unauthenticatedBuilder,
     );
   }
 

@@ -62,7 +62,7 @@ WiseInvestor is a multi-tenant platform separating **advisory research publishin
 | Capability | Status | Verified Details |
 | --- | --- | --- |
 | **Organization-aware user access & tenant isolation** | Implemented | `Organization` and `OrganizationMembership` enforce tenant boundaries; requests propagate context via `X-Organization-Slug` / `X-Organization-ID` headers (`Backend/apps/organizations/context.py`). |
-| **Authentication & account management** | Implemented | Email/password registration, OTP email verification, passwordless OTP login, JWT access/refresh with token rotation and blacklisting, password reset, profile CRUD, and theme preferences. Google OAuth2 ID-token login (`POST /api/v1/auth/google/`) is implemented on backend and in Flutter `AuthService`/`AuthApiService`. |
+| **Authentication & account management** | Implemented | Email/password registration, OTP email verification, password followed by email OTP login, JWT access/refresh with token rotation and blacklisting, password reset, profile CRUD, and theme preferences. Google OAuth2 ID-token login (`POST /api/v1/auth/google/`) is implemented on backend and in Flutter `AuthService`/`AuthApiService`. |
 | **Multi-portal administration** | Implemented | Server-rendered Super Admin Portal (`/superadmin/`), tenant Organization Portal (`/o/<slug>/`), public Analyst Directory (`/analysts/`, `/o/<slug>/analysts/`), and scoped Django Admin (`/django-admin/`). |
 | **Research Analyst workspace & recommendation lifecycle** | Implemented | Deterministic analysis/payoff/suggestion workbench (`Backend/apps/recommendations/analysis_engine.py`, `workbench_views.py`), multi-leg authoring, version history snapshots (`RecommendationHistory`), CSV/XLSX bulk historical import, and `DRAFT -> REVIEW -> PUBLISHED -> ACTIVE/PAUSED/CLOSED/CANCELLED` governance. |
 | **FREE / PREMIUM / PLAN visibility & entitlement** | Backend & API Implemented; Frontend Checkout Placeholder | Backend enforces `user_has_entitlement()` on recommendation detail (`RecommendationDetailView`), execution (`initiate_execution`), and premium research (`ResearchArticleDetailView`). Flutter shows entitlement lock/preview state, while `SubscriptionScreen` (`Frontend/lib/apps/user/account/screens/subscription_screen.dart`) is currently a "Coming Soon" placeholder. |
@@ -338,7 +338,7 @@ WiseInvestor uses a strict multi-tenant hierarchy:
 3. **OTP Verification (`POST /api/v1/auth/verify-otp/`):**
    - Validates the OTP within expiry/attempt limits (`OTP_EXPIRY_SECONDS=300`, `OTP_MAX_ATTEMPTS=5`), activates and verifies the user, re-ensures `USER` role and `ORG_MEMBER` membership for the selected organization, and issues a SimpleJWT `access` + `refresh` token pair along with user & organization context.
    - Resend is rate-limited via `POST /api/v1/auth/resend-otp/` (`OTP_RESEND_COOLDOWN_SECONDS=60`).
-4. **Login (`POST /api/v1/auth/login/` or Passwordless OTP `/api/v1/auth/login-otp/request/` -> `/verify/`):**
+4. **Login (`POST /api/v1/auth/login/` followed by the email OTP challenge verification):**
    - Validates credentials or OTP, verifies active membership in the requested organization (`_validate_user_organization_membership`), and returns JWT tokens + active organization metadata.
    - Tokens are stored in `FlutterSecureStorage` (`SecureStorageService`). `ApiClient` automatically refreshes access tokens via `POST /api/v1/auth/token/refresh/` (which rotates refresh tokens and blacklists used ones) and logs out via `POST /api/v1/auth/logout/`.
 5. **Password Recovery:**

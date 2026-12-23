@@ -11,6 +11,7 @@ from cryptography.fernet import Fernet
 ZERODHA_PROXY_ENCRYPTION_KEY = Fernet.generate_key().decode("ascii")
 
 DEBUG = True
+PUBLIC_FRONTEND_BASE_URL = PUBLIC_FRONTEND_BASE_URL or "http://127.0.0.1:5173"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 ENCRYPTION_MASTER_KEY = base64.urlsafe_b64encode(
     b"wiseinvestor-test-master-key-32b"

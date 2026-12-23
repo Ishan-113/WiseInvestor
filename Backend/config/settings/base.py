@@ -229,6 +229,8 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Canonical scheme+host used when building external tenant portal URLs (e.g. https://app.wiseinvestor.in)
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="").strip().rstrip("/")
+# Investor-facing site origin (can differ from Django portal origin).
+PUBLIC_FRONTEND_BASE_URL = env("PUBLIC_FRONTEND_BASE_URL", default="").strip().rstrip("/")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

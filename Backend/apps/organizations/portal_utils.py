@@ -690,6 +690,12 @@ def build_organization_portal_url(request, organization: Organization) -> str:
     return f"{build_portal_base_url(request)}{path}"
 
 
+def build_user_landing_url(request, organization: Organization) -> str:
+    """Build the organization-specific public investor landing URL."""
+    base = getattr(settings, "PUBLIC_FRONTEND_BASE_URL", "").strip().rstrip("/")
+    return f"{base or build_portal_base_url(request)}/p/{organization.slug}/landing"
+
+
 def build_password_setup_url(request, user, organization: Organization | None = None) -> str:
     """Generate a one-time signed password-setup link using Django's token generator."""
     uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
@@ -981,6 +987,11 @@ class OrganizationPortalMixin:
                 ),
                 "organization_portal_url": build_organization_portal_url(
                     self.request, self.organization
+                ),
+                "user_landing_url": (
+                    build_user_landing_url(self.request, self.organization)
+                    if self.is_org_admin and not self.organization.is_platform_org
+                    else ""
                 ),
             }
         )
