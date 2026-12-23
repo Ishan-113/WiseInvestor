@@ -82,7 +82,9 @@ class V55OperationsPanel extends StatelessWidget {
               Text(
                 _display(
                   _map(scan['progress'])['message'] ??
-                      'Waiting for scanner telemetry',
+                      (state == 'complete'
+                          ? 'Session completed | saved journal'
+                          : 'Waiting for scanner telemetry'),
                 ),
                 style: theme.textTheme.bodySmall,
               ),

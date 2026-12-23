@@ -72,6 +72,7 @@ void main() {
         expect(find.text(symbol), findsOneWidget);
       }
       expect(find.text('No breakout by 09:40 IST'), findsNWidgets(2));
+      expect(find.text('Session completed | saved journal'), findsOneWidget);
       await tester.tap(find.text('Scanner & trade lifecycle'));
       await tester.pumpAndSettle();
       expect(find.text('V55 operations'), findsOneWidget);

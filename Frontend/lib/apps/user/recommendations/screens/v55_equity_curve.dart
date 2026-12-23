@@ -64,15 +64,16 @@ class _Plot extends CustomPainter {
           .toDouble(),
     );
     final rawStep = (maxValue - minValue) / 4;
-    final step = rawStep / interval > 5
+    final step = rawStep / interval >= 7.5
         ? interval * 10
-        : rawStep / interval > 2
+        : rawStep / interval >= 3.5
         ? interval * 5
-        : rawStep / interval > 1
+        : rawStep / interval >= 1.5
         ? interval * 2
         : interval;
-    final low = (minValue / step).floor() * step;
-    final high = math.max(low + step, (maxValue / step).ceil() * step);
+    final pad = math.max(step * .12, (maxValue - minValue) * .04);
+    final low = minValue - pad;
+    final high = maxValue + pad;
     final first = points.first.$1, last = points.last.$1;
     double x(int day) =>
         plot.left + plot.width * (day - first) / math.max(1, last - first);
@@ -96,8 +97,8 @@ class _Plot extends CustomPainter {
       ..color = grid.withAlpha(125)
       ..strokeWidth = .7;
     for (
-      double value = low.toDouble();
-      value <= high + step * .01;
+      double value = (low / step).ceil() * step;
+      value <= high;
       value += step
     ) {
       final yy = y(value);

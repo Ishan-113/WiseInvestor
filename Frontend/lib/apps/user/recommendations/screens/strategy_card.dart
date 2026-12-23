@@ -148,7 +148,14 @@ class StrategyBacktest extends StatelessWidget {
                     color: gain,
                   ),
                 ),
-                if (chart != null) ...[const SizedBox(height: 4), chart!],
+                if (chart != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Account equity (INR)',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  chart!,
+                ],
               ],
             ),
           ),
