@@ -44,3 +44,13 @@ class PaymentWebhookView(APIView):
             if duplicate
             else "Webhook processed successfully.",
         )
+
+
+class RazorpayWebhookView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        from apps.payments.signup_checkout import checkout_mode, apply_webhook
+        apply_webhook(request.body, request.headers.get("X-Razorpay-Signature", ""), checkout_mode(request))
+        return success_response(data={"received": True})

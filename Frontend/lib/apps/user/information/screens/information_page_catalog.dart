@@ -49,6 +49,7 @@ const informationPageCatalog = <InformationPageCatalogEntry>[
 ];
 
 String informationPageTitle(String slug) {
+  if (slug == 'customer-reviews') return 'Customer Reviews';
   for (final entry in informationPageCatalog) {
     if (entry.slug == slug) return entry.title;
   }

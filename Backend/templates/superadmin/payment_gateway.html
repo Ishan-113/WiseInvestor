@@ -1,0 +1,24 @@
+{% extends "base/admin_base.html" %}
+{% block title %}Payment Gateway - WiseInvestor{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head"><div><h2 class="wi-section-title">Razorpay subscription gateway</h2>
+  <p class="wi-text-muted">Hosted checkout, verified webhooks and tenant-scoped payment history.</p></div>
+  <span class="wi-badge">{{ mode }}</span></div>
+  <p>Configured mode: <strong>{{ configured_mode }}</strong>. Effective mode: <strong>{{ mode }}</strong>.</p>
+  <p>Merchant verification and settlement bank setup remain with the account owner on Razorpay. WiseInvestor never collects payment instrument details.</p>
+  <div class="wi-table-scroll"><table class="wi-table"><thead><tr><th>Environment setting</th><th>Status</th></tr></thead><tbody>
+  {% for name, present in placeholders %}<tr><td><code>{{ name }}</code></td><td>{% if present %}Configured (not verified){% else %}Not configured{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+<section class="wi-glass-card">
+  <h2 class="wi-section-title">Merchant handover checklist</h2>
+  <ol><li>Complete merchant onboarding and settlement account verification with Razorpay.</li>
+  <li>Configure test keys, account ID and webhook signing secret in the backend environment.</li>
+  <li>Register this endpoint on the deployed HTTPS domain: <code>{{ webhook_url }}</code>.</li>
+  <li>Enable payment_link.paid, payment_link.cancelled and payment_link.expired events. Use provider automatic capture.</li>
+  <li>Verify the end-to-end flow in test mode before switching the deployment to live credentials and RAZORPAY_LIVE.</li></ol>
+  <p class="wi-text-muted">No checkout is enabled simply by opening this page. Localhost cannot receive public provider webhooks. Real settlement is not configured here.</p>
+  <a class="wi-btn wi-btn--ghost" href="{% url 'admin:payments_subscriptionpaymentregister_changelist' %}">Open payment register</a>
+</section>
+{% endblock %}

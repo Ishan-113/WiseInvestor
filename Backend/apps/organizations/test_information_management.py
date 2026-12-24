@@ -38,6 +38,7 @@ EXPECTED_PAGE_TITLES = [
     "Help & Support",
     "Subscription Information",
     "Broker Connection Guide",
+    "Customer Reviews",
 ]
 EXPECTED_RESOURCE_TITLES = ["FAQs", "Announcements", "Risk Disclosure"]
 
@@ -195,7 +196,25 @@ class OrganizationInformationManagementTests(TestCase):
         faq = InformationFAQ.objects.create(organization=self.org_alpha, question="Tenant FAQ")
         self.assertEqual(client.get(f"/superadmin/information/faqs/{faq.pk}/edit/").status_code, 404)
 
-    def test_single_sidebar_item_and_exact_14_entry_index_layout(self):
+    def test_customer_reviews_are_public_only_after_tenant_publication(self):
+        client = self._login_portal(self.alpha_admin, self.org_alpha)
+        editor = reverse("org_portal:information_page", kwargs={"organization_slug": self.org_alpha.slug, "slug": "customer-reviews"})
+        self.assertEqual(client.get(editor).status_code, 200)
+        body = {"title": "Customer Reviews", "summary": "Published customer feedback", "content_blocks": json.dumps([{"type": "paragraph", "text": "Test review for Alpha"}]), "display_order": 0}
+        self.assertEqual(client.post(editor, body).status_code, 302)
+        public = APIClient()
+        url = "/api/v1/information/pages/customer-reviews/"
+        self.assertEqual(public.get(url, {"organization_slug": self.org_alpha.slug}).status_code, 404)
+        self.assertEqual(client.post(editor + "publish/").status_code, 302)
+        response = public.get(url, {"organization_slug": self.org_alpha.slug})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Test review for Alpha")
+        self.assertEqual(public.get(url, {"organization_slug": self.org_beta.slug}).status_code, 404)
+        self.assertEqual(public.get(url).status_code, 404)
+        self.assertEqual(client.post(editor + "archive/").status_code, 302)
+        self.assertEqual(public.get(url, {"organization_slug": self.org_alpha.slug}).status_code, 404)
+
+    def test_single_sidebar_item_and_exact_15_entry_index_layout(self):
         client = self._login_portal(self.alpha_admin, self.org_alpha)
         index_url = reverse(
             "org_portal:information",
@@ -208,7 +227,7 @@ class OrganizationInformationManagementTests(TestCase):
         # Exactly ONE Information link in the portal sidebar
         self.assertEqual(html.count(f'href="{index_url}"'), 1)
 
-        # Exact 11 Information Pages in exact order
+        # Exact 12 Information Pages in exact order
         page_entries = res.context["page_entries"]
         self.assertEqual([entry["title"] for entry in page_entries], EXPECTED_PAGE_TITLES)
 
@@ -225,7 +244,7 @@ class OrganizationInformationManagementTests(TestCase):
         ]
         self.assertEqual(positions, sorted(positions))
 
-        # Every single one of the 14 entries opens cleanly (200 OK)
+        # Every single one of the 15 entries opens cleanly (200 OK)
         for entry in page_entries:
             with self.subTest(page=entry["slug"]):
                 page_res = client.get(entry["editor_url"])
@@ -235,7 +254,7 @@ class OrganizationInformationManagementTests(TestCase):
                 resource_res = client.get(entry["url"])
                 self.assertEqual(resource_res.status_code, 200)
 
-    def test_all_11_information_pages_support_draft_versioning_publish_and_archive(self):
+    def test_all_12_information_pages_support_draft_versioning_publish_and_archive(self):
         client = self._login_portal(self.alpha_admin, self.org_alpha)
         page_entries = client.get(
             reverse(

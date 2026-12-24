@@ -44,6 +44,9 @@ class SignupPlanGate extends StatelessWidget {
           onSignOut: onSignOut ?? authService.logout,
           onSelectTier: (tier) =>
               saveSignupTier(authService, apiClient, slug, tier),
+          onCheckout: (tier, create) =>
+              signupCheckout(authService, apiClient, slug, tier, create),
+          onHistory: () => signupPaymentHistory(apiClient, slug),
         );
       },
     );
@@ -212,6 +215,87 @@ Future<void> saveSignupTier(
     );
   }
 
+  applySignupTier(
+    authService,
+    organizationSlug,
+    tier,
+    Map<String, dynamic>.from(response),
+  );
+}
+
+Future<List<dynamic>> signupPaymentHistory(
+  ApiClient? client,
+  String slug,
+) async {
+  if (client == null)
+    throw const ApiException(message: 'Payment service unavailable.');
+  final response = await client.get(
+    '/subscriptions/signup-plan/payments/',
+    queryParameters: {'organization_slug': slug},
+  );
+  if (response is! List)
+    throw const ApiException(message: 'Could not load payment history.');
+  return response;
+}
+
+Future<Map<String, dynamic>> signupCheckout(
+  AuthService authService,
+  ApiClient? client,
+  String slug,
+  String tier,
+  bool create,
+) async {
+  if (client == null)
+    throw const ApiException(message: 'Payment service unavailable.');
+  final generation = authService.sessionGeneration;
+  final data = {'organization_slug': slug, 'tier': tier};
+  final response = create
+      ? await client.post('/subscriptions/signup-plan/checkout/', body: data)
+      : await client.get(
+          '/subscriptions/signup-plan/checkout/',
+          queryParameters: data,
+        );
+  if (authService.sessionGeneration != generation ||
+      !authService.isAuthenticated ||
+      response is! Map) {
+    throw const ApiException(
+      message: 'Session or payment status changed. Sign in again.',
+    );
+  }
+  var result = Map<String, dynamic>.from(response);
+  if (!create &&
+      result['status'] == 'PENDING' &&
+      (result['mode'] == 'RAZORPAY_TEST' ||
+          result['mode'] == 'RAZORPAY_LIVE') &&
+      (result['checkout_url']?.toString().isNotEmpty ?? false)) {
+    final verified = await client.post(
+      '/subscriptions/signup-plan/checkout/',
+      body: {...data, 'check': true},
+    );
+    if (authService.sessionGeneration != generation ||
+        !authService.isAuthenticated ||
+        verified is! Map) {
+      throw const ApiException(
+        message: 'Session changed while checking payment.',
+      );
+    }
+    result = Map<String, dynamic>.from(verified);
+  }
+  if (!create &&
+      result['status'] == 'CAPTURED' &&
+      result['tier'] == tier &&
+      result['current_tier'] == tier) {
+    applySignupTier(authService, slug, tier, result);
+  }
+  return result;
+}
+
+void applySignupTier(
+  AuthService authService,
+  String organizationSlug,
+  String tier,
+  Map<String, dynamic> response,
+) {
   final session = authService.session;
   final profile = session.user!;
   final memberships = profile['organizations'] as List;

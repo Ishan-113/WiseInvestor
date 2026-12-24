@@ -318,3 +318,46 @@ Add the latest date at the top of **Daily log**. Under your own name, write what
 - Applied four catalog changes after an integrity-checked SQLite backup. Both organizations list all seven broker cards with compatible personal setup for six (Mock, Zerodha, Dhan, Shoonya, Angel One, Groww). Upstox remains unavailable without its configured approved app. Real broker order capabilities were not enabled. Custom or linked rows remain intact.
 - 31 targeted Django tests passed, including tenant parity, repeatability, existing override preservation, and production exclusion. The checks were offline; no login or order was submitted. Angel One local network headers are not configured on Ishan's PC. Mayank reported Shoonya token-exchange traffic leaves through his direct public IP, not the assigned execution IP; HTTP 502 did not establish an exact broker rejection. Verified pre-authentication IP routing remains separate work.
 - Coworker setup: run `configure_local_broker_catalog --all-organizations` as documented in `docs/brokers/LOCAL_DEV_HANDOFF.md`, then `--apply` on your own backed-up local database. No credentials or database files should be shared.
+
+
+## 24 December 2026 (IST) - Ishan: subscription checkout handover
+- Added tenant-scoped Razorpay hosted checkout, signed capture verification, pending/cancelled/expired/reconciliation states, and investor/admin payment history. Existing Free and local demo flows remain. Real merchant keys and settlement account are intentionally not configured.
+- Payment migration 0003 extends the register with provider IDs, gateway status and paid time, separates demo uniqueness from open checkout uniqueness, and retains existing rows.
+- Super Admin Payment Gateway displays readiness without showing secrets. Follow [Gateway handover](docs/payments/GATEWAY_HANDOFF.md) before enabling any live collection. Subscription renewal, refunds and settlement policies remain merchant responsibilities and separate product decisions.
+
+- Verified final rollout: 489/489 Django tests with external network blocked, 17/17 focused Flutter tests, clean schema check, integrity-checked SQLite backup and migration preserving all existing payment history (one demo receipt). Rebuilt frontend on port 5173 and restarted backend on port 8000; both HTTP 200 and served JavaScript hash matched the final build. Actual gateway settings are blank, effective local mode DEMO, zero real payment records. This was the initial local verification before the subsequent handoff commit.
+
+- Clarified investor subscription flow: eligible paid cards now say Make payment, open a separate Payment page and display selected tier/amount. Free and already-selected tiers retain existing behavior; opening checkout alone does not activate the tier or collect funds.
+
+
+### 24 December 2026 (IST) - Ishan: tenant checkout and optional broker onboarding
+
+- Fixed hardcoded investor dashboard title/footer and tenant checkout branding. Organization name and checkout theme travel through the plan routes, including RMB and AiNextech; strategy preferences opened from Account use tenant identity.
+- Paid subscribers now go straight to their own dashboard after confirmed payment, including pre-existing paid subscribers with pending strategy onboarding. Broker connections and the strategy questionnaire remain available in Account. Free broker onboarding remains skippable. This changes navigation only; pending strategy flags and backend broker/order/strategy eligibility checks are not removed or forged.
+- The local payment page is a clearly labeled test checkout, not a live Razorpay page. Production/test hosted checkout remains available only after merchant credentials and webhook configuration. Tenant branding is not separate merchant settlement; no real payments or broker calls were made.
+- Verification: 18 focused Flutter checkout, onboarding, subscription and responsive tests passed. No database migration is needed.
+
+
+### 24 December 2026 (IST) - Ishan: separate simulated payment gateway
+
+- Paid plan Make payment opens the tenant-branded payment summary. Demo payment now opens a separate simulated gateway with UPI, Card and Net banking options. Selecting a method does not activate the tier. Only Complete demo payment invokes the existing server-confirmed demo receipt endpoint; cancel returns without charging or activating. No card details, UPI IDs, PINs, credentials, or real transactions are collected.
+- Razorpay TEST/LIVE retains the actual hosted payment-link flow only when merchant credentials and webhook are configured; the demo screen is not Razorpay itself.
+- 18 focused Flutter tests passed, including a gold-tier RMB signup with no API activation before method selection/confirmation, server rejection/retry, dashboard return without broker, and hosted gateway gating. No migrations needed.
+
+
+### 24 December 2026 (IST) - Ishan: demo payment details and customer reviews
+
+- Demo gateway now has a separate method-specific payment-details stage. UPI, card and net banking show safe sample-only form controls and a Use sample details action. No real card number, CVV, UPI ID or bank credentials are accepted or sent. Completing the final action writes only the existing server-verified demo receipt; actual Razorpay TEST/LIVE collects payment details on the provider-hosted page. 18 focused checkout tests passed.
+- Organization Landing > Customer reviews opens the exact organization's public Customer Reviews page. Org UI > Information > Customer Reviews (also shortcut under Customise landing page) uses the existing rich text, draft/version/publish/archive editor. Data is stored in the existing organization-scoped information_pages table. Unpublished/archived content stays private; another organization and the platform scope cannot see its reviews. No fabricated reviews were seeded. Published content should contain only genuine consented feedback.
+- 33 Django information/organization tests passed, including publication, archive and tenant isolation. No new database migration.
+
+- 8 tenant landing and branding Flutter tests passed, including public Customer Reviews navigation with exact organization slug and no authentication.
+
+
+### 24 December 2026 (IST) - Ishan: handover checkpoint
+
+- Payment checkout, optional broker onboarding and tenant-specific Customer Reviews are included in this handoff. Read the gateway handover before any test or production collection.
+- A separately authorized local-only development database cleanup removed the two RMB investor test accounts and associated demo payment records after an integrity-checked backup. RMB administrator, organization settings and other tenants were preserved. This is not a migration, seed, or shared data change; Mayank should not replicate the deletion on his database. All local databases, backups, credentials, broker sessions, journals and generated builds remain outside Git.
+- Fresh checkout and landing verification: 26 focused Flutter tests passed; 33 focused Django information tests passed; Django check and migration checks clean. Both localhost services were restarted and the frontend served the rebuilt JavaScript.
+
+- Final handover verification: the full 489-test Django run passed before the Customer Reviews work; subsequent focused verification passed 33 Django and 26 Flutter tests. The final full-suite rerun was interrupted by the local computer disconnect, so its final result is unverified. Source and staged whitespace checks passed, and no new local credential values or private data were detected in the staged files.

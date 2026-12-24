@@ -38,45 +38,21 @@ class BrokerOnboardingGate extends StatelessWidget {
           authService,
           organizationContext,
         );
-        final strategyPending =
-            membership?['strategy_onboarding_required'] == true;
-        final requiredBroker =
-            strategyPending && membership?['strategy_broker_required'] == true;
-        if (requiredBroker ||
-            (!strategyPending &&
-                membership?['strategy_onboarding_completed'] != true &&
-                authService.session.needsOnboarding)) {
-          final slug = membership?['organization_slug'];
+        // Paid subscriptions open the workspace; broker setup is optional.
+        final paidTier = const {
+          'SILVER',
+          'GOLD',
+          'PLATINUM',
+        }.contains(membership?['signup_plan_tier']);
+        if (!paidTier && authService.session.needsOnboarding) {
           return BrokerOnboardingScreen(
             authService: authService,
             environmentLabel: environmentLabel,
             apiClient: apiClient,
             brokerRepository: brokerRepository,
             organizationContext: organizationContext,
-            requiredConnection: requiredBroker,
             onSignOut: onSignOut,
-            onOnboardingFinished: () {
-              if (requiredBroker && authService.isAuthenticated) {
-                final session = authService.session;
-                final profile = session.user!;
-                authService.updateSession(
-                  session.copyWith(
-                    user: {
-                      ...profile,
-                      'organizations': [
-                        for (final row in profile['organizations'] as List)
-                          if (row is Map<String, dynamic> &&
-                              row['organization_slug'] == slug)
-                            {...row, 'strategy_broker_required': false}
-                          else
-                            row,
-                      ],
-                    },
-                  ),
-                );
-              }
-              authService.completeOnboarding();
-            },
+            onOnboardingFinished: authService.completeOnboarding,
           );
         }
         return builder(context);

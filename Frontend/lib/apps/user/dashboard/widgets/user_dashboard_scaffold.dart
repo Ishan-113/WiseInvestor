@@ -725,11 +725,14 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       },
     );
 
+    final brandName =
+        widget.organizationContext?.selectedOrganization?.name ??
+        'WiseInvestor';
     final appBar = AppBar(
       title: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth < 72) {
-            return const Text('WiseInvestor', overflow: TextOverflow.ellipsis);
+            return Text(brandName, overflow: TextOverflow.ellipsis);
           }
           return Row(
             mainAxisSize: MainAxisSize.min,
@@ -748,9 +751,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                 ),
               ),
               const SizedBox(width: AppSpacing.s8),
-              const Flexible(
-                child: Text('WiseInvestor', overflow: TextOverflow.ellipsis),
-              ),
+              Flexible(child: Text(brandName, overflow: TextOverflow.ellipsis)),
             ],
           );
         },
@@ -853,7 +854,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       ),
     );
 
-    final sidebarFooterLabel = widget.sidebarFooterLabel;
+    final sidebarFooterLabel =
+        widget.sidebarFooterLabel == 'WiseInvestor Account'
+        ? '$brandName Account'
+        : widget.sidebarFooterLabel;
     final navFooter = sidebarFooterLabel == null
         ? null
         : Padding(
@@ -935,10 +939,31 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     if (_selectedNavId == _navSubscription) {
       return SubscriptionScreen(
         embedded: true,
+        organizationName:
+            widget.organizationContext?.selectedOrganization?.name,
         selectedTier: _selectedSignupTier,
+        onCheckout:
+            widget.authService != null &&
+                widget.apiClient != null &&
+                widget.organizationContext?.selectedSlug != null
+            ? (tier, create) => signupCheckout(
+                widget.authService!,
+                widget.apiClient,
+                widget.organizationContext!.selectedSlug!,
+                tier,
+                create,
+              )
+            : null,
+        onHistory:
+            widget.apiClient != null &&
+                widget.organizationContext?.selectedSlug != null
+            ? () => signupPaymentHistory(
+                widget.apiClient,
+                widget.organizationContext!.selectedSlug!,
+              )
+            : null,
         onSelectTier:
-            _selectedSignupTier != null &&
-                widget.authService != null &&
+            widget.authService != null &&
                 widget.apiClient != null &&
                 widget.organizationContext?.selectedSlug != null
             ? (tier) => saveSignupTier(

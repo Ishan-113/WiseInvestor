@@ -40,7 +40,7 @@ void main() {
       expect(find.byIcon(Icons.insights_rounded), findsNothing);
       expect(find.text('Customer reviews'), findsOneWidget);
       expect(
-        find.text('No customer reviews are displayed yet.'),
+        find.text('Read published customer feedback.'),
         findsOneWidget,
       );
       final alphaButton = tester

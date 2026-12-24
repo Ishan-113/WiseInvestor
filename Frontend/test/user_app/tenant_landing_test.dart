@@ -21,6 +21,78 @@ void main() {
       'selected_organization_slug': 'beta',
     }),
   );
+  testWidgets(
+    'customer reviews opens the published tenant page without login',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final auth = FakeAuthService();
+      final config = AppConfig.fromEnvironment(flavor: AppFlavor.user);
+      var reviewRequests = 0;
+      final client = ApiClient(
+        config: config,
+        authService: auth,
+        client: MockClient((request) async {
+          if (request.url.path.endsWith(
+            '/information/pages/customer-reviews/',
+          )) {
+            expect(request.url.queryParameters['organization_slug'], 'alpha');
+            expect(request.headers['Authorization'], isNull);
+            reviewRequests++;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'slug': 'customer-reviews',
+                  'title': 'Customer Reviews',
+                  'summary': 'Published feedback',
+                  'version': 1,
+                  'content_blocks': [
+                    {
+                      'type': 'paragraph',
+                      'text': 'Alpha customer review fixture',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          expect(request.url.queryParameters['slug'], 'alpha');
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {'id': 1, 'name': 'Alpha Research', 'slug': 'alpha'},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      final router = UserRouter(
+        config: config,
+        authService: auth,
+        apiClient: client,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          onGenerateRoute: router.onGenerateRoute,
+          initialRoute: '/p/alpha/landing',
+          onGenerateInitialRoutes: (name) => [
+            router.onGenerateRoute(RouteSettings(name: name)),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Customer reviews'));
+      await tester.tap(find.text('Customer reviews'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha customer review fixture'), findsOneWidget);
+      expect(reviewRequests, 1);
+      expect(auth.isAuthenticated, false);
+    },
+  );
   for (final route in [
     '/',
     '/p/alpha/landing',

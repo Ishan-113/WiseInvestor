@@ -173,6 +173,12 @@
 {% endblock %}
 
 {% block content %}
+  {% if entry_slug == "customer-reviews" %}
+    <section class="wi-glass-card" style="margin-bottom:16px;">
+      <h2 class="wi-section-title">Customer Reviews</h2>
+      <p class="wi-text-muted">Add genuine, consented customer feedback in the editor below. Use a heading or approved display name for each review and a paragraph for the review text. Avoid private contact information, invented endorsements, or misleading performance claims. Save a draft and Publish when ready; visitors see only the current published version.</p>
+    </section>
+  {% endif %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>

@@ -36,7 +36,10 @@ from apps.recommendations.v55.portal import SuperAdminKiteSessionView
 
 app_name = "superadmin"
 
+from apps.payments.admin_views import PaymentGatewaySetupView
+
 urlpatterns = [
+    path("payment-gateway/", PaymentGatewaySetupView.as_view(), name="payment_gateway"),
     path("risk-controls/", PlatformRiskControlView.as_view(), name="risk_controls"),
     *information_urlpatterns(platform_scope=True),
     path("organization-enquiries/", SuperAdminEnquiryView.as_view(), name="enquiry_list"),

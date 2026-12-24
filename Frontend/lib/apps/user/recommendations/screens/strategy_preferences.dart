@@ -13,6 +13,7 @@ class StrategyPreferencesPicker extends StatefulWidget {
     this.forceRetake = false,
     this.onExit,
     this.exitLabel = "Close",
+    this.organizationName,
   });
   final Future<Map<String, dynamic>> Function() load;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) save;
@@ -21,6 +22,7 @@ class StrategyPreferencesPicker extends StatefulWidget {
   final bool immersive, forceRetake;
   final VoidCallback? onExit;
   final String exitLabel;
+  final String? organizationName;
 
   @override
   State<StrategyPreferencesPicker> createState() =>
@@ -163,6 +165,7 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
           backgroundColor: _background,
           body: SafeArea(
             child: StrategyPreferencesPicker(
+              organizationName: widget.organizationName,
               load: widget.load,
               save: widget.save,
               forceRetake: true,
@@ -285,10 +288,10 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
                 ),
               ),
               const SizedBox(width: 11),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'WISEINVESTOR',
-                  style: TextStyle(
+                  widget.organizationName ?? 'Strategy preferences',
+                  style: const TextStyle(
                     color: _ink,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,

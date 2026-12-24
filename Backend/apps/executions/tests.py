@@ -359,6 +359,7 @@ class WiseInvestorPlatformTests(TestCase):
         self.assertEqual(BrokerOrderEvent.objects.count(), 2)
         self.assertEqual(BrokerOrderFill.objects.count(), 1)
 
+    @override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.test", PAYMENT_CHECKOUT_MODE="DEMO")
     def test_premium_entitlement_and_idempotent_payment_webhook(self):
         self.client.force_authenticate(user=self.analyst)
         prem_res = self.client.post(

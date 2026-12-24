@@ -144,6 +144,13 @@ class _InformationPageScreenState extends State<InformationPageScreen> {
               onRetry: _retry,
               errorBuilder: (context, error) {
                 if (error is ApiException && error.statusCode == 404) {
+                  if (widget.slug == 'customer-reviews') {
+                    return const AppEmptyState(
+                      title: 'No reviews published yet',
+                      description: 'Customer feedback will appear here when the organization publishes it.',
+                      icon: Icon(Icons.rate_review_outlined),
+                    );
+                  }
                   return const AppEmptyState(
                     title: 'Content not published',
                     description: 'Approved information for this page is not currently available.',

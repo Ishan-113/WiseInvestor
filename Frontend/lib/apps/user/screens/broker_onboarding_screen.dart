@@ -179,9 +179,14 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final organization = widget.organizationContext?.selectedOrganization?.name;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Broker Onboarding'),
+        title: Text(
+          organization == null
+              ? 'Broker Onboarding'
+              : '$organization | Broker Onboarding',
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.s16),
@@ -213,7 +218,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         : 'Optional Broker Onboarding',
                     message: widget.requiredConnection
                         ? 'Complete a verified broker connection in your organization. Your strategy questionnaire opens next.'
-                        : 'Choose a supported broker to sync your portfolio, or skip for now to explore WiseInvestor.',
+                        : 'Choose a supported broker to sync your portfolio, or skip for now to explore your dashboard.',
                     variant: AppFeedbackVariant.info,
                   ),
                   const SizedBox(height: AppSpacing.s24),
@@ -282,7 +287,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         onPressed: _finishing ? null : _finishOnboarding,
                         semanticsLabel: widget.requiredConnection
                             ? 'Verify broker before strategy onboarding'
-                            : 'Continue to WiseInvestor Dashboard',
+                            : 'Continue to Dashboard',
                       ),
                     ],
                   ),

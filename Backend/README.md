@@ -60,7 +60,7 @@ WiseInvestor/
 | `apps.configuration` | Tenant-scoped `SystemSetting` and versioned `RiskDisclosure` + `UserRiskDisclosureAcceptance` |
 | `apps.information` | Organization-scoped 11-page catalog (`InformationPage`), `InformationFAQ`, `PublicAnnouncement`, rich-text to `content_blocks` editor (`editor.py`), public web (`/information/`) and API (`/api/v1/information/`) |
 
-> **Integration Adapters (`Backend/integrations/`):** Currently `BrokerAdapterFactory` registers only `"MOCK"` (`MockBrokerAdapter`), `get_market_data_provider()` returns `MockMarketDataProvider` (`MOCK_FEED`), and `PaymentGatewayFactory` registers only `"MOCK_PAY"` (`MockPaymentGatewayAdapter`).
+> **Integration Adapters (`Backend/integrations/`):** Currently `BrokerAdapterFactory` registers only `"MOCK"` (`MockBrokerAdapter`), `get_market_data_provider()` returns `MockMarketDataProvider` (`MOCK_FEED`), and `PaymentGatewayFactory` supports the legacy local `MOCK_PAY` adapter. Paid signup and upgrade checkout use the separate Razorpay hosted Payment Links adapter; see [gateway handover](../docs/payments/GATEWAY_HANDOFF.md).
 
 ---
 

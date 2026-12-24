@@ -277,7 +277,7 @@ Each domain app inside `Backend/apps/` follows a clean separation:
 - **Bootstrap (`Frontend/lib/core/services/app_bootstrap.dart`):** Instantiates `AppConfig`, `SecureStorageService`, `AuthService`, `ApiClient`, `AuthApiService`, `OrganizationApiService`, and `OrganizationContextController`, and restores any persisted session (`authService.restoreSession()`).
 - **Theme & Root (`Frontend/lib/apps/user/app/user_app.dart`):** Syncs organization context from authenticated sessions, loads persisted light/dark mode via `ThemeController`, and wires `UserRouter`.
 - **Routing & Guards (`Frontend/lib/apps/user/navigation/user_router.dart`, `user_routes.dart`):**
-  - Authenticated routes wrap `AuthGate` -> `BrokerOnboardingGate` -> `UserHomeScreen` (`UserDashboardScaffold`).
+  - Authenticated routes wrap `AuthGate` -> `SignupPlanGate` -> optional `BrokerOnboardingGate` -> `UserHomeScreen` (`UserDashboardScaffold`). Paid subscribers go directly to the workspace after verified checkout. Connect brokers and complete strategy preferences later in Account; broker-dependent backend authorization checks still apply.
   - Public routes expose `/login`, `/login/otp`, `/register`, `/register/verify`, `/password-recovery`, and all `/information/*` routes (accessible both pre-login and post-login).
 - **Networking (`Frontend/lib/core/network/api_client.dart`):** Injects `Accept: application/json`, `Content-Type: application/json`, `Authorization: Bearer <token>`, optional `X-Organization-Slug` / `X-Organization-ID` headers, and handles transparent single-flight token refresh on `401` errors using `sessionGeneration` guards.
 
@@ -738,3 +738,8 @@ Changes in [70c7cb3](https://github.com/Ishan-113/WiseInvestor/commit/70c7cb3).
 - **Recommendation version:** The Flutter order request now passes the recommendation version when available, and the backend serializer accepts it.
 
 **Verification:** Python syntax checks passed for all 10 changed Python files. The commit adds regression cases for the scanner and order handling; the full app test suite and live broker execution were not run for this push.
+
+
+## Payment gateway setup
+
+[Subscription payment gateway handover](docs/payments/GATEWAY_HANDOFF.md) (merchant credentials and settlement account intentionally unconfigured).

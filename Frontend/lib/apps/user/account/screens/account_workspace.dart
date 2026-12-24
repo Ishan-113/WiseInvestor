@@ -95,6 +95,7 @@ class AccountWorkspace extends StatelessWidget {
         : StrategyPreferencesPicker(
             key: ValueKey(organizationContext?.selectedOrganization?.id),
             immersive: false,
+            organizationName: organizationContext?.selectedOrganization?.name,
             load: strategyRepo.strategyPreferences,
             save: strategyRepo.saveStrategyPreferences,
             onSaved: () {},
@@ -120,8 +121,7 @@ class AccountWorkspace extends StatelessWidget {
     final subscriptionSection = SubscriptionEntrySection(
       selectedTier: selectedSignupTier,
       onOpenSubscription:
-          selectedSignupTier != null &&
-              authService != null &&
+          authService != null &&
               apiClient != null &&
               organizationContext?.selectedSlug != null
           ? () {
@@ -133,15 +133,23 @@ class AccountWorkspace extends StatelessWidget {
                     builder: (_, _) {
                       final tier = authService!.session.signupPlanTierFor(slug);
                       return SubscriptionScreen(
+                        organizationName:
+                            organizationContext?.selectedOrganization?.name,
                         selectedTier: tier,
-                        onSelectTier: tier != null
-                            ? (chosen) => saveSignupTier(
-                                authService!,
-                                apiClient,
-                                slug,
-                                chosen,
-                              )
-                            : null,
+                        onCheckout: (chosen, create) => signupCheckout(
+                          authService!,
+                          apiClient,
+                          slug,
+                          chosen,
+                          create,
+                        ),
+                        onHistory: () => signupPaymentHistory(apiClient, slug),
+                        onSelectTier: (chosen) => saveSignupTier(
+                          authService!,
+                          apiClient,
+                          slug,
+                          chosen,
+                        ),
                       );
                     },
                   ),
@@ -237,7 +245,7 @@ class AccountWorkspace extends StatelessWidget {
 
                 return AppSectionHeader(
                   title: 'Connected Brokers',
-                  subtitle: 'Broker accounts are kept separate from WiseInvestor credentials',
+                  subtitle: 'Broker accounts are kept separate from your platform credentials',
                   trailing: AppStatusBadge(
                     label: statusLabel,
                     variant: statusVariant,

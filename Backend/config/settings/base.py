@@ -507,3 +507,10 @@ LOGGING = {
         },
     },
 }
+
+# Subscription checkout: fail closed until the merchant has configured the gateway.
+PAYMENT_CHECKOUT_MODE = env("PAYMENT_CHECKOUT_MODE", default="DISABLED").strip().upper()
+RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
+RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
+RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
+RAZORPAY_ACCOUNT_ID = env("RAZORPAY_ACCOUNT_ID", default="")

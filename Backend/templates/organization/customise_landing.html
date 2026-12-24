@@ -9,6 +9,7 @@
     </div>
   </div>
   {% include "organization/_user_landing_url.html" %}
+  <div style="margin:12px 0"><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:information_page' organization_slug=organization.slug slug='customer-reviews' %}">Manage Customer Reviews</a><p class="wi-text-muted">Publish customer feedback from the Information editor. The landing page links to your published reviews.</p></div>
   {% if logo_url %}
     <div style="display:flex;align-items:center;gap:12px;margin:16px 0;flex-wrap:wrap">
       <img src="{{ logo_url }}" alt="Current logo" width="64" height="64" style="object-fit:contain;border-radius:6px">

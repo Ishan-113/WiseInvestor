@@ -30,7 +30,7 @@ from apps.organizations.portal_utils import (
 )
 from common.utilities import get_client_ip
 
-# Exact 11 entries and order required on the Organization Portal Information page.
+# Organization public pages, including tenant-owned customer reviews.
 ORG_PORTAL_INFORMATION_PAGE_CATALOG = (
     ("about-us", "About Us"),
     ("how-it-works", "How It Works"),
@@ -43,6 +43,7 @@ ORG_PORTAL_INFORMATION_PAGE_CATALOG = (
     ("help-support", "Help & Support"),
     ("subscription-information", "Subscription Information"),
     ("broker-connection-guide", "Broker Connection Guide"),
+    ("customer-reviews", "Customer Reviews"),
 )
 INFORMATION_PAGE_TITLES = dict(ORG_PORTAL_INFORMATION_PAGE_CATALOG)
 
@@ -186,7 +187,7 @@ class InformationPortalMixin(OrganizationPortalMixin):
 
 
 class OrganizationInformationIndexView(InformationPortalMixin, View):
-    """Central, tenant-scoped Information management page with all 14 entries."""
+    """Central, scoped Information management page."""
 
     require_auth = True
     required_permissions = (
@@ -237,6 +238,8 @@ class OrganizationInformationIndexView(InformationPortalMixin, View):
 
         page_entries = []
         for slug, title in ORG_PORTAL_INFORMATION_PAGE_CATALOG:
+            if self.platform_scope and slug == "customer-reviews":
+                continue
             latest = latest_by_slug.get(slug)
             current = current_by_slug.get(slug)
             if latest is None:
@@ -345,7 +348,7 @@ class OrganizationInformationPageView(InformationPortalMixin, View):
 
     def _catalog_title(self, slug: str) -> str:
         title = INFORMATION_PAGE_TITLES.get(slug)
-        if title is None:
+        if title is None or (self.platform_scope and slug == "customer-reviews"):
             raise Http404("Unknown information page.")
         return title
 
@@ -558,7 +561,7 @@ class OrganizationInformationPageActionView(InformationPortalMixin, View):
 
     def post(self, request, organization_slug: str, slug: str, action: str):
         title = INFORMATION_PAGE_TITLES.get(slug)
-        if title is None:
+        if title is None or (self.platform_scope and slug == "customer-reviews"):
             raise Http404("Unknown information page.")
         if action not in {"publish", "archive"}:
             raise Http404("Unknown information action.")

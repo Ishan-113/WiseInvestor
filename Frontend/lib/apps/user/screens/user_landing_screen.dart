@@ -232,9 +232,9 @@ class UserLandingScreen extends StatelessWidget {
                                         'Customer reviews',
                                     organization?.landingText(
                                           'reviews_text',
-                                          'No customer reviews are displayed yet.',
+                                          'Read published customer feedback.',
                                         ) ??
-                                        'No customer reviews are displayed yet.',
+                                        'Read published customer feedback.',
                                   ),
                                 ])
                                   SizedBox(
@@ -247,6 +247,17 @@ class UserLandingScreen extends StatelessWidget {
                                       feature.$2,
                                       feature.$3,
                                       skin,
+                                      onTap:
+                                          feature.$1 ==
+                                                  Icons.rate_review_outlined &&
+                                              organization != null
+                                          ? () => Navigator.of(context).pushNamed(
+                                              UserRoutes.tenant(
+                                                organization!.slug,
+                                                '${UserRoutes.informationPage}/customer-reviews',
+                                              ),
+                                            )
+                                          : null,
                                     ),
                                   ),
                               ],
@@ -761,31 +772,56 @@ class _DemoTrend extends CustomPainter {
 }
 
 class _Feature extends StatelessWidget {
-  const _Feature(this.icon, this.title, this.description, this.skin);
+  const _Feature(
+    this.icon,
+    this.title,
+    this.description,
+    this.skin, {
+    this.onTap,
+  });
+  final VoidCallback? onTap;
   final _LandingSkin skin;
   final IconData icon;
   final String title, description;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(17),
-    decoration: _surface(skin),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: skin.accent, size: 22),
-        const SizedBox(height: 10),
-        Text(
-          title,
-          style: const TextStyle(
-            color: _white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final content = Container(
+      padding: const EdgeInsets.all(17),
+      decoration: _surface(skin),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: skin.accent, size: 22),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            style: const TextStyle(
+              color: _white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        const SizedBox(height: 5),
-        Text(description, style: const TextStyle(color: _muted, height: 1.4)),
-      ],
-    ),
-  );
+          const SizedBox(height: 5),
+          Text(description, style: const TextStyle(color: _muted, height: 1.4)),
+          if (onTap != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Read reviews >',
+              style: TextStyle(color: skin.accent, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: content,
+      ),
+    );
+  }
 }

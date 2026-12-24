@@ -100,6 +100,12 @@ class PaymentGatewayFactory:
     @classmethod
     def get_adapter(cls, gateway_code: str = "MOCK_PAY") -> PaymentGatewayAdapter:
         code = gateway_code.strip().upper()
+        if code == "MOCK_PAY" and not (
+            (getattr(settings, "SETTINGS_MODULE", "") == "config.settings.test"
+             or (settings.DEBUG and getattr(settings, "SETTINGS_MODULE", "") == "config.settings.dev"))
+            and getattr(settings, "PAYMENT_CHECKOUT_MODE", "DISABLED") == "DEMO"
+        ):
+            raise ValidationError(message="Mock payments are disabled outside local demo mode.", code="MOCK_PAYMENT_DISABLED")
         adapter_cls = cls._registry.get(code)
         if adapter_cls is None:
             raise ValidationError(

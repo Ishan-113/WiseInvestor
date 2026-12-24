@@ -10,11 +10,11 @@ admin.site.register(PaymentWebhookEvent)
 
 @admin.register(SubscriptionPaymentRegister)
 class SubscriptionPaymentRegisterAdmin(admin.ModelAdmin):
-    list_display = ("reference", "membership", "tier", "amount", "currency", "status", "created_at")
+    list_display = ("reference", "membership", "tier", "amount", "currency", "gateway", "status", "created_at")
     list_filter = ("tier", "status", "membership__organization")
     list_select_related = ("membership__organization", "membership__user", "membership__role")
     search_fields = ("reference", "membership__user__email", "membership__organization__name")
-    readonly_fields = ("reference", "membership", "tier", "amount", "currency", "status", "created_at")
+    readonly_fields = ("reference", "membership", "tier", "amount", "currency", "gateway", "status", "provider_link_id", "provider_payment_id", "paid_at", "created_at")
     date_hierarchy = "created_at"
 
     def has_module_permission(self, request):

@@ -43,13 +43,29 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('subscription-Gold')),
-        matching: find.text('Upgrade'),
+        matching: find.text('Make payment'),
       ),
     );
     await tester.pumpAndSettle();
     expect(selected, isNull);
-    expect(find.text('Demo payment'), findsOneWidget);
+    expect(find.text('Payment'), findsOneWidget);
     expect(find.text('INR 1000'), findsOneWidget);
+    await tester.tap(find.text('Demo payment'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo payment gateway'), findsOneWidget);
+    expect(selected, isNull);
+    await tester.tap(find.text('Card'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue to payment details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Card payment details'), findsOneWidget);
+    expect(find.text('Card number'), findsOneWidget);
+    expect(find.text('CVV'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Use sample details'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    await tester.ensureVisible(find.text('Complete demo payment'));
     await tester.tap(find.text('Complete demo payment'));
     await tester.pumpAndSettle();
     expect(selected, 'GOLD');
@@ -72,11 +88,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Selected'), findsOneWidget);
-    expect(find.text('Upgrade'), findsOneWidget);
+    expect(find.text('Make payment'), findsOneWidget);
     expect(find.text('Coming Soon'), findsNothing);
     expect(find.text('Choose Free'), findsNothing);
     expect(find.text('Choose Silver'), findsNothing);
-    await tester.tap(find.text('Upgrade'));
+    await tester.tap(find.text('Make payment'));
     await tester.pumpAndSettle();
     expect(selected, isNull);
     expect(find.text('INR 1500'), findsOneWidget);
@@ -84,8 +100,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, isNull);
     expect(find.text('Your selected tier: Gold'), findsOneWidget);
-    await tester.tap(find.text('Upgrade'));
+    await tester.tap(find.text('Make payment'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Demo payment'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo payment gateway'), findsOneWidget);
+    expect(selected, isNull);
+    await tester.tap(find.text('Net banking'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue to payment details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Net banking payment details'), findsOneWidget);
+    expect(find.text('Bank'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Use sample details'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    await tester.ensureVisible(find.text('Complete demo payment'));
     await tester.tap(find.text('Complete demo payment'));
     await tester.pumpAndSettle();
     expect(selected, 'PLATINUM');

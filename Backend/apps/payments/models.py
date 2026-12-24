@@ -75,13 +75,15 @@ class PaymentWebhookEvent(models.Model):
 
 
 class SubscriptionPaymentRegister(models.Model):
-    """Immutable demo checkout history, anchored to one tenant membership.
-
-    No real money, payment credentials, or Provider Payment record is involved.
-    """
+    """Tenant-scoped checkout attempts and receipts; demo and provider records are distinct."""
 
     class Status(models.TextChoices):
         DEMO_COMPLETED = "DEMO_COMPLETED", "Demo completed (no charge)"
+        PENDING = "PENDING", "Awaiting payment"
+        REVIEW_REQUIRED = "REVIEW_REQUIRED", "Gateway reconciliation required"
+        CAPTURED = "CAPTURED", "Payment verified"
+        CANCELLED = "CANCELLED", "Cancelled"
+        EXPIRED = "EXPIRED", "Expired"
 
     membership = models.ForeignKey(
         "organizations.OrganizationMembership",
@@ -95,6 +97,11 @@ class SubscriptionPaymentRegister(models.Model):
     currency = models.CharField(max_length=8, default="INR")
     reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DEMO_COMPLETED)
+    gateway = models.CharField(max_length=24, default="DEMO")
+    provider_link_id = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    provider_payment_id = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    checkout_url = models.URLField(max_length=500, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -103,8 +110,9 @@ class SubscriptionPaymentRegister(models.Model):
         verbose_name_plural = "Subscription Payment Register"
         ordering = ["-created_at", "-pk"]
         constraints = [
-            models.UniqueConstraint(fields=["membership", "tier"], name="uq_signup_demo_membership_tier"),
+            models.UniqueConstraint(fields=["membership", "tier"], condition=models.Q(gateway="DEMO"), name="uq_signup_demo_membership_tier"),
+            models.UniqueConstraint(fields=["membership"], condition=models.Q(status__in=["PENDING", "REVIEW_REQUIRED"]), name="uq_member_open_checkout"),
         ]
 
     def __str__(self):
-        return f"Demo {self.reference} ({self.tier})"
+        return f"{self.gateway} {self.reference} ({self.tier})"

@@ -25,7 +25,7 @@ void main() {
   });
 
   testWidgets(
-    'pending sign-in resumes plan selection before broker onboarding',
+    'paid signup opens tenant checkout then dashboard without broker or strategy gate',
     (tester) async {
       final profile = FakeAuthService.authenticatedSession().copyWith(
         needsOnboarding: true,
@@ -34,9 +34,9 @@ void main() {
           'organizations': [
             {
               'organization_id': 7,
-              'organization_name': 'Ainextech',
-              'organization_slug': 'ainextech',
-              'organization_code': 'AIN',
+              'organization_name': 'RMB',
+              'organization_slug': 'rmb',
+              'organization_code': 'RMB',
               'is_default': true,
               'signup_plan_required': true,
               'signup_plan_tier': null,
@@ -47,24 +47,29 @@ void main() {
       final auth = FakeAuthService(initialSession: profile);
       final calls = <Map<String, dynamic>>[];
       var shouldFail = true;
-      var brokerConnected = false;
       final api = ApiClient(
         config: _config,
         authService: auth,
         client: MockClient((request) async {
           if (request.url.path.endsWith('/organizations/')) {
-            expect(request.url.queryParameters['slug'], 'ainextech');
+            expect(request.url.queryParameters['slug'], 'rmb');
             return http.Response(
               jsonEncode({
                 'success': true,
                 'data': [
-                  {
-                    'id': 7,
-                    'name': 'Ainextech',
-                    'slug': 'ainextech',
-                    'code': 'AIN',
-                  },
+                  {'id': 7, 'name': 'RMB', 'slug': 'rmb', 'code': 'RMB'},
                 ],
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith(
+            '/subscriptions/signup-plan/checkout/',
+          )) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'mode': 'DEMO'},
               }),
               200,
             );
@@ -101,41 +106,8 @@ void main() {
               200,
             );
           }
-          if (request.url.path.endsWith(
-            '/recommendations/strategy-preferences/',
-          )) {
-            expect(request.headers['X-Organization-ID'], '7');
-            final data = <String, dynamic>{
-              'questions': [
-                {
-                  'id': 'risk',
-                  'title': 'Risk experience?',
-                  'options': [
-                    {'id': 'avoid', 'label': 'Avoid losses'},
-                  ],
-                },
-              ],
-              'questionnaire_version': 1,
-              'completed': false,
-              'broker_required': !brokerConnected,
-            };
-            if (request.method == 'POST') {
-              final body = jsonDecode(request.body);
-              if (body['action'] == 'preview') {
-                data['match'] = {
-                  'code': null,
-                  'name': 'No available match',
-                  'reasons': ['Risk screen'],
-                };
-              } else {
-                expect(body['match_code'], isNull);
-                data['completed'] = true;
-              }
-            }
-            return http.Response(
-              jsonEncode({'success': true, 'data': data}),
-              200,
-            );
+          if (request.url.path.contains('strategy-preferences')) {
+            fail('Do not force the questionnaire during signup.');
           }
           return http.Response(jsonEncode({'success': true, 'data': []}), 200);
         }),
@@ -148,7 +120,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           onGenerateRoute: router.onGenerateRoute,
-          initialRoute: '/p/ainextech/login',
+          initialRoute: '/p/rmb/login',
           onGenerateInitialRoutes: (name) => [
             router.onGenerateRoute(RouteSettings(name: name)),
           ],
@@ -158,7 +130,7 @@ void main() {
 
       expect(find.text('Choose your subscription'), findsOneWidget);
       expect(
-        find.textContaining('No real payment will be collected'),
+        find.textContaining('Local demo mode does not collect money'),
         findsOneWidget,
       );
       expect(find.byType(BrokerOnboardingScreen), findsNothing);
@@ -166,17 +138,44 @@ void main() {
 
       expect(find.text('Choose Free'), findsOneWidget);
       expect(find.text('No static IP included'), findsOneWidget);
-      final gold = find.text('Choose Gold');
+      expect(find.text('Make payment'), findsNWidgets(3));
+      final gold = find.descendant(
+        of: find.byKey(const ValueKey('subscription-Gold')),
+        matching: find.text('Make payment'),
+      );
       await tester.ensureVisible(gold);
       await tester.tap(gold);
       await tester.pumpAndSettle();
       expect(calls, isEmpty);
-      expect(find.text('Demo payment'), findsOneWidget);
+      expect(find.text('Payment'), findsOneWidget);
+      expect(find.text('RMB'), findsWidgets);
+      expect(find.text('WiseInvestor'), findsNothing);
+      await tester.tap(find.text('Demo payment'));
+      await tester.pumpAndSettle();
+      expect(find.text('Demo payment gateway'), findsOneWidget);
+      expect(calls, isEmpty);
+      expect(find.text('UPI'), findsOneWidget);
+      expect(find.text('Card'), findsOneWidget);
+      expect(find.text('Net banking'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.text('UPI'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Continue to payment details'));
+      await tester.pumpAndSettle();
+      expect(find.text('UPI payment details'), findsOneWidget);
+      expect(find.text('UPI ID'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(calls, isEmpty);
+      await tester.tap(find.text('Use sample details'));
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      await tester.ensureVisible(find.text('Complete demo payment'));
       await tester.tap(find.text('Complete demo payment'));
       await tester.pumpAndSettle();
       expect(calls.single, {
         'tier': 'GOLD',
-        'organization_slug': 'ainextech',
+        'organization_slug': 'rmb',
         'confirmed': true,
       });
       expect(find.text('Could not save plan.'), findsOneWidget);
@@ -188,40 +187,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls, hasLength(2));
       expect(find.text('Choose your subscription'), findsNothing);
-      expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
+      expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.text('Find your strategy'), findsNothing);
-      expect(find.text("I'll do this later"), findsNothing);
-      final verify = find.text('Check connection and continue');
-      await tester.ensureVisible(verify);
-      await tester.tap(verify);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'Connect and authorize a supported broker before continuing.',
-        ),
-        findsOneWidget,
-      );
-      brokerConnected = true;
-      await tester.ensureVisible(verify);
-      await tester.tap(verify);
-      await tester.pumpAndSettle();
-      expect(find.text('Find your strategy'), findsOneWidget);
-      expect(find.byType(BrokerOnboardingScreen), findsNothing);
-      await tester.ensureVisible(find.text('Avoid losses'));
-      await tester.tap(find.text('Avoid losses'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Find my match'));
-      await tester.tap(find.text('Find my match'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Continue without a strategy'));
-      await tester.tap(find.text('Continue without a strategy'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.byType(UserHomeScreen), findsOneWidget);
+      expect(find.text('WiseInvestor'), findsNothing);
+      expect(find.text('RMB'), findsWidgets);
       final memberships = auth.session.user!['organizations'] as List;
       expect(memberships.single['signup_plan_tier'], 'GOLD');
       expect(memberships.single['signup_plan_required'], false);
-      expect(memberships.single['strategy_onboarding_required'], false);
+      expect(memberships.single['strategy_onboarding_required'], true);
+      expect(memberships.single['strategy_broker_required'], true);
     },
   );
 
@@ -235,9 +210,9 @@ void main() {
           'organizations': [
             {
               'organization_id': 7,
-              'organization_name': 'Ainextech',
-              'organization_slug': 'ainextech',
-              'organization_code': 'AIN',
+              'organization_name': 'RMB',
+              'organization_slug': 'rmb',
+              'organization_code': 'RMB',
               'is_default': true,
               'signup_plan_required': true,
               'signup_plan_tier': null,
@@ -253,12 +228,7 @@ void main() {
           Object data = [];
           if (request.url.path.endsWith('/organizations/')) {
             data = [
-              {
-                'id': 7,
-                'name': 'Ainextech',
-                'slug': 'ainextech',
-                'code': 'AIN',
-              },
+              {'id': 7, 'name': 'RMB', 'slug': 'rmb', 'code': 'RMB'},
             ];
           } else if (request.url.path.endsWith('/subscriptions/signup-plan/')) {
             expect(jsonDecode(request.body)['tier'], 'FREE');
@@ -287,7 +257,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           onGenerateRoute: router.onGenerateRoute,
-          initialRoute: '/p/ainextech/login',
+          initialRoute: '/p/rmb/login',
           onGenerateInitialRoutes: (name) => [
             router.onGenerateRoute(RouteSettings(name: name)),
           ],

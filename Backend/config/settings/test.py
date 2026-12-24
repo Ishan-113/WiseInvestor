@@ -49,3 +49,5 @@ EMAIL_HOST_PASSWORD = "testapppassword1"
 DEFAULT_FROM_EMAIL = "WiseInvestor <otp-sender@wiseinvestor.test>"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 GOOGLE_OAUTH_CLIENT_IDS = ["test-client-id.apps.googleusercontent.com"]
+
+PAYMENT_CHECKOUT_MODE = "DEMO"
