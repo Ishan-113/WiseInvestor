@@ -26,6 +26,8 @@ class BrokerOnboardingScreen extends StatefulWidget {
     this.brokerRepository,
     this.authLauncher,
     this.organizationContext,
+    this.requiredConnection = false,
+    this.onSignOut,
   });
 
   final AuthService authService;
@@ -35,6 +37,8 @@ class BrokerOnboardingScreen extends StatefulWidget {
   final BrokerConnectionRepository? brokerRepository;
   final BrokerAuthLauncher? authLauncher;
   final OrganizationContextController? organizationContext;
+  final bool requiredConnection;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<BrokerOnboardingScreen> createState() => _BrokerOnboardingScreenState();
@@ -44,6 +48,8 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
   late BrokerConnectionRepository _brokerRepository;
   bool _ownsBrokerRepository = false;
   int? _lastOrganizationId;
+  bool _finishing = false;
+  String? _finishError;
 
   @override
   void initState() {
@@ -115,6 +121,50 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
     super.dispose();
   }
 
+  Future<void> _finishOnboarding() async {
+    if (!widget.requiredConnection) {
+      await _skipOnboarding();
+      return;
+    }
+    if (_finishing) return;
+    final client = widget.apiClient;
+    final orgId = widget.organizationContext?.selectedOrganization?.id;
+    if (client == null || orgId == null) {
+      setState(
+        () => _finishError =
+            'Organization or connection service unavailable. Sign in again.',
+      );
+      return;
+    }
+    setState(() {
+      _finishing = true;
+      _finishError = null;
+    });
+    try {
+      final current = await client.get(
+        'recommendations/strategy-preferences/',
+        headers: {'X-Organization-ID': orgId.toString()},
+      );
+      if (!mounted) return;
+      if (current is! Map || current['broker_required'] != false) {
+        setState(
+          () => _finishError =
+              'Connect and authorize a supported broker before continuing.',
+        );
+        return;
+      }
+      widget.onOnboardingFinished();
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _finishError =
+              'Unable to verify your broker connection. Try again.',
+        );
+    } finally {
+      if (mounted) setState(() => _finishing = false);
+    }
+  }
+
   Future<void> _skipOnboarding() async {
     final userEmail =
         widget.authService.session.user?['email']?.toString() ??
@@ -135,10 +185,15 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.s16),
-            child: TextButton(
-              onPressed: _skipOnboarding,
-              child: const Text("I'll do this later"),
-            ),
+            child: widget.requiredConnection
+                ? TextButton(
+                    onPressed: widget.onSignOut ?? widget.authService.logout,
+                    child: const Text('Sign out'),
+                  )
+                : TextButton(
+                    onPressed: _skipOnboarding,
+                    child: const Text("I'll do this later"),
+                  ),
           ),
         ],
       ),
@@ -152,20 +207,28 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppFeedbackBanner(
-                    title: 'Optional Broker Onboarding',
-                    message: 'Choose a supported broker to sync your portfolio, or skip for now to explore WiseInvestor.',
+                  AppFeedbackBanner(
+                    title: widget.requiredConnection
+                        ? 'Connect your broker to continue'
+                        : 'Optional Broker Onboarding',
+                    message: widget.requiredConnection
+                        ? 'Complete a verified broker connection in your organization. Your strategy questionnaire opens next.'
+                        : 'Choose a supported broker to sync your portfolio, or skip for now to explore WiseInvestor.',
                     variant: AppFeedbackVariant.info,
                   ),
                   const SizedBox(height: AppSpacing.s24),
                   AppCard(
-                    header: const AppSectionHeader(
+                    header: AppSectionHeader(
                       title: 'Connect Your Broker',
                       subtitle: 'Choose from available brokers',
                       trailing: AppStatusBadge(
-                        label: 'Optional',
+                        label: widget.requiredConnection
+                            ? 'Required'
+                            : 'Optional',
                         variant: AppStatusVariant.neutral,
-                        semanticsLabel: 'Broker connection status: Optional',
+                        semanticsLabel: widget.requiredConnection
+                            ? 'Broker connection status: Required'
+                            : 'Broker connection status: Optional',
                       ),
                     ),
                     child: Column(
@@ -174,27 +237,52 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         BrokerConnectionsSection(
                           brokerRepository: _brokerRepository,
                           authLauncher: widget.authLauncher,
-                          onDashboard: _skipOnboarding,
+                          onDashboard: _finishOnboarding,
+                          onAccountConnected: (account) {
+                            if (widget.requiredConnection &&
+                                !account.isSimulated &&
+                                ModalRoute.of(context)?.isCurrent == true) {
+                              _finishOnboarding();
+                            }
+                          },
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: AppSpacing.s24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      AppButton(
-                        text: "I'll do this later",
-                        variant: AppButtonVariant.outlined,
-                        onPressed: _skipOnboarding,
-                        semanticsLabel:
-                            'Skip broker onboarding and go to dashboard',
+                  if (_finishError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Text(
+                        _finishError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
-                      const SizedBox(width: AppSpacing.s16),
+                    ),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: AppSpacing.s16,
+                    runSpacing: 12,
+                    children: [
+                      if (!widget.requiredConnection)
+                        AppButton(
+                          text: "I'll do this later",
+                          variant: AppButtonVariant.outlined,
+                          onPressed: _skipOnboarding,
+                          semanticsLabel:
+                              'Skip broker onboarding and go to dashboard',
+                        ),
                       AppButton(
-                        text: 'Continue to Dashboard',
-                        onPressed: _skipOnboarding,
-                        semanticsLabel: 'Continue to WiseInvestor Dashboard',
+                        text: widget.requiredConnection
+                            ? (_finishing
+                                  ? 'Checking broker...'
+                                  : 'Check connection and continue')
+                            : 'Continue to Dashboard',
+                        onPressed: _finishing ? null : _finishOnboarding,
+                        semanticsLabel: widget.requiredConnection
+                            ? 'Verify broker before strategy onboarding'
+                            : 'Continue to WiseInvestor Dashboard',
                       ),
                     ],
                   ),

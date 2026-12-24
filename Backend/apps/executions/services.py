@@ -489,6 +489,11 @@ def initiate_execution(
                 message="Dhan has not confirmed the previous submission. Check the Dhan order book before trying again.",
                 code="BROKER_SUBMISSION_UNCONFIRMED",
             )
+        from .entry_limits import is_live_account, bounded_value, reserve
+        if execution_mode != TradeExecution.ExecutionMode.MANUAL and is_live_account(broker_account):
+            org_id = getattr(broker_account,"organization_id",None) or recommendation.organization_id
+            amount=bounded_value(recommendation,prepared_legs,org_id)
+            snapshot["entry_budget"]=reserve(user.pk,amount)
         execution = TradeExecution.objects.create(
             execution_code=generate_reference_code("EXE"),
             user=user,
@@ -631,7 +636,8 @@ def process_assisted_execution_orders(
     after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
     from apps.recommendations.v55 import review as v55_review
     v55_entry = str(execution.recommendation_snapshot.get("recommendation_code", "")).startswith(v55_review.PREFIX)
-    guarded = hosted or dhan or after_market or v55_entry
+    from .entry_limits import is_live_account
+    guarded = hosted or dhan or after_market or v55_entry or is_live_account(account)
     amo_allowed = not after_market or (
         account.broker.broker_code == "ZERODHA" and route_is_enforced()
         and getattr(settings, "ZERODHA_AMO_ENABLED", False)
@@ -732,6 +738,9 @@ def process_assisted_execution_orders(
                 from .kite_replay import ReplayAdapter
                 # Recheck at dispatch, not only when a queued request was created.
                 require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+                if type(adapter) is not ReplayAdapter:
+                    from .entry_limits import dispatch_check
+                    dispatch_check(execution)
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)
                 else:

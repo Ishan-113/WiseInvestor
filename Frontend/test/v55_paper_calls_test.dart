@@ -100,6 +100,14 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   }
 
   @override
+  Future<Map<String, dynamic>> assignedStrategySignals() async => {
+    'strategies': [
+      {'code': 'options-radar', 'name': 'Options Radar', 'enabled': false},
+    ],
+    'signals': [],
+  };
+
+  @override
   Future<Map<String, dynamic>> v55ExitAlerts() async => {
     'unavailable': false,
     'positions': [
@@ -125,6 +133,33 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  testWidgets('research strategy belongs only in the separated Signals page', (
+    tester,
+  ) async {
+    final repo = _PaperRepo();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PaperCalls(repo: repo)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Options Radar'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.reads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PaperCalls(repo: repo, signalsOnly: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('V55 Long | Actionable signals'), findsOneWidget);
+    expect(find.text('Other strategy signals'), findsOneWidget);
+    expect(find.text('Options Radar'), findsOneWidget);
+    expect(find.text('Strategy not available for execution.'), findsOneWidget);
+    expect(find.text('Review & place trade'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final (net, expectedText) in [
     (204875.13, '+₹2,04,875.13'),
     (-24875.13, '-₹24,875.13'),
@@ -421,12 +456,12 @@ void main() {
     repo.old.completeError(StateError('Temporary network error'));
     await tester.pumpAndSettle();
     expect(find.textContaining('5 @ 101'), findsOneWidget);
-    expect(find.textContaining('Retry'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 15));
     await tester.pumpAndSettle();
     expect(repo.reads, 3);
-    expect(find.textContaining('Retry'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

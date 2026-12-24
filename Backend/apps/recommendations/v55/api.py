@@ -67,7 +67,8 @@ class PaperFeed(APIView):
             if call.organization_id not in ledgers:
                 ledgers[call.organization_id] = balances(request.user, call.organization_id, call.day)
             accounts, fills = ledgers[call.organization_id]
-            active = available(call) and not blocked_scopes(request.user.pk, (call.organization_id,), v55=True)
+            from ..preferences import v55_selected
+            active = v55_selected(request.user, call.organization_id) and available(call) and not blocked_scopes(request.user.pk, (call.organization_id,), v55=True)
             folder = journal(call.organization)
             stale = not ((folder / f"{call.day}.lock").exists()
                          and fresh(snapshot(folder, call.day), paper.now()))
@@ -114,6 +115,9 @@ class PaperFeed(APIView):
         accounts, fills = balances(request.user, call.organization_id, call.day)
         pending = [size for size in sizes if (call.pk, size) not in fills]
         if pending:
+            from ..preferences import v55_selected
+            if not v55_selected(request.user, call.organization_id):
+                raise ValidationError("V55 is not selected in your strategy preferences.")
             require_entries_enabled(request.user.pk, (call.organization_id,), v55=True)
             if not available(call):
                 raise ValidationError("Entry closed.")

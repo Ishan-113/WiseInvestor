@@ -12,6 +12,8 @@ import '../../notifications/widgets/notification_preferences_card.dart';
 import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../../shared/signup_plan_gate.dart';
+import '../../recommendations/data/api_recommendation_repository.dart';
+import '../../recommendations/screens/strategy_preferences.dart';
 import 'subscription_screen.dart';
 import '../data/api_user_profile_repository.dart';
 import '../widgets/broker_connections_section.dart';
@@ -77,6 +79,25 @@ class AccountWorkspace extends StatelessWidget {
       onDraftReset: onProfileDraftReset,
       onSaveLocalDraft: onSaveLocalProfileDraft,
     );
+
+    final strategyRepo = apiClient == null
+        ? null
+        : ApiRecommendationRepository(
+            apiClient: apiClient!,
+            organizationIdProvider: () =>
+                organizationContext?.selectedOrganization?.id,
+          );
+    final strategyPreferences =
+        strategyRepo == null ||
+            organizationContext?.selectedOrganization == null
+        ? null
+        : StrategyPreferencesPicker(
+            key: ValueKey(organizationContext?.selectedOrganization?.id),
+            immersive: false,
+            load: strategyRepo.strategyPreferences,
+            save: strategyRepo.saveStrategyPreferences,
+            onSaved: () {},
+          );
 
     final preferencesSection = PreferencesSection(
       themeController: themeController,

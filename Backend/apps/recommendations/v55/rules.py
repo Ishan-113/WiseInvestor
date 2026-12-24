@@ -120,9 +120,9 @@ def manage(x,stage,rule,first):
         if filters[tag](x):y=protect(y,trigger,lock)
     return finish(y)
 
-def run(events,eq=100000,cost=PAPER_COST,first_by_symbol=None, decisions=None, selected=None):
+def run(events,eq=100000,cost=PAPER_COST,first_by_symbol=None, decisions=None, selected=None, resistance_details=None):
     groups={}
-    for x in sorted(filter(None,(signal(event, decisions=decisions) for event in events)),key=lambda x:(x['d'],x['i'],-x['base'],-x['repeat'],x['s'])):
+    for x in sorted(filter(None,(signal(event, decisions=decisions, resistance_details=resistance_details) for event in events)),key=lambda x:(x['d'],x['i'],-x['base'],-x['repeat'],x['s'])):
         match=classify(x)
         if decisions is not None:
             decisions[x['s']] = (("Capacity", "Three entries already selected") if match
@@ -218,7 +218,7 @@ def piv(b):
     return [a[i] for i in range(2,len(a)-2) if a[i]==max(a[i-2:i+3])]
 def bar(b):
     return b[0][0],max(x[1] for x in b),min(x[2] for x in b),b[-1][3],sum(x[4] for x in b)
-def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None):
+def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None,resistance_details=None):
     def reject(reason, stage="Opening range"):
         if decisions is not None:
             decisions[s] = (stage, reason)
@@ -242,6 +242,10 @@ def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None):
     if highs:
         if t or len(days)<20 or h<=max(x[1] for x in days[-20:]):return
     elif t*scale<1.005*(h*scale+.01):
+        if resistance_details is not None:
+            trigger = h*scale+.01
+            resistance_details[s] = {"basis":"opening breakout", "reference":round(trigger,4), "resistance":round(t*scale,4) if t else None,
+                                     "room_pct":round((t*scale/trigger-1)*100,4) if t else None, "required_pct":0.5}
         return reject("Less than 0.5% room above breakout" if t else "No resistance level above opening high")
     date=str(dt.date(1970,1,1)+dt.timedelta(days=day))
     info=[date,base,repeat,h*scale,m*scale,t*scale,[x*scale for x in closes[-19:]+[c]],c*scale/prev-1,len(closes)>=199 and c>st.mean(closes[-199:]),(c-o)/(h-l),(h-c)/(h-l),v/scale]

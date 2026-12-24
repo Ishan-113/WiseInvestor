@@ -99,8 +99,10 @@ class SignupPlanView(APIView):
         if membership is None:
             raise NotFoundError(message="Membership not found.", code="MEMBERSHIP_NOT_FOUND")
         tier = data["tier"]
+        from apps.recommendations.preferences import pending, broker_required
+        from apps.recommendations.strategy_models import StrategyPreference
         if membership.signup_plan == tier:
-            return success_response(data={"tier": tier})
+            return success_response(data={"tier": tier, "strategy_onboarding_required": pending(membership), "strategy_broker_required": broker_required(membership)})
         if membership.signup_plan not in (OrganizationMembership.SignupPlan.PENDING, OrganizationMembership.SignupPlan.FREE):
             raise ConflictError(
                 message="There is no pending signup plan choice for this organization.",
@@ -113,10 +115,13 @@ class SignupPlanView(APIView):
                 message="An IP is already reserved for this membership. Ask your organization to release it before choosing Free.",
                 code="STATIC_IP_ALREADY_ASSIGNED",
             )
+        first_choice = membership.signup_plan == OrganizationMembership.SignupPlan.PENDING
         membership.signup_plan = tier
         membership.save(update_fields=["signup_plan", "updated_at"])
         if tier == OrganizationMembership.SignupPlan.FREE:
             clear_static_ip_request(membership.pk)
         else:
             reserve_static_ip(membership.pk)
-        return success_response(data={"tier": tier}, message="Signup plan selected.")
+        if first_choice:
+            StrategyPreference.objects.get_or_create(membership=membership, defaults={"codes": [], "completed": False})
+        return success_response(data={"tier": tier, "strategy_onboarding_required": pending(membership), "strategy_broker_required": broker_required(membership)}, message="Signup plan selected.")

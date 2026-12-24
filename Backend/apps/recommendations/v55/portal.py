@@ -62,10 +62,23 @@ def scanner_report(state, params):
     selected = params.get("stage", "")
     totals = {}
     rows = []
+    resistance_details = scan.get("resistance_details") or {}
     for stage, reason, symbols in scan["groups"]:
         totals[stage] = totals.get(stage, 0) + len(symbols)
         if not selected or stage == selected:
-            rows.extend((s, stage, reason) for s in symbols if query in s)
+            for s in symbols:
+                if query not in s:
+                    continue
+                detail = resistance_details.get(s) if isinstance(resistance_details, dict) else None
+                explanation = reason
+                if isinstance(detail, dict) and reason.startswith("Less than"):
+                    try:
+                        explanation += (f" ({detail['basis'].capitalize()} ₹{float(detail['reference']):.2f}; "
+                            f"resistance ₹{float(detail['resistance']):.2f}; "
+                            f"actual room {float(detail['room_pct']):.2f}%, min {float(detail['required_pct']):g}%)")
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        pass
+                rows.append((s, stage, explanation))
     stages = ["Entered", "Watching", "Capacity", "Setup", "Breakout",
               "Opening range", "Volume", "Price", "Data gap"]
     rows.sort(key=lambda row: (stages.index(row[1]), row[0]))
@@ -88,6 +101,18 @@ def snapshot(folder, day):
             isinstance(t, dict) and isinstance(t.get('ticker'), str) and t['ticker'].strip() and {"ticker", "reason", "entry", "stop", "target"} <= t.keys()
             for t in state["trades"]
         ):
+            # Optional post-scan audit evidence: never rewrite the original journal
+            # or change its recorded scan outcome, counts, or publication IDs.
+            scanner = state.get("scanner")
+            if isinstance(scanner, dict):
+                try:
+                    audit = json.loads(path.with_suffix(".resistance_audit.json").read_text(encoding="utf-8"))
+                    if audit.get("day") == str(day) and isinstance(audit.get("details"), dict):
+                        recorded = scanner.get("resistance_details") or {}
+                        if isinstance(recorded, dict):
+                            scanner["resistance_details"] = {**audit["details"], **recorded}
+                except (OSError, ValueError, AttributeError, TypeError):
+                    pass
             return state
     except FileNotFoundError:
         return {"trades": []}

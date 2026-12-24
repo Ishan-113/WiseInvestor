@@ -73,7 +73,15 @@ def prepare(rec, user, account_id, scope, include_unscoped):
             or leg.entry_price_max is None or leg.stop_loss_price is None):
         fail("Only one NSE intraday buy can be size-reviewed.")
     funds = BrokerAdapterFactory.get_adapter_for_account(account).get_funds()
-    result = sized_terms(equity_cash(funds), leg.entry_price_max, leg.stop_loss_price, leg.recommended_quantity)
+    from apps.executions.entry_limits import allowance, quantity_ceiling
+    daily=allowance(user.pk)
+    remaining=Decimal(daily["remaining"])
+    ceiling=min(quantity_ceiling(rec,leg,scope.pk),int(remaining // leg.entry_price_max))
+    if ceiling<1:
+        fail("Daily turnover or strategy quantity allowance is exhausted.")
+    result = sized_terms(equity_cash(funds), leg.entry_price_max, leg.stop_loss_price, ceiling)
+    result["daily_turnover_remaining"]=daily["remaining"]
+    result["daily_turnover_cap"]=daily["cap"]
     identity = dict(user=user.pk, rec=rec.pk, version=rec.version, org=scope.pk, account=account.pk, leg=leg.pk,
                     entry=str(leg.entry_price_max), stop=str(leg.stop_loss_price))
     return identity, result

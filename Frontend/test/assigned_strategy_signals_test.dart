@@ -52,6 +52,31 @@ class _Repo extends Fake implements ApiRecommendationRepository {
 }
 
 void main() {
+  testWidgets('disabled research uses compact mobile status without overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repo = _Repo()..enabled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AssignedStrategySignals(repo: repo),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Options Radar'), findsOneWidget);
+    expect(find.text('Strategy not available for execution.'), findsWidgets);
+    expect(find.byType(ExpansionTile), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('assigned strategy shows research legs but no execution button', (
     tester,
   ) async {
@@ -64,12 +89,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Other strategy signals'), findsOneWidget);
     expect(find.text('Options Radar'), findsOneWidget);
     expect(find.text('Another strategy'), findsOneWidget);
     expect(find.textContaining('NIFTY'), findsOneWidget);
     expect(find.textContaining('75% rule agreement'), findsOneWidget);
     expect(find.textContaining('FIXTURE-PE2'), findsOneWidget);
     expect(find.textContaining('Review & place'), findsNothing);
+    expect(find.text('Assigned strategies'), findsNothing);
+    await tester.tap(find.text('Options Radar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('FIXTURE-PE2'), findsNothing);
+    await tester.tap(find.text('Options Radar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('FIXTURE-PE2'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -82,6 +115,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Iron Condor'), findsNothing);
+    expect(find.text('No fresh published research signals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     r.assigned = false;
     await tester.pumpWidget(

@@ -37,7 +37,88 @@ def snapshot(clock=CLOCK):
             "chain":prices}
 
 
+class RadarObserverPolicyTests(SimpleTestCase):
+    def test_distinct_monthly_selector(self):
+        from datetime import date
+        from .options_radar.observer_policy import select_expiries
+        exp=["2026-12-29","2027-01-05","2027-01-12","2027-01-25"]
+        self.assertEqual(select_expiries(exp,date(2026,12,24)),("2026-12-29","2027-01-25"))
+        self.assertEqual(select_expiries(exp,date(2026,12,22)),("2026-12-29","2027-01-25"))
+        with self.assertRaises(RuntimeError):select_expiries(["2026-12-29"],date(2026,12,22))
+
+    def test_monthly_missing_data_diagnostics(self):
+        from .options_radar.observer_policy import monthly_iv_issue
+        q={"timestamp":CLOCK.isoformat()}
+        v={"observed_at":CLOCK.isoformat(),"bid":10,"ask":11,"iv":14}
+        self.assertIsNone(monthly_iv_issue(q,v,CLOCK))
+        self.assertEqual(monthly_iv_issue(q,dict(v,iv=0),CLOCK),"implied volatility unavailable from price")
+        self.assertEqual(monthly_iv_issue(q,dict(v,bid=0),CLOCK),"missing or crossed bid/ask")
+        self.assertEqual(monthly_iv_issue(q,v,CLOCK+timedelta(seconds=100)),"stale or future quote")
+        self.assertEqual(monthly_iv_issue({},None,CLOCK),"missing quote or timestamp")
+    def test_analysis_runs_until_close_without_late_entries(self):
+        from .options_radar.observer_policy import session_open, scan_window, entry_window
+        for hour,minute in ((14,30),(15,11),(15,29)):
+            clock=CLOCK.replace(hour=hour,minute=minute)
+            self.assertTrue(session_open(clock))
+            self.assertTrue(scan_window(clock))
+            self.assertFalse(entry_window(clock))
+        close=CLOCK.replace(hour=15,minute=30)
+        self.assertFalse(session_open(close))
+        self.assertFalse(scan_window(close))
+        self.assertFalse(entry_window(close))
+        self.assertTrue(entry_window(CLOCK.replace(hour=14,minute=29)))
+
+    def test_bounded_kite_retry_and_error_label(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from .options_radar.observer_policy import retry_read
+        from .options_radar.paper_report import reason_label
+        import requests
+        fetch=Mock(side_effect=[SimpleNamespace(status_code=504),SimpleNamespace(status_code=200)])
+        sleep=Mock()
+        response,retries=retry_read(fetch,sleep=sleep)
+        self.assertEqual((response.status_code,retries,fetch.call_count),(200,1,2))
+        fetch=Mock(return_value=SimpleNamespace(status_code=504))
+        response,retries=retry_read(fetch,sleep=Mock())
+        self.assertEqual((response.status_code,retries,fetch.call_count),(504,2,3))
+        for status in (401,403,429):
+            fetch=Mock(return_value=SimpleNamespace(status_code=status))
+            self.assertEqual(retry_read(fetch,sleep=Mock())[1],0)
+            self.assertEqual(fetch.call_count,1)
+        fetch=Mock(side_effect=[requests.Timeout(),SimpleNamespace(status_code=200)])
+        self.assertEqual(retry_read(fetch,sleep=Mock())[1],1)
+        self.assertEqual(reason_label("Kite market-data HTTP 504",data_error=True),"Kite gateway timeout (504)")
+
 class RadarMathTests(SimpleTestCase):
+    def test_analysis_after_entry_cutoff_is_real_but_cannot_be_eligible(self):
+        before=CLOCK.replace(hour=14,minute=29)
+        after=CLOCK.replace(hour=14,minute=31)
+        first=engine.analyze(snapshot(before),before)
+        self.assertNotEqual(first.get("reason"),"Outside entry window")
+        self.assertEqual(engine.analyze(snapshot(before),before+timedelta(seconds=61))["reason"],"Outside entry window")
+        closed=engine.analyze(snapshot(after),after)
+        self.assertEqual(closed["reason"],"Outside entry window")
+        analysis=engine.analyze(snapshot(after),after,analysis_only=True)
+        self.assertEqual(analysis["view"],"neutral")
+        self.assertEqual(analysis["confidence"],100)
+        self.assertTrue(analysis["analysis_only"])
+        self.assertFalse(analysis["eligible"])
+        end=CLOCK.replace(hour=15,minute=30)
+        self.assertEqual(engine.analyze(snapshot(end),end,analysis_only=True)["reason"],"Outside analysis window")
+
+    def test_expiry_term_structure_and_low_iv_are_distinct(self):
+        s=snapshot()
+        s["expiry"]="2026-12-29";s["monthly_expiry"]="2027-01-25"
+        for row in s["chain"]:
+            for typ in ("CE","PE"):row[typ]["iv"]=10
+        r=engine.analyze(s,CLOCK)
+        self.assertEqual(r["calendar_dte"],5)
+        self.assertFalse(r["volatility_checks"]["expiry_near"])
+        self.assertTrue(r["volatility_checks"]["low_iv"])
+        self.assertIn("ATM IV below 13.5%",r["reason"])
+        self.assertNotIn("Expiry within one",r["reason"])
+        s["monthly_expiry"]=s["expiry"]
+        self.assertEqual(engine.analyze(s,CLOCK)["reason"],"Distinct later monthly expiry required")
     def test_neutral_confidence_not_directional_bug(self):
         result=engine.analyze(snapshot(),CLOCK)
         self.assertEqual(result["view"],"neutral")
@@ -117,6 +198,209 @@ class StrategyTenantTests(TestCase):
         self.assertEqual(data["signals"],[])
         self.assertEqual(self.feed(self.foreign,self.other).data["data"]["strategies"],[])
 
+    def test_investor_questionnaire_one_match_and_persist_original(self):
+        from .preferences import StrategyPreferences, v55_selected
+        from .strategy_models import StrategyPreference
+        def request(method, payload=None, org=self.org, user=self.user):
+            path="/api/v1/recommendations/strategy-preferences/"
+            r = (self.factory.post(path, payload, format="json", HTTP_X_ORGANIZATION_ID=str(org.id))
+                 if method == "POST" else self.factory.get(path, HTTP_X_ORGANIZATION_ID=str(org.id)))
+            force_authenticate(r, user)
+            return StrategyPreferences.as_view()(r)
+        self.strategy.enabled=True
+        self.strategy.save(update_fields=["enabled"])
+        StrategyAssignment.objects.create(strategy=self.strategy,membership=self.mem)
+        self.assertTrue(v55_selected(self.user,self.org.pk))
+        self.assertFalse(request("GET").data["data"]["completed"])
+        self.assertEqual(request("POST", {"selected":["v55-long",self.strategy.code]}).status_code,400)
+        answers={"experience":"cash","capital":"allocated","loss":"risk","market":["equity","options"],"availability":"monitor"}
+        payload={"action":"preview","questionnaire_version":3,"answers":answers}
+        self.assertEqual(request("POST",{**payload,"answers":{**answers,"market":["equity","unsure"]}}).status_code,400)
+        preview=request("POST",payload)
+        self.assertEqual(preview.data["data"]["match"]["code"],"v55-long")
+        self.assertFalse(StrategyPreference.objects.filter(membership=self.mem).exists())
+        self.assertEqual(request("POST",{**payload,"action":"confirm","match_code":self.strategy.code}).status_code,400)
+        response=request("POST",{**payload,"action":"confirm","match_code":"v55-long"})
+        self.assertEqual(response.data["data"]["selected"],["v55-long"])
+        self.assertTrue(request("GET").data["data"]["completed"])
+        pref=StrategyPreference.objects.get(membership=self.mem)
+        first=pref.initial_answers
+        self.assertEqual(self.feed(self.user,self.org).data["data"]["strategies"],[])
+        self.assertTrue(v55_selected(self.user,self.org.pk))
+        self.assertTrue(v55_selected(self.foreign,self.other.pk))
+        self.assertEqual(request("GET",org=self.other).status_code,403)
+        changed={**answers,"loss":"avoid"}
+        result=request("POST",{**payload,"answers":changed})
+        self.assertIsNone(result.data["data"]["match"]["code"])
+        self.assertEqual(request("POST",{**payload,"action":"confirm","answers":changed,"match_code":"v55-long"}).status_code,400)
+        result=request("POST",{**payload,"action":"confirm","answers":changed,"match_code":None})
+        self.assertTrue(result.data["data"]["completed"])
+        self.assertEqual(result.data["data"]["selected"],[])
+        self.assertFalse(v55_selected(self.user,self.org.pk))
+        pref.refresh_from_db()
+        self.assertEqual(pref.initial_answers,first)
+        self.assertEqual(pref.answers["answers"],changed)
+        self.assertEqual(self.feed(self.user,self.org).data["data"]["signals"],[])
+
+    def test_two_ranked_matches_only_and_no_disabled_third(self):
+        from .preferences import StrategyPreferences
+        from .strategy_models import StrategyPreference
+        for code in ("first","second","third"):
+            strategy=StrategyDefinition.objects.create(organization=self.org,code=code,name=code,enabled=(code!="third"))
+            StrategyAssignment.objects.create(strategy=strategy,membership=self.mem)
+        def rule(code,score):
+            return lambda member,answers: {"code":code,"name":code,"score":score,"reasons":["Fixture"]}
+        answers={"experience":"cash","capital":"allocated","loss":"risk","market":["equity"],"availability":"monitor"}
+        base={"questionnaire_version":3,"answers":answers}
+        def request(body):
+            r=self.factory.post("/api/v1/recommendations/strategy-preferences/",body,format="json",HTTP_X_ORGANIZATION_ID=str(self.org.pk))
+            force_authenticate(r,self.user)
+            return StrategyPreferences.as_view()(r)
+        with patch("apps.recommendations.preferences.MATCH_RULES",(rule("third",99),rule("second",4),rule("first",5),rule("v55-long",3))):
+            preview=request({**base,"action":"preview"})
+            self.assertEqual([m["code"] for m in preview.data["data"]["match"]["matches"]],["first","second"])
+            self.assertEqual(request({**base,"action":"confirm","selected_codes":["first","second","v55-long"]}).status_code,400)
+            self.assertEqual(request({**base,"action":"confirm","selected_codes":["third"]}).status_code,400)
+            self.assertEqual(request({**base,"action":"confirm","selected_codes":["first","first"]}).status_code,400)
+            res=request({**base,"action":"confirm","selected_codes":["first","second"]})
+            self.assertEqual(res.status_code,200)
+            self.assertEqual(res.data["data"]["selected"],["first","second"])
+            self.assertEqual(StrategyPreference.objects.get(membership=self.mem).codes,["first","second"])
+
+    def test_private_paper_import_is_idempotent_and_never_published(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from django.test import Client, override_settings
+        from django.urls import reverse
+        from .options_radar.paper_report import ingest
+        from .strategy_models import RadarPaperSession
+        from django.utils import timezone
+        with TemporaryDirectory() as directory, override_settings(DEBUG=True):
+            path=Path(directory)
+            summary=path/"paper.json"; ledger=path/"paper.jsonl"
+            day=CLOCK.date()
+            obs=CLOCK+timedelta(minutes=3)
+            summary.write_text(json.dumps({"started_at":CLOCK.isoformat(),"last_observation":obs.isoformat(),
+                "status":"monitoring","scans":1,"eligible":0,"confirmed":0,"simulated_entries":0,
+                "errors":0,"net_pnl":0,"closed":[],"open":None,
+                "last_scan":{"view":"bearish","confidence":44,"reason":"Volatility/expiry risk unsuitable for selling","best":{"raw_quote":"SECRET_QUOTE"}}}))
+            ledger.write_text(json.dumps({"at":obs.isoformat(),"event":"scan",
+                "decision":{"eligible":False,"view":"bearish","confidence":44,"volatility_checks":{"low_iv":True,"term_spike":False},"reason":"Volatility/expiry risk unsuitable for selling","quote":"SECRET_QUOTE"}})+"\n")
+            row,changed=ingest(self.strategy,day,summary,ledger)
+            self.assertTrue(changed)
+            self.assertEqual(row.summary["scans"],1)
+            self.assertEqual(row.summary["volatility_counts"],{"low_iv":1})
+            self.assertNotIn("SECRET_QUOTE",json.dumps(row.summary)+json.dumps(row.history))
+            self.assertFalse(ingest(self.strategy,day,summary,ledger)[1])
+            self.assertEqual(RadarPaperSession.objects.count(),1)
+            # A flat interrupted session is preserved across a new observation window.
+            resumed=path/"resumed.json"; resumed_log=path/"resumed.jsonl"
+            next_start=obs+timedelta(minutes=20)
+            next_obs=next_start+timedelta(minutes=3)
+            payload=json.loads(summary.read_text())
+            payload.update(started_at=next_start.isoformat(),last_observation=next_obs.isoformat(),scans=1)
+            resumed.write_text(json.dumps(payload))
+            resumed_log.write_text(json.dumps({"at":next_obs.isoformat(),"event":"scan",
+                "decision":{"eligible":False,"view":"volatile","confidence":0,"reason":"Volatility/expiry risk unsuitable for selling"}})+"\n")
+            combined,changed=ingest(self.strategy,day,resumed,resumed_log,prior_files=(summary,ledger))
+            self.assertTrue(changed)
+            self.assertEqual(combined.summary["scans"],2)
+            self.assertEqual(combined.summary["prior_scans"],1)
+            self.assertEqual([x["event"] for x in combined.history],["Scan","Observer resumed","Scan"])
+            self.assertFalse(ingest(self.strategy,day,resumed,resumed_log,prior_files=(summary,ledger))[1])
+            self.assertEqual(StrategyScan.objects.count(),0)
+            self.assertEqual(self.feed(self.user,self.org).data["data"]["signals"],[])
+            c=Client();c.force_login(self.analyst)
+            url=reverse("org_portal:strategy_desk",kwargs={"organization_slug":self.org.slug})
+            response=c.get(url,{"strategy":self.strategy.code})
+            self.assertContains(response,"Options Radar paper session")
+            self.assertContains(response,"Volatility filter (legacy; specific cause not recorded)")
+            self.assertContains(response,"Auto refresh: 3 min")
+            self.assertContains(response,"Private Kite data feed")
+            self.assertContains(response,"Last successful strategy scan")
+            self.assertContains(response,"Model confidence")
+            self.assertContains(response,"Publication disabled")
+            self.assertEqual(response.context["paper_latest_decision"],{"view":"volatile","confidence":0})
+            self.assertEqual([x.get("confidence") for x in response.context["paper_history"]],[0,None,44])
+            self.assertContains(response,"Kite market data")
+            self.assertContains(response,"Feed verified")
+            self.assertNotContains(response,"Not configured")
+            self.assertContains(response,"Customer publication disabled")
+            self.assertNotContains(response,"SECRET_QUOTE")
+            fragment=c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"})
+            self.assertContains(fragment,"Successful scans")
+            self.assertIn("no-store",fragment["Cache-Control"])
+            self.assertEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"},REMOTE_ADDR="192.0.2.10").status_code,403)
+            c.force_login(self.foreign)
+            self.assertNotEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"}).status_code,200)
+            c.force_login(self.user)
+            self.assertNotEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"}).status_code,200)
+        with override_settings(DEBUG=False):
+            c.force_login(self.analyst)
+            self.assertEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"}).status_code,403)
+
+    def test_confidence_metadata_is_bounded_and_missing_is_not_zero(self):
+        from .options_radar.paper_report import decision_metadata
+        self.assertEqual(decision_metadata({"view":"bearish","confidence":44}),{"view":"bearish","confidence":44})
+        self.assertEqual(decision_metadata({"view":"volatile","confidence":0}),{"view":"volatile","confidence":0})
+        for value in (None,True,-1,101,float("nan"),"99"):
+            self.assertIsNone(decision_metadata({"view":"bearish","confidence":value})["confidence"])
+        self.assertIsNone(decision_metadata({"view":"unknown","confidence":0})["confidence"])
+
+    def test_late_publication_rejected_even_if_candidate_is_fresh(self):
+        self.strategy.enabled=True
+        self.strategy.save(update_fields=["enabled"])
+        close=CLOCK.replace(hour=14,minute=30)
+        scan=StrategyScan.objects.create(strategy=self.strategy,version=engine.VERSION,symbol="NIFTY",
+            observed_at=close-timedelta(seconds=30),expires_at=close+timedelta(seconds=60),source="Fixture",
+            result={"confirmed":True},status="candidate")
+        with self.assertRaisesMessage(ValidationError,"Entry window is closed"):
+            service.publish_scan(scan,self.analyst,close)
+        scan.refresh_from_db()
+        self.assertEqual(scan.status,"candidate")
+    def test_local_observer_command_is_scoped_and_never_runs_in_production(self):
+        from django.core.management import call_command, CommandError
+        from django.test import override_settings
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory, patch("apps.recommendations.management.commands.observe_radar_paper.run_observer") as run:
+            with override_settings(DEBUG=False), self.assertRaises(CommandError):
+                call_command("observe_radar_paper",organization=self.org.slug,output_directory=directory)
+            run.assert_not_called()
+            with override_settings(DEBUG=True):
+                call_command("observe_radar_paper",organization=self.org.slug,output_directory=directory)
+                self.assertEqual(run.call_args.args[0],self.org.pk)
+                with self.assertRaises(CommandError):
+                    call_command("observe_radar_paper",organization="unregistered-tenant",output_directory=directory)
+            self.assertEqual(run.call_count,1)
+    def test_private_activity_history_collapses_and_paginates(self):
+        from django.test import Client, override_settings
+        from django.urls import reverse
+        from .strategy_models import RadarPaperSession
+        history=[{"at":(CLOCK+timedelta(minutes=i)).isoformat(),"event":"Scan","result":f"Fixture event {i:02d}","eligible":False} for i in range(25)]
+        RadarPaperSession.objects.create(strategy=self.strategy,day=CLOCK.date(),observed_at=CLOCK+timedelta(minutes=24),
+            summary={"status":"finished","scans":25,"net_pnl":"0.00"},history=history)
+        client=Client(); client.force_login(self.analyst)
+        url=reverse("org_portal:strategy_desk",kwargs={"organization_slug":self.org.slug})
+        with override_settings(DEBUG=True):
+            first=client.get(url,{"strategy":self.strategy.code})
+            self.assertContains(first,'id="radar-activity-history" ')
+            self.assertNotContains(first,'id="radar-activity-history" open')
+            self.assertContains(first,"Page 1 of 3")
+            self.assertContains(first,"Fixture event 24")
+            self.assertNotContains(first,"Fixture event 14")
+            self.assertEqual(len(first.context["paper_history"]),10)
+            second=client.get(url,{"strategy":self.strategy.code,"paper_page":2})
+            self.assertContains(second,'id="radar-activity-history" open')
+            self.assertContains(second,"Page 2 of 3")
+            self.assertContains(second,"Fixture event 14")
+            self.assertNotContains(second,"Fixture event 24")
+            third=client.get(url,{"strategy":self.strategy.code,"paper_page":3,"paper_panel":"1"})
+            self.assertContains(third,"Page 3 of 3")
+            self.assertContains(third,"Fixture event 00")
+            self.assertEqual(len(third.context["paper_history"]),5)
+            self.assertFalse(third.context["paper_page"].has_next())
+
     def test_portal_permissions_and_assignment(self):
         from django.test import Client
         from django.urls import reverse
@@ -131,6 +415,11 @@ class StrategyTenantTests(TestCase):
         response=c.post(path,{"action":"assign","strategy":self.strategy.pk,"member":self.mem.pk,"enabled":"1"})
         self.assertEqual(response.status_code,302)
         self.assertTrue(StrategyAssignment.objects.filter(strategy=self.strategy,membership=self.mem,enabled=True).exists())
+        from apps.executions.models import StrategyQuantityLimit
+        response=c.post(path,{"action":"quantity_limit","strategy_code":"v55-long","max_quantity":"25"})
+        self.assertEqual(response.status_code,302)
+        self.assertEqual(StrategyQuantityLimit.objects.get(organization=self.org,strategy_code="v55-long").max_quantity,25)
+
         response=c.post(path,{"action":"assign","strategy":self.strategy.pk,"member":self.foreign_mem.pk,"enabled":"1"})
         self.assertEqual(response.status_code,404)
         c.force_login(self.analyst)
@@ -144,6 +433,8 @@ class StrategyTenantTests(TestCase):
         self.assertContains(detail,"Back to all strategies")
         self.assertEqual(c.get(path,{"strategy":"not-a-strategy"}).status_code,404)
         self.assertEqual(c.post(path,{"action":"assign","strategy":self.strategy.pk,"member":self.mem.pk,"enabled":"0"}).status_code,403)
+        self.assertEqual(c.post(path,{"action":"quantity_limit","strategy_code":"v55-long","max_quantity":"999"}).status_code,403)
+        self.assertEqual(StrategyQuantityLimit.objects.get(organization=self.org,strategy_code="v55-long").max_quantity,25)
         c.force_login(self.foreign)
         self.assertNotEqual(c.get(path).status_code,200)
 

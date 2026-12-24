@@ -95,6 +95,9 @@ def review_is_current(rec, user, clock):
                 organization_id=rec.organization_id, organization__is_active=True,
                 user=user, is_active=True).exists()):
         return False
+    from ..preferences import v55_selected
+    if not v55_selected(user, rec.organization_id):
+        return False
     call = PaperCall.objects.filter(organization_id=rec.organization_id, day=clock.date(),
                                     symbol=rec.underlying_symbol).first()
     return bool(call and code_for(call) == rec.recommendation_code

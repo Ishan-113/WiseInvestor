@@ -60,7 +60,7 @@ def candles(read,token,start,limit,step=1):
         days[t.date()][k//step]=[o,h,l,c,v]
     return days
 
-def candidate(symbol,prev,date,opening,history,decisions=None):
+def candidate(symbol,prev,date,opening,history,decisions=None,resistance_details=None):
     days,hours,closes=[],[],[]
     for day,d in sorted(history.items()):
         if day>=date:continue
@@ -73,7 +73,7 @@ def candidate(symbol,prev,date,opening,history,decisions=None):
         days.append(bar(b))
         hours.extend(bar(b[k:k+12]) for k in range(0,75,12))
         closes.extend(b[k][3] for k in range(2,75,3))
-    info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev,decisions=decisions)
+    info=screen(symbol,(date-dt.date(1970,1,1)).days,opening,hours,days,closes,prev,decisions=decisions,resistance_details=resistance_details)
     if info:
         return dict(zip('d base repeat h m t hist gain ma body wick vol'.split(),info[0]),s=symbol,bars={})
 
@@ -280,6 +280,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     scan_started = time.monotonic()
     print("V55 opening quote scan started", now().isoformat(timespec="seconds"), flush=True)
     decisions = {}
+    resistance_details = {}
     counts = {"Scanned": len(symbols), "Price passed": 0, "Volume passed": 0, "Gain passed": 0}
     watch={}
     quotes, gaps, quote_diagnostics = collect_opening_quotes(read, symbols, start, progress)
@@ -319,7 +320,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         if s not in history:
             progress(f"Loading prior candles: {index}/{len(watch)} ({s})")
             history[s]=candles(read,stocks[s],start,0,5)
-        event=candidate(s,prev,date,[d[k] for k in range(3)],history[s], decisions=decisions)
+        event=candidate(s,prev,date,[d[k] for k in range(3)],history[s], decisions=decisions,resistance_details=resistance_details)
         if event:pool[s]=event
     print('Missing quotes',missing,'| watching',list(pool),
           '| opening scan seconds',round(time.monotonic()-scan_started,1),flush=True)
@@ -337,7 +338,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
                 event['bars'].setdefault(k,data[k][:4])
         first_by_symbol = {}
         selected = []
-        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol, decisions=decisions, selected=selected)
+        net,n,rows=run(all_events,balance,first_by_symbol=first_by_symbol, decisions=decisions, selected=selected, resistance_details=resistance_details)
         selected_by_symbol = {event["s"]: event for event in selected}
         active=set()
         for row in rows:
@@ -369,6 +370,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             "counts": dict(counts, Entered=n),
             "shortlisted_symbols": shortlisted_symbols,
             "quote_diagnostics": quote_diagnostics,
+            "resistance_details": resistance_details,
             "groups": [[stage, reason, names] for (stage, reason), names in groups.items()],
         }
         tmp=path.with_suffix('.tmp')

@@ -47,6 +47,7 @@ void main() {
       final auth = FakeAuthService(initialSession: profile);
       final calls = <Map<String, dynamic>>[];
       var shouldFail = true;
+      var brokerConnected = false;
       final api = ApiClient(
         config: _config,
         authService: auth,
@@ -87,8 +88,48 @@ void main() {
             return http.Response(
               jsonEncode({
                 'success': true,
-                'data': {'tier': 'GOLD'},
+                'data': {
+                  'tier': 'GOLD',
+                  'strategy_onboarding_required': true,
+                  'strategy_broker_required': true,
+                },
               }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith(
+            '/recommendations/strategy-preferences/',
+          )) {
+            expect(request.headers['X-Organization-ID'], '7');
+            final data = <String, dynamic>{
+              'questions': [
+                {
+                  'id': 'risk',
+                  'title': 'Risk experience?',
+                  'options': [
+                    {'id': 'avoid', 'label': 'Avoid losses'},
+                  ],
+                },
+              ],
+              'questionnaire_version': 1,
+              'completed': false,
+              'broker_required': !brokerConnected,
+            };
+            if (request.method == 'POST') {
+              final body = jsonDecode(request.body);
+              if (body['action'] == 'preview') {
+                data['match'] = {
+                  'code': null,
+                  'name': 'No available match',
+                  'reasons': ['Risk screen'],
+                };
+              } else {
+                expect(body['match_code'], isNull);
+                data['completed'] = true;
+              }
+            }
+            return http.Response(
+              jsonEncode({'success': true, 'data': data}),
               200,
             );
           }
@@ -137,9 +178,39 @@ void main() {
       expect(calls, hasLength(2));
       expect(find.text('Choose your subscription'), findsNothing);
       expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
+      expect(find.text('Find your strategy'), findsNothing);
+      expect(find.text("I'll do this later"), findsNothing);
+      final verify = find.text('Check connection and continue');
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Connect and authorize a supported broker before continuing.',
+        ),
+        findsOneWidget,
+      );
+      brokerConnected = true;
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(find.text('Find your strategy'), findsOneWidget);
+      expect(find.byType(BrokerOnboardingScreen), findsNothing);
+      await tester.ensureVisible(find.text('Avoid losses'));
+      await tester.tap(find.text('Avoid losses'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Find my match'));
+      await tester.tap(find.text('Find my match'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue without a strategy'));
+      await tester.tap(find.text('Continue without a strategy'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BrokerOnboardingScreen), findsNothing);
+      expect(find.byType(UserHomeScreen), findsOneWidget);
       final memberships = auth.session.user!['organizations'] as List;
       expect(memberships.single['signup_plan_tier'], 'GOLD');
       expect(memberships.single['signup_plan_required'], false);
+      expect(memberships.single['strategy_onboarding_required'], false);
     },
   );
 }

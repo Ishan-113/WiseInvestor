@@ -277,6 +277,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     } else if (client != null) {
       _recommendationRepository = ApiRecommendationRepository(
         apiClient: client,
+        organizationIdProvider: orgIdProvider,
         clock: widget.clock,
       );
       _ownsRecommendationRepository = true;
@@ -1106,7 +1107,9 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: AppSpacing.s8),
-          const Text('Review live strategy entries before placing a trade.'),
+          const Text(
+            'Review actionable entries by strategy. Research signals are shown separately.',
+          ),
           const SizedBox(height: AppSpacing.s12),
           if (_recommendationRepository
               case final ApiRecommendationRepository repo)

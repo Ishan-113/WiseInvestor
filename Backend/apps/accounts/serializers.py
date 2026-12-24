@@ -68,10 +68,17 @@ class UserSerializer(serializers.ModelSerializer):
         )
         from apps.organizations.models import OrganizationMembership
 
+        from apps.recommendations.strategy_models import StrategyPreference
+        from apps.recommendations.preferences import broker_required
+        preferences = dict(StrategyPreference.objects.filter(membership__in=memberships).values_list("membership_id", "completed"))
+        pending_ids = {pk for pk, completed in preferences.items() if not completed}
         pending = OrganizationMembership.SignupPlan.PENDING
         return [
             {
                 "signup_plan_required": m.signup_plan == pending,
+                "strategy_onboarding_required": m.pk in pending_ids,
+                "strategy_onboarding_completed": preferences.get(m.pk, False),
+                "strategy_broker_required": m.pk in pending_ids and broker_required(m),
                 "signup_plan_tier": m.signup_plan if m.signup_plan and m.signup_plan != pending else None,
                 "organization_id": m.organization_id,
                 "organization_name": m.organization.name,

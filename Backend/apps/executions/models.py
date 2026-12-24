@@ -137,3 +137,24 @@ class TradeExecutionLeg(models.Model):
             f"{self.trade_execution.execution_code} Leg#{self.leg_number} "
             f"({self.filled_quantity}/{self.requested_quantity})"
         )
+
+class DailyEntryBudget(models.Model):
+    """Conservative per-investor, per-IST-day new-entry authorization ledger."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    day = models.DateField()
+    committed = models.DecimalField(max_digits=18, decimal_places=4, default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "day"], name="unique_daily_entry_budget")]
+
+
+class StrategyQuantityLimit(models.Model):
+    """Organization admin's maximum initial shares or lots per strategy entry."""
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    strategy_code = models.SlugField(max_length=60)
+    max_quantity = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization", "strategy_code"], name="unique_strategy_quantity_limit")]

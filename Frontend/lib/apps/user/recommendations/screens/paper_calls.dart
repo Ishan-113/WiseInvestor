@@ -268,7 +268,6 @@ class _PaperCallsState extends State<PaperCalls> {
                 ),
                 signals: _buildSignals(context),
               ),
-              AssignedStrategySignals(repo: widget.repo, overviewOnly: true),
             ],
           );
     return LayoutBuilder(
@@ -335,7 +334,10 @@ class _PaperCallsState extends State<PaperCalls> {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12,
           children: [
-            Text('Published entry signals', style: theme.textTheme.titleLarge),
+            Text(
+              'V55 Long | Actionable signals',
+              style: theme.textTheme.titleLarge,
+            ),
             TextButton.icon(
               onPressed: loading ? null : refresh,
               icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
@@ -356,20 +358,48 @@ class _PaperCallsState extends State<PaperCalls> {
           const LinearProgressIndicator()
         else if (ready.isEmpty)
           Card(
+            margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
+              padding: const EdgeInsets.all(16),
+              child: Row(
                 children: [
-                  Icon(Icons.radar, size: 40, color: theme.colorScheme.primary),
-                  const SizedBox(height: 12),
-                  Text(
-                    'No actionable signals',
-                    style: theme.textTheme.titleMedium,
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withAlpha(24),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(Icons.radar, color: theme.colorScheme.primary),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Published signals appear automatically while the entry window is open.',
-                    textAlign: TextAlign.center,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'No actionable signals',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Published signals appear automatically while the entry window is open.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text('0 ready', style: theme.textTheme.labelMedium),
                   ),
                 ],
               ),

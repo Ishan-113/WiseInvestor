@@ -523,12 +523,19 @@ class UserRouter {
                 environmentLabel: environmentLabel,
                 apiClient: apiClient,
                 organizationContext: organizationContext,
-                builder: (_) => UserHomeScreen(
+                onSignOut: () => _signOutToLanding(gateContext, tenant),
+                builder: (_) => StrategyOnboardingGate(
                   authService: authService,
-                  environmentLabel: environmentLabel,
                   apiClient: apiClient,
                   organizationContext: organizationContext,
                   onSignOut: () => _signOutToLanding(gateContext, tenant),
+                  builder: (_) => UserHomeScreen(
+                    authService: authService,
+                    environmentLabel: environmentLabel,
+                    apiClient: apiClient,
+                    organizationContext: organizationContext,
+                    onSignOut: () => _signOutToLanding(gateContext, tenant),
+                  ),
                 ),
               ),
             ),

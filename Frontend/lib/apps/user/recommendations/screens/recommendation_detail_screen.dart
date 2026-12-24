@@ -408,6 +408,16 @@ class _RecommendationDetailScreenState
                     'Analyst estimate only. Broker margin may differ.',
                     style: Theme.of(dialogContext).textTheme.bodySmall,
                   ),
+                if (v55Size != null &&
+                    v55Size['daily_turnover_remaining'] != null)
+                  AppInfoRow(
+                    label: 'Remaining daily entry allowance',
+                    value: InrFormatter.format(
+                      double.parse(
+                        v55Size['daily_turnover_remaining'].toString(),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: AppSpacing.s16),
                 if (isShoonya)
                   Text(

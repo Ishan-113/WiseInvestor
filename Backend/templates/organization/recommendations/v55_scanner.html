@@ -1,7 +1,7 @@
 <style>
-#scanner .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin:16px 0}
-#scanner .metrics div{background:#7997bd12;border-radius:10px;padding:12px}
-#scanner .metrics strong{font-size:22px;font-variant-numeric:tabular-nums}
+#scanner .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+#scanner .metrics div{background:var(--wi-surface-alt);border:1px solid var(--wi-border);border-radius:8px;padding:12px;min-width:0}
+#scanner .metrics strong{display:block;font-size:24px;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
 #scanner form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:16px 0}
 #scanner label{flex:1 1 160px}
 #scanner select{display:block;width:100%;margin-top:5px;font:inherit;padding:11px;border:1px solid #8797ad99;border-radius:8px;background:inherit;color:inherit}
@@ -10,11 +10,17 @@
 #scanner table{width:100%;border-collapse:collapse;font-size:14px}
 #scanner th,#scanner td{padding:10px 6px;border-bottom:1px solid #8797ad44;text-align:left;white-space:normal;overflow-wrap:anywhere}
 #scanner nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
+#scanner .quote-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+#scanner .quote-summary div{border:1px solid var(--wi-border);background:var(--wi-surface-alt);border-radius:6px;padding:9px;min-width:0}
+#scanner .quote-summary strong{font-size:18px;display:block;font-variant-numeric:tabular-nums}
+#scanner .quote-summary .recovered{color:var(--wi-success)}
+#scanner .quote-summary .excluded{color:var(--wi-warning)}
+@container(max-width:440px){#scanner .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <section id="scanner">
 <h2>V55 Scanner Report</h2>
 {% if quote_diagnostics %}
-<p><strong>Quote recovery:</strong> {{ quote_diagnostics.initial_count }} initial gaps, {{ quote_diagnostics.recovered_count }} recovered, {{ quote_diagnostics.remaining_count }} still excluded.</p>
+<p><strong>Quote recovery:</strong> {{ quote_diagnostics.initial_count }} initial gaps, {{ quote_diagnostics.recovered_count }} recovered, {{ quote_diagnostics.remaining_count }} still excluded.</p><div class="quote-summary" aria-label="Quote recovery summary"><div><small>Initial gaps</small><strong>{{ quote_diagnostics.initial_count }}</strong></div><div><small>Recovered</small><strong class="recovered">{{ quote_diagnostics.recovered_count }}</strong></div><div><small>Excluded</small><strong class="excluded">{{ quote_diagnostics.remaining_count }}</strong></div></div>
 {% if quote_diagnostics.remaining_reasons %}<div class="metrics">{% for label,count in quote_diagnostics.remaining_reasons.items %}<div><small>{{ label }}</small><strong>{{ count }}</strong></div>{% endfor %}</div>{% endif %}
 <details><summary>Quote recovery details</summary>
 {% for label,count in quote_diagnostics.initial_reasons.items %}<p>{{ label }}: {{ count }} initially</p>{% endfor %}

@@ -1,67 +1,236 @@
 {% extends "base/organization_base.html" %}
-{% block title %}Strategy desk | {{ organization.name }}{% endblock %}
-{% block content %}
+{% block title %}{% if selected %}{{ selected.name }}{% else %}Strategy desk{% endif %} | {{ organization.name }}{% endblock %}
+{% block extra_css %}
 <style>
-.strategy-directory { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; margin:16px 0; }
-.strategy-card { display:flex; flex-direction:column; gap:10px; padding:20px; border:1px solid var(--wi-border); background:var(--wi-surface); border-radius:12px; text-decoration:none; color:inherit; min-height:148px; }
-.strategy-card:hover,.strategy-card:focus-visible { border-color:#65d2be; outline:2px solid #65d2be; outline-offset:2px; }
-.strategy-card h3,.strategy-card p { margin:0; }
-.strategy-card .wi-btn { align-self:flex-start; margin-top:auto; min-height:40px; }
-.strategy-section { margin-bottom:16px; }
+.sd { display:grid; gap:16px; width:100%; min-width:0; }
+.sd h2,.sd h3,.sd p { margin:0; }
+.sd-overline { font-size:10px; font-weight:750; text-transform:uppercase; letter-spacing:.12em; color:var(--wi-text-muted); }
+.sd-title { font-size:clamp(24px,3vw,34px); font-weight:750; letter-spacing:-.035em; line-height:1.18; }
+.sd-muted { color:var(--wi-text-muted); }
+.sd-header { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.sd-heading { display:flex; align-items:center; gap:14px; min-width:0; }
+.sd-icon { width:48px; height:48px; border-radius:12px; display:grid; place-items:center; flex:none; background:var(--wi-primary-soft); color:var(--wi-primary); border:1px solid var(--wi-primary-border); }
+.sd-icon svg { width:26px; height:26px; }
+.sd-actions,.sd-tags { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.sd-badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:650; padding:5px 9px; border-radius:5px; background:var(--wi-surface-elevated); color:var(--wi-text-secondary); white-space:nowrap; }
+.sd-badge--warning { background:var(--wi-warning-soft); color:var(--wi-warning); }
+.sd-badge--ok { background:var(--wi-primary-soft); color:var(--wi-primary); }
+.sd-dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex:none; }
+.sd-directory { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr)); gap:14px; }
+.sd-card { display:grid; gap:14px; padding:19px; color:var(--wi-text-primary); background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; min-width:0; }
+a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); box-shadow:var(--wi-shadow-md); }
+.sd-card:focus-visible,.sd a:focus-visible { outline:2px solid var(--wi-primary); outline-offset:3px; }
+.sd-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.sd-card h3 { font-size:19px; letter-spacing:-.025em; }
+.sd-card-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--wi-border-subtle); padding-top:13px; color:var(--wi-primary); font-weight:700; }
+.sd-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.sd-metric { background:var(--wi-surface); border:1px solid var(--wi-border); padding:15px 17px; border-radius:8px; min-width:0; }
+.sd-metric strong { font-size:clamp(22px,2.5vw,30px); letter-spacing:-.04em; font-variant-numeric:tabular-nums; display:block; line-height:1.35; margin:6px 0 2px; }
+.sd-metric strong.sd-state { font-size:clamp(18px,2vw,23px); letter-spacing:-.025em; }
+.sd-metric small { color:var(--wi-text-muted); font-size:11px; }
+.sd-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr); gap:14px; align-items:start; }
+.sd-panel { background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; overflow:hidden; min-width:0; }
+.sd-panel-head { padding:17px 19px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--wi-border); }
+.sd-panel-head h3 { font-size:16px; font-weight:700; }
+.sd-panel-body { padding:18px; }
+.sd-empty { display:grid; place-items:center; text-align:center; padding:28px 14px 32px; min-height:232px; }
+.sd-empty h3 { font-size:18px; margin:12px 0 5px; }
+.sd-empty p { max-width:38ch; color:var(--wi-text-muted); }
+.sd-radar-icon { width:108px; height:108px; color:var(--wi-primary); opacity:.85; }
+.sd-steps { display:grid; gap:0; }
+.sd-step { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; align-items:start; padding:12px 0; }
+.sd-step + .sd-step { border-top:1px solid var(--wi-border-subtle); }
+.sd-step .sd-number { width:26px; height:26px; display:grid; place-items:center; border:1px solid var(--wi-border); border-radius:50%; font-weight:700; color:var(--wi-text-muted); }
+.sd-step:first-child .sd-number { color:var(--wi-primary); border-color:var(--wi-primary-border); background:var(--wi-primary-soft); }
+.sd-step strong { display:block; margin-bottom:2px; }
+.sd-step small { color:var(--wi-text-muted); }
+.sd-structures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.sd-structure { padding:10px; border:1px solid var(--wi-border); border-radius:6px; min-width:0; background:var(--wi-surface-alt); }
+.sd-structure svg { width:52px; height:25px; color:var(--wi-primary); display:block; margin-bottom:7px; }
+.sd-structure strong { display:block; font-size:12px; }
+.sd-structure small { color:var(--wi-text-muted); }
+.sd-review-wrap { overflow-x:auto; }
+.sd-review-wrap .wi-table { min-width:650px; }
+.sd-review-wrap .wi-table td { vertical-align:top; }
+.sd-page { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-top:1px solid var(--wi-border); color:var(--wi-text-muted); }
+.sd-history { border-top:1px solid var(--wi-border); }
+.sd-history > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 18px; list-style:none; color:var(--wi-text-primary); }
+.sd-history > summary::-webkit-details-marker { display:none; }
+.sd-history > summary:hover { background:var(--wi-surface-elevated); }
+.sd-history > summary:focus-visible { outline:2px solid var(--wi-primary); outline-offset:-2px; }
+.sd-history > summary strong,.sd-history > summary small { display:block; }
+.sd-history > summary small { color:var(--wi-text-muted); font-size:11px; margin-top:3px; }
+.sd-history-chevron { font-size:23px; line-height:1; transition:transform .15s ease; }
+.sd-history[open] .sd-history-chevron { transform:rotate(90deg); }
+.sd-history-table { border-top:1px solid var(--wi-border); }
+.sd-history-table .wi-table { min-width:580px; }
+.sd-history-page { flex-wrap:wrap; }
+@media(prefers-reduced-motion:reduce) { .sd-history-chevron { transition:none; } }
+.sd-scan-name { font-weight:700; color:var(--wi-text-primary); }
+.sd-confidence { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+.sd-label { font-size:11px; color:var(--wi-text-muted); }
+.sd-micro { font-size:12px; }
+.sd-leg { display:block; padding-top:4px; color:var(--wi-text-secondary); }
+@media(max-width:1150px) { .sd-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .sd-grid { grid-template-columns:1fr; } }
+@media(max-width:560px) { .sd { gap:12px; } .sd-header { align-items:flex-start; } .sd-heading { align-items:flex-start; } .sd-icon { width:40px; height:40px; } .sd-metric { padding:12px; } .sd-panel-head,.sd-panel-body { padding:12px; } .sd-empty { min-height:205px; } .sd-card { padding:15px; } }
 </style>
-<section class="wi-glass-card strategy-section">
-  <h2 class="wi-section-title">Strategy desk{% if selected %} / {{ selected.name }}{% endif %}</h2>
-  {% if selected %}
-  <p><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">Back to all strategies</a></p>
-  <p>{{ selected.version }} &middot; {{ selected.symbols|join:", " }} &middot; {% if selected.enabled %}Enabled for analysis{% else %}Research only - awaiting validated data{% endif %}</p>
-  {% else %}
-  <p class="wi-text-muted">Choose a strategy to open its workspace. Existing V55 rules and access are unchanged.</p>
-  <div class="strategy-directory">
+{% endblock %}
+{% block content %}
+<div class="sd">
+  <header class="sd-header">
+    <div class="sd-heading">
+      <div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
+      <div><p class="sd-overline">Research &amp; analysis / Strategy desk</p><h2 class="sd-title">{% if selected %}{{ selected.name }}{% else %}Strategy desk{% endif %}</h2>
+        <p class="sd-muted">{% if selected %}{{ selected.symbols|join:", " }} &middot; {{ selected.version }}{% else %}Select a strategy to open its workspace.{% endif %}</p>
+      </div>
+    </div>
+    {% if selected %}<div class="sd-actions">
+      <span class="sd-badge {% if selected.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}"><span class="sd-dot"></span>{% if selected.enabled %}Analysis enabled{% elif show_paper %}Publication disabled{% else %}Research only{% endif %}</span>
+      <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a>
+      <a class="wi-btn wi-btn--ghost" href="?strategy={{ selected.code|urlencode }}">Refresh</a>
+    </div>{% endif %}
+  </header>
+  {% if not selected %}
+  <section class="sd-directory" aria-label="Available strategy workspaces">
     {% if can_open_v55 %}
-    <a class="strategy-card" href="{% url 'org_portal:v55' organization_slug=organization.slug %}">
-      <h3>V55 Long</h3><p>Equity strategy &middot; Scanner, shortlisted stocks and signal review</p>
-      <span class="wi-btn wi-btn--primary">Open V55 workspace →</span>
+    <a class="sd-card" href="{% url 'org_portal:v55' organization_slug=organization.slug %}">
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--ok">Equity</span></div>
+      <div><h3>V55 Long</h3><p class="sd-muted">Momentum scanner, shortlist and signal review.</p></div>
+      <div class="sd-card-foot"><span>Open V55 workspace</span><span aria-hidden="true">&rarr;</span></div>
     </a>
     {% endif %}
     {% for s in strategies %}
-    <a class="strategy-card" href="?strategy={{ s.code|urlencode }}">
-      <h3>{{ s.name }}</h3><p>{{ s.symbols|join:", " }} &middot; {{ s.version }}</p>
-      <p>{% if s.enabled %}Enabled for analysis{% else %}Research only - awaiting validated data{% endif %}</p>
-      <span class="wi-btn wi-btn--primary">Open {{ s.name }} →</span>
+    <a class="sd-card" href="?strategy={{ s.code|urlencode }}">
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div><span class="sd-badge {% if s.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}">{% if s.enabled %}Analysis enabled{% else %}Research only{% endif %}</span></div>
+      <div><h3>{{ s.name }}</h3><p class="sd-muted">{{ s.symbols|join:", " }} &middot; {{ s.version }}</p></div>
+      <div class="sd-card-foot"><span>Open {{ s.name }}</span><span aria-hidden="true">&rarr;</span></div>
     </a>
-    {% empty %}<p>No additional strategies configured.</p>{% endfor %}
+    {% empty %}<p class="sd-muted">No additional strategies configured.</p>{% endfor %}
+  </section>
+  {% if can_assign %}
+  <section class="sd-panel">
+    <header class="sd-panel-head"><div><h3>Strategy entry limits</h3><p class="sd-label">Daily entry turnover cap: &#8377;1,00,000 per investor across broker accounts.</p></div><span class="sd-badge">Admin only</span></header>
+    <div class="sd-panel-body"><p class="sd-muted">Maximum shares per equity entry or lots per derivative entry. A strategy's published risk sizing may be lower. Exit and cancellation controls are unchanged.</p>
+      <div class="sd-directory" style="margin-top:12px">
+      {% for row in quantity_rows %}
+      <form method="post" class="sd-card">{% csrf_token %}
+        <input type="hidden" name="action" value="quantity_limit"><input type="hidden" name="strategy_code" value="{{ row.code }}">
+        <strong>{{ row.name }}</strong><label class="sd-label" for="quantity-{{ row.code }}">Maximum entry quantity</label>
+        <input id="quantity-{{ row.code }}" class="wi-input" type="number" name="max_quantity" min="1" max="100000" step="1" value="{{ row.quantity|default_if_none:'' }}" placeholder="Published maximum" required>
+        <button class="wi-btn wi-btn--primary wi-btn--sm">Save limit</button>
+      </form>
+      {% endfor %}
+      </div>
+    </div>
+  </section>
+  <section class="sd-panel">
+    <div class="sd-panel-head"><h3>Member assignments</h3><span class="sd-badge">{{ members.paginator.count }} members</span></div>
+    <div class="sd-panel-body"><p class="sd-muted">Manage access to additional strategies. Existing V55 access is unchanged.</p></div>
+    <div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Member</th><th>Strategy assignment</th></tr></thead><tbody>
+    {% for row in rows %}<tr><td>{{ row.member.user.first_name }} {{ row.member.user.last_name }} (#{{ row.member.id }})</td><td><div class="sd-actions">
+      {% for item in row.strategies %}<form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="assign"><input type="hidden" name="strategy" value="{{ item.strategy.id }}"><input type="hidden" name="member" value="{{ row.member.id }}"><input type="hidden" name="enabled" value="{% if item.assigned %}0{% else %}1{% endif %}">
+        <button class="wi-btn wi-btn--sm {% if item.assigned %}wi-btn--primary{% else %}wi-btn--ghost{% endif %}">{{ item.strategy.name }}: {% if item.assigned %}Assigned (remove){% else %}Assign{% endif %}</button>
+      </form>{% endfor %}</div>
+    </td></tr>{% empty %}<tr><td colspan="2">No members</td></tr>{% endfor %}</tbody></table></div>
+    <div class="sd-page"><span>Page {{ members.number }} of {{ members.paginator.num_pages }}</span><div class="sd-actions">{% if members.has_previous %}<a href="?members={{ members.previous_page_number }}">Previous</a>{% endif %} {% if members.has_next %}<a href="?members={{ members.next_page_number }}">Next</a>{% endif %}</div></div>
+  </section>
+  {% endif %}
+  {% else %}
+  {% if show_paper %}
+  <div id="radar-paper-report">{% include "organization/recommendations/radar_paper_panel.html" %}</div>
+  <div id="radar-paper-refresh-status" class="sd-label" role="status"></div>
+  {% endif %}
+  <section class="sd-metrics" aria-label="Strategy status summary">
+    {% if show_paper %}
+    <article class="sd-metric"><span class="sd-overline">Kite market data</span><strong class="sd-state">{% if paper_record.summary.scans %}Feed verified{% else %}Awaiting data{% endif %}</strong><small>{% if paper_record.summary.scans %}{{ paper_record.summary.scans }} scans recorded &middot; {{ paper_record.day|date:"m/d/y" }}{% else %}No successful scans recorded{% endif %}<br>{% if selected.enabled %}Customer publication: approval required{% else %}Customer publication disabled{% endif %}</small></article>
+    {% else %}
+    <article class="sd-metric"><span class="sd-overline">Customer publication feed</span><strong class="sd-state">Not configured</strong><small>Approved provider required</small></article>
+    {% endif %}
+    <article class="sd-metric"><span class="sd-overline">Publishable scan records</span><strong>{{ scans.paginator.count }}</strong><small>{% if latest %}Last: {{ latest.observed_at|date:"m/d/y H:i" }}{% else %}No observations{% endif %}</small></article>
+    <article class="sd-metric"><span class="sd-overline">Ready for review</span><strong>{{ fresh_candidates }}</strong><small>Fresh confirmed candidates</small></article>
+    <article class="sd-metric"><span class="sd-overline">Published signals</span><strong>{{ fresh_published }}</strong><small>Fresh research signals</small></article>
+  </section>
+  <div class="sd-grid">
+    <section class="sd-panel">
+      <header class="sd-panel-head"><div><h3>Backend signal review</h3><p class="sd-label">Review confirmed setups before publishing.</p></div><span class="sd-badge">{{ scans.paginator.count }} records</span></header>
+      {% if scans.object_list %}
+      <div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Symbol / observed</th><th>Market view</th><th>Setup / decision</th><th>Review</th></tr></thead><tbody>
+      {% for s in scans %}<tr>
+        <td><span class="sd-scan-name">{{ s.symbol }}</span><br><span class="sd-label">{{ s.observed_at|date:"m/d/y H:i:s" }}</span></td>
+        <td><span class="sd-confidence">{% if s.result.confidence != None %}{{ s.result.confidence }}%{% else %}&mdash;{% endif %}</span><br><span class="sd-label">{{ s.result.view|default:"Not assessed"|capfirst }} &middot; Rule score</span></td>
+        <td>{% if s.result.best %}<strong>{{ s.result.best.name }}</strong><br><span class="sd-micro">Max loss &#8377;{{ s.result.best.max_loss }} / Max profit &#8377;{{ s.result.best.max_profit }}</span>
+          <details><summary class="sd-label">View legs</summary>{% for leg in s.result.best.legs %}<span class="sd-leg">{{ leg.side }} {{ leg.strike }} {{ leg.type }}</span>{% endfor %}</details>{% endif %}
+          <span class="sd-badge {% if s.status == 'candidate' or s.status == 'published' %}sd-badge--ok{% endif %}">{{ s.status|capfirst }}</span><p class="sd-label">{{ s.result.reason }}</p></td>
+        <td>{% if s.status == "candidate" and s.expires_at > clock %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish research signal</button></form>{% else %}<span class="sd-label">No action</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody></table></div>
+      <div class="sd-page"><span>Page {{ scans.number }} of {{ scans.paginator.num_pages }}</span><div class="sd-actions">{% if scans.has_previous %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.previous_page_number }}">Previous</a>{% endif %}{% if scans.has_next %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.next_page_number }}">Next</a>{% endif %}</div></div>
+      {% else %}
+      <div class="sd-empty">
+        <svg class="sd-radar-icon" viewBox="0 0 110 110" fill="none" aria-hidden="true">
+          <circle cx="55" cy="55" r="48" stroke="currentColor" opacity=".17"/><circle cx="55" cy="55" r="35" stroke="currentColor" opacity=".28"/><circle cx="55" cy="55" r="22" stroke="currentColor" opacity=".34"/><path d="M55 7v96M7 55h96" stroke="currentColor" opacity=".20"/><path d="M55 55L90 23A48 48 0 0 1 103 55Z" fill="currentColor" opacity=".10"/><path d="M55 55L90 23" stroke="currentColor" stroke-width="1.8"/><circle cx="55" cy="55" r="4" fill="currentColor"/>
+        </svg>
+        <h3>No publishable scan records</h3><p>{% if show_paper %}Private Kite market observations and rejection history are shown above. They are not customer signals.{% else %}No approved feed is configured. Validated observations will appear here for analyst review.{% endif %}</p>
+      </div>
+      {% endif %}
+    </section>
+    <aside class="sd-panel">
+      <header class="sd-panel-head"><h3>Review workflow</h3><span class="sd-badge">Research only</span></header>
+      <div class="sd-panel-body">
+        <div class="sd-steps">
+          <div class="sd-step"><span class="sd-number">1</span><div><strong>Validate data</strong><small>Fresh option chain, liquidity and verified lot size.</small></div></div>
+          <div class="sd-step"><span class="sd-number">2</span><div><strong>Confirm setup</strong><small>Two matching scans; confidence and modeled edge gates.</small></div></div>
+          <div class="sd-step"><span class="sd-number">3</span><div><strong>Review &amp; publish</strong><small>Analyst approval. No automated orders.</small></div></div>
+        </div>
+        {% if selected.code == "options-radar" %}
+        <div class="sd-overline" style="margin-top:14px">Eligible spread structures</div>
+        <div class="sd-structures">
+          <div class="sd-structure"><svg viewBox="0 0 52 25" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M1 19h16L32 6h19"/></svg><strong>Bull put</strong><small>Bullish</small></div>
+          <div class="sd-structure"><svg viewBox="0 0 52 25" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M1 6h16l15 13h19"/></svg><strong>Bear call</strong><small>Bearish</small></div>
+          <div class="sd-structure"><svg viewBox="0 0 52 25" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M1 19h8L18 6h16l9 13h8"/></svg><strong>Iron condor</strong><small>Neutral</small></div>
+          <div class="sd-structure"><svg viewBox="0 0 52 25" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M1 19h10L26 5l15 14h10"/></svg><strong>Iron butterfly</strong><small>Neutral</small></div>
+        </div>
+        <p class="sd-label" style="margin-top:8px">Illustrative payoff shapes, not backtest or live results.</p>
+        {% endif %}
+      </div>
+    </aside>
   </div>
   {% endif %}
-</section>
-{% if can_assign and not selected %}
-<section class="wi-glass-card">
-<h2 class="wi-section-title">Member assignments</h2>
-<p class="wi-text-muted">Assign more than one strategy to a member. V55's existing access is unchanged.</p>
-<div style="overflow-x:auto"><table class="wi-table"><thead><tr><th>Member</th><th>Strategy assignment</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{{ row.member.user.first_name }} {{ row.member.user.last_name }} (#{{ row.member.id }})</td><td>
-{% for item in row.strategies %}
-<form method="post" style="display:inline-block;margin:4px">{% csrf_token %}
-<input type="hidden" name="action" value="assign"><input type="hidden" name="strategy" value="{{ item.strategy.id }}">
-<input type="hidden" name="member" value="{{ row.member.id }}">
-<input type="hidden" name="enabled" value="{% if item.assigned %}0{% else %}1{% endif %}">
-<button class="wi-btn wi-btn--sm {% if item.assigned %}wi-btn--primary{% endif %}">{{ item.strategy.name }}: {% if item.assigned %}Assigned (remove){% else %}Assign{% endif %}</button>
-</form>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
-<p>Page {{ members.number }} of {{ members.paginator.num_pages }} {% if members.has_previous %}<a href="?members={{ members.previous_page_number }}&page={{ scans.number }}">Previous</a>{% endif %} {% if members.has_next %}<a href="?members={{ members.next_page_number }}&page={{ scans.number }}">Next</a>{% endif %}</p></section>
-{% endif %}
-{% if selected %}
-<section class="wi-glass-card strategy-section">
-<h2 class="wi-section-title">Backend signal review</h2>
-<p class="wi-text-muted">No live feed configured yet. Only fresh, confirmed candidates from an approved source can be published; no automated order execution.</p>
-<div style="overflow-x:auto"><table class="wi-table"><thead><tr><th>Strategy / symbol</th><th>Observed</th><th>View / confidence</th><th>Decision</th><th>Review</th></tr></thead><tbody>
-{% for s in scans %}
-<tr><td>{{ s.strategy.name }} / {{ s.symbol }}</td><td>{{ s.observed_at|date:"m/d/y H:i:s" }}</td><td>{{ s.result.view }} / {{ s.result.confidence }}%</td><td>{{ s.status }}: {{ s.result.reason }}</td><td>
-{% if s.result.best %}<strong>{{ s.result.best.name }}</strong><br>Max loss per lot: ₹{{ s.result.best.max_loss }}<br>Modeled max profit: ₹{{ s.result.best.max_profit }}{% endif %}
-{% if s.status == "candidate" and s.expires_at > clock %}
-<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish research signal</button></form>
-{% endif %}</td></tr>
-{% empty %}<tr><td colspan="5">No scan records yet. No signals fabricated.</td></tr>{% endfor %}
-</tbody></table></div>
-<p>Page {{ scans.number }} of {{ scans.paginator.num_pages }} {% if scans.has_previous %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.previous_page_number }}">Previous</a>{% endif %} {% if scans.has_next %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.next_page_number }}">Next</a>{% endif %}</p>
-</section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if show_paper %}
+<script>
+(() => {
+  const report = document.getElementById("radar-paper-report");
+  const status = document.getElementById("radar-paper-refresh-status");
+  if (!report || !status) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("strategy", "options-radar");
+  url.searchParams.set("paper_panel", "1");
+  let busy = false;
+  const update = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const response = await fetch(url, {credentials: "same-origin", cache: "no-store"});
+      if (!response.ok || response.redirected) throw new Error("Unavailable");
+      const html = await response.text();
+      const previousHistory = report.querySelector("#radar-activity-history");
+      const historyOpen = previousHistory ? previousHistory.open : null;
+      const focused = previousHistory && document.activeElement === previousHistory.querySelector("summary");
+      report.innerHTML = html;
+      const nextHistory = report.querySelector("#radar-activity-history");
+      if (nextHistory && historyOpen !== null) nextHistory.open = historyOpen;
+      if (nextHistory && focused) nextHistory.querySelector("summary").focus({preventScroll:true});
+      status.textContent = "Paper research report refreshed.";
+    } catch (_) {
+      status.textContent = "Paper report refresh failed. Showing last stored report.";
+    } finally { busy = false; }
+  };
+  window.setInterval(update, 180000);
+})();
+</script>
 {% endif %}
 {% endblock %}

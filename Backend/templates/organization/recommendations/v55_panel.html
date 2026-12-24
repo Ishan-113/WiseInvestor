@@ -1,25 +1,25 @@
 
 <style>
-.v55{box-sizing:border-box;width:100%;min-width:0;container-type:inline-size;max-width:1320px;margin:0 auto;padding-block:6px 28px;font:15px/1.5 system-ui,sans-serif;color:inherit}
+.v55{box-sizing:border-box;width:100%;min-width:0;container-type:inline-size;max-width:none;margin:0 auto;padding-block:2px 24px;font:inherit;color:inherit}
 .v55 h1,.v55 h2,.v55 h3,.v55 p{margin:0 0 8px}
 .v55 h1{font-size:clamp(1.55rem,3vw,2rem);letter-spacing:-.035em}.v55 h2{font-size:1.125rem}.v55 h3{font-size:1rem}
 .v55 small,.v55 .muted{display:block;color:var(--wi-text-muted,inherit);font-size:.875rem}
 .v55 .desk-heading,.v55 .stock-head,.v55 .v55-actions,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.v55 .desk-heading{margin-bottom:12px}.v55 .v55-actions form{margin:0}
-.v55 section{min-width:0;overflow-wrap:anywhere;padding:clamp(12px,2cqi,20px);border:1px solid var(--wi-border,#8797ad55);border-radius:12px;background:var(--wi-surface,transparent)}
-.v55 .desk-status{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px}
+.v55 .desk-heading{margin-bottom:16px}.v55 .v55-actions form{margin:0}
+.v55 section{min-width:0;overflow-wrap:anywhere;padding:clamp(14px,1.6cqi,19px);border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:var(--wi-surface,transparent)}
+.v55 .desk-status{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px;background:transparent;border:0;padding:0;box-shadow:none}
 .v55 .desk-status h2{margin-bottom:4px}.v55 .desk-status p{margin-bottom:0;max-inline-size:68ch}
 .v55 .desk-status .pill{align-self:flex-start}
 .v55 .desk-grid,.v55 .desk-stack{display:grid;gap:14px;min-width:0;align-content:start}
 .v55 .desk-grid{grid-template-columns:minmax(0,1fr);align-items:start}
 @container (min-width:52rem){.v55 .desk-grid{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:16px}}
-.v55 .pill{color:#075c51;background:#d6f7eb;display:inline-flex;align-items:center;font-weight:750;font-size:.70rem;letter-spacing:.055em;border-radius:6px;padding:4px 8px;white-space:normal}
-.v55 button,.v55 .action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:#076857;color:white;border:0;border-radius:8px;font:650 14px system-ui;padding:8px 14px;text-decoration:none;cursor:pointer}
+.v55 .pill{color:var(--wi-primary);background:var(--wi-primary-soft);display:inline-flex;align-items:center;font-weight:750;font-size:.70rem;letter-spacing:.055em;border-radius:6px;padding:4px 8px;white-space:normal}
+.v55 button,.v55 .action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;background:var(--wi-primary);color:var(--wi-on-primary);border:0;border-radius:8px;font:650 14px system-ui;padding:8px 14px;text-decoration:none;cursor:pointer}
 .v55 button:disabled{opacity:.5;cursor:default}.v55 .row{padding:10px 0;border-top:1px solid var(--wi-border,#8797ad44);font-variant-numeric:tabular-nums}
 .v55 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:14px 0}
 .v55 label{font-size:13px;font-weight:650}.v55 input,.v55 textarea,.v55 select{box-sizing:border-box;width:100%;min-height:44px;font:inherit;padding:10px;background:transparent;color:inherit;border:1px solid var(--wi-border,#8797ad99);border-radius:8px;margin-top:5px}
 .v55 .errorlist{color:#c94940}.v55 .fields label:last-child{grid-column:1/-1}
-.v55 .warning{color:#842d08;background:#ffead6}.v55 .ticket{border:2px solid #c38a32}
+.v55 .warning{color:var(--wi-warning);background:var(--wi-warning-soft)}.v55 .ticket{border:2px solid #c38a32}
 .v55 summary{cursor:pointer;font-weight:650;min-height:44px;padding-block:10px;box-sizing:border-box}
 .v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:8px 12px;width:100%;margin:8px 0;font-variant-numeric:tabular-nums}
 .v55 .evidence dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}.v55 .evidence dd{margin:0;font-weight:650}
@@ -28,7 +28,7 @@
 .v55 .stock h3{font-size:1.22rem;margin:0;overflow-wrap:anywhere}
 .v55 .stock details{border-top:1px solid var(--wi-border,#8797ad44);margin-top:8px}
 .v55 .stock .evidence{grid-template-columns:repeat(auto-fit,minmax(min(100%,91px),1fr))}
-.v55 .empty-state{border:1px dashed var(--wi-border,#8797ad55);border-radius:8px;padding:10px 12px;margin-top:12px;background:#559b890c}
+.v55 .empty-state{display:flex;align-items:center;gap:12px;border:1px solid var(--wi-border);border-radius:8px;padding:15px;margin-top:11px;background:var(--wi-surface-alt)}
 .v55 .shortlist-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin:10px 0 16px}.v55 .shortlist-item{border:1px solid var(--wi-border,#8797ad55);border-radius:8px;padding:10px;min-width:0}.v55 .shortlist-item strong{display:block;overflow-wrap:anywhere}.v55 .shortlist-item .pill{margin:5px 0}.v55 .watchlist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .v55 .watchlist a,.v55 .desk-link{display:inline-flex;align-items:center;min-height:44px}
 .v55 .watchlist a{border:1px solid var(--wi-border,#8797ad55);padding:4px 9px;border-radius:6px}
@@ -39,22 +39,50 @@
 .v55 .price-plan strong{font-variant-numeric:tabular-nums;font-size:14px}
 .v55 #queue,.v55 #preview,.v55 #scanner,.v55 #published{scroll-margin-top:84px}
 .v55 .backtest-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
-.v55 .backtest-metrics div{padding:8px;border-radius:8px;background:#559b8912}
-.v55 .backtest-metrics dd{margin:0;font-size:1.125rem;font-weight:700;font-variant-numeric:tabular-nums}
+.v55 .backtest-metrics div{padding:12px;border:1px solid var(--wi-border);border-radius:8px;background:var(--wi-surface-alt)}
+.v55 .backtest-metrics dd{margin:3px 0 0;font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums}
 .v55 .backtest-metrics dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}
 .v55 .desk-footnote{margin-top:14px}
 .v55 :is(a,button,summary,input,select):focus-visible{outline:2px solid var(--wi-accent,#087660);outline-offset:2px}
+
+.v55 .page-heading{display:flex;align-items:center;gap:14px}
+.v55 .page-heading h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:3px 0}
+.v55 .overline{font-size:10px;color:var(--wi-text-muted);font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.v55 .visual-icon{width:48px;height:48px;display:grid;place-items:center;flex:none;border:1px solid var(--wi-primary-border);border-radius:12px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .visual-icon svg{width:26px;height:26px}
+.v55 .empty-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:8px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .empty-icon svg{width:20px;height:20px}
+.v55 .empty-state strong{display:block;color:var(--wi-text-primary);margin-bottom:2px}
+.v55 .status-tile{min-width:0;background:var(--wi-surface);border:1px solid var(--wi-border);border-radius:8px;padding:15px 16px}
+.v55 .status-tile .metric-value{font-size:clamp(22px,2.5cqi,30px);letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.35;display:block;margin:5px 0 1px}
+.v55 .status-tile h2{font-size:clamp(18px,2cqi,22px);letter-spacing:-.025em;line-height:1.35;margin:5px 0 2px}
+.v55 .status-tile p{font-size:11px;color:var(--wi-text-muted);overflow-wrap:anywhere}
+.v55 .status-tile small{font-size:11px}
+.v55 .nav-action{background:transparent;border:1px solid var(--wi-border);border-radius:7px;min-height:38px;padding:8px 13px;display:inline-flex;align-items:center;color:var(--wi-text-primary);font-weight:650}
+.v55 .nav-action:hover{border-color:var(--wi-primary);color:var(--wi-primary)}
+.v55 .pnl-positive{color:var(--wi-success)}
+.v55 .outcome-bar{display:flex;height:9px;border-radius:4px;overflow:hidden;background:var(--wi-border);margin:14px 0 7px}
+.v55 .outcome-bar .win{width:41.3%;background:var(--wi-success)}
+.v55 .outcome-bar .loss{width:58.7%;background:var(--wi-danger)}
+.v55 .outcome-key{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--wi-text-muted);margin-bottom:12px}
+.v55 .outcome-key i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px}
+.v55 .outcome-key .win-key i{background:var(--wi-success)}.v55 .outcome-key .loss-key i{background:var(--wi-danger)}
+@container(max-width:750px){.v55 .desk-status{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:420px){.v55 .page-heading{gap:10px}.v55 .visual-icon{width:38px;height:38px}.v55 .status-tile{padding:12px}.v55 .nav-action{font-size:12px}}
 </style>
 <div class="v55">
-<header class="desk-heading"><div><span class="pill">AUTOMATIC SCAN · NSE</span><h1>V55 Strategy Scanner</h1>
-<small>09:30–09:40 IST · 0.5% risk per trade · Up to 3 entries</small></div>
-<div class="v55-actions">
+<header class="desk-heading"><div class="page-heading"><div class="visual-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 19v-5m4 5V9m4 10v-7m4 7V5m4 14V8M3 4h18"/></svg></div><div><span class="overline">Research &amp; analysis / Automatic scan</span><h1>V55 Strategy Scanner</h1><small>09:30-09:40 IST &middot; 0.5% risk per trade &middot; Up to 3 entries</small></div></div>
+<div class="v55-actions"><span class="pill">NO AUTO-ORDERS</span>{% if organization.slug %}<a class="nav-action" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Researcher Workspace</a><a class="nav-action" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; All strategies</a>{% endif %}
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete and not preview_requested and before_opening_close %}
 <form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start scan now</button></form>{% endif %}</div></header>
-<section class="desk-status" aria-labelledby="v55-status-title"><div>
+<section class="desk-status" aria-labelledby="v55-status-title"><div class="status-tile"><span class="overline">Session status</span>
 <h2 id="v55-status-title">{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif scan_late %}Opening scan delayed{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
 <p>{% if failed %}Check the local worker and journal before restarting.{% elif scan_late %}No opening report arrived before 09:40 IST. No new live review is eligible; any later result is historical only.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
-</div><span class="pill">NO AUTO-ORDERS</span>
+
+</div>
+<div class="status-tile"><span class="overline">Stocks scanned</span><strong class="metric-value">{% if report %}{% for label,count in report.counts.items %}{% if label == "Scanned" %}{{ count }}{% endif %}{% endfor %}{% else %}&mdash;{% endif %}</strong><small>NSE universe</small></div>
+<div class="status-tile"><span class="overline">Shortlisted</span><strong class="metric-value">{% if shortlist is not None %}{{ shortlist|length }}{% else %}&mdash;{% endif %}</strong><small>Opening filter passed</small></div>
+<div class="status-tile"><span class="overline">Review queue</span><strong class="metric-value">{{ queue|length }}</strong><small>Today's recorded signals</small></div>
 </section>
 <div class="desk-grid">
   <div class="desk-stack" role="region" aria-label="Today's scanner signals">
@@ -99,14 +127,14 @@
 <section id="shortlist" aria-labelledby="v55-shortlist-title">
 <div class="stock-head"><h2 id="v55-shortlist-title">Today's shortlisted stocks</h2>{% if shortlist is not None %}<span class="pill">{{ shortlist|length }} STOCK{{ shortlist|length|pluralize|upper }}</span>{% endif %}</div>
 <small>Stocks passing the opening shortlist. Outcomes are scanner observations, not broker fills.</small>
-{% if shortlist is None %}<p class="muted">No verified shortlist recorded yet.</p>
+{% if shortlist is None %}<div class="empty-state"><span class="empty-icon" aria-hidden="true">&#9678;</span><div><strong>Awaiting shortlist</strong><small>No verified shortlist recorded yet.</small></div></div>
 {% elif shortlist %}<div class="shortlist-grid">
 {% for row in shortlist %}<article class="shortlist-item">
 <strong>{{ row.symbol }}</strong>
 <span class="pill{% if row.stage != 'Entered' %} warning{% endif %}">{% if row.stage == 'Entered' %}SIMULATED ENTRY{% else %}{{ row.stage|upper }}{% endif %}</span>
 <small>{{ row.reason }}</small>
 </article>{% endfor %}</div>
-{% else %}<p class="muted">No stocks qualified for the shortlist.</p>{% endif %}
+{% else %}<div class="empty-state"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="6"/><path d="M14.5 14.5l5 5M7 10h6"/></svg></span><div><strong>No qualifying stocks</strong><small>No stocks qualified for the shortlist.</small></div></div>{% endif %}
 </section>
 <section id="queue" aria-labelledby="v55-queue-title">
 <div class="stock-head"><h2 id="v55-queue-title">Analyst review queue</h2><span class="pill">{{ queue|length }} SIGNAL{{ queue|length|pluralize|upper }}</span></div>
@@ -139,11 +167,11 @@
 {% endif %}
 </details></article>
 {% empty %}
-<div class="empty-state">{% if failed %}<small>No entries recorded before the interruption.</small>
+<div class="empty-state"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16v13H4zM9 3h6v4M8 12h8M8 16h5"/></svg></span><div><strong>Review queue</strong>{% if failed %}<small>No entries recorded before the interruption.</small>
 {% elif state.complete %}<small>Scan complete. No simulated entries were recorded today.</small>
 {% elif running and before_opening_close %}<small>Waiting for the opening candle to close at 09:30 IST.</small>
 {% elif running %}<small>Scanning for entries. No trades recorded yet.</small>
-{% else %}<small>No qualifying signals yet.</small>{% endif %}</div>
+{% else %}<small>No qualifying signals yet.</small>{% endif %}</div></div>
 {% endfor %}
 {% if queue %}</div>{% endif %}
 
@@ -172,18 +200,21 @@
 <button type="submit">Publish for simulation</button></form></section>{% endif %}
 <section id="published" aria-labelledby="v55-published-title"><small>Signal feed · Simulation only</small><h2 id="v55-published-title">Published today</h2>
 {% for call in calls %}<div class="row"><strong>{{ call.symbol }}</strong> Buy ₹{{ call.entry_min }}–₹{{ call.entry_max }} · Stop ₹{{ call.stop }} · Target ₹{{ call.target }} <span class="pill">SIMULATION</span></div>
-{% empty %}<small>No signals published yet.</small>{% endfor %}</section>
+{% empty %}<div class="empty-state"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12l16-8-5 16-4-7-7-1zM11 13l9-9"/></svg></span><div><strong>No published signals</strong><small>No signals published yet.</small></div></div>{% endfor %}</section>
+    {% include "organization/recommendations/v55_scanner.html" %}
   </div>
   <aside class="desk-stack" aria-label="Backtest, scanner and replay">
 <section aria-labelledby="v55-backtest-title">
   <h2 id="v55-backtest-title">Historical backtest</h2>
   <small>Original V55 &middot; 3 Jan 2022 to 13 Nov 2026</small>
   <dl class="backtest-metrics">
-    <div><dt>Net after modeled costs</dt><dd>+&#8377;2,04,875</dd></div>
+    <div><dt>Net after modeled costs</dt><dd class="pnl-positive">+&#8377;2,04,875</dd></div>
     <div><dt>Max drawdown</dt><dd>&#8377;19,183</dd></div>
     <div><dt>Closed trades</dt><dd>690</dd></div>
     <div><dt>Win rate</dt><dd>41.3%</dd></div>
   </dl>
+  <div class="outcome-bar" aria-label="285 wins and 405 losses, 690 historical simulated trades"><span class="win"></span><span class="loss"></span></div>
+  <div class="outcome-key"><span class="win-key"><i></i>285 wins</span><span class="loss-key"><i></i>405 losses</span></div>
   <small>Historical simulation, not live performance. Kite did not reproduce this result.</small>
   <details id="v55-backtest-details">
     <summary>What was tested</summary>
@@ -191,7 +222,6 @@
     <p>285 wins, 405 losses across 520 traded sessions. The historical stock list has survivorship bias, and the test was not forward-validated.</p>
   </details>
 </section>
-    {% include "organization/recommendations/v55_scanner.html" %}
 <section aria-labelledby="v55-replay-title">
 <span class="pill">SIMULATION ONLY</span>
 <h2 id="v55-replay-title">V55 replay · ₹20,000 virtual budget</h2>

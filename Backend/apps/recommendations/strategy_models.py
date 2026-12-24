@@ -56,3 +56,25 @@ class StrategyScan(models.Model):
 
     def __str__(self):
         return f"{self.strategy.code} {self.symbol} {self.observed_at}"
+
+
+class StrategyPreference(models.Model):
+    """Explicit investor selections; absence preserves existing access."""
+    membership = models.OneToOneField("organizations.OrganizationMembership", on_delete=models.CASCADE)
+    codes = models.JSONField(default=list)
+    completed = models.BooleanField(default=True)
+    initial_answers = models.JSONField(default=dict, blank=True)
+    answers = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+class RadarPaperSession(models.Model):
+    """Private local research aggregates; never a production signal or order."""
+    strategy = models.ForeignKey(StrategyDefinition, on_delete=models.PROTECT, related_name="paper_sessions")
+    day = models.DateField()
+    observed_at = models.DateTimeField()
+    summary = models.JSONField(default=dict)
+    history = models.JSONField(default=list)
+    imported_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["strategy", "day"], name="unique_radar_paper_session")]

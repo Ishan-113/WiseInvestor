@@ -11,6 +11,9 @@ from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from apps.organizations.portal_utils import user_has_any_perm
 from ..strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan
 from .service import publish_scan
+from .paper_report import private_report_allowed, panel_context
+from apps.executions.models import StrategyQuantityLimit
+from apps.audit.models import AdminAuditLog
 
 
 class StrategyDesk(_ResearcherWorkspaceBaseView):
@@ -21,7 +24,19 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
         strategies=StrategyDefinition.objects.filter(organization=self.organization).order_by("name")
         selected_code=request.GET.get("strategy","")
         selected=get_object_or_404(strategies,code=selected_code) if selected_code else None
+        show_paper = bool(selected and selected.code == "options-radar" and private_report_allowed(request))
+        paper = panel_context(selected, request.GET.get("paper_page")) if show_paper else {}
+        if request.GET.get("paper_panel") == "1":
+            if not show_paper:
+                return HttpResponseForbidden("Private paper report unavailable.")
+            response=render(request,"organization/recommendations/radar_paper_panel.html",paper)
+            response["Cache-Control"]="private, no-store"
+            return response
         can_open_v55=bool(self.membership and self.membership.role.role_name == Role.RoleName.RESEARCH_ANALYST and user_has_any_perm(request.user,("recommendations.add_recommendation",),membership=self.membership))
+        limits=dict(StrategyQuantityLimit.objects.filter(organization=self.organization).values_list("strategy_code","max_quantity"))
+        cap_choices={"v55-long":"V55 Long","research-recommendation":"Other recommendations"}
+        cap_choices.update({s.code:s.name for s in strategies})
+        quantity_rows=[{"code":code,"name":name,"quantity":limits.get(code)} for code,name in cap_choices.items()]
         member_ids=StrategyAssignment.objects.filter(strategy__organization=self.organization,enabled=True).values_list("membership_id","strategy_id")
         assigned=set(member_ids)
         members=OrganizationMembership.objects.filter(organization=self.organization,is_active=True).select_related("user","role")
@@ -30,14 +45,41 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
         scan_query=StrategyScan.objects.filter(strategy__organization=self.organization)
         if selected:
             scan_query=scan_query.filter(strategy=selected)
-        scans=Paginator(scan_query.select_related("strategy").order_by("-observed_at"),20).get_page(request.GET.get("page"))
-        return render(request,"organization/recommendations/strategy_desk.html",{
+        clock=timezone.now()
+        ordered_scans=scan_query.select_related("strategy").order_by("-observed_at")
+        scans=Paginator(ordered_scans,20).get_page(request.GET.get("page"))
+        latest=ordered_scans.first() if selected else None
+        fresh_candidates=scan_query.filter(status="candidate",expires_at__gt=clock).count() if selected else 0
+        fresh_published=scan_query.filter(status="published",expires_at__gt=clock).count() if selected else 0
+        response=render(request,"organization/recommendations/strategy_desk.html",{
             **self.get_context_data(),"active_nav":"org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
             "can_assign":self.is_org_admin and user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership),
-            "clock":timezone.now(),"selected":selected,"can_open_v55":can_open_v55})
+            "clock":clock,"selected":selected,"can_open_v55":can_open_v55,
+            "page_title":selected.name if selected else "Strategy desk", "latest":latest,
+            "fresh_candidates":fresh_candidates,"fresh_published":fresh_published, "show_paper":show_paper, "quantity_rows":quantity_rows, **paper})
+        if show_paper:
+            response["Cache-Control"]="private, no-store"
+        return response
 
     def post(self,request,organization_slug):
-        if request.POST.get("action")=="assign":
+        if request.POST.get("action")=="quantity_limit":
+            if not self.is_org_admin or not user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership):
+                return HttpResponseForbidden("Organization admin required.")
+            code=request.POST.get("strategy_code","")
+            if code not in ("v55-long","research-recommendation") and not StrategyDefinition.objects.filter(organization=self.organization,code=code).exists():
+                return HttpResponseForbidden("Invalid strategy.")
+            try:
+                amount=int(request.POST.get("max_quantity",""))
+                if not 1<=amount<=100000: raise ValueError()
+            except (ValueError,TypeError):
+                messages.error(request,"Enter a positive whole quantity from 1 to 100,000.")
+                return redirect("org_portal:strategy_desk",organization_slug=organization_slug)
+            before=StrategyQuantityLimit.objects.filter(organization=self.organization,strategy_code=code).values_list("max_quantity",flat=True).first()
+            StrategyQuantityLimit.objects.update_or_create(organization=self.organization,strategy_code=code,defaults={"max_quantity":amount})
+            AdminAuditLog.objects.create(organization=self.organization,actor=request.user,action="STRATEGY_QUANTITY_LIMIT",
+                entity_type="strategy_quantity_limit",entity_id=code,before_data={"max_quantity":before},after_data={"max_quantity":amount})
+            messages.success(request,"Strategy entry quantity limit saved.")
+        elif request.POST.get("action")=="assign":
             if not self.is_org_admin or not user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership):
                 return HttpResponseForbidden("Organization admin required.")
             strategy=get_object_or_404(StrategyDefinition,pk=request.POST.get("strategy"),organization=self.organization)

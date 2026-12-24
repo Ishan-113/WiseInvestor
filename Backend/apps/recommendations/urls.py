@@ -16,7 +16,10 @@ from .performance.api import StrategyPerformance
 
 from .options_radar.api import AssignedStrategySignals
 
+from .preferences import StrategyPreferences
+
 urlpatterns = [
+    path("strategy-preferences/", StrategyPreferences.as_view(), name="strategy-preferences"),
     path("strategy-signals/", AssignedStrategySignals.as_view(), name="strategy-signals"),
     path("paper/", PaperFeed.as_view(), name="paper"),
     path("v55-operations/", V55Operations.as_view(), name="v55-operations"),

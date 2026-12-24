@@ -1,0 +1,63 @@
+{% load tz %}{% timezone "Asia/Kolkata" %}
+{% if paper_record %}
+<section class="sd-panel" aria-label="Private paper-test results">
+  <header class="sd-panel-head">
+    <div><div class="sd-overline">Private Kite data feed &middot; {{ paper_record.day|date:"m/d/y" }}</div><h3>Options Radar paper session</h3></div>
+    <div class="sd-tags"><span class="sd-badge {% if paper_live %}sd-badge--ok{% else %}sd-badge--warning{% endif %}"><span class="sd-dot"></span>{{ paper_status }}</span><span class="sd-badge">Auto refresh: 3 min</span></div>
+  </header>
+  <div class="sd-panel-body" style="display:grid;gap:14px">
+    <div class="sd-header">
+      <div><div class="sd-label">Modeled net P&amp;L (closed simulated trades)</div><strong style="font-size:clamp(28px,4vw,38px);font-variant-numeric:tabular-nums">&#8377;{{ paper_record.summary.net_pnl }}</strong></div>
+      <div style="text-align:right"><div class="sd-label">Last successful strategy scan (IST)</div><strong>{{ paper_last_scan|date:"m/d/y H:i:s"|default:"No successful scan" }}</strong><div class="sd-label">Last observation {{ paper_record.observed_at|date:"H:i:s" }} &middot; Stored {{ paper_record.imported_at|date:"H:i:s" }}</div></div>
+    </div>
+    {% if paper_record.summary.resumed_at %}<div class="sd-card" style="padding:12px"><strong>Interrupted morning session preserved</strong><span class="sd-muted">{{ paper_record.summary.prior_scans }} earlier scans included. The resumed run has a separate observation window; no scans are counted during the gap.</span></div>{% endif %}
+    <div class="sd-metrics">
+      <article class="sd-metric"><span class="sd-overline">Successful scans</span><strong>{{ paper_record.summary.scans }}</strong><small>{{ paper_record.summary.errors }} data failures</small></article>
+      <article class="sd-metric"><span class="sd-overline">Eligible / confirmed</span><strong>{{ paper_record.summary.eligible }} / {{ paper_record.summary.confirmed }}</strong><small>Next runs: entry cutoff 14:30 IST; scan until 15:30</small></article>
+      <article class="sd-metric"><span class="sd-overline">Simulated entries</span><strong>{{ paper_record.summary.simulated_entries }}</strong><small>{% if paper_record.summary.open %}1 unresolved paper position{% else %}No open paper position{% endif %}</small></article>
+      <article class="sd-metric"><span class="sd-overline">Closed W / L / Flat</span><strong>{{ paper_record.summary.wins }} / {{ paper_record.summary.losses }} / {{ paper_record.summary.flats }}</strong><small>Modeled costs &#8377;{{ paper_record.summary.modeled_cost }}</small></article>
+    </div>
+    <div class="sd-card" style="padding:14px">
+      <div class="sd-header">
+        <div><div class="sd-overline">Latest model decision</div><strong>{{ paper_record.summary.last_result }}</strong></div>
+        <div style="text-align:right"><div class="sd-overline">Model confidence</div><strong class="sd-confidence">{% if paper_latest_decision.confidence != None %}{{ paper_latest_decision.confidence }}%{% else %}&mdash;{% endif %}</strong><div class="sd-label">{{ paper_latest_decision.view|default:"Not assessed"|capfirst }} market view</div></div>
+      </div>
+      <p class="sd-label">Confidence is the engine's rule-agreement score, not a probability of profit. Minimum confidence: 45%; volatility and other gates must also pass.</p>
+      {% if paper_latest_gate %}
+      <div class="sd-tags">
+        {% if paper_latest_gate.expiry %}<span class="sd-badge">Near expiry: {{ paper_latest_gate.expiry }}</span>{% endif %}
+        {% if paper_latest_gate.monthly_expiry %}<span class="sd-badge">Monthly comparison: {{ paper_latest_gate.monthly_expiry }}</span>{% endif %}
+        {% if paper_latest_gate.calendar_dte != None and paper_latest_gate.expiry %}<span class="sd-badge">{{ paper_latest_gate.calendar_dte }} calendar days to expiry</span>{% endif %}
+        {% if paper_latest_gate.atm_iv %}<span class="sd-badge">Estimated ATM IV: {{ paper_latest_gate.atm_iv }}%</span>{% endif %}
+        {% if paper_latest_gate.monthly_iv %}<span class="sd-badge">Estimated monthly IV: {{ paper_latest_gate.monthly_iv }}%</span>{% endif %}
+      </div>
+      {% else %}<p class="sd-label">This older scan did not record the individual volatility inputs. The precise condition cannot be reconstructed.</p>{% endif %}
+
+      {% if not paper_record.summary.simulated_entries %}<p class="sd-muted">No qualifying simulated entries. Zero P&amp;L is not evidence of profitability.</p>{% endif %}
+      {% if paper_record.summary.reason_counts %}<div class="sd-tags">{% for reason, count in paper_record.summary.reason_counts.items %}<span class="sd-badge">{{ reason }}: {{ count }}</span>{% endfor %}</div>{% endif %}
+      {% if paper_record.summary.volatility_counts %}<div class="sd-label">Volatility checks (can overlap): {% for reason,count in paper_record.summary.volatility_counts.items %}<span class="sd-badge">{{ reason }}: {{ count }}</span>{% endfor %}</div>{% endif %}
+      {% if paper_record.summary.late_scans %}<div class="sd-label">{{ paper_record.summary.late_scans }} analysis-only scans after the 14:30 entry cutoff.</div>{% endif %}
+      {% if paper_record.summary.prestart_errors %}<div class="sd-label">{{ paper_record.summary.prestart_errors }} initial data failure(s) before observer restart.</div>{% endif %}
+    </div>
+    <p class="sd-label">Private one-lot research using local Kite observations. Aggregate diagnostics only; no real orders, no customer signal publication. IV is estimated; OI change begins at observer start. Historical performance is not established.</p>
+  </div>
+  <details class="sd-history" id="radar-activity-history" {% if paper_history_open %}open{% endif %}>
+    <summary><span><strong>Scan activity history</strong><small>{{ paper_page.paginator.count }} stored events &middot; 10 per page</small></span><span aria-hidden="true" class="sd-history-chevron">&#8250;</span></summary>
+  <div class="sd-review-wrap sd-history-table">
+    <table class="wi-table"><thead><tr><th>Time (IST)</th><th>Activity</th><th>Market view</th><th>Confidence</th><th>Outcome</th></tr></thead><tbody>
+      {% for row in paper_history %}<tr><td>{{ row.local_at|date:"H:i:s" }}</td><td>{{ row.event }}{% if row.analysis_only %} <span class="sd-label">(analysis only)</span>{% endif %}</td><td>{{ row.view|default:"&mdash;"|capfirst }}</td><td>{% if row.confidence != None and row.view %}{{ row.confidence }}%{% else %}&mdash;{% endif %}</td><td>{{ row.result }}</td></tr>{% empty %}<tr><td colspan="5">Awaiting observations</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="sd-page sd-history-page"><span>Page {{ paper_page.number }} of {{ paper_page.paginator.num_pages }} &middot; {{ paper_record.history|length }} stored events</span><div class="sd-actions">{% if paper_page.has_previous %}<a href="?strategy=options-radar&amp;paper_page={{ paper_page.previous_page_number }}#radar-activity-history">Previous</a>{% endif %}{% if paper_page.has_next %}<a href="?strategy=options-radar&amp;paper_page={{ paper_page.next_page_number }}#radar-activity-history">Next</a>{% endif %}</div></div>
+  </details>
+  {% if paper_trades %}
+  <div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Paper entry / exit</th><th>Spread</th><th>Gross</th><th>Costs</th><th>Net</th></tr></thead><tbody>
+    {% for t in paper_trades %}<tr><td>{{ t.entry_at|date:"H:i:s" }} / {{ t.exit_at|date:"H:i:s" }}</td><td>{{ t.structure }}</td><td>&#8377;{{ t.gross }}</td><td>&#8377;{{ t.cost }}</td><td>&#8377;{{ t.net }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+</section>
+{% else %}
+<section class="sd-panel"><header class="sd-panel-head"><h3>Private paper session</h3><span class="sd-badge">Waiting</span></header><div class="sd-panel-body"><p class="sd-muted">No private paper report has been imported into this workspace.</p></div></section>
+{% endif %}
+
+{% endtimezone %}

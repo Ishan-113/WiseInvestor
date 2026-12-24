@@ -13,21 +13,54 @@ class ApiRecommendationRepository extends ChangeNotifier
     implements RecommendationRepository {
   ApiRecommendationRepository({
     required this._apiClient,
+    this.organizationIdProvider,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
+  final int? Function()? organizationIdProvider;
+  int? get organizationId => organizationIdProvider?.call();
+  Map<String, String> get _organizationHeaders => {
+    if (organizationId != null) 'X-Organization-ID': organizationId.toString(),
+  };
+
+  Future<Map<String, dynamic>> strategyPreferences() async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/strategy-preferences/',
+      headers: _organizationHeaders,
+    ),
+  );
+
+  Future<Map<String, dynamic>> saveStrategyPreferences(
+    Map<String, dynamic> submission,
+  ) async => ApiParsing.asMap(
+    await _apiClient.post(
+      'recommendations/strategy-preferences/',
+      body: submission,
+      headers: _organizationHeaders,
+    ),
+  );
+
   Future<Map<String, dynamic>> assignedStrategySignals() async =>
       ApiParsing.asMap(
-        await _apiClient.get('recommendations/strategy-signals/'),
+        await _apiClient.get(
+          'recommendations/strategy-signals/',
+          headers: _organizationHeaders,
+        ),
       );
 
   Future<List<Map<String, dynamic>>> paperCalls() async =>
-      ApiParsing.extractList(await _apiClient.get('recommendations/paper/'));
+      ApiParsing.extractList(
+        await _apiClient.get(
+          'recommendations/paper/',
+          headers: _organizationHeaders,
+        ),
+      );
 
   Future<Map<String, dynamic>> v55ExitAlerts() async => ApiParsing.asMap(
     await _apiClient.get(
       'recommendations/paper/',
       queryParameters: {'view': 'exit-alerts'},
+      headers: _organizationHeaders,
     ),
   );
 

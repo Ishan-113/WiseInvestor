@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from apps.organizations.models import OrganizationMembership
 from ..strategy_models import StrategyDefinition, StrategyScan
-from .engine import analyze, stamp, VERSION, CODE
+from .engine import analyze, stamp, VERSION, CODE, IST, SCAN_START, ENTRY_END
 
 
 @transaction.atomic
@@ -48,6 +48,9 @@ def publish_scan(scan, user, now=None):
         is_active=True,organization__is_active=True,role__role_name__in=["ORG_ADMIN","RESEARCH_ANALYST"]).exists()
     if not (user.is_active and user.is_verified and member):
         raise ValidationError("Only an authorized organization analyst or administrator may publish.")
+    clock=now.astimezone(IST)
+    if clock.weekday()>=5 or not SCAN_START<=clock.time()<ENTRY_END:
+        raise ValidationError("Entry window is closed.")
     if not scan.strategy.enabled or scan.status!="candidate" or scan.expires_at<=now or not scan.result.get("confirmed"):
         raise ValidationError("Candidate is not fresh, confirmed and enabled.")
     scan.status="published"

@@ -18,6 +18,10 @@ class AssignedStrategySignals(APIView):
         assignments=StrategyAssignment.objects.filter(membership__user=request.user,
             membership__is_active=True,membership__organization=org, membership__organization__is_active=True,
             strategy__organization=org,enabled=True)
+        from ..strategy_models import StrategyPreference
+        pref = StrategyPreference.objects.filter(membership__user=request.user, membership__organization=org, membership__is_active=True).first()
+        if pref is not None:
+            assignments = assignments.filter(strategy__code__in=pref.codes[:2] if pref.completed else [])
         strategies=[dict(code=a.strategy.code,name=a.strategy.name,version=a.strategy.version,enabled=a.strategy.enabled)
                     for a in assignments.select_related("strategy")]
         rows=StrategyScan.objects.filter(strategy_id__in=assignments.values("strategy_id"),

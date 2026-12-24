@@ -15,6 +15,9 @@ CODE = "options-radar"
 MIN_CONFIDENCE = 45
 MIN_EDGE = .02
 MAX_AGE = 90
+SCAN_START = time(9,30)
+ENTRY_END = time(14,30)
+SCAN_END = time(15,30)
 ALLOWED = {"bull_put_spread", "bear_call_spread", "iron_condor", "iron_butterfly"}
 
 
@@ -82,15 +85,15 @@ def expected_pnl(legs, spot, move, direction, neutral):
     return ev/weight-.01*sum(l["premium"] for l in legs)
 
 
-def analyze(snapshot, now):
+def analyze(snapshot, now, *, analysis_only=False):
     """Return an explainable result or a fail-closed rejection. Never submits trades."""
     try:
-        return _analyze(snapshot, now)
+        return _analyze(snapshot, now, analysis_only=analysis_only)
     except (ValueError, TypeError, KeyError, OverflowError, ArithmeticError) as e:
         return {"eligible":False,"reason":f"Invalid or incomplete snapshot: {e.__class__.__name__}","factors":[]}
 
 
-def _analyze(data, now):
+def _analyze(data, now, *, analysis_only=False):
     now=now.astimezone(IST)
     observed=stamp(data["observed_at"])
     expiry=datetime.strptime(data["expiry"],"%Y-%m-%d").date()
@@ -99,8 +102,11 @@ def _analyze(data, now):
         return dict(result, reason=reason)
     if not 0 <= (now-observed).total_seconds() <= MAX_AGE:
         return reject("Snapshot missing, stale or from the future")
-    if observed.weekday()>=5 or not time(9,30)<=observed.time()<=time(14,30):
+    if observed.weekday()>=5 or not SCAN_START<=observed.time()<SCAN_END:
+        return reject("Outside analysis window")
+    if (observed.time()>=ENTRY_END or now.time()>=ENTRY_END) and not analysis_only:
         return reject("Outside entry window")
+    result["analysis_only"]=bool(analysis_only or observed.time()>=ENTRY_END)
     if expiry<=observed.date():
         return reject("Expired or expiry-day contract")
     spot=number(data["spot"],positive=True)
@@ -147,6 +153,9 @@ def _analyze(data, now):
         return reject("ATM bid/ask is stale, missing or illiquid")
     iv=mean(grid[atm][t]["iv"] for t in ("CE","PE"))
     term=number(data["monthly_atm_iv"],positive=True)
+    monthly_expiry=data.get("monthly_expiry")
+    if monthly_expiry is not None and datetime.strptime(monthly_expiry,"%Y-%m-%d").date()<=expiry:
+        return reject("Distinct later monthly expiry required")
     move=sum(grid[atm][t]["ask"] for t in ("CE","PE"))/spot
     ce=sum(q["CE"]["oi"] for q in grid.values())
     pe=sum(q["PE"]["oi"] for q in grid.values())
@@ -174,7 +183,9 @@ def _analyze(data, now):
     change=(spot/daily[-2]-1)*100
     factor("Change from previous close",1.5 if change>=1 else 1 if change>=.4 else -1.5 if change<=-1 else -1 if change<=-.4 else 0)
     iv_high=iv>16.5
-    event=iv>term*1.12 or (expiry-observed.date()).days<=1
+    term_spike=iv>term*1.12
+    expiry_near=(expiry-observed.date()).days<=1
+    event=term_spike or expiry_near
     if iv<12.5 and abs(direction)<=1.5:
         view="volatile"
     elif direction>=1.8:
@@ -203,8 +214,12 @@ def _analyze(data, now):
                   atm_iv=round(iv,2),monthly_iv=term,event_risk=event,sideways=sideways,
                   spot=spot,expiry=str(expiry),lot_size=lot,support=sup,resistance=res,
                   expected_move=round(move*100,2),ema20=round(e20,2),ema50=round(e50,2),rsi=round(r,2))
+    result["volatility_checks"]={"low_iv":iv<13.5,"term_spike":term_spike,"expiry_near":expiry_near,"volatile":view=="volatile"}
+    result["calendar_dte"]=(expiry-observed.date()).days
+    result["monthly_expiry"]=monthly_expiry
     if view=="volatile" or iv<13.5 or event:
-        return reject("Volatility/expiry risk unsuitable for selling")
+        labels={"low_iv":"ATM IV below 13.5%","term_spike":"Near IV exceeds monthly IV by 12%","expiry_near":"Expiry within one calendar day","volatile":"Low IV and unclear direction"}
+        return reject("; ".join(labels[k] for k,failed in result["volatility_checks"].items() if failed))
     if confidence<MIN_CONFIDENCE or (view=="neutral" and not sideways):
         return reject("Insufficient regime confidence")
     near=[k for k in strikes if abs(k-spot)<=spot*.02]
@@ -263,4 +278,6 @@ def _analyze(data, now):
     result["best"]=best
     if best["edge"]<MIN_EDGE:
         return reject("Modeled expiry edge below threshold")
-    return dict(result,eligible=True,reason="Eligible analytical candidate; requires confirmation and analyst review")
+    if result["analysis_only"]:
+        return dict(result,eligible=False,model_eligible=True,reason="Analysis-only: entry cutoff passed")
+    return dict(result,eligible=True,model_eligible=True,reason="Eligible analytical candidate; requires confirmation and analyst review")
