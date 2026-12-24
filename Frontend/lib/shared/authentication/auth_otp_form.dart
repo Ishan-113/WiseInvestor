@@ -23,6 +23,8 @@ class AuthOtpForm extends StatefulWidget {
     this.verifyLabel = 'Verify code',
     this.verifySemanticsLabel = 'Verify code',
     this.purposeDescription = 'verification',
+    this.deliveryMessage,
+    this.resendSuccessMessage,
   });
 
   final String email;
@@ -34,6 +36,8 @@ class AuthOtpForm extends StatefulWidget {
   final String verifyLabel;
   final String verifySemanticsLabel;
   final String purposeDescription;
+  final String? deliveryMessage;
+  final String? resendSuccessMessage;
 
   @override
   State<AuthOtpForm> createState() => _AuthOtpFormState();
@@ -81,6 +85,7 @@ class _AuthOtpFormState extends State<AuthOtpForm> {
           ],
           AppFeedbackBanner(
             message:
+                widget.deliveryMessage ??
                 'Enter the 6-digit ${widget.purposeDescription} code sent to ${widget.email}.',
             variant: AppFeedbackVariant.info,
           ),
@@ -202,8 +207,9 @@ class _AuthOtpFormState extends State<AuthOtpForm> {
       await widget.onResend(widget.email);
       if (mounted) {
         setState(
-          () =>
-              _success = 'A new code has been sent if the account is eligible.',
+          () => _success =
+              widget.resendSuccessMessage ??
+              'A new code has been sent if the account is eligible.',
         );
       }
       _startCooldown(AuthErrorMessage.defaultCooldownSeconds);

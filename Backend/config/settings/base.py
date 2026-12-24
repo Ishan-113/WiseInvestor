@@ -95,6 +95,9 @@ LOCAL_APPS = [
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 AUTH_USER_MODEL = "accounts.User"
+AUTHENTICATION_BACKENDS = ["apps.accounts.backends.TenantIdentityBackend"]
+# Non-unique email is deliberate: the backend resolves organization + email.
+SILENCED_SYSTEM_CHECKS = ["auth.W004"]
 
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
@@ -286,6 +289,7 @@ REST_FRAMEWORK = {
         "auth_register": "10/min",
         "otp_request": "5/min",
         "otp_verify": "10/min",
+        "otp_delivery_status": "60/min",
         "auth_google": "20/min",
         "order_execute": "30/min",
     },
@@ -294,6 +298,7 @@ REST_FRAMEWORK = {
 }
 
 SIMPLE_JWT = {
+    "AUTH_TOKEN_CLASSES": ("apps.accounts.session_tokens.SessionAccessToken",),
     "ACCESS_TOKEN_LIFETIME": timedelta(
         minutes=env.int("JWT_ACCESS_TOKEN_LIFETIME_MINUTES", default=15)
     ),

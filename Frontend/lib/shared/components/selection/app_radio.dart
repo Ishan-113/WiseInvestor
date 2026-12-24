@@ -51,8 +51,7 @@ class AppRadio<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final labelColor = enabled ? palette.textPrimary : palette.textDisabled;
     final helperColor = enabled ? palette.textSecondary : palette.textDisabled;
@@ -72,11 +71,7 @@ class AppRadio<T> extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 24,
-          height: 24,
-          child: Center(child: radioWidget),
-        ),
+        SizedBox(width: 24, height: 24, child: Center(child: radioWidget)),
         if (label != null && label!.isNotEmpty) ...[
           const SizedBox(width: AppSpacing.s12),
           Expanded(

@@ -50,8 +50,7 @@ class AppSwitch extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final labelColor = enabled ? palette.textPrimary : palette.textDisabled;
     final subColor = enabled ? palette.textSecondary : palette.textDisabled;

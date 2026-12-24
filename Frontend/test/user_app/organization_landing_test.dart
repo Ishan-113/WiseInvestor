@@ -177,7 +177,22 @@ void main() {
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
+      expect(submissions, isEmpty);
+      expect(find.text('Required'), findsNWidgets(2));
+      for (final (label, value) in [
+        ('Phone', '  +91 9000000000  '),
+        ('Tell us about your requirements', '  Tenant workspace  '),
+      ]) {
+        final field = find.widgetWithText(TextFormField, label);
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+      }
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
       expect(submissions.single['email'], 'contact@example.test');
+      expect(submissions.single['phone'], '+91 9000000000');
+      expect(submissions.single['requirements'], 'Tenant workspace');
       expect(find.text('Enquiry received'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

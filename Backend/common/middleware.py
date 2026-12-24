@@ -4,11 +4,31 @@ import logging
 import re
 import uuid
 
+from urllib.parse import urlsplit
+
 from django.utils import timezone
 
 _request_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
     "request_id", default="-"
 )
+_local_pilot_ctx = contextvars.ContextVar("local_pilot_request", default=False)
+
+
+def is_local_pilot_request(request):
+    if request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}:
+        return False
+    if any(request.META.get(key) for key in ("HTTP_FORWARDED", "HTTP_X_FORWARDED_FOR", "HTTP_X_FORWARDED_HOST", "HTTP_X_REAL_IP")):
+        return False
+    try:
+        return urlsplit("//" + request.get_host()).hostname in {"localhost", "127.0.0.1", "::1"}
+    except Exception:
+        return False
+
+
+def local_pilot_request():
+    return _local_pilot_ctx.get()
+
+
 _VALID_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SENSITIVE_VALUE_RE = re.compile(
     r"""(?ix)
@@ -131,10 +151,12 @@ class RequestCorrelationMiddleware:
 
         request.request_id = request_id
         token = _request_id_ctx.set(request_id)
+        local_token = _local_pilot_ctx.set(is_local_pilot_request(request))
         try:
             response = self.get_response(request)
         finally:
             _request_id_ctx.reset(token)
+            _local_pilot_ctx.reset(local_token)
 
         response[self.RESPONSE_HEADER] = request_id
         return response

@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from common.permissions import IsVerifiedUser, ORG_ADMIN_ROLES, is_platform_super_admin
 from common.utilities import success_response
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
 from . import v55
@@ -12,7 +13,7 @@ from .pdf import performance_pdf
 
 
 class StrategyPerformance(APIView):
-    permission_classes=[IsVerifiedUser]
+    permission_classes=[IsVerifiedUser, HasStrategyPlan]
 
     def get(self,request):
         org=resolve_request_organization(request,required=True)

@@ -1,0 +1,52 @@
+{% extends "base/organization_base.html" %}
+{% block title %}Customise landing page - {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head">
+    <div>
+      <h2 class="wi-section-title">Customise landing page</h2>
+      <p class="wi-text-muted">Edit the public landing page for {{ organization.name }} only. Empty text fields use the standard landing copy. Your changes appear on the investor portal after refresh.</p>
+    </div>
+  </div>
+  {% include "organization/_user_landing_url.html" %}
+  {% if logo_url %}
+    <div style="display:flex;align-items:center;gap:12px;margin:16px 0;flex-wrap:wrap">
+      <img src="{{ logo_url }}" alt="Current logo" width="64" height="64" style="object-fit:contain;border-radius:6px">
+      <span>Current logo</span>
+      <form method="post" style="margin:0">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="remove_logo">
+        <button type="submit" class="wi-btn wi-btn--ghost">Remove logo now</button>
+      </form>
+    </div>
+  {% else %}
+    <p class="wi-text-muted" style="margin:16px 0">No custom logo is currently set. The investor portal displays the organization name only.</p>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" data-loading>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="wi-alert wi-alert--error">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="wi-form-grid">
+      {% for field in form %}
+        <div class="wi-form-group">
+          {% if field.name == "remove_logo" %}
+            <label class="wi-label" style="display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer" for="{{ field.id_for_label }}">
+              <span style="display:inline-flex;width:20px;flex:none">{{ field }}</span>
+              {{ field.label }}
+            </label>
+            <small class="wi-text-muted">Select this and save, or use Remove logo now if a custom logo exists.</small>
+          {% else %}
+            <label class="wi-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          {% endif %}
+          {% if field.help_text %}<small class="wi-text-muted">{{ field.help_text }}</small>{% endif %}
+          {% if field.errors %}<span class="wi-field-error">{{ field.errors|striptags }}</span>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    <div style="margin-top:16px">
+      <button type="submit" class="wi-btn wi-btn--primary">Save landing page</button>
+      {% if user_landing_url %}<a class="wi-btn" href="{{ user_landing_url }}" target="_blank" rel="noopener">Preview landing page</a>{% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

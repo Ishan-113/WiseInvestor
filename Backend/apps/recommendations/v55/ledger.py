@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
 from apps.orders.models import BrokerOrderFill
@@ -113,7 +114,7 @@ def forward_fills(user, org, page=None, search=""):
 
 
 class V55Ledger(APIView):
-    permission_classes = [IsVerifiedUser]
+    permission_classes = [IsVerifiedUser, HasStrategyPlan]
 
     def get(self, request):
         kind = request.query_params.get("kind", "archive")

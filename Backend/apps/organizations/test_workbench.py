@@ -66,6 +66,67 @@ class IntelligentWorkbenchTests(TestCase):
             is_active=True,
         )
 
+    def test_new_recommendation_load_does_not_embed_large_instrument_catalog(self):
+        import re
+        from time import perf_counter
+
+        nse = Exchange.objects.get(exchange_code="NSE")
+        Instrument.objects.bulk_create([
+            Instrument(exchange=nse, trading_symbol=f"PERFCATALOG{i:05d}",
+                       underlying_symbol=f"PERFCATALOG{i:05d}", instrument_type="EQ")
+            for i in range(10000)
+        ])
+        client = self._login_alpha(self.analyst)
+        url = reverse("org_portal:recommendation_create", kwargs={"organization_slug": self.org_alpha.slug})
+        start = perf_counter()
+        response = client.get(url)
+        print(f"Large-catalog create page: {len(response.content):,} bytes, {perf_counter()-start:.3f}s")
+        self.assertEqual(response.status_code, 200)
+        selects = re.findall(r'<select\b[^>]*name="legs-[^"]+-instrument"[^>]*>(.*?)</select>',
+                             response.content.decode(), flags=re.S)
+        self.assertEqual(len(selects), 2)  # First leg and JS empty-form template.
+        self.assertEqual([part.count("<option") for part in selects], [1, 1])
+        self.assertNotContains(response, "PERFCATALOG09999")
+        self.assertLess(len(response.content), 200000)
+
+        search = reverse("org_portal:workbench_instrument_search",
+                         kwargs={"organization_slug": self.org_alpha.slug})
+        bounded = client.get(search, {"category": "EQUITY", "exchange": "NSE", "q": "PERFCATALOG", "limit": 30})
+        self.assertEqual(bounded.status_code, 200)
+        self.assertEqual(len(bounded.json()["results"]), 30)
+        exact = client.get(search, {"category": "EQUITY", "exchange": "NSE", "q": "PERFCATALOG09999"})
+        self.assertEqual([row["trading_symbol"] for row in exact.json()["results"]], ["PERFCATALOG09999"])
+
+    def test_lazy_leg_select_preserves_visible_bound_selection_and_validation(self):
+        from apps.organizations.forms import RecommendationLegForm
+
+        nse = Exchange.objects.get(exchange_code="NSE")
+        visible = Instrument.objects.create(exchange=nse, trading_symbol="VISIBLEPICK", instrument_type="EQ")
+        unrelated = Instrument.objects.create(exchange=nse, trading_symbol="UNRELATEDPICK", instrument_type="EQ")
+        private = Instrument.objects.create(exchange=nse, trading_symbol="PRIVATEPICK",
+                                            instrument_type="EQ", organization=self.org_beta)
+        inactive = Instrument.objects.create(exchange=nse, trading_symbol="INACTIVEPICK",
+                                             instrument_type="EQ", is_active=False)
+        selected = RecommendationLegForm(organization=self.org_alpha, initial={"instrument": visible.pk})
+        self.assertIn(f'value="{visible.pk}" selected', str(selected["instrument"]))
+        self.assertNotIn("UNRELATEDPICK", str(selected["instrument"]))
+        self.assertNotIn("PRIVATEPICK", str(selected["instrument"]))
+        self.assertTrue(selected.fields["instrument"].queryset.filter(pk=unrelated.pk).exists())
+
+        payload = {"instrument": visible.pk, "transaction_type": "BUY", "product_type": "CNC",
+                   "quantity_type": "UNITS", "recommended_quantity": "1"}
+        valid = RecommendationLegForm(data=payload, organization=self.org_alpha, category="EQUITY")
+        self.assertTrue(valid.is_valid(), valid.errors)
+        self.assertEqual(valid.cleaned_data["instrument"], visible)
+        self.assertIn(f'value="{visible.pk}" selected', str(valid["instrument"]))
+        for invalid_id in (private.pk, inactive.pk, 10**30, "invalid"):
+            invalid = RecommendationLegForm(data={**payload, "instrument": invalid_id},
+                                            organization=self.org_alpha, category="EQUITY")
+            self.assertFalse(invalid.is_valid())
+            self.assertIn("instrument", invalid.errors)
+            self.assertNotIn("PRIVATEPICK", str(invalid["instrument"]))
+            self.assertNotIn("INACTIVEPICK", str(invalid["instrument"]))
+
     def test_category_exchange_mismatch(self):
         from apps.organizations.forms import RecommendationAuthoringForm
         from apps.recommendations.serializers import AdminRecommendationWriteSerializer

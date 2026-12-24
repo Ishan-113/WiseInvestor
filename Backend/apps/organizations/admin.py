@@ -134,7 +134,9 @@ class OrganizationAdminForm(forms.ModelForm):
         if admin_email:
             from apps.accounts.models import User
 
-            if not User.objects.filter(email__iexact=admin_email).exists() and not admin_password:
+            from apps.accounts.identity import find_identity
+            existing = find_identity(organization=self.instance, email__iexact=admin_email) if self.instance.pk else None
+            if existing is None and not admin_password:
                 self.add_error(
                     "admin_password",
                     "Enter a password to create the new Organization Admin user.",
@@ -410,7 +412,7 @@ class OrganizationAdmin(admin.ModelAdmin):
         admin_email = (form.cleaned_data.get("admin_email") or "").strip()
         if admin_email:
             admin_user, _ = _get_or_create_org_user(
-                email=admin_email,
+                organization=obj, email=admin_email,
                 password=form.cleaned_data.get("admin_password") or "",
                 first_name=form.cleaned_data.get("admin_first_name")
                 or f"{obj.name} Admin",

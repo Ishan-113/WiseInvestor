@@ -5,10 +5,7 @@ import '../../themes/app_spacing.dart';
 import 'app_button.dart';
 
 /// Style variants for [AppIconButton].
-enum AppIconButtonVariant {
-  standard,
-  outlined,
-}
+enum AppIconButtonVariant { standard, outlined }
 
 /// Reusable icon button component for compact interactions.
 class AppIconButton extends StatelessWidget {
@@ -52,9 +49,7 @@ class AppIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final buttonSize = switch (size) {
       AppButtonSize.small => 36.0,
@@ -68,14 +63,15 @@ class AppIconButton extends StatelessWidget {
       AppButtonSize.large => 24.0,
     };
 
-    final effectiveColor = iconColor ??
+    final effectiveColor =
+        iconColor ??
         (_isDisabled ? palette.disabledForeground : palette.textPrimary);
 
     final borderSide = switch (variant) {
       AppIconButtonVariant.outlined => BorderSide(
-          color: _isDisabled ? palette.border : palette.borderStrong,
-          width: AppBorderWidth.standard,
-        ),
+        color: _isDisabled ? palette.border : palette.borderStrong,
+        width: AppBorderWidth.standard,
+      ),
       AppIconButtonVariant.standard => BorderSide.none,
     };
 
@@ -85,10 +81,7 @@ class AppIconButton extends StatelessWidget {
     };
 
     final iconWidget = IconTheme(
-      data: IconThemeData(
-        size: iconDisplaySize,
-        color: effectiveColor,
-      ),
+      data: IconThemeData(size: iconDisplaySize, color: effectiveColor),
       child: icon,
     );
 
@@ -111,10 +104,7 @@ class AppIconButton extends StatelessWidget {
     );
 
     if (tooltip != null && tooltip!.isNotEmpty) {
-      child = Tooltip(
-        message: tooltip!,
-        child: child,
-      );
+      child = Tooltip(message: tooltip!, child: child);
     }
 
     return Semantics(

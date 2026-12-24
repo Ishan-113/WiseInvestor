@@ -37,6 +37,7 @@ def _generate_unique_slug(name: str, requested_slug: str = "") -> str:
 def _get_or_create_org_user(
     *,
     email: str,
+    organization=None,
     password: str = "",
     first_name: str = "",
     last_name: str = "",
@@ -45,7 +46,8 @@ def _get_or_create_org_user(
 ) -> tuple[User, bool]:
     """Fetch an existing user by email or create a verified user when password/invite is allowed."""
     cleaned_email = User.objects.normalize_email(email)
-    existing = User.objects.filter(email__iexact=cleaned_email).first()
+    from apps.accounts.identity import find_identity
+    existing = find_identity(organization=organization, email__iexact=cleaned_email)
     if existing is not None:
         if is_staff and not existing.is_staff:
             existing.is_staff = True
@@ -66,6 +68,7 @@ def _get_or_create_org_user(
 
     user = User.objects.create_user(
         email=cleaned_email,
+        account_organization_id=organization.pk if organization is not None else None,
         password=password or None,
         first_name=(first_name or cleaned_email.split("@")[0]).strip(),
         last_name=(last_name or "").strip(),
@@ -82,11 +85,11 @@ def _get_or_create_org_user(
 
 def provision_default_brokers_for_organization(organization: Organization) -> int:
     """Create the default broker catalog entries for `organization` if missing."""
-    from apps.brokers.apps import DEFAULT_BROKER_CATALOG
+    from apps.brokers.local_catalog import organization_broker_defaults
     from apps.brokers.models import Broker
 
     created_count = 0
-    for item in DEFAULT_BROKER_CATALOG:
+    for item in organization_broker_defaults(organization):
         _, created = Broker.objects.get_or_create(
             organization=organization,
             broker_code=item["broker_code"],
@@ -132,16 +135,6 @@ def create_organization(
             initial_admin = User.objects.filter(id=admin_user_id).first()
             if initial_admin is None:
                 raise NotFoundError("Initial admin user not found.", code="USER_NOT_FOUND")
-        elif admin_email and admin_email.strip():
-            initial_admin, _ = _get_or_create_org_user(
-                email=admin_email.strip(),
-                password=admin_password,
-                first_name=admin_first_name or f"{name.strip()} Admin",
-                last_name=admin_last_name,
-                is_staff=True,
-                allow_invite_without_password=allow_invite_without_password,
-            )
-
         org = Organization.objects.create(
             name=name.strip(),
             slug=final_slug,
@@ -153,6 +146,15 @@ def create_organization(
             settings=settings or {},
             created_by=created_by,
         )
+        if admin_user_id is None and admin_email and admin_email.strip():
+            initial_admin, _ = _get_or_create_org_user(
+                organization=org, email=admin_email.strip(), password=admin_password,
+                first_name=admin_first_name or f"{name.strip()} Admin", last_name=admin_last_name,
+                is_staff=True, allow_invite_without_password=allow_invite_without_password,
+            )
+            if not org.contact_email:
+                org.contact_email = initial_admin.email
+                org.save(update_fields=["contact_email", "updated_at"])
         if initial_admin is not None:
             add_or_update_member(
                 organization=org,
@@ -178,6 +180,8 @@ def add_or_update_member(
     is_active: bool = True,
     is_default: bool | None = None,
 ) -> tuple[OrganizationMembership, bool]:
+    if user.account_organization_id is not None and user.account_organization_id != organization.pk:
+        raise ValidationError("This account belongs to another organization.", code="ORGANIZATION_MISMATCH")
     role = ensure_default_role(role_name)
     if role_name in (
         Role.RoleName.ORG_ADMIN,

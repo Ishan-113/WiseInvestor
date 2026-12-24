@@ -9,6 +9,7 @@ import 'organization_model.dart';
 class OrganizationContextController extends ChangeNotifier {
   OrganizationContextController({
     this.apiService,
+    this.scopeSlug,
     Future<SharedPreferences> Function()? preferencesLoader,
     List<OrganizationSummary>? initialOrganizations,
     OrganizationSummary? initialSelectedOrganization,
@@ -22,6 +23,7 @@ class OrganizationContextController extends ChangeNotifier {
   static const String preferenceKey = 'selected_organization_slug';
 
   final OrganizationApiService? apiService;
+  final String? scopeSlug;
   final Future<SharedPreferences> Function() _preferencesLoader;
 
   List<OrganizationSummary> _organizations;
@@ -96,7 +98,11 @@ class OrganizationContextController extends ChangeNotifier {
   }) async {
     final current = _selectedOrganization;
     if (current != null) {
-      final matched = _findBySlugOrId(fetched, slug: current.slug, id: current.id);
+      final matched = _findBySlugOrId(
+        fetched,
+        slug: current.slug,
+        id: current.id,
+      );
       if (matched != null) {
         _selectedOrganization = matched;
       } else {
@@ -123,9 +129,14 @@ class OrganizationContextController extends ChangeNotifier {
   }
 
   Future<void> selectOrganization(OrganizationSummary? organization) async {
-    if (_isDisposed) return;
+    if (_isDisposed ||
+        (scopeSlug != null &&
+            organization != null &&
+            organization.slug != scopeSlug))
+      return;
     _selectionEpoch++;
-    if (_selectedOrganization == organization) return;
+    // Same tenant identity can carry newer logo, copy or brand color.
+    if (identical(_selectedOrganization, organization)) return;
     _selectedOrganization = organization;
     notifyListeners();
     await _persistSlug(organization?.slug);
@@ -154,7 +165,10 @@ class OrganizationContextController extends ChangeNotifier {
       if (entry is! Map) continue;
       final map = Map<String, dynamic>.from(entry);
       final parsed = OrganizationSummary.fromMembershipJson(map);
-      if (parsed == null) continue;
+      if (parsed == null ||
+          map['is_active'] == false ||
+          (scopeSlug != null && parsed.slug != scopeSlug))
+        continue;
       membershipOrgs.add(parsed);
       if (map['is_default'] == true) {
         defaultOrg = parsed;
@@ -207,6 +221,7 @@ class OrganizationContextController extends ChangeNotifier {
   }
 
   Future<String?> _readPersistedSlug() async {
+    if (scopeSlug != null) return scopeSlug;
     try {
       final prefs = await _preferencesLoader();
       return prefs.getString(preferenceKey)?.trim();
@@ -216,6 +231,8 @@ class OrganizationContextController extends ChangeNotifier {
   }
 
   Future<void> _persistSlug(String? slug) async {
+    if (scopeSlug != null)
+      return; // No global selected-org writes by scoped tabs.
     try {
       final prefs = await _preferencesLoader();
       if (slug == null || slug.trim().isEmpty) {

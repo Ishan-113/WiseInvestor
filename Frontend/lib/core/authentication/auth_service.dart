@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,20 +13,30 @@ class AuthService extends ChangeNotifier {
   AuthService({
     SecureStorageService? secureStorage,
     AuthApiService? authApiService,
+    this.tenantScope,
   }) : _secureStorage = secureStorage ?? SecureStorageService() {
     _authApiService = authApiService;
   }
 
   final SecureStorageService _secureStorage;
+  final String? tenantScope;
+  Future<void> _storageMutations = Future<void>.value();
+  Timer? _expiryTimer;
   AuthApiService? _authApiService;
   AuthSession _session = const AuthSession.unauthenticated();
   int _generation = 0;
   Future<bool>? _refreshing;
+  int? _refreshingGeneration;
+  String? _deliveryChallenge;
+  String? _deliveryStatus;
+  int _deliveryExpirySeconds = 300;
   bool _isRestoringSession = false;
   String? _restoreErrorMessage;
 
   AuthSession get session => _session;
-  bool get isAuthenticated => _session.isAuthenticated;
+  bool get isAuthenticated =>
+      _session.isAuthenticated &&
+      !_expired(_session.refreshToken ?? _session.accessToken);
   bool get hasAuthApi => _authApiService != null;
   String? get accessToken => _session.accessToken;
   String? get refreshToken => _session.refreshToken;
@@ -38,6 +51,7 @@ class AuthService extends ChangeNotifier {
   void updateSession(AuthSession nextSession) {
     _generation++;
     _session = nextSession;
+    _scheduleExpiry();
     _isRestoringSession = false;
     _restoreErrorMessage = null;
     notifyListeners();
@@ -56,6 +70,81 @@ class AuthService extends ChangeNotifier {
   static const String _unreachableRestoreMessage =
       'Unable to reach WiseInvestor server to verify your saved session. Check that the backend is running, then retry or sign in again.';
 
+  // The server signs and enforces this claim. Reading it locally is only for
+  // UI expiry and preventing a pointless refresh after the deadline.
+  static DateTime? sessionDeadline(String? token) {
+    if (token == null) return null;
+    try {
+      final pieces = token.split('.');
+      if (pieces.length != 3) return null;
+      final decoded = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(pieces[1]))),
+      );
+      final stamp = decoded is Map ? decoded['session_expires_at'] : null;
+      return stamp is int
+          ? DateTime.fromMillisecondsSinceEpoch(stamp * 1000, isUtc: true)
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _expired(String? token) {
+    final deadline = sessionDeadline(token);
+    return deadline != null && !deadline.isAfter(DateTime.now());
+  }
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final deadline = sessionDeadline(
+      _session.refreshToken ?? _session.accessToken,
+    );
+    if (deadline == null) return;
+    final remaining = deadline.difference(DateTime.now());
+    _expiryTimer = Timer(
+      remaining.isNegative ? Duration.zero : remaining,
+      clearSession,
+    );
+  }
+
+  // Serialize mutations so a previously-started async token write cannot
+  // bring back credentials after an intentional logout.
+  Future<void> _mutateStorage(Future<void> Function() mutation) {
+    final future = _storageMutations.then((_) => mutation());
+    _storageMutations = future.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return future;
+  }
+
+  String? _scopeFor(String? requested) {
+    if (tenantScope != null && requested != null && requested != tenantScope) {
+      throw StateError(
+        'Open the other organization portal in a separate browser tab.',
+      );
+    }
+    return tenantScope ?? requested;
+  }
+
+  bool _profileBelongsToScope(Map<String, dynamic>? profile) {
+    if (tenantScope == null) return true;
+    final memberships = profile?['organizations'];
+    return memberships is List &&
+        memberships.whereType<Map>().any(
+          (entry) =>
+              entry['organization_slug'] == tenantScope &&
+              entry['is_active'] != false,
+        );
+  }
+
+  @override
+  void dispose() {
+    ++_generation;
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> restoreSession() async {
     final generation = ++_generation;
     _isRestoringSession = true;
@@ -64,7 +153,7 @@ class AuthService extends ChangeNotifier {
       final access = await _secureStorage.getAccessToken();
       final refresh = await _secureStorage.getRefreshToken();
       if (generation != _generation) return;
-      if (_empty(access) || _empty(refresh)) {
+      if (_empty(access) || _empty(refresh) || _expired(refresh)) {
         await _clearForGeneration(generation);
         return;
       }
@@ -75,6 +164,7 @@ class AuthService extends ChangeNotifier {
         accessToken: access!,
         refreshToken: refresh!,
       );
+      _scheduleExpiry();
       notifyListeners();
 
       await _validateRestoredSession(generation);
@@ -94,7 +184,11 @@ class AuthService extends ChangeNotifier {
           .fetchMe(allowAuthRetry: false)
           .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
-        _applyProfile(profile);
+        if (_profileBelongsToScope(profile)) {
+          _applyProfile(profile);
+        } else {
+          await _clearForGeneration(generation);
+        }
       } else if (generation == _generation) {
         _markRestoreTransientFailure();
       }
@@ -128,7 +222,11 @@ class AuthService extends ChangeNotifier {
           .fetchMe(allowAuthRetry: false)
           .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
-        _applyProfile(profile);
+        if (_profileBelongsToScope(profile)) {
+          _applyProfile(profile);
+        } else {
+          await _clearForGeneration(generation);
+        }
       } else if (generation == _generation) {
         _markRestoreTransientFailure();
       }
@@ -160,12 +258,16 @@ class AuthService extends ChangeNotifier {
     final response = await _api.login(
       email: email,
       password: password,
-      organizationSlug: organizationSlug,
+      organizationSlug: _scopeFor(organizationSlug),
     );
     final challenge = response['challenge'];
     if (challenge is! String || challenge.isEmpty) {
       throw const FormatException('Missing sign-in challenge.');
     }
+    _deliveryChallenge = challenge;
+    _deliveryStatus = response['delivery_status']?.toString();
+    final expiry = response['otp_expires_in_seconds'];
+    _deliveryExpirySeconds = expiry is int && expiry > 0 ? expiry : 300;
     return challenge;
   }
 
@@ -182,7 +284,7 @@ class AuthService extends ChangeNotifier {
     email: email,
     password: password,
     mobile: mobile,
-    organizationSlug: organizationSlug,
+    organizationSlug: _scopeFor(organizationSlug),
   );
 
   Future<void> verifyOtp({
@@ -196,19 +298,41 @@ class AuthService extends ChangeNotifier {
       email: email,
       otp: otp,
       purpose: purpose,
-      organizationSlug: organizationSlug,
+      organizationSlug: _scopeFor(organizationSlug),
     );
     await _acceptAuthResponse(response, generation);
   }
+
+  int loginDeliveryExpirySeconds(String challenge) =>
+      _deliveryChallenge == challenge ? _deliveryExpirySeconds : 300;
+
+  String? loginDeliveryState(String challenge) =>
+      _deliveryChallenge == challenge ? _deliveryStatus : null;
 
   Future<void> requestLoginOtp({
     required String email,
     required String challenge,
     String? organizationSlug,
-  }) => _api.requestLoginOtp(
+  }) async {
+    final response = await _api.requestLoginOtp(
+      email: email,
+      challenge: challenge,
+      organizationSlug: _scopeFor(organizationSlug),
+    );
+    _deliveryChallenge = challenge;
+    _deliveryStatus = response['delivery_status']?.toString();
+    final expiry = response['otp_expires_in_seconds'];
+    _deliveryExpirySeconds = expiry is int && expiry > 0 ? expiry : 300;
+  }
+
+  Future<String> pollLoginDelivery({
+    required String email,
+    required String challenge,
+    String? organizationSlug,
+  }) => _api.loginOtpDeliveryStatus(
     email: email,
     challenge: challenge,
-    organizationSlug: organizationSlug,
+    organizationSlug: _scopeFor(organizationSlug),
   );
 
   Future<void> verifyLoginOtp({
@@ -222,7 +346,7 @@ class AuthService extends ChangeNotifier {
       email: email,
       challenge: challenge,
       otp: otp,
-      organizationSlug: organizationSlug,
+      organizationSlug: _scopeFor(organizationSlug),
     );
     await _acceptAuthResponse(response, generation);
   }
@@ -230,7 +354,12 @@ class AuthService extends ChangeNotifier {
   Future<Map<String, dynamic>> resendOtp({
     required String email,
     String purpose = 'REGISTER_VERIFY',
-  }) => _api.resendOtp(email: email, purpose: purpose);
+    String? organizationSlug,
+  }) => _api.resendOtp(
+    email: email,
+    purpose: purpose,
+    organizationSlug: _scopeFor(organizationSlug),
+  );
 
   Future<void> googleAuth({
     required String idToken,
@@ -239,22 +368,29 @@ class AuthService extends ChangeNotifier {
     final generation = ++_generation;
     final response = await _api.googleAuth(
       idToken: idToken,
-      organizationSlug: organizationSlug,
+      organizationSlug: _scopeFor(organizationSlug),
     );
     await _acceptAuthResponse(response, generation);
   }
 
-  Future<Map<String, dynamic>> requestPasswordReset({required String email}) =>
-      _api.requestPasswordReset(email: email);
+  Future<Map<String, dynamic>> requestPasswordReset({
+    required String email,
+    String? organizationSlug,
+  }) => _api.requestPasswordReset(
+    email: email,
+    organizationSlug: _scopeFor(organizationSlug),
+  );
 
   Future<void> confirmPasswordReset({
     required String email,
+    String? organizationSlug,
     required String otp,
     required String newPassword,
   }) async {
     final generation = ++_generation;
     await _api.confirmPasswordReset(
       email: email,
+      organizationSlug: _scopeFor(organizationSlug),
       otp: otp,
       newPassword: newPassword,
     );
@@ -263,9 +399,11 @@ class AuthService extends ChangeNotifier {
 
   Future<bool> refreshSessionToken() {
     final inFlight = _refreshing;
-    if (inFlight != null) return inFlight;
+    if (inFlight != null && _refreshingGeneration == _generation)
+      return inFlight;
     final future = _refreshToken();
     _refreshing = future;
+    _refreshingGeneration = _generation;
     return future.whenComplete(() {
       if (identical(_refreshing, future)) _refreshing = null;
     });
@@ -276,10 +414,11 @@ class AuthService extends ChangeNotifier {
     try {
       final refresh =
           _session.refreshToken ?? await _secureStorage.getRefreshToken();
-      if (_empty(refresh)) {
+      if (_empty(refresh) || _expired(refresh)) {
         await _clearForGeneration(generation);
         return false;
       }
+      if (generation != _generation) return false;
       final response = await _api.refreshToken(refreshToken: refresh!);
       final data = _tokenData(response);
       final access = _stringToken(data?['access']);
@@ -291,15 +430,23 @@ class AuthService extends ChangeNotifier {
       }
       if (generation != _generation) return false;
       final effectiveRefresh = rotated!;
-      await _secureStorage.saveTokens(
-        accessToken: access!,
-        refreshToken: effectiveRefresh,
-      );
+      if (_expired(effectiveRefresh)) {
+        await _clearForGeneration(generation);
+        return false;
+      }
+      await _mutateStorage(() async {
+        if (generation != _generation) return;
+        await _secureStorage.saveTokens(
+          accessToken: access!,
+          refreshToken: effectiveRefresh,
+        );
+      });
       if (generation != _generation) return false;
       _session = _session.copyWith(
         accessToken: access,
         refreshToken: effectiveRefresh,
       );
+      _scheduleExpiry();
       notifyListeners();
       return true;
     } on ApiException catch (error) {
@@ -315,37 +462,31 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    final generation = ++_generation;
-    final refresh = _session.refreshToken ?? await _safeStoredRefresh();
-    // Start request while the current bearer access token is still available.
+    final refresh = _session.refreshToken;
+    // Build the blacklisting request while the current access token is present.
     final request = !_empty(refresh) && _authApiService != null
         ? _api.logout(refreshToken: refresh!)
         : Future<void>.value();
-    _isRestoringSession = false;
-    _restoreErrorMessage = null;
-    _session = const AuthSession.unauthenticated();
-    notifyListeners();
+    // Clear in-memory state immediately; queued clear runs after any old write.
+    final clearing = clearSession();
     try {
-      await _secureStorage.clearTokens();
-    } finally {
-      if (generation == _generation) {
-        try {
-          await request;
-        } catch (_) {
-          // Local logout remains effective when the endpoint is unavailable.
-        }
-      }
+      await request;
+    } catch (_) {
+      // Local logout remains effective when the endpoint is unavailable.
     }
+    await clearing;
   }
 
   Future<void> clearSession() async {
     ++_generation;
+    _expiryTimer?.cancel();
     _isRestoringSession = false;
     _restoreErrorMessage = null;
     _session = const AuthSession.unauthenticated();
+    final clearing = _mutateStorage(_secureStorage.clearTokens);
     notifyListeners();
     try {
-      await _secureStorage.clearTokens();
+      await clearing;
     } catch (_) {
       // In-memory logout remains effective when platform storage is unavailable.
     }
@@ -379,14 +520,22 @@ class AuthService extends ChangeNotifier {
         'Authentication response did not contain a token pair.',
       );
     }
-    await _secureStorage.saveTokens(
-      accessToken: access!,
-      refreshToken: refresh!,
-    );
-    if (generation != _generation) return;
     final userMap = responseData?['user'] is Map<String, dynamic>
         ? responseData!['user'] as Map<String, dynamic>
         : null;
+    if (!_profileBelongsToScope(userMap) || _expired(refresh)) {
+      throw const FormatException(
+        'Authentication did not establish a current session for this organization.',
+      );
+    }
+    await _mutateStorage(() async {
+      if (generation != _generation) return;
+      await _secureStorage.saveTokens(
+        accessToken: access!,
+        refreshToken: refresh!,
+      );
+    });
+    if (generation != _generation) return;
     final roles = _roles(responseData?['user']);
     final isAdminOnly = roles.contains('ADMIN') && !roles.contains('USER');
     final needsOnboarding = isAdminOnly
@@ -402,6 +551,7 @@ class AuthService extends ChangeNotifier {
       user: userMap,
       needsOnboarding: needsOnboarding,
     );
+    _scheduleExpiry();
     notifyListeners();
   }
 
@@ -506,24 +656,8 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> _clearForGeneration(int generation) async {
-    try {
-      await _secureStorage.clearTokens();
-    } finally {
-      if (generation == _generation) {
-        _isRestoringSession = false;
-        _restoreErrorMessage = null;
-        _session = const AuthSession.unauthenticated();
-        notifyListeners();
-      }
-    }
-  }
-
-  Future<String?> _safeStoredRefresh() async {
-    try {
-      return await _secureStorage.getRefreshToken();
-    } catch (_) {
-      return null;
-    }
+    if (generation != _generation) return;
+    await clearSession();
   }
 }
 

@@ -51,14 +51,25 @@ class UserPasswordRecoveryScreen extends StatelessWidget {
                 },
               ),
         onRequest: (email) async {
-          await authService.requestPasswordReset(email: email);
+          await authService.requestPasswordReset(
+            email: email,
+            organizationSlug:
+                lockedOrganization?.slug ?? orgContext?.selectedSlug,
+          );
         },
         onResend: (email) async {
-          await authService.resendOtp(email: email, purpose: 'PASSWORD_RESET');
+          await authService.resendOtp(
+            email: email,
+            purpose: 'PASSWORD_RESET',
+            organizationSlug:
+                lockedOrganization?.slug ?? orgContext?.selectedSlug,
+          );
         },
         onConfirm: (email, otp, newPassword) =>
             authService.confirmPasswordReset(
               email: email,
+              organizationSlug:
+                  lockedOrganization?.slug ?? orgContext?.selectedSlug,
               otp: otp,
               newPassword: newPassword,
             ),

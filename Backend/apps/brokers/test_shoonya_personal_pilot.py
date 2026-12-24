@@ -108,6 +108,44 @@ class ShoonyaPersonalTests(TestCase):
         self.assertEqual({field["key"] for field in row.get_setup_schema()},
                          {"account_alias", "broker_client_id", "api_key", "api_secret", "request_token"})
 
+    @override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.dev",
+                       SHOONYA_API_KEY="", SHOONYA_API_SECRET="", SHOONYA_REDIRECT_URL="")
+    def test_bulk_rollout_and_new_organizations_use_same_local_setup(self):
+        from apps.organizations.services import add_or_update_member, provision_default_brokers_for_organization
+
+        orgs = [Organization.objects.create(name=name, slug=name.lower(), code=name)
+                for name in ("ALPHA", "BETA")]
+        for org in orgs:
+            Broker.objects.create(organization=org, broker_code="SHOONYA", broker_name="Shoonya",
+                                  is_active=True, connection_mode="OAUTH", configuration={})
+        call_command("configure_shoonya_personal_catalog", all_organizations=True, stdout=StringIO())
+        self.assertEqual(Broker.objects.filter(organization__in=orgs, connection_mode="OAUTH").count(), 2)
+        call_command("configure_shoonya_personal_catalog", all_organizations=True, apply=True, stdout=StringIO())
+        future = Organization.objects.create(name="Future", slug="future", code="FUTURE")
+        provision_default_brokers_for_organization(future)
+        for org in [*orgs, future]:
+            add_or_update_member(organization=org, user=self.user, role_name=Role.RoleName.ORG_MEMBER)
+            result = self.client.get(reverse("brokers:broker-list"), {"include_inactive": "true"},
+                                     HTTP_X_ORGANIZATION_ID=str(org.pk))
+            self.assertEqual(result.status_code, 200)
+            row = next(r for r in result.data["data"] if r["broker_code"] == "SHOONYA")
+            self.assertEqual(row["organization_id"], org.pk)
+            self.assertEqual(row["connection_mode"], "CREDENTIALS")
+            self.assertTrue(row["is_available_for_connection"])
+            self.assertFalse(row["supports_orders"])
+            self.assertEqual({f["key"] for f in row["setup_fields"]},
+                             {"account_alias", "broker_client_id", "api_key", "api_secret", "request_token"})
+        self.assertFalse(UserBrokerAccount.objects.exists())
+
+    @override_settings(DEBUG=False)
+    def test_normal_deployment_does_not_auto_enable_personal_shoonya(self):
+        from apps.organizations.services import provision_default_brokers_for_organization
+        org = Organization.objects.create(name="Hosted", slug="hosted", code="HOSTED")
+        provision_default_brokers_for_organization(org)
+        row = Broker.objects.get(organization=org, broker_code="SHOONYA")
+        self.assertEqual(row.connection_mode, "OAUTH")
+        self.assertFalse(row.is_active)
+
     @patch("integrations.brokers.shoonya.requests.post")
     @patch("integrations.brokers.shoonya.shoonya_order_session")
     def test_personal_order_requires_explicit_approval_and_uses_bearer(self, route, post):

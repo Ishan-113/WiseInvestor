@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from apps.accounts.models import Role
 from apps.organizations.models import Organization, OrganizationMembership
+from apps.organizations.landing_content import public_brand_color, public_landing_copy, uploaded_logo_url
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -34,9 +35,22 @@ class PublicOrganizationSerializer(serializers.ModelSerializer):
 
     logo_url = serializers.SerializerMethodField()
     welcome_message = serializers.SerializerMethodField()
+    landing_copy = serializers.SerializerMethodField()
+    brand_color = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_brand_color(obj):
+        return public_brand_color(obj)
+
+    @staticmethod
+    def get_landing_copy(obj):
+        return public_landing_copy(obj)
 
     @staticmethod
     def get_logo_url(obj):
+        uploaded = uploaded_logo_url(obj)
+        if uploaded:
+            return uploaded
         branding = obj.settings if isinstance(obj.settings, dict) else {}
         url = branding.get("logo_url", "")
         if not isinstance(url, str):
@@ -70,6 +84,8 @@ class PublicOrganizationSerializer(serializers.ModelSerializer):
             "description",
             "logo_url",
             "welcome_message",
+            "landing_copy",
+            "brand_color",
         ]
         read_only_fields = fields
 

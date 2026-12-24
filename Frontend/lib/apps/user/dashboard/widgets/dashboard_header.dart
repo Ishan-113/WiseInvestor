@@ -244,7 +244,7 @@ class DashboardHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final resolvedProfile = profile ?? UserDisplayProfile.fromSession(session);
     final themeController = ThemeScope.maybeOf(context);
     final dateText = InrFormatter.formatFullDate(now);

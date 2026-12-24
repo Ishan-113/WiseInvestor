@@ -105,6 +105,41 @@ class DhanOrderFlowTests(TestCase):
                          ("COMPLETE", 1, Decimal("100")))
 
     @patch("requests.Session.request", autospec=True)
+    def test_pause_blocks_new_entries_but_existing_order_can_cancel_and_reconcile(self, request):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+        from apps.organizations.risk_controls import org_key, set_pause
+
+        self.user.is_verified = True
+        self.user.save(update_fields=["is_verified"])
+        request.return_value = _mock_response(json_data={"orderId": "dhan-test", "orderStatus": "TRANSIT"})
+        execution = self.start()
+        process_assisted_execution_orders(execution.pk)
+        order = BrokerOrder.objects.get(broker_order_id="dhan-test")
+        self.assertEqual(order.order_status, "PENDING")
+        set_pause(key=org_key(self.org.pk), active=True, reason="Fixture", actor=self.user,
+                  organization=self.org)
+        request.reset_mock()
+        with self.assertRaisesMessage(ValidationError, "New entries are paused"):
+            self.start()
+        request.assert_not_called()
+        request.side_effect = [
+            _mock_response(json_data={"orderId": "dhan-test", "orderStatus": "CANCELLED"}),
+            _mock_response(json_data=[{"orderId": "dhan-test", "orderStatus": "CANCELLED",
+                                       "quantity": 1, "filledQty": 0, "remainingQuantity": 0}]),
+            _mock_response(json_data=[]),
+        ]
+        api = APIClient()
+        api.force_authenticate(self.user)
+        response = api.post(reverse("orders:order-cancel", kwargs={"order_id": order.pk}),
+                            {}, format="json", HTTP_X_ORGANIZATION_ID=str(self.org.pk))
+        self.assertEqual(response.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, "CANCELLED")
+        self.assertEqual(execution.legs.get().execution_status, "CANCELLED")
+        self.assertEqual([call.args[1] for call in request.call_args_list], ["DELETE", "GET", "GET"])
+
+    @patch("requests.Session.request", autospec=True)
     def test_missing_mapping_and_amo_never_send(self, request):
         self.mapping.delete()
         with self.assertRaisesMessage(ValidationError, "No unambiguous active instrument mapping"):

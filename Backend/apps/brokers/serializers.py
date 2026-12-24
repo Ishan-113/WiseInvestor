@@ -7,6 +7,7 @@ from django.conf import settings
 
 from apps.brokers.account_capabilities import account_capabilities
 from integrations.brokers.hosted_login import UpstoxBrokerAdapter
+from integrations.brokers.upstox_personal import REDIRECT as UPSTOX_PERSONAL_REDIRECT, is_personal_upstox
 from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint, route_is_enforced
 from apps.brokers.models import (
     Broker,
@@ -39,6 +40,8 @@ class BrokerSerializer(serializers.ModelSerializer):
     setup_fields = serializers.SerializerMethodField()
     setup_redirect_url = serializers.SerializerMethodField()
     execution_ip = serializers.SerializerMethodField()
+    authentication_route_ready = serializers.SerializerMethodField()
+    personal_upstox_available = serializers.SerializerMethodField()
 
     class Meta:
         model = Broker
@@ -59,6 +62,8 @@ class BrokerSerializer(serializers.ModelSerializer):
             "setup_fields",
             "setup_redirect_url",
             "execution_ip",
+            "authentication_route_ready",
+            "personal_upstox_available",
             "is_active",
             "is_public",
             "adapter_ready",
@@ -74,7 +79,13 @@ class BrokerSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_personal_upstox_available(self, obj: Broker) -> bool:
+        return bool(obj.broker_code == "UPSTOX" and obj.is_public and obj.organization_id is not None
+                    and self.context.get("upstox_personal_org_id") == obj.organization_id)
+
     def get_setup_redirect_url(self, obj: Broker) -> str | None:
+        if self.get_personal_upstox_available(obj):
+            return UPSTOX_PERSONAL_REDIRECT
         if obj.broker_code == "UPSTOX":
             return UpstoxBrokerAdapter._redirect() or None
         return None
@@ -82,6 +93,11 @@ class BrokerSerializer(serializers.ModelSerializer):
     def get_execution_ip(self, obj: Broker) -> str | None:
         if obj.broker_code in {"ZERODHA", "DHAN", "SHOONYA", "ANGELONE", "UPSTOX", "GROWW"}:
             return self.context.get("execution_ip")
+        return None
+
+    def get_authentication_route_ready(self, obj: Broker) -> bool | None:
+        if obj.broker_code == "SHOONYA" and (obj.configuration or {}).get("personal_oauth") is True:
+            return self.context.get("shoonya_auth_route_ready")
         return None
 
     def get_supports_orders(self, obj: Broker) -> bool:
@@ -267,6 +283,7 @@ class BrokerCallbackSerializer(serializers.Serializer):
 
 class UserBrokerAccountSerializer(serializers.ModelSerializer):
     broker = BrokerSerializer(read_only=True)
+    personal_upstox = serializers.SerializerMethodField()
     organization_id = serializers.IntegerField(read_only=True, default=None)
     organization_code = serializers.CharField(
         source="organization.code", read_only=True, default=None
@@ -316,12 +333,16 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
             "last_sync_at",
             "disconnected_at",
             "capabilities",
+            "personal_upstox",
             "execution_ip",
             "profile",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
+
+    def get_personal_upstox(self, obj: UserBrokerAccount) -> bool:
+        return is_personal_upstox(obj)
 
     def get_capabilities(self, obj: UserBrokerAccount) -> dict:
         caps = account_capabilities(obj)
@@ -342,8 +363,8 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
         if not isinstance(raw_profile, dict) or not raw_profile:
             return None
         return {
-            "user_id": str(raw_profile.get("user_id") or ""),
-            "user_name": str(raw_profile.get("user_name") or ""),
+            "user_id": str(raw_profile.get("user_id") or raw_profile.get("client_id") or ""),
+            "user_name": str(raw_profile.get("user_name") or raw_profile.get("name") or ""),
             "user_shortname": str(raw_profile.get("user_shortname") or ""),
             "broker": str(raw_profile.get("broker") or obj.broker.broker_code),
             "exchanges": list(raw_profile.get("exchanges") or []),

@@ -4,6 +4,7 @@ import '../../../../core/authentication/auth_service.dart';
 import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/authentication/authentication.dart';
+import '../../navigation/user_routes.dart';
 
 class UserRegistrationOtpScreen extends StatelessWidget {
   const UserRegistrationOtpScreen({
@@ -56,15 +57,33 @@ class UserRegistrationOtpScreen extends StatelessWidget {
                   );
                 },
               ),
-        onVerify: (email, otp) => authService.verifyOtp(
-          email: email,
-          otp: otp,
-          purpose: 'REGISTER_VERIFY',
-          organizationSlug:
-              lockedOrganization?.slug ?? orgContext?.selectedSlug,
-        ),
+        onVerify: (email, otp) async {
+          await authService.verifyOtp(
+            email: email,
+            otp: otp,
+            purpose: 'REGISTER_VERIFY',
+            organizationSlug:
+                lockedOrganization?.slug ?? orgContext?.selectedSlug,
+          );
+          if (!context.mounted || !authService.isAuthenticated) return;
+          // The OTP gate is intentionally public so the old account is not
+          // displayed in place of the new registration. The new verified
+          // session now takes over only this portal.
+          final slug = lockedOrganization?.slug;
+          Navigator.of(context).pushNamedAndRemoveUntil(
+            slug == null
+                ? UserRoutes.login
+                : UserRoutes.tenant(slug, UserRoutes.login),
+            (_) => false,
+          );
+        },
         onResend: (email) async {
-          await authService.resendOtp(email: email, purpose: 'REGISTER_VERIFY');
+          await authService.resendOtp(
+            email: email,
+            purpose: 'REGISTER_VERIFY',
+            organizationSlug:
+                lockedOrganization?.slug ?? orgContext?.selectedSlug,
+          );
         },
         onChangeEmail: () => Navigator.of(context).maybePop(),
       ),

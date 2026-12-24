@@ -316,7 +316,11 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         # Clear cooldown cache and test resend-otp before verifying registration
         from django.core.cache import cache
 
-        cache.delete("wiseinvestor:otp_cooldown:REGISTER_VERIFY:meera.nair@example.com")
+        from apps.accounts.identity import otp_identity
+        from apps.accounts.models import User
+        from apps.accounts.otp import _cooldown_key
+        scoped_user = User.objects.get(email="meera.nair@example.com")
+        cache.delete(_cooldown_key(OTPPurpose.REGISTER_VERIFY, otp_identity(scoped_user)))
         resend_res = self.client.post(
             reverse("accounts:resend-otp"),
             {"email": "meera.nair@example.com", "purpose": OTPPurpose.REGISTER_VERIFY},

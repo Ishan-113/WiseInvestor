@@ -29,6 +29,7 @@ from apps.recommendations.serializers import (
     RecommendationTransitionSerializer,
 )
 from apps.subscriptions.services import user_has_entitlement
+from apps.subscriptions.strategy_access import restricted_strategy_memberships
 from common.exceptions import NotFoundError, SubscriptionRequiredError, ValidationError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser, get_user_roles, is_platform_super_admin
@@ -56,11 +57,14 @@ def _get_subscriber_recommendations_qs(request):
         .select_related("exchange", "organization")
         .prefetch_related("legs")
     )
+    from .v55.review import PREFIX
+    if not is_platform_super_admin(request.user):
+        restricted_orgs = restricted_strategy_memberships(request.user).values("organization_id")
+        qs = qs.exclude(recommendation_code__startswith=PREFIX, organization_id__in=restricted_orgs)
     org = resolve_request_organization(request, required=False, auto_single=False)
     if org is not None:
         return qs.filter(organization=org)
 
-    from .v55.review import PREFIX
     member_orgs = OrganizationMembership.objects.filter(
         user=request.user, is_active=True, organization__is_active=True,
     ).values("organization_id")

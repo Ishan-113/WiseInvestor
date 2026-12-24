@@ -21,7 +21,20 @@ class PortfolioOverviewSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
+    final customBrand =
+        !identical(palette, AppColors.light) &&
+        !identical(palette, AppColors.dark);
+    final balanceGlow = customBrand
+        ? Color.lerp(const Color(0xFF24282A), palette.interactivePrimary, .27)!
+        : const Color(0xFF225548);
+    final balanceBase = customBrand
+        ? Color.lerp(const Color(0xFF15191B), palette.interactivePrimary, .08)!
+        : AppColors.deepGraphite;
+    final balanceHint = customBrand
+        ? Color.lerp(Colors.white, palette.interactivePrimary, .12)!
+        : const Color(0xFFB9EBDE);
+
     final hasData = summary.hasData;
     final value = summary.availableFunds == null
         ? '\u2014'
@@ -86,11 +99,11 @@ class PortfolioOverviewSection extends StatelessWidget {
             final wide = constraints.maxWidth >= 760;
             final balance = DecoratedBox(
               key: const ValueKey('portfolio-balance-band'),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: RadialGradient(
                   center: Alignment.topRight,
                   radius: 1.9,
-                  colors: [Color(0xFF225548), AppColors.deepGraphite],
+                  colors: [balanceGlow, balanceBase],
                 ),
               ),
               child: Padding(
@@ -108,14 +121,14 @@ class PortfolioOverviewSection extends StatelessWidget {
                           child: Text(
                             'Portfolio Overview',
                             style: theme.textTheme.titleSmall?.copyWith(
-                              color: const Color(0xFFB9EBDE),
+                              color: balanceHint,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
                         if (!wide && onOpenBrokerPortfolio != null) ...[
                           const SizedBox(width: AppSpacing.s8),
-                          _holdingsLink(theme, const Color(0xFFB9EBDE)),
+                          _holdingsLink(theme, balanceHint),
                         ],
                       ],
                     ),
@@ -123,7 +136,9 @@ class PortfolioOverviewSection extends StatelessWidget {
                     Text(
                       'AVAILABLE FUNDS',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: const Color(0xFFBDE0D7),
+                        color: customBrand
+                            ? balanceHint
+                            : const Color(0xFFBDE0D7),
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.0,
                       ),
@@ -148,7 +163,9 @@ class PortfolioOverviewSection extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelMedium?.copyWith(
-                        color: const Color(0xFFCBE3DC),
+                        color: customBrand
+                            ? balanceHint
+                            : const Color(0xFFCBE3DC),
                       ),
                     ),
                   ],
@@ -258,9 +275,7 @@ class _StatementMetric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final palette = theme.brightness == Brightness.dark
-        ? AppColors.dark
-        : AppColors.light;
+    final palette = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

@@ -852,9 +852,31 @@ class RecommendationLegForm(forms.Form):
             inst_qs = inst_qs.filter(
                 Q(organization=organization) | Q(organization__isnull=True)
             )
-        self.fields["instrument"].queryset = inst_qs.order_by(
+        instrument_field = self.fields["instrument"]
+        instrument_field.queryset = inst_qs.order_by(
             "exchange__exchange_code", "trading_symbol"
         )
+
+        # The visible workbench picker searches the scoped catalog over JSON.
+        # Rendering the full ModelChoiceField iterator for each leg (including
+        # the empty-form template) was duplicating thousands of hidden options.
+        # Keep the full queryset for server-side validation, but hydrate only
+        # the selected option in the actual widget.
+        selected = (
+            self.data.get(self.add_prefix("instrument"))
+            if self.is_bound else self.initial.get("instrument")
+        )
+        choices = [("", instrument_field.empty_label)]
+        if selected:
+            try:
+                selected_id = int(instrument_field.prepare_value(selected))
+            except (TypeError, ValueError, OverflowError):
+                selected_id = None
+            if selected_id is not None and 0 < selected_id <= 2**63 - 1:
+                instrument = inst_qs.filter(pk=selected_id).first()
+                if instrument is not None:
+                    choices.append((instrument.pk, instrument_field.label_from_instance(instrument)))
+        instrument_field.widget.choices = choices
 
     def clean(self):
         cleaned = super().clean()

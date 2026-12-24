@@ -67,6 +67,7 @@ class UserSerializer(serializers.ModelSerializer):
             .order_by("-is_default", "organization__name")
         )
         from apps.organizations.models import OrganizationMembership
+        from apps.organizations.landing_content import public_brand_color
 
         from apps.recommendations.strategy_models import StrategyPreference
         from apps.recommendations.preferences import broker_required
@@ -84,6 +85,7 @@ class UserSerializer(serializers.ModelSerializer):
                 "organization_name": m.organization.name,
                 "organization_slug": m.organization.slug,
                 "organization_code": m.organization.code,
+                "brand_color": public_brand_color(m.organization),
                 "role_name": m.role.role_name,
                 "is_default": m.is_default,
             }

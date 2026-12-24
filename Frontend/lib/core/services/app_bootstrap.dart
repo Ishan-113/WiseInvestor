@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../authentication/auth_api_service.dart';
 import '../authentication/auth_service.dart';
@@ -28,12 +29,20 @@ class AppBootstrap {
     AuthApiService? authApiServiceOverride,
     OrganizationApiService? organizationApiServiceOverride,
     OrganizationContextController? organizationContextOverride,
+    Uri? startupUri,
   }) {
     final config = configOverride ?? AppConfig.fromEnvironment(flavor: flavor);
+    final tenantScope = flavor == AppFlavor.user
+        ? tenantScopeFromUri(startupUri ?? (kIsWeb ? Uri.base : null))
+        : null;
+    final namespace = tenantScope == null
+        ? flavor.name
+        : '${flavor.name}_tenant_$tenantScope';
     final secureStorage =
-        secureStorageOverride ?? SecureStorageService(namespace: flavor.name);
+        secureStorageOverride ?? SecureStorageService(namespace: namespace);
     final authService =
-        authServiceOverride ?? AuthService(secureStorage: secureStorage);
+        authServiceOverride ??
+        AuthService(secureStorage: secureStorage, tenantScope: tenantScope);
     final apiClient = ApiClient(
       config: config,
       authService: authService,
@@ -47,7 +56,10 @@ class AppBootstrap {
         OrganizationApiService(apiClient: apiClient);
     final organizationContext =
         organizationContextOverride ??
-        OrganizationContextController(apiService: organizationApiService);
+        OrganizationContextController(
+          apiService: organizationApiService,
+          scopeSlug: tenantScope,
+        );
 
     return AppBootstrap(
       config: config,
@@ -58,6 +70,14 @@ class AppBootstrap {
       organizationApiService: organizationApiService,
       organizationContext: organizationContext,
     );
+  }
+
+  /// Explicit portal URLs own independent sessions on the same browser origin.
+  /// Never reuse the old unscoped user storage for a tenant portal.
+  static String? tenantScopeFromUri(Uri? uri) {
+    if (uri == null) return null;
+    final path = uri.fragment.startsWith('/') ? uri.fragment : uri.path;
+    return RegExp(r'^/p/([a-zA-Z0-9_-]+)(?:/|$)').firstMatch(path)?.group(1);
   }
 
   final AppConfig config;

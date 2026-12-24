@@ -71,6 +71,13 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     },
     {
+        "nav_key": "org_customise_landing",
+        "label": "Customise landing page",
+        "url_name": "org_portal:customise_landing",
+        "permissions": ("organizations.change_organization",),
+        "icon": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 14h5m-5 3h9"/>',
+    },
+    {
         "nav_key": "org_information",
         "label": "Information",
         "url_name": "org_portal:information",
@@ -113,6 +120,14 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
             "subscriptions.view_usersubscription",
         ),
         "icon": '<path d="M6 3h12l4 6-10 13L2 9z"/>',
+    },
+    {
+        "nav_key": "org_subscription_payments",
+        "label": "Subscription Payment Register",
+        "url_name": "org_portal:subscription_list",
+        "fragment": "#payment-register",
+        "permissions": ("subscriptions.view_subscriptionplan", "subscriptions.view_usersubscription"),
+        "icon": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
     },
     {
         "nav_key": "org_recommendations",
@@ -271,6 +286,13 @@ def build_org_nav_items(
         )
     items: list[dict] = []
     for entry in ORG_PORTAL_MENU:
+        if entry["nav_key"] in ("org_customise_landing", "org_subscription_payments") and (
+            organization.is_platform_org
+            or (not is_platform_super_admin(user) and (
+                membership is None or membership.role.role_name not in ORG_ADMIN_ROLES
+            ))
+        ):
+            continue
         if entry["nav_key"] == "org_strategies" and (
             membership is None or membership.role.role_name != Role.RoleName.RESEARCH_ANALYST
         ):
@@ -297,7 +319,7 @@ def build_org_nav_items(
             {
                 "nav_key": entry["nav_key"],
                 "label": entry["label"],
-                "url": reverse(url_name, kwargs={"organization_slug": organization.slug}),
+                "url": reverse(url_name, kwargs={"organization_slug": organization.slug}) + entry.get("fragment", ""),
                 "icon": entry["icon"],
             }
         )

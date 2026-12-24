@@ -59,8 +59,8 @@ class RelatedRecommendationsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
     final now = (clock ?? DateTime.now)();
     final showDemoBadge =
         isDemo || recommendations.any((r) => r.isSimulatedDemo);
@@ -122,11 +122,10 @@ class RelatedRecommendationsCard extends StatelessWidget {
                                 children: [
                                   Text(
                                     rec.recommendationCode,
-                                    style: theme.textTheme.labelSmall
-                                        ?.copyWith(
-                                          color: palette.textSecondary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: palette.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                   AppStatusBadge(
                                     label: label,

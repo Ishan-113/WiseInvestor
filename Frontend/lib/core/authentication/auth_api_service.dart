@@ -84,12 +84,14 @@ class AuthApiService {
   Future<Map<String, dynamic>> resendOtp({
     required String email,
     String purpose = 'REGISTER_VERIFY',
+    String? organizationSlug,
   }) async {
     final body = <String, dynamic>{'email': email, 'purpose': purpose};
 
     final response = await apiClient.post(
       '/auth/resend-otp/',
       body: body,
+      headers: _organizationHeaders(organizationSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -143,6 +145,31 @@ class AuthApiService {
       requestTimeout: _localOtpTimeout,
     );
     return response is Map<String, dynamic> ? response : <String, dynamic>{};
+  }
+
+  /// Poll only the password-verified challenge; no tokens are returned.
+  Future<String> loginOtpDeliveryStatus({
+    required String email,
+    required String challenge,
+    String? organizationSlug,
+  }) async {
+    final normalized = organizationSlug?.trim();
+    final response = await apiClient.post(
+      '/auth/login-otp/status/',
+      body: {
+        'email': email,
+        'challenge': challenge,
+        if (normalized != null && normalized.isNotEmpty)
+          'organization_slug': normalized,
+      },
+      headers: _organizationHeaders(normalized),
+      includeAuth: false,
+      allowAuthRetry: false,
+    );
+    final status = response is Map ? response['delivery_status'] : null;
+    return const ['queued', 'sent', 'failed', 'requested'].contains(status)
+        ? status as String
+        : 'unavailable';
   }
 
   /// Complete a password-verified login challenge.
@@ -229,11 +256,13 @@ class AuthApiService {
   /// Request password reset OTP.
   Future<Map<String, dynamic>> requestPasswordReset({
     required String email,
+    String? organizationSlug,
   }) async {
     final body = <String, dynamic>{'email': email};
     final response = await apiClient.post(
       '/auth/password-reset/request/',
       body: body,
+      headers: _organizationHeaders(organizationSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );
@@ -243,6 +272,7 @@ class AuthApiService {
   /// Confirm password reset with OTP.
   Future<void> confirmPasswordReset({
     required String email,
+    String? organizationSlug,
     required String otp,
     required String newPassword,
   }) async {
@@ -255,6 +285,7 @@ class AuthApiService {
     await apiClient.post(
       '/auth/password-reset/confirm/',
       body: body,
+      headers: _organizationHeaders(organizationSlug),
       includeAuth: false,
       allowAuthRetry: false,
     );

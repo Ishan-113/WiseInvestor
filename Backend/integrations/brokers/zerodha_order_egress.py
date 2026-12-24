@@ -21,10 +21,15 @@ def _unavailable():
 
 class _AssignedProxySession(requests.Session):
     allowed_host = "api.kite.trade"
+    allowed_paths = None
 
     def request(self, method, url, **kwargs):
         target = urlsplit(url)
         if target.scheme != "https" or target.netloc != self.allowed_host:
+            raise _unavailable()
+        if self.allowed_paths is not None and (
+            target.path not in self.allowed_paths or target.query or target.fragment
+        ):
             raise _unavailable()
         kwargs["allow_redirects"] = False
         kwargs["verify"] = True
@@ -216,9 +221,10 @@ def _dhan_unavailable():
     )
 
 
-def _session_for_proxy(proxy_url, *, allowed_host="api.kite.trade"):
+def _session_for_proxy(proxy_url, *, allowed_host="api.kite.trade", allowed_paths=None):
     session = _AssignedProxySession()
     session.allowed_host = allowed_host
+    session.allowed_paths = allowed_paths
     session.trust_env = False
     session.proxies = {"https": proxy_url}
     return session
@@ -251,43 +257,97 @@ def shoonya_order_session(account):
     return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")
 
 
-@sensitive_variables()
-def shoonya_member_session(user_id, organization_id, *, verify_ip=False):
-    """Read-only/auth transport for a member's existing verified IP assignment.
+def member_credential_binding(assignment):
+    endpoint = assignment.endpoint
+    membership = assignment.membership
+    return [
+        "member-auth-v1", membership.pk, membership.organization_id, membership.user_id,
+        assignment.pk, endpoint.pk, str(endpoint.public_ip), endpoint.proxy_scheme,
+        endpoint.proxy_host, endpoint.proxy_port,
+    ]
 
-    An envelope stays bound to its original account and assignment. Only the
-    same active member/tenant can use that already enrolled transport for
-    Shoonya authentication and read-only calls, never for order submission.
-    """
-    from apps.organizations.models import LocalZerodhaEgressCredential
 
-    error = BrokerConfigurationError(
-        message="Shoonya connection needs a verified assigned static IP route for this organization member.",
+def _shoonya_auth_unavailable():
+    return BrokerConfigurationError(
+        message="Shoonya connection needs a verified assigned static IP route. Ask your local operator to enroll your member's assigned proxy before requesting a fresh authorization code.",
         code="SHOONYA_AUTH_STATIC_ROUTE_UNAVAILABLE",
     )
-    if not (settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
-            and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)):
-        raise error
-    assignment = assigned_egress_route_for_member(user_id, organization_id)
-    if assignment is None or ip_address(assignment.endpoint.public_ip).version != 4:
-        raise error
+
+
+@sensitive_variables()
+def _member_auth_proxy(assignment):
+    from apps.organizations.models import LocalMemberAuthEgressCredential, LocalZerodhaEgressCredential
+
+    entry = LocalMemberAuthEgressCredential.objects.filter(assignment=assignment).first()
+    if entry is not None:
+        # An explicit enrollment cannot fall back to older account credentials.
+        try:
+            data = json.loads(_proxy_cipher().decrypt(entry.credential_encrypted.encode("ascii")))
+            if data["route"] != member_credential_binding(assignment):
+                raise _shoonya_auth_unavailable()
+            return assigned_proxy_url(assignment.endpoint, data["username"], data["password"])
+        except (InvalidToken, ValueError, TypeError, KeyError, BrokerConfigurationError):
+            raise _shoonya_auth_unavailable() from None
+    # Compatibility only for an existing, already verified envelope bound to this
+    # exact active member's account and assignment. Never reuse another member.
     entries = LocalZerodhaEgressCredential.objects.select_related("account", "account__broker").filter(
-        assignment=assignment, account__user_id=user_id,
-        account__organization_id=organization_id, account__broker__is_active=True,
-        account__is_connected=True,
+        assignment=assignment, account__user_id=assignment.membership.user_id,
+        account__organization_id=assignment.membership.organization_id,
+        account__broker__is_active=True, account__is_connected=True,
     ).order_by("-verified_at", "pk")
     for entry in entries:
         try:
             proxy_url = _database_proxy_url(entry.account, assignment)
-            if not proxy_url:
-                continue
-            if verify_ip:
-                # No broker payload is ever sent to the echo service.
-                with _session_for_proxy(proxy_url, allowed_host="api.ipify.org") as probe:
-                    response = probe.get("https://api.ipify.org", timeout=8, allow_redirects=False)
-                    if response.status_code != 200 or ip_address(response.text.strip()) != ip_address(assignment.endpoint.public_ip):
-                        continue
-            return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")
-        except (BrokerConfigurationError, requests.RequestException, ValueError):
+            if proxy_url:
+                return proxy_url
+        except BrokerConfigurationError:
             continue
-    raise error
+    raise _shoonya_auth_unavailable()
+
+
+def _shoonya_member_assignment(user_id, organization_id):
+    if not (settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
+            and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)):
+        raise _shoonya_auth_unavailable()
+    assignment = assigned_egress_route_for_member(user_id, organization_id)
+    if (assignment is None or assignment.membership.signup_plan == "FREE"
+            or ip_address(assignment.endpoint.public_ip).version != 4):
+        raise _shoonya_auth_unavailable()
+    return assignment
+
+
+def shoonya_member_route_ready(user_id, organization_id):
+    """Local envelope preflight only; does not contact a broker or attest its whitelist."""
+    try:
+        _member_auth_proxy(_shoonya_member_assignment(user_id, organization_id))
+        return True
+    except BrokerConfigurationError:
+        return False
+
+
+_SHOONYA_AUTH_READ_PATHS = frozenset(
+    f"/NorenWClientAPI/{operation}" for operation in
+    ("GenAcsTok", "Limits", "Holdings", "PositionBook", "GetQuotes", "OrderBook", "TradeBook")
+)
+
+
+@sensitive_variables()
+def shoonya_member_session(user_id, organization_id, *, verify_ip=False):
+    """Only the active member's verified proxy, restricted to OAuth exchange and reads.
+
+    The browser's broker-hosted sign-in remains separate. This new enrollment can
+    be completed before linking ANY broker. It cannot route order submissions.
+    """
+    assignment = _shoonya_member_assignment(user_id, organization_id)
+    proxy_url = _member_auth_proxy(assignment)
+    try:
+        if verify_ip:
+            # No broker payload is sent to the public-IP echo service. Fail closed
+            # before touching the single-use broker authorization code.
+            with _session_for_proxy(proxy_url, allowed_host="api.ipify.org") as probe:
+                response = probe.get("https://api.ipify.org", timeout=8, allow_redirects=False)
+                if response.status_code != 200 or ip_address(response.text.strip()) != ip_address(assignment.endpoint.public_ip):
+                    raise _shoonya_auth_unavailable()
+        return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com", allowed_paths=_SHOONYA_AUTH_READ_PATHS)
+    except (BrokerConfigurationError, requests.RequestException, ValueError):
+        raise _shoonya_auth_unavailable() from None

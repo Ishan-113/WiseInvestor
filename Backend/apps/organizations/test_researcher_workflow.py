@@ -1190,13 +1190,19 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertEqual(client_b.get("/o/alpha-advisory/workspace/").status_code, 200)
         self._assert_all_workspace_endpoints_forbidden(client_b, "beta-capital", beta_rec.id)
 
-        # 3. ORG_ADMIN in Alpha + ORG_MEMBER in Beta
-        add_or_update_member(
-            organization=self.org_beta,
-            user=self.alpha_admin,
-            role_name=Role.RoleName.ORG_MEMBER,
-            is_active=True,
+        # 3. A new scoped Alpha admin cannot be attached to another tenant.
+        from common.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            add_or_update_member(
+                organization=self.org_beta, user=self.alpha_admin,
+                role_name=Role.RoleName.ORG_MEMBER, is_active=True,
+            )
+        beta_member = User.objects.create_user(
+            email=self.alpha_admin.email, password="OtherTenant!Password123",
+            first_name="Separate", is_verified=True, account_organization_id=self.org_beta.pk,
         )
+        add_or_update_member(organization=self.org_beta, user=beta_member,
+                             role_name=Role.RoleName.ORG_MEMBER, is_active=True)
         self.assertEqual(client_admin.get("/o/alpha-advisory/dashboard/").status_code, 200)
         self.assertEqual(
             client_admin.get("/o/alpha-advisory/recommendations/?status=REVIEW").status_code,
@@ -1725,7 +1731,7 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
             next_url="/o/alpha-advisory/workspace/",
         )
         self.assertEqual(cross_login.status_code, 200)
-        self.assertContains(cross_login, "not an active member of Alpha Advisory")
+        self.assertContains(cross_login, "Invalid email or password.")
 
     def test_create_draft_and_submit_for_review_redirect_to_workspace_and_appear_correctly(self):
         client_a, _ = self._login_web(

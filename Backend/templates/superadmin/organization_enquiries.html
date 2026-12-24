@@ -4,19 +4,51 @@
 {% block content %}
 <section class="wi-glass-card">
   <div class="wi-section-head"><div><h2 class="wi-section-title">Organization Enquiries</h2>
-  <p class="wi-text-muted">Requests from the public partner page. Follow up separately before creating a workspace.</p></div>
+  <p class="wi-text-muted">Review enquiries, mark their follow-up status, or create a workspace using the provided details.</p></div>
   <a class="wi-btn wi-btn--primary" href="{% url 'superadmin:org_create' %}">Create Organization</a></div>
+  {% if delete_confirmation %}
+  <section class="wi-glass-card" role="alert" aria-labelledby="enquiry-delete-title" style="margin:16px 0;border:1px solid var(--wi-danger);">
+    <h3 id="enquiry-delete-title" class="wi-section-title">Permanently delete enquiry</h3>
+    <p>Delete request #{{ delete_confirmation.pk }} for <strong>{{ delete_confirmation.organization_name }}</strong>? This cannot be undone. No organization or account will be deleted.</p>
+    <form method="post" action="{% url 'superadmin:enquiry_list' %}" style="display:flex;gap:8px;flex-wrap:wrap;">{% csrf_token %}
+      <input type="hidden" name="id" value="{{ delete_confirmation.pk }}">
+      <input type="hidden" name="action" value="delete">
+      <input type="hidden" name="confirm_delete" value="{{ delete_confirmation.pk }}">
+      <button type="submit" class="wi-btn wi-btn--ghost" style="color:var(--wi-danger);border-color:var(--wi-danger);">Delete enquiry</button>
+      <a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:enquiry_list' %}">Cancel</a>
+    </form>
+  </section>
+  {% endif %}
   <div class="wi-table-scroll"><table class="wi-table">
-  <thead><tr><th>Received</th><th>Organization</th><th>Contact</th><th>Requirements</th><th>Status</th></tr></thead>
+  <thead><tr><th>Received</th><th>Organization</th><th>Contact</th><th>Requirements</th><th>Status</th><th>Action</th></tr></thead>
   <tbody>{% for enquiry in page_obj %}
   <tr><td>{{ enquiry.created_at }}</td><td>{{ enquiry.organization_name }}</td>
   <td>{{ enquiry.contact_name }}<br>{% if request.GET.reveal == enquiry.pk|stringformat:"s" %}{{ enquiry.email }}{% if enquiry.phone %}<br>{{ enquiry.phone }}{% endif %}<br><a href="?page={{ page_obj.number }}">Hide contact</a>{% else %}{{ enquiry.email|mask_email }}{% if enquiry.phone %}<br>{{ enquiry.phone|mask_phone }}{% endif %}<br><a href="?page={{ page_obj.number }}&amp;reveal={{ enquiry.pk }}">Show contact</a>{% endif %}</td>
   <td style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:380px;">{{ enquiry.requirements|default:"—" }}</td>
-  <td><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ enquiry.pk }}">
-  <select class="wi-select" aria-label="Enquiry status" name="status">{% for value,label in statuses %}
-  <option value="{{ value }}" {% if enquiry.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-  <button class="wi-btn wi-btn--sm" type="submit">Save</button></form></td></tr>
-  {% empty %}<tr><td colspan="5">No enquiries yet.</td></tr>{% endfor %}</tbody></table></div>
+  <td><strong>{{ enquiry.get_status_display }}</strong>
+    {% if not enquiry.created_organization_id %}
+      <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0;">{% csrf_token %}
+        <input type="hidden" name="id" value="{{ enquiry.pk }}">
+        {% if enquiry.status != "NEW" %}<button class="wi-btn wi-btn--ghost wi-btn--sm" name="status" value="NEW" type="submit">{% if enquiry.status == "REJECTED" %}Reopen request{% else %}Mark new{% endif %}</button>{% endif %}
+        {% if enquiry.status != "REJECTED" %}
+          {% if enquiry.status != "CONTACTED" %}<button class="wi-btn wi-btn--ghost wi-btn--sm" name="status" value="CONTACTED" type="submit">Mark contacted</button>{% endif %}
+          {% if enquiry.status != "CLOSED" %}<button class="wi-btn wi-btn--ghost wi-btn--sm" name="status" value="CLOSED" type="submit">Close enquiry</button>{% endif %}
+          <button class="wi-btn wi-btn--ghost wi-btn--sm" style="color:var(--wi-danger);" name="status" value="REJECTED" type="submit">Reject request</button>
+        {% endif %}
+      </form>
+    {% endif %}
+  </td>
+  <td>{% if enquiry.created_organization_id %}
+    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_detail' org_id=enquiry.created_organization_id %}">View Organization</a>
+    <p class="wi-text-muted">Linked enquiry retained.</p>
+    {% else %}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      {% if enquiry.status != "REJECTED" %}<a class="wi-btn wi-btn--primary wi-btn--sm" href="{% url 'superadmin:org_create' %}?enquiry={{ enquiry.pk }}">Create Organization</a>{% endif %}
+      <a class="wi-btn wi-btn--ghost wi-btn--sm" style="color:var(--wi-danger);" href="?confirm_delete={{ enquiry.pk }}">Delete</a>
+    </div>
+    {% endif %}
+  </td></tr>
+  {% empty %}<tr><td colspan="6">No enquiries yet.</td></tr>{% endfor %}</tbody></table></div>
   <p>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
   {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
   {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}</p>

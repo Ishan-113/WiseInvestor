@@ -152,6 +152,26 @@ void main() {
       expect(lastPath, '/api/v1/auth/resend-otp/');
     });
 
+    test('resend and password recovery carry the exact organization', () async {
+      await authApiService.resendOtp(
+        email: 'same@example.test',
+        organizationSlug: 'alpha',
+      );
+      expect(lastHeaders?['X-Organization-Slug'], 'alpha');
+      await authApiService.requestPasswordReset(
+        email: 'same@example.test',
+        organizationSlug: 'beta',
+      );
+      expect(lastHeaders?['X-Organization-Slug'], 'beta');
+      await authApiService.confirmPasswordReset(
+        email: 'same@example.test',
+        otp: '111222',
+        newPassword: 'FixturePassword123!',
+        organizationSlug: 'beta',
+      );
+      expect(lastHeaders?['X-Organization-Slug'], 'beta');
+    });
+
     test('login calls /auth/login/', () async {
       await authApiService.login(
         email: 'rahul@example.com',

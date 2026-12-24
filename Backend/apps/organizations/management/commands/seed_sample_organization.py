@@ -102,7 +102,7 @@ class Command(BaseCommand):
         else:
             if admin_email:
                 tenant_admin, _ = _get_or_create_org_user(
-                    email=admin_email,
+                    organization=org, email=admin_email,
                     password=admin_password,
                     first_name=f"{name} Admin",
                     is_staff=True,

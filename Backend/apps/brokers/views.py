@@ -39,8 +39,12 @@ from common.permissions import IsAdminRole, IsVerifiedUser, is_platform_super_ad
 from common.utilities import success_response
 from integrations.brokers.exceptions import BrokerSessionExpiredError
 from integrations.brokers.factory import BrokerAdapterFactory
+from integrations.brokers.upstox_personal import pilot_membership
+from common.middleware import local_pilot_request
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
-from integrations.brokers.zerodha_order_egress import assigned_egress_endpoint, assigned_egress_route_for_member
+from integrations.brokers.zerodha_order_egress import (
+    assigned_egress_endpoint, assigned_egress_route_for_member, shoonya_member_route_ready,
+)
 
 
 def _request_organization(request):
@@ -76,6 +80,11 @@ class BrokerListView(APIView):
             organization=organization,
             include_inactive=include_inactive,
         )
+        personal_member = pilot_membership(request.user.pk, organization.pk if organization else None) if local_pilot_request() else None
+        if personal_member is not None and not any(b.broker_code == "UPSTOX" for b in brokers):
+            personal_broker = services.resolve_active_broker(request.user, "UPSTOX", organization=organization, include_inactive=True)
+            if personal_broker and personal_broker.organization_id == organization.pk and personal_broker.is_public:
+                brokers.append(personal_broker)
         if not is_platform_super_admin(request.user):
             brokers = [broker for broker in brokers if broker.is_public]
         assignment = assigned_egress_route_for_member(
@@ -84,6 +93,10 @@ class BrokerListView(APIView):
         response = success_response(data=BrokerSerializer(
             brokers, many=True, context={
                 "execution_ip": str(assignment.endpoint.public_ip) if assignment else None,
+                "upstox_personal_org_id": organization.pk if personal_member is not None else None,
+                "shoonya_auth_route_ready": shoonya_member_route_ready(
+                    request.user.pk, organization.pk if organization else None,
+                ),
             },
         ).data)
         response["Cache-Control"] = "private, no-store"
@@ -581,7 +594,7 @@ class BrokerCallbackRelayView(APIView):
         const status = document.getElementById('wi-status');
         el.focus();
         el.select();
-        status.textContent = 'Copying…';
+        status.textContent = 'Copyingâ€¦';
         let copied = false;
         try {{
           await navigator.clipboard.writeText(el.value);
@@ -592,7 +605,7 @@ class BrokerCallbackRelayView(APIView):
         if (!copied) {{
           el.focus();
           el.select();
-          status.textContent = 'Copy blocked. The text is selected. Press Ctrl+C (Mac: ⌘C), then paste in WiseInvestor.';
+          status.textContent = 'Copy blocked. The text is selected. Press Ctrl+C (Mac: Ã¢Å’ËœC), then paste in WiseInvestor.';
           return;
         }}
         status.textContent = (el.id === 'wi-token' ? 'Token copied.' : 'Callback URL copied.') +

@@ -41,8 +41,8 @@ class AppPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     final titleText = Text(
       title,
@@ -128,10 +128,7 @@ class AppPageHeader extends StatelessWidget {
               Expanded(child: titleColumn),
               if (trailingWidgets.isNotEmpty) ...[
                 const SizedBox(width: AppSpacing.s16),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: trailingWidgets,
-                ),
+                Row(mainAxisSize: MainAxisSize.min, children: trailingWidgets),
               ],
             ],
           );

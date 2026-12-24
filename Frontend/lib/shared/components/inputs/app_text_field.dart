@@ -135,8 +135,7 @@ class AppTextField extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final semantic = theme.extension<AppSemanticColors>();
 
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final hasError = errorText != null && errorText!.isNotEmpty;
 
@@ -184,9 +183,7 @@ class AppTextField extends StatelessWidget {
       filled: true,
       fillColor: enabled ? palette.surface : palette.disabledBackground,
       hintText: hintText,
-      hintStyle: theme.textTheme.bodyMedium?.copyWith(
-        color: palette.textMuted,
-      ),
+      hintStyle: theme.textTheme.bodyMedium?.copyWith(color: palette.textMuted),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.s16,
         vertical: AppSpacing.s12,

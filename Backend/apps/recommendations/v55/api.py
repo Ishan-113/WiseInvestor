@@ -9,6 +9,7 @@ from apps.organizations.models import OrganizationMembership
 from common.permissions import IsVerifiedUser
 from apps.organizations.risk_controls import blocked_scopes, require_entries_enabled
 from common.utilities import success_response
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from ..models import PaperCall, PaperFill
 from . import paper, review
 from .settlement import money
@@ -49,7 +50,7 @@ def available(call):
 
 
 class PaperFeed(APIView):
-    permission_classes = [IsVerifiedUser]
+    permission_classes = [IsVerifiedUser, HasStrategyPlan]
     throttle_scope = "order_execute"
 
     def get(self, request):

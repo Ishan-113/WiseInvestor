@@ -358,7 +358,7 @@ class _OrdersAndActivityWorkspaceState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final now = (widget.clock ?? DateTime.now)();
     final isSimulated = widget.orderRepository.isSimulatedMode;
 
@@ -1168,8 +1168,7 @@ class _OrdersAndActivityWorkspaceState
               child: AppEmptyState(
                 icon: Icon(Icons.swap_vert_circle_outlined),
                 title: 'No Matching Orders',
-                description:
-                    'Broker orders submitted for your confirmed executions will appear here.',
+                description: 'Broker orders submitted for your confirmed executions will appear here.',
               ),
             )
           else
@@ -1222,7 +1221,8 @@ class _OrdersAndActivityWorkspaceState
 
                         if (!showTableHeader) {
                           return InkWell(
-                            onTap: () => _showOrderDetailsDialog(context, order),
+                            onTap: () =>
+                                _showOrderDetailsDialog(context, order),
                             child: Container(
                               constraints: const BoxConstraints(
                                 minHeight: AppTableDensity.rowMinHeight,
@@ -1428,7 +1428,8 @@ class _OrdersAndActivityWorkspaceState
                                   width: 84,
                                   child: Align(
                                     alignment: Alignment.centerRight,
-                                    child: cancelButton ?? const SizedBox.shrink(),
+                                    child:
+                                        cancelButton ?? const SizedBox.shrink(),
                                   ),
                                 ),
                               ],
@@ -1486,8 +1487,7 @@ class _OrdersAndActivityWorkspaceState
               child: AppEmptyState(
                 icon: Icon(Icons.history_rounded),
                 title: 'No Executed Fills',
-                description:
-                    'Actual fills from executed broker orders will appear here.',
+                description: 'Actual fills from executed broker orders will appear here.',
               ),
             )
           else
@@ -1642,7 +1642,7 @@ class _FilterChipPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     return Semantics(
       button: true,

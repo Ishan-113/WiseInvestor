@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role
@@ -8,6 +9,7 @@ from apps.organizations.models import (
 )
 
 
+@override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.dev")
 class StaticIPSignupTests(APITestCase):
     endpoint = "/api/v1/organizations/execution-ip/"
     choose_plan = "/api/v1/subscriptions/signup-plan/"
@@ -33,9 +35,9 @@ class StaticIPSignupTests(APITestCase):
 
     def select(self, member):
         self.client.force_authenticate(member.user)
-        response = self.client.post(self.choose_plan, {
-            "organization_slug": self.org.slug, "tier": "GOLD",
-        }, format="json")
+        response = self.client.post(self.choose_plan + "demo-payment/", {
+            "organization_slug": self.org.slug, "tier": "GOLD", "confirmed": True,
+        }, format="json", HTTP_HOST="127.0.0.1")
         self.assertEqual(response.status_code, 200, response.data)
 
     def test_selection_assigns_only_free_active_ip_from_same_org(self):

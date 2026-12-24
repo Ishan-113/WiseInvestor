@@ -90,6 +90,17 @@ class OrganizationMembership(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def clean(self):
+        super().clean()
+        if self.user_id and self.organization_id:
+            from django.core.exceptions import ValidationError
+            if self.user.account_organization_id not in (None, self.organization_id):
+                raise ValidationError("This account belongs to another organization.")
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        return super().save(*args, **kwargs)
+
     class Meta:
         db_table = "organization_memberships"
         ordering = ["organization__name", "user__email"]
@@ -199,12 +210,23 @@ class LocalZerodhaEgressCredential(models.Model):
     verified_at = models.DateTimeField()
 
 
+class LocalMemberAuthEgressCredential(models.Model):
+    """Server-only enrollment for pre-connection authentication, never orders."""
+
+    assignment = models.OneToOneField(
+        OrganizationEgressAssignment, on_delete=models.CASCADE, related_name="+",
+    )
+    credential_encrypted = models.TextField(editable=False)
+    verified_at = models.DateTimeField()
+
+
 class OrganizationEnquiry(models.Model):
     """Private inbound B2B enquiries; never provision a tenant automatically."""
     class Status(models.TextChoices):
         NEW = "NEW", "New"
         CONTACTED = "CONTACTED", "Contacted"
         CLOSED = "CLOSED", "Closed"
+        REJECTED = "REJECTED", "Rejected"
 
     organization_name = models.CharField(max_length=150)
     contact_name = models.CharField(max_length=120)
@@ -212,6 +234,10 @@ class OrganizationEnquiry(models.Model):
     phone = models.CharField(max_length=40, blank=True)
     requirements = models.TextField(blank=True, max_length=2000)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.NEW)
+    created_organization = models.ForeignKey(
+        Organization, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="source_enquiries",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

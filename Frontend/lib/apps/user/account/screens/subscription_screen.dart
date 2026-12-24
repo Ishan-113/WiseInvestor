@@ -4,7 +4,7 @@ import '../../../../core/network/api_exception.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 
-/// A display-only preview unless used as the plan selection step of signup.
+/// Free onboarding and explicit, simulated paid-tier checkout.
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({
     super.key,
@@ -26,6 +26,11 @@ class SubscriptionScreen extends StatefulWidget {
     'PLATINUM' => 'Platinum',
     _ => null,
   };
+  static const demoPrices = <String, int>{
+    'SILVER': 500,
+    'GOLD': 1000,
+    'PLATINUM': 1500,
+  };
   final Future<void> Function(String tier)? onSelectTier;
   final VoidCallback? onSignOut;
 
@@ -44,7 +49,20 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       _error = null;
     });
     try {
-      await widget.onSelectTier!(tier.toUpperCase());
+      final code = tier.toUpperCase();
+      if (code == 'FREE') {
+        await widget.onSelectTier!(code);
+      } else {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => DemoPaymentScreen(
+              tier: tier,
+              amount: SubscriptionScreen.demoPrices[code]!,
+              onConfirm: () => widget.onSelectTier!(code),
+            ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -102,11 +120,23 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       name: name,
                       selectionMode: isSignup,
                       isSelected: name == selectedName,
+                      isUpgrade:
+                          selectedName != null &&
+                          _tiers.indexWhere((tier) => tier.$1 == name) >
+                              _tiers.indexWhere(
+                                (tier) => tier.$1 == selectedName,
+                              ),
+                      isDefault:
+                          isSignup && selectedName == null && name == 'Free',
                       isLoading: _submittingTier == name,
                       onSelect:
                           isSignup &&
                               _submittingTier == null &&
-                              name != selectedName
+                              (selectedName == null ||
+                                  _tiers.indexWhere((tier) => tier.$1 == name) >
+                                      _tiers.indexWhere(
+                                        (tier) => tier.$1 == selectedName,
+                                      ))
                           ? () => _select(name)
                           : null,
                       accent: theme.brightness == Brightness.dark
@@ -114,13 +144,17 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           : light,
                     ),
                 ];
-                final wide = constraints.maxWidth >= 900;
+                final columns = constraints.maxWidth >= 960
+                    ? 4
+                    : constraints.maxWidth >= 560
+                    ? 2
+                    : 1;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       isSignup
-                          ? (selectedName == 'Free'
+                          ? (selectedName != null
                                 ? 'Upgrade your subscription'
                                 : 'Choose your subscription')
                           : 'Subscription plans',
@@ -129,10 +163,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     const SizedBox(height: AppSpacing.s8),
                     Text(
                       isSignup
-                          ? 'Select a tier to finish signing up${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. No payment will be collected.'
+                          ? 'Free is the default choice${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. Paid tiers use local demo checkout. No real payment will be collected.'
                           : selectedName != null
-                          ? 'Your choice is saved. Pricing and billing are not active.'
-                          : 'Free includes no static IP. Silver, Gold and Platinum include IP eligibility. Pricing and billing are not active.',
+                          ? 'Your choice is saved. Paid-tier checkout is a simulation in local development; actual billing is not active.'
+                          : 'Free includes no static IP or Strategies access. Silver, Gold and Platinum unlock Strategies and static IP eligibility after local demo confirmation. Actual billing is not active.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -152,23 +186,32 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       ),
                       const SizedBox(height: AppSpacing.s16),
                     ],
-                    if (wide)
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < cards.length; i++) ...[
-                              if (i > 0) const SizedBox(width: AppSpacing.s16),
-                              Expanded(child: cards[i]),
+                    for (
+                      var start = 0;
+                      start < cards.length;
+                      start += columns
+                    ) ...[
+                      if (start > 0) const SizedBox(height: AppSpacing.s16),
+                      if (columns == 1)
+                        cards[start]
+                      else
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (
+                                var offset = 0;
+                                offset < columns;
+                                offset++
+                              ) ...[
+                                if (offset > 0)
+                                  const SizedBox(width: AppSpacing.s16),
+                                Expanded(child: cards[start + offset]),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      )
-                    else
-                      for (var i = 0; i < cards.length; i++) ...[
-                        if (i > 0) const SizedBox(height: AppSpacing.s16),
-                        cards[i],
-                      ],
+                    ],
                   ],
                 );
               },
@@ -187,6 +230,8 @@ class _PlanCard extends StatelessWidget {
     required this.accent,
     required this.selectionMode,
     required this.isSelected,
+    required this.isUpgrade,
+    required this.isDefault,
     required this.isLoading,
     this.onSelect,
   });
@@ -195,13 +240,14 @@ class _PlanCard extends StatelessWidget {
   final Color accent;
   final bool selectionMode;
   final bool isSelected;
+  final bool isUpgrade;
+  final bool isDefault;
   final bool isLoading;
   final VoidCallback? onSelect;
 
   static const _features = [
     'Portfolio dashboard',
     'Research and recommendations',
-    'Strategy insights',
   ];
 
   @override
@@ -242,11 +288,43 @@ class _PlanCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            name == 'Free' ? 'Free plan' : 'Pricing to be announced',
-            style: theme.textTheme.titleSmall,
+            name == 'Free'
+                ? 'Free plan'
+                : 'INR ${SubscriptionScreen.demoPrices[name.toUpperCase()]}',
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
+          if (isDefault)
+            const AppStatusBadge(
+              label: 'Default choice',
+              variant: AppStatusVariant.success,
+            ),
           const SizedBox(height: AppSpacing.s12),
-          for (final feature in _features)
+          if (selectionMode &&
+              !isSelected &&
+              (isUpgrade || onSelect != null || isLoading))
+            AppButton(
+              text: isUpgrade ? 'Upgrade' : 'Choose $name',
+              onPressed: onSelect,
+              isLoading: isLoading,
+              isFullWidth: true,
+            )
+          else if (isSelected || isUpgrade || (!selectionMode && isDefault))
+            AppStatusBadge(
+              label: isSelected ? 'Selected' : 'Upgrade',
+              variant: isSelected
+                  ? AppStatusVariant.success
+                  : AppStatusVariant.neutral,
+            ),
+          const SizedBox(height: AppSpacing.s16),
+          const AppDivider(),
+          const SizedBox(height: AppSpacing.s12),
+          for (final feature in [
+            ..._features,
+            if (name != 'Free') 'Strategy insights',
+          ])
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.s8),
               child: Row(
@@ -261,22 +339,121 @@ class _PlanCard extends StatelessWidget {
             name == 'Free' ? 'No static IP included' : 'Static IP eligibility',
             style: theme.textTheme.bodySmall,
           ),
+          if (name == 'Free')
+            const Text('Strategies and Signals require an upgrade'),
           const SizedBox(height: AppSpacing.s12),
-          if (selectionMode && !isSelected)
-            AppButton(
-              text: 'Choose $name',
-              onPressed: onSelect,
-              isLoading: isLoading,
-              isFullWidth: true,
-            )
-          else
-            AppStatusBadge(
-              label: isSelected ? 'Selected' : 'Coming Soon',
-              variant: isSelected
-                  ? AppStatusVariant.success
-                  : AppStatusVariant.neutral,
-            ),
         ],
+      ),
+    );
+  }
+}
+
+/// Explicit demo checkout. The backend owns the price and checks that the
+/// local-only demo is enabled; no account/payment instrument is collected.
+class DemoPaymentScreen extends StatefulWidget {
+  const DemoPaymentScreen({
+    super.key,
+    required this.tier,
+    required this.amount,
+    required this.onConfirm,
+  });
+
+  final String tier;
+  final int amount;
+  final Future<void> Function() onConfirm;
+
+  @override
+  State<DemoPaymentScreen> createState() => _DemoPaymentScreenState();
+}
+
+class _DemoPaymentScreenState extends State<DemoPaymentScreen> {
+  bool _submitting = false;
+  String? _error;
+
+  Future<void> _confirm() async {
+    if (_submitting) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirm();
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is ApiException
+              ? error.message
+              : 'Could not record demo payment. Please try again.';
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Demo payment')),
+        body: SingleChildScrollView(
+          padding: AppSpacing.pagePadding,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: AppCard(
+                header: const Text('Simulated checkout — no real charge'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const AppStatusBadge(
+                      label: 'DEMO ONLY',
+                      variant: AppStatusVariant.warning,
+                    ),
+                    const SizedBox(height: AppSpacing.s16),
+                    Text(
+                      '${widget.tier} subscription',
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.s8),
+                    Text(
+                      'INR ${widget.amount}',
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: AppSpacing.s12),
+                    const Text(
+                      'This local development checkout does not request card, UPI, bank or payment credentials. No money will be collected. Confirming saves your demo payment and unlocks the selected tier.',
+                    ),
+                    const SizedBox(height: AppSpacing.s16),
+                    if (_error != null) ...[
+                      Text(
+                        _error!,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                      const SizedBox(height: AppSpacing.s12),
+                    ],
+                    AppButton(
+                      text: 'Complete demo payment',
+                      onPressed: _submitting ? null : _confirm,
+                      isLoading: _submitting,
+                      isFullWidth: true,
+                    ),
+                    TextButton(
+                      onPressed: _submitting
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel and choose another plan'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

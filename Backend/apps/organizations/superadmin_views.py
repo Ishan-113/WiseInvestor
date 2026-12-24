@@ -7,9 +7,10 @@ from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q
 from django.db.models.functions import TruncMonth
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.cache import patch_cache_control
 from django.utils.encoding import force_str
 from django.utils.http import url_has_allowed_host_and_scheme, urlsafe_base64_decode
 from django.views import View
@@ -39,7 +40,7 @@ from apps.organizations.forms import (
     SuperAdminOrgUpdateForm,
     SystemSettingForm,
 )
-from apps.organizations.models import Organization, OrganizationMembership
+from apps.organizations.models import Organization, OrganizationEnquiry, OrganizationMembership
 from apps.organizations.portal_utils import (
     SuperAdminRequiredMixin,
     attach_analyst_profile_urls,
@@ -407,22 +408,70 @@ class SuperAdminOrgListView(SuperAdminRequiredMixin, View):
 class SuperAdminOrgCreateView(SuperAdminRequiredMixin, View):
     template_name = "superadmin/organizations/form.html"
 
-    def get(self, request):
-        return render(
-            request,
-            self.template_name,
-            {
-                "active_nav": "organizations",
-                "page_title": "Create Organization",
-                "mode": "create",
-                "form": SuperAdminOrgCreateForm(),
-            },
-        )
+    @staticmethod
+    def _enquiry(request, *, lock=False):
+        query_id = request.GET.get("enquiry") or ""
+        post_id = request.POST.get("enquiry_id") or ""
+        if query_id and post_id and query_id != post_id:
+            raise Http404("Enquiry not found.")
+        key = post_id or query_id
+        if not key:
+            return None
+        if not key.isascii() or not key.isdecimal() or len(key) > 18:
+            raise Http404("Enquiry not found.")
+        rows = OrganizationEnquiry.objects.all()
+        if lock:
+            rows = rows.select_for_update()
+        return get_object_or_404(rows, pk=int(key))
 
+    def _render_form(self, request, form, enquiry):
+        response = render(request, self.template_name, {
+            "active_nav": "organizations",
+            "page_title": "Create Organization",
+            "mode": "create",
+            "form": form,
+            "enquiry": enquiry,
+        })
+        if enquiry:
+            patch_cache_control(response, private=True, no_store=True)
+        return response
+
+    def get(self, request):
+        enquiry = self._enquiry(request)
+        if enquiry and enquiry.created_organization_id:
+            return redirect("superadmin:org_detail", org_id=enquiry.created_organization_id)
+        if enquiry and enquiry.status == OrganizationEnquiry.Status.REJECTED:
+            messages.warning(request, "Reopen the rejected enquiry before creating an organization.")
+            return redirect("superadmin:enquiry_list")
+        initial = {}
+        if enquiry:
+            names = enquiry.contact_name.split(maxsplit=1)
+            initial = {
+                "name": enquiry.organization_name,
+                "contact_email": enquiry.email,
+                "admin_email": enquiry.email,
+                "admin_first_name": names[0][:100] if names else "",
+                "admin_last_name": names[1][:100] if len(names) > 1 else "",
+            }
+        return self._render_form(request, SuperAdminOrgCreateForm(initial=initial), enquiry)
+
+    @transaction.atomic
     def post(self, request):
+        enquiry = self._enquiry(request, lock=True)
+        if enquiry and enquiry.created_organization_id:
+            return redirect("superadmin:org_detail", org_id=enquiry.created_organization_id)
+        if enquiry and enquiry.status == OrganizationEnquiry.Status.REJECTED:
+            messages.warning(request, "Reopen the rejected enquiry before creating an organization.")
+            return redirect("superadmin:enquiry_list")
         form = SuperAdminOrgCreateForm(request.POST)
         if form.is_valid():
             cd = form.cleaned_data
+            # Don't accidentally create a second tenant from a repeated request by the same firm.
+            if enquiry and Organization.objects.filter(
+                name__iexact=cd["name"], contact_email__iexact=cd.get("contact_email") or cd["admin_email"],
+            ).exists():
+                form.add_error(None, "An organization with this name and contact email already exists. Review the existing organization before creating another.")
+                return self._render_form(request, form, enquiry)
             settings_data = {}
             if cd.get("logo_url"):
                 settings_data["logo_url"] = cd["logo_url"]
@@ -448,13 +497,18 @@ class SuperAdminOrgCreateView(SuperAdminRequiredMixin, View):
             except WiseInvestorError as exc:
                 form.add_error(None, exc.message)
             else:
+                if enquiry:
+                    enquiry.created_organization = org
+                    enquiry.status = OrganizationEnquiry.Status.CLOSED
+                    enquiry.save(update_fields=["created_organization", "status"])
                 log_admin_action(
                     actor=request.user,
                     action="ORGANIZATION_CREATED",
                     entity_type="Organization",
                     entity_id=org.id,
                     organization=org,
-                    after_data={"name": org.name, "slug": org.slug, "code": org.code},
+                    after_data={"name": org.name, "slug": org.slug, "code": org.code,
+                                **({"enquiry_id": enquiry.pk} if enquiry else {})},
                     ip_address=get_client_ip(request),
                 )
                 messages.success(
@@ -463,16 +517,7 @@ class SuperAdminOrgCreateView(SuperAdminRequiredMixin, View):
                 )
                 return redirect("superadmin:org_detail", org_id=org.id)
 
-        return render(
-            request,
-            self.template_name,
-            {
-                "active_nav": "organizations",
-                "page_title": "Create Organization",
-                "mode": "create",
-                "form": form,
-            },
-        )
+        return self._render_form(request, form, enquiry)
 
 
 class SuperAdminOrgDetailView(SuperAdminRequiredMixin, View):
@@ -715,7 +760,7 @@ class SuperAdminOrgMembersView(SuperAdminRequiredMixin, View):
             cd = form.cleaned_data
             try:
                 user, created = org_services._get_or_create_org_user(
-                    email=cd["email"],
+                    organization=org, email=cd["email"],
                     password=cd.get("password") or "",
                     first_name=cd["first_name"],
                     last_name=cd.get("last_name") or "",
@@ -912,7 +957,7 @@ class SuperAdminUserCreateView(SuperAdminRequiredMixin, View):
             org = cd["organization"]
             try:
                 user, created = org_services._get_or_create_org_user(
-                    email=cd["email"],
+                    organization=org, email=cd["email"],
                     password=cd.get("password") or "",
                     first_name=cd["first_name"],
                     last_name=cd.get("last_name") or "",

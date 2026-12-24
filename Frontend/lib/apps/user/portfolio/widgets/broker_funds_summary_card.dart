@@ -23,8 +23,8 @@ class BrokerFundsSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
     final isSimulated = funds.isSimulated;
     final hasData = funds.hasData;
 
@@ -69,7 +69,9 @@ class BrokerFundsSummaryCard extends StatelessWidget {
         label: 'Available Margin',
         value: availableMarginDisplay,
         supportingText: hasData
-            ? (isSimulated ? 'Simulated trading power' : 'Available trading power')
+            ? (isSimulated
+                  ? 'Simulated trading power'
+                  : 'Available trading power')
             : 'Not available',
         state: hasData && funds.availableMargin > 0
             ? AppFinancialValueState.positive

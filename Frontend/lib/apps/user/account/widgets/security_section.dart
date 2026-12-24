@@ -42,7 +42,7 @@ class SecuritySection extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
+        final dialogWidth = (MediaQuery.sizeOf(dialogContext).width - 80).clamp(
           240.0,
           420.0,
         );

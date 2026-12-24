@@ -76,7 +76,7 @@ class _BrokerHoldingsSectionState extends State<BrokerHoldingsSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final semantic = theme.extension<AppSemanticColors>();
     final isSimulated =
         widget.isSimulated || widget.holdings.any((h) => h.isSimulated);
@@ -623,7 +623,7 @@ class _FilterChipPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     return Semantics(
       button: true,

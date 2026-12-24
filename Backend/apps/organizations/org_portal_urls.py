@@ -3,6 +3,7 @@ from django.urls import path
 from apps.organizations.risk_views import OrganizationRiskControlView
 
 from apps.organizations.egress_views import OrganizationEgressView
+from apps.organizations.landing_branding import OrganizationLandingCustomizationView
 from apps.organizations.org_portal_views import (
     OrganizationAuditListView,
     OrganizationBrokerListView,
@@ -79,6 +80,7 @@ urlpatterns = [
     path("dashboard/", OrganizationDashboardView.as_view(), name="dashboard"),
     *information_urlpatterns(),
     path("profile/", OrganizationProfileView.as_view(), name="profile"),
+    path("customise-landing/", OrganizationLandingCustomizationView.as_view(), name="customise_landing"),
     path("members/", OrganizationMemberListView.as_view(), name="member_list"),
     path("research-analysts/", OrganizationMemberListView.as_view(analysts_only=True), name="research_analyst_members"),
     path("research-analysts/create/", OrganizationMemberCreateView.as_view(analysts_only=True), name="research_analyst_create"),

@@ -73,8 +73,7 @@ class AppDropdown<T> extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final semantic = theme.extension<AppSemanticColors>();
 
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final hasError = errorText != null && errorText!.isNotEmpty;
 

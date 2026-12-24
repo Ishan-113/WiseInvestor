@@ -141,8 +141,9 @@ class OrganizationPortalLoginView(OrganizationPortalMixin, View):
         if form.is_valid():
             email = User.objects.normalize_email(form.cleaned_data["email"])
             password = form.cleaned_data["password"]
-            candidate_user = User.objects.filter(email__iexact=email).first()
-            user = authenticate(request, email=email, password=password)
+            from apps.accounts.identity import find_identity
+            candidate_user = find_identity(organization=self.organization, email__iexact=email)
+            user = authenticate(request, email=email, password=password, organization=self.organization)
 
             if user is None:
                 if (
@@ -244,7 +245,8 @@ class OrganizationForgotPasswordView(OrganizationPortalMixin, View):
         form = PortalPasswordResetRequestForm(request.POST)
         if form.is_valid():
             email = User.objects.normalize_email(form.cleaned_data["email"])
-            user = User.objects.filter(email__iexact=email, is_active=True).first()
+            from apps.accounts.identity import find_identity
+            user = find_identity(organization=self.organization, email__iexact=email, is_active=True)
             if user is not None:
                 belongs = OrganizationMembership.objects.filter(
                     organization=self.organization, user=user, is_active=True
@@ -680,7 +682,7 @@ class OrganizationMemberCreateView(OrganizationPortalMixin, View):
             cd = form.cleaned_data
             try:
                 user, created = org_services._get_or_create_org_user(
-                    email=cd["email"],
+                    organization=self.organization, email=cd["email"],
                     password=cd.get("password") or "",
                     first_name=cd["first_name"],
                     last_name=cd.get("last_name") or "",
@@ -1239,6 +1241,22 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
                 Q(user__email__icontains=q) | Q(subscription_plan__plan_name__icontains=q)
             )
         page_obj, query_string = paginate_queryset(request, subs_qs, per_page=12)
+        payment_page = None
+        if self.is_org_admin:
+            from apps.payments.models import SubscriptionPaymentRegister
+            from django.core.paginator import Paginator
+
+            payments = SubscriptionPaymentRegister.objects.filter(
+                membership__organization=self.organization,
+            ).select_related("membership__user")
+            if q:
+                payments = payments.filter(Q(membership__user__email__icontains=q) | Q(tier__icontains=q))
+            payment_page = Paginator(payments, 20).get_page(request.GET.get("payment_page"))
+            payment_params = request.GET.copy()
+            payment_params.pop("payment_page", None)
+            payment_query = payment_params.urlencode()
+        else:
+            payment_query = ""
         return render(
             request,
             self.template_name,
@@ -1250,6 +1268,8 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
                 "plans": plans_qs[:20],
                 "page_obj": page_obj,
                 "query_string": query_string,
+                "payment_page": payment_page,
+                "payment_query": payment_query,
             },
         )
 

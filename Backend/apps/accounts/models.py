@@ -3,6 +3,7 @@ from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Lower
 
 from apps.accounts.managers import UserManager
 
@@ -19,14 +20,16 @@ class ThemePreference(models.TextChoices):
 
 class User(AbstractBaseUser, PermissionsMixin):
     """
-    Core platform user identified uniquely by email.
+    User identity scoped to an organization, or a legacy/platform identity.
     Supports email/password + OTP registration as well as Google OAuth2.
     """
 
     id = models.BigAutoField(primary_key=True)
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100, blank=True, default="")
-    email = models.EmailField(max_length=255, unique=True)
+    email = models.EmailField(max_length=255)
+    # Stable tenant identity key. Retained even if a tenant with protected history is deleted.
+    account_organization_id = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
     mobile = models.CharField(
         max_length=20,
         blank=True,
@@ -70,16 +73,12 @@ class User(AbstractBaseUser, PermissionsMixin):
             models.Index(fields=["created_at"], name="idx_users_created_at"),
         ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["mobile"],
-                condition=Q(mobile__isnull=False) & ~Q(mobile=""),
-                name="uq_users_mobile_nonempty",
-            ),
-            models.UniqueConstraint(
-                fields=["google_sub"],
-                condition=Q(google_sub__isnull=False) & ~Q(google_sub=""),
-                name="uq_users_google_sub_nonempty",
-            ),
+            models.UniqueConstraint(Lower("email"), condition=Q(account_organization_id__isnull=True), name="uq_users_platform_email"),
+            models.UniqueConstraint(Lower("email"), "account_organization_id", condition=Q(account_organization_id__isnull=False), name="uq_users_tenant_email"),
+            models.UniqueConstraint(fields=["mobile"], condition=Q(account_organization_id__isnull=True, mobile__isnull=False) & ~Q(mobile=""), name="uq_users_platform_mobile"),
+            models.UniqueConstraint(fields=["mobile", "account_organization_id"], condition=Q(account_organization_id__isnull=False, mobile__isnull=False) & ~Q(mobile=""), name="uq_users_tenant_mobile"),
+            models.UniqueConstraint(fields=["google_sub"], condition=Q(account_organization_id__isnull=True, google_sub__isnull=False) & ~Q(google_sub=""), name="uq_users_platform_google"),
+            models.UniqueConstraint(fields=["google_sub", "account_organization_id"], condition=Q(account_organization_id__isnull=False, google_sub__isnull=False) & ~Q(google_sub=""), name="uq_users_tenant_google"),
         ]
 
     def __str__(self) -> str:

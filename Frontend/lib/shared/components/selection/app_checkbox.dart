@@ -63,8 +63,7 @@ class AppCheckbox extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final labelColor = enabled ? palette.textPrimary : palette.textDisabled;
     final helperColor = enabled ? palette.textSecondary : palette.textDisabled;
@@ -79,20 +78,14 @@ class AppCheckbox extends StatelessWidget {
         color: enabled ? palette.borderStrong : palette.border,
         width: AppBorderWidth.standard,
       ),
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppRadius.smallAll,
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.smallAll),
     );
 
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 24,
-          height: 24,
-          child: Center(child: checkboxWidget),
-        ),
+        SizedBox(width: 24, height: 24, child: Center(child: checkboxWidget)),
         if (label != null && label!.isNotEmpty) ...[
           const SizedBox(width: AppSpacing.s12),
           Expanded(

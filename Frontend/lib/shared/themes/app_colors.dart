@@ -64,6 +64,20 @@ class AppColorPalette {
   final Color darkShade;
 }
 
+/// Theme-local palette; never mutate the global default or another tenant.
+class AppPaletteScope extends ThemeExtension<AppPaletteScope> {
+  const AppPaletteScope(this.palette);
+  final AppColorPalette palette;
+
+  @override
+  AppPaletteScope copyWith({AppColorPalette? palette}) =>
+      AppPaletteScope(palette ?? this.palette);
+
+  @override
+  AppPaletteScope lerp(covariant AppPaletteScope? other, double t) =>
+      other == null || t < .5 ? this : other;
+}
+
 /// Centralized brand and neutral color tokens for WiseInvestor.
 abstract final class AppColors {
   /// Primary brand anchor: deep graphite.
@@ -85,6 +99,92 @@ abstract final class AppColors {
   static final HsvColorPalette brandHsvPalette = HsvColorPalette.fromPrimary(
     brandTeal,
   );
+
+  static AppColorPalette of(BuildContext context) =>
+      Theme.of(context).extension<AppPaletteScope>()?.palette ??
+      (Theme.of(context).brightness == Brightness.dark ? dark : light);
+
+  static Color parseBrand(String? hex) {
+    if (hex == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex))
+      return brandTeal;
+    return Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+  }
+
+  static double contrast(Color a, Color b) {
+    final x = a.computeLuminance(), y = b.computeLuminance();
+    return x >= y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+  }
+
+  /// Interpolate toward a neutral extreme only as far as contrast requires.
+  static Color readableOn(Color source, Color background) {
+    if (contrast(source, background) >= 4.5) return source;
+    const white = Color(0xFFFFFFFF), black = Color(0xFF000000);
+    final target = contrast(white, background) >= contrast(black, background)
+        ? white
+        : black;
+    for (var i = 1; i <= 20; i++) {
+      final candidate = Color.lerp(source, target, i / 20)!;
+      if (contrast(candidate, background) >= 4.5) return candidate;
+    }
+    return target;
+  }
+
+  /// Finite, contrast-aware neutral & interactive colors from the tenant seed.
+  /// Financial/status colors stay in AppSemanticColors and never use this seed.
+  static AppColorPalette tenantPalette(Color? seed, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final base = isDark ? dark : light;
+    if (seed == null || seed == brandTeal) return base;
+    final neutral = isDark ? const Color(0xFF121719) : const Color(0xFFF5F6F8);
+    final bg = Color.lerp(neutral, seed, isDark ? .035 : .018)!;
+    final surface = Color.lerp(
+      isDark ? const Color(0xFF202426) : Colors.white,
+      seed,
+      isDark ? .08 : .012,
+    )!;
+    final subtle = Color.lerp(
+      isDark ? const Color(0xFF1A1F21) : const Color(0xFFFAFAFA),
+      seed,
+      .045,
+    )!;
+    final muted = Color.lerp(
+      isDark ? const Color(0xFF2A2F32) : const Color(0xFFF1F2F4),
+      seed,
+      .08,
+    )!;
+    final primary = readableOn(seed, muted);
+    final onPrimary = readableOn(
+      isDark ? const Color(0xFF111111) : Colors.white,
+      primary,
+    );
+    final container = Color.lerp(bg, primary, isDark ? .22 : .12)!;
+    final onContainer = readableOn(primary, container);
+    return AppColorPalette(
+      background: bg,
+      surface: surface,
+      surfaceSubtle: subtle,
+      surfaceMuted: muted,
+      textPrimary: base.textPrimary,
+      textSecondary: base.textSecondary,
+      textMuted: base.textMuted,
+      textDisabled: base.textDisabled,
+      border: Color.lerp(base.border, seed, .12)!,
+      borderStrong: Color.lerp(base.borderStrong, seed, .16)!,
+      interactivePrimary: primary,
+      interactivePrimaryHover: primary,
+      onInteractivePrimary: onPrimary,
+      interactiveLink: primary,
+      interactiveContainer: container,
+      onInteractiveContainer: onContainer,
+      disabledBackground: base.disabledBackground,
+      disabledForeground: base.disabledForeground,
+      scrim: base.scrim,
+      accent: primary,
+      onAccent: onPrimary,
+      lightShade: Color.lerp(primary, Colors.white, .72)!,
+      darkShade: Color.lerp(primary, const Color(0xFF111111), .72)!,
+    );
+  }
 
   /// Light mode neutral and interactive palette.
   static final AppColorPalette light = AppColorPalette(

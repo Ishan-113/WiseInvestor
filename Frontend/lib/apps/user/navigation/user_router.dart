@@ -114,7 +114,7 @@ class UserRouter {
           },
         ),
       ),
-      UserRoutes.register => _gatedRoute(
+      UserRoutes.register => _publicRoute(
         settings,
         (_) => UserRegistrationScreen(
           authService: authService,
@@ -122,7 +122,7 @@ class UserRouter {
           organizationContext: organizationContext,
         ),
       ),
-      UserRoutes.registerOtp => _gatedRoute(
+      UserRoutes.registerOtp => _publicRoute(
         settings,
         (_) => UserRegistrationOtpScreen(
           authService: authService,
@@ -290,6 +290,22 @@ class UserRouter {
       UserRoutes.loginOtp,
       UserRoutes.passwordRecovery,
     ].contains(route);
+    if (authRoute &&
+        authService.tenantScope != null &&
+        authService.tenantScope != slug) {
+      // A different explicit portal has its own bootstrap and storage namespace.
+      // Never move credentials between them merely via in-app navigation.
+      return _publicRoute(
+        settings,
+        (_) => Scaffold(
+          body: Center(
+            child: Text(
+              'Open $slug in a separate browser tab to sign in independently.',
+            ),
+          ),
+        ),
+      );
+    }
     final service = apiClient == null
         ? organizationContext.apiService
         : OrganizationApiService(apiClient: apiClient!);
@@ -317,30 +333,35 @@ class UserRouter {
               imageBaseUri: _imageBaseUri,
             );
           if (route == UserRoutes.login) return _gate(login, tenant: org);
-          if (route == UserRoutes.register)
-            return _gate(
-              (_) => UserRegistrationScreen(
-                authService: authService,
-                environmentLabel: environment,
-                lockedOrganization: org,
-                organizationContext: organizationContext,
-              ),
-              tenant: org,
+          // Create account is a public action even if a prior same-tenant
+          // session is present. Keep that session unless a new OTP succeeds.
+          if (route == UserRoutes.register) {
+            Widget registration(BuildContext _) => UserRegistrationScreen(
+              authService: authService,
+              environmentLabel: environment,
+              lockedOrganization: org,
+              organizationContext: organizationContext,
             );
+            return authService.isAuthenticated &&
+                    !sessionBelongsTo(authService, slug)
+                ? _gate(registration, tenant: org)
+                : registration(context);
+          }
           if (route == UserRoutes.registerOtp) {
             final email = emailFrom(args);
-            return _gate(
-              email == null || email.isEmpty
-                  ? login
-                  : (_) => UserRegistrationOtpScreen(
-                      authService: authService,
-                      environmentLabel: environment,
-                      email: email,
-                      lockedOrganization: org,
-                      organizationContext: organizationContext,
-                    ),
-              tenant: org,
+            if (email == null || email.isEmpty)
+              return _gate(login, tenant: org);
+            Widget verification(BuildContext _) => UserRegistrationOtpScreen(
+              authService: authService,
+              environmentLabel: environment,
+              email: email,
+              lockedOrganization: org,
+              organizationContext: organizationContext,
             );
+            return authService.isAuthenticated &&
+                    !sessionBelongsTo(authService, slug)
+                ? _gate(verification, tenant: org)
+                : verification(context);
           }
           if (route == UserRoutes.loginOtp) {
             if (args
@@ -540,7 +561,7 @@ class UserRouter {
               ),
             ),
       restoringBuilder: (_) => RestoringSessionScreen(
-        appBarTitle: config.appTitle,
+        appBarTitle: tenant?.name ?? config.appTitle,
         environmentLabel: environmentLabel,
         icon: Icons.trending_up_outlined,
         isRetrying: authService.isRestoringSession,

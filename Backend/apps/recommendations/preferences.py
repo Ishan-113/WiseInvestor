@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
 from common.permissions import IsVerifiedUser
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from common.utilities import success_response
 from .strategy_models import StrategyDefinition, StrategyPreference
 
@@ -140,7 +141,7 @@ def response(data):
 
 
 class StrategyPreferences(APIView):
-    permission_classes = [IsVerifiedUser]
+    permission_classes = [IsVerifiedUser, HasStrategyPlan]
 
     def member(self, request):
         org = resolve_request_organization(request, required=True)

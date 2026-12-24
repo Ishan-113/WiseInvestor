@@ -21,9 +21,12 @@ from rest_framework_simplejwt.token_blacklist.models import (
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.constants import DEFAULT_ROLE_DESCRIPTIONS, OTPPurpose
+from apps.accounts import local_login_delivery
 from apps.accounts.models import AuthProvider, Role, User, UserRole
+from apps.accounts.identity import find_identity, identity_candidates, otp_identity
 from apps.accounts.otp import create_otp, invalidate_otp, verify_otp
 from apps.accounts.tasks import send_otp_email_task
+from apps.accounts.session_tokens import SessionRefreshToken
 from common.exceptions import (
     AuthenticationFailedError,
     ConflictError,
@@ -203,6 +206,15 @@ def _validate_user_organization_membership(
         )
 
 
+def _otp_recipient_name(user):
+    if user.account_organization_id:
+        from apps.organizations.models import Organization
+        org_name = Organization.objects.filter(pk=user.account_organization_id).values_list("name", flat=True).first()
+        if org_name:
+            return f"{user.first_name} ({org_name})"
+    return user.first_name
+
+
 def _dispatch_otp_email(email: str, otp: str, purpose: str, user_name: str) -> None:
     """Enqueue OTP email via Celery task."""
     send_otp_email_task.delay(
@@ -247,7 +259,7 @@ def revoke_role(user: User, role_name: str) -> bool:
 
 def issue_tokens_for_user(user: User) -> dict[str, str]:
     """Generate JWT refresh & access tokens enriched with non-sensitive claims."""
-    refresh = RefreshToken.for_user(user)
+    refresh = SessionRefreshToken.for_user(user)
     refresh["email"] = user.email
     refresh["roles"] = sorted(get_user_roles(user))
     update_last_login(None, user)
@@ -328,7 +340,7 @@ def register_user(
     from apps.organizations.models import OrganizationMembership
 
     with transaction.atomic():
-        user = User.objects.select_for_update().filter(email__iexact=normalized_email).first()
+        user = find_identity(organization=resolved_org, queryset=User.objects.select_for_update(), email__iexact=normalized_email)
         if user is not None:
             if user.is_verified:
                 raise ConflictError(
@@ -351,7 +363,7 @@ def register_user(
                     code="ACCOUNT_PENDING_VERIFICATION",
                 )
 
-        mobile_matches = User.objects.filter(mobile=cleaned_mobile)
+        mobile_matches = identity_candidates(organization=resolved_org, mobile=cleaned_mobile)
         if user is not None:
             mobile_matches = mobile_matches.exclude(pk=user.pk)
         if cleaned_mobile and mobile_matches.exists():
@@ -361,7 +373,7 @@ def register_user(
             )
 
         if user is None:
-            user = User(email=normalized_email, is_active=False, is_verified=False,
+            user = User(email=normalized_email, account_organization_id=resolved_org.pk, is_active=False, is_verified=False,
                         auth_provider=AuthProvider.EMAIL)
         user.first_name = first_name.strip()
         user.last_name = last_name.strip()
@@ -374,13 +386,13 @@ def register_user(
         OrganizationMembership.objects.filter(
             user=user, organization=resolved_org, signup_plan="",
         ).update(signup_plan=OrganizationMembership.SignupPlan.PENDING)
-        otp_code, expiry_seconds = create_otp(normalized_email, OTPPurpose.REGISTER_VERIFY)
+        otp_code, expiry_seconds = create_otp(otp_identity(user), OTPPurpose.REGISTER_VERIFY)
         transaction.on_commit(
             lambda: _dispatch_otp_email(
                 email=user.email,
                 otp=otp_code,
                 purpose=OTPPurpose.REGISTER_VERIFY,
-                user_name=user.first_name,
+                user_name=_otp_recipient_name(user),
             )
         )
 
@@ -422,7 +434,7 @@ def verify_registration_or_login_otp(
     )
 
     normalized_email = _normalize_email(email)
-    user = User.objects.select_for_update().filter(email__iexact=normalized_email).first()
+    user = find_identity(organization=requested_org, queryset=User.objects.select_for_update(), email__iexact=normalized_email)
 
     if purpose == OTPPurpose.REGISTER_VERIFY and user is not None:
         if user.is_verified and not user.is_active:
@@ -436,13 +448,14 @@ def verify_registration_or_login_otp(
                 code="ALREADY_VERIFIED",
             )
 
-    verify_otp(normalized_email, purpose, otp)
-
     if user is None:
+        if requested_org is not None:
+            raise PermissionDeniedError(message="Account does not exist.", code="ORGANIZATION_ACCESS_DENIED")
         raise NotFoundError(
             message="Account not found.",
             code="ACCOUNT_NOT_FOUND",
         )
+    verify_otp(otp_identity(user), purpose, otp)
 
     if purpose == OTPPurpose.REGISTER_VERIFY:
         with transaction.atomic():
@@ -482,14 +495,15 @@ def verify_registration_or_login_otp(
     return user, tokens
 
 
-def resend_otp(*, email: str, purpose: str) -> int:
+def resend_otp(*, email: str, purpose: str, request=None) -> int:
     """
     Resend OTP subject to the 60-second Redis cooldown.
     Uses anti-enumeration behavior for `LOGIN_OTP` and `PASSWORD_RESET`.
     """
     normalized_email = _normalize_email(email)
     expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
-    user = User.objects.filter(email__iexact=normalized_email).first()
+    org = resolve_auth_organization(request=request)
+    user = find_identity(organization=org, email__iexact=normalized_email)
 
     if purpose == OTPPurpose.REGISTER_VERIFY:
         if user is None:
@@ -509,12 +523,12 @@ def resend_otp(*, email: str, purpose: str) -> int:
         if user is None or not user.is_verified or not user.is_active:
             return expiry_seconds
 
-    otp_code, expiry_seconds = create_otp(normalized_email, purpose)
+    otp_code, expiry_seconds = create_otp(otp_identity(user), purpose)
     _dispatch_otp_email(
         email=user.email,
         otp=otp_code,
         purpose=purpose,
-        user_name=user.first_name,
+        user_name=_otp_recipient_name(user),
     )
     return expiry_seconds
 
@@ -532,13 +546,16 @@ def login_with_password(
     When an organization context is provided, also enforces active organization membership.
     """
     normalized_email = _normalize_email(email)
-    user = User.objects.filter(email__iexact=normalized_email).first()
+    org = resolve_auth_organization(request=request, organization_slug=organization_slug, organization_id=organization_id)
+    user = find_identity(organization=org, email__iexact=normalized_email)
 
     if user is None:
         # Constant-time dummy check
         from django.contrib.auth.hashers import check_password
 
         check_password(password, _DUMMY_PASSWORD_HASH)
+        if org is not None:
+            raise PermissionDeniedError(message="Account does not exist.", code="ORGANIZATION_ACCESS_DENIED")
         raise AuthenticationFailedError(
             message="Invalid email or password.",
             code="INVALID_CREDENTIALS",
@@ -580,20 +597,38 @@ def login_with_password(
 
 
 def _send_login_challenge(user, org_id, challenge):
-    code, expiry = create_otp(user.email, OTPPurpose.LOGIN_OTP, binding=challenge)
-    cache.set(
-        f"wiseinvestor:login-challenge:{challenge}",
-        (user.pk, org_id, user.get_session_auth_hash()),
-        timeout=expiry,
-    )
-    _dispatch_otp_email(user.email, code, OTPPurpose.LOGIN_OTP, user.first_name)
-    return {"challenge": challenge, "otp_expires_in_seconds": expiry}
+    background = local_login_delivery.enabled()
+    if background:
+        # Reserve before creating a code: overloaded mail never consumes cooldown.
+        local_login_delivery.reserve()
+    try:
+        code, expiry = create_otp(otp_identity(user), OTPPurpose.LOGIN_OTP, binding=challenge)
+        cache.set(
+            f"wiseinvestor:login-challenge:{challenge}",
+            (user.pk, org_id, user.get_session_auth_hash()),
+            timeout=expiry,
+        )
+        if background:
+            local_login_delivery.submit(
+                email=user.email, otp=code, challenge=challenge,
+                user_name=_otp_recipient_name(user), expiry=expiry, identity=otp_identity(user),
+            )
+        else:
+            _dispatch_otp_email(user.email, code, OTPPurpose.LOGIN_OTP, _otp_recipient_name(user))
+    except Exception:
+        if background:
+            local_login_delivery.release()
+        raise
+    return {
+        "challenge": challenge, "otp_expires_in_seconds": expiry,
+        "delivery_status": "queued" if background else "requested",
+    }
 
 
 def _check_login_challenge(*, email, challenge, request=None,
                            organization_slug=None, organization_id=None):
     state = cache.get(f"wiseinvestor:login-challenge:{challenge}")
-    user = User.objects.filter(email__iexact=_normalize_email(email)).first()
+    user = User.objects.filter(pk=state[0], email__iexact=_normalize_email(email)).first() if state else None
     if (not state or not user or not user.is_active or not user.is_verified
             or user.pk != state[0]
             or not constant_time_compare(user.get_session_auth_hash(), state[2])):
@@ -604,7 +639,7 @@ def _check_login_challenge(*, email, challenge, request=None,
     org = resolve_auth_organization(
         request=request, organization_slug=organization_slug, organization_id=organization_id,
     )
-    if org is not None and org.pk != state[1]:
+    if (org.pk if org is not None else None) != state[1]:
         raise PermissionDeniedError(
             message="Sign in again for the selected organization.",
             code="ORGANIZATION_MISMATCH",
@@ -619,9 +654,15 @@ def request_login_otp(*, challenge, **kwargs):
     return _send_login_challenge(user, org_id, challenge)
 
 
+def login_otp_delivery_status(*, challenge, **kwargs):
+    """Only the active password-verified challenge can poll its mail status."""
+    _check_login_challenge(challenge=challenge, **kwargs)
+    return local_login_delivery.status(challenge)
+
+
 def verify_login_otp(*, otp, challenge, **kwargs):
     user, _ = _check_login_challenge(challenge=challenge, **kwargs)
-    verify_otp(user.email, OTPPurpose.LOGIN_OTP, otp, binding=challenge)
+    verify_otp(otp_identity(user), OTPPurpose.LOGIN_OTP, otp, binding=challenge)
     cache.delete(f"wiseinvestor:login-challenge:{challenge}")
     return user, issue_tokens_for_user(user)
 
@@ -699,10 +740,12 @@ def authenticate_with_google(
 
     created = False
     with transaction.atomic():
-        user = User.objects.filter(google_sub=google_sub).first()
+        user = find_identity(organization=requested_org, google_sub=google_sub)
         if user is None:
-            user = User.objects.filter(email__iexact=normalized_email).first()
+            user = find_identity(organization=requested_org, email__iexact=normalized_email)
 
+        if user is None and requested_org is None and User.objects.filter(email__iexact=normalized_email).exists():
+            raise PermissionDeniedError(message="Sign in through your organization portal.", code="ORGANIZATION_CONTEXT_REQUIRED")
         if user is not None:
             if user.is_verified and not user.is_active:
                 raise PermissionDeniedError(
@@ -724,7 +767,7 @@ def authenticate_with_google(
                 fields_to_update.extend(
                     ["is_verified", "is_active", "auth_provider", "password"]
                 )
-                invalidate_otp(normalized_email, OTPPurpose.REGISTER_VERIFY)
+                invalidate_otp(otp_identity(user), OTPPurpose.REGISTER_VERIFY)
 
             if not user.first_name and first_name:
                 user.first_name = first_name
@@ -738,6 +781,7 @@ def authenticate_with_google(
         else:
             user = User.objects.create_user(
                 email=normalized_email,
+                account_organization_id=requested_org.pk if requested_org else None,
                 password=None,
                 first_name=first_name,
                 last_name=last_name,
@@ -770,32 +814,34 @@ def authenticate_with_google(
     return user, tokens, created
 
 
-def request_password_reset(*, email: str) -> int:
+def request_password_reset(*, email: str, request=None) -> int:
     """Issue a `PASSWORD_RESET` OTP via Gmail SMTP for active verified accounts."""
     normalized_email = _normalize_email(email)
     expiry_seconds = int(getattr(settings, "OTP_EXPIRY_SECONDS", 300))
-    user = User.objects.filter(email__iexact=normalized_email).first()
+    org = resolve_auth_organization(request=request)
+    user = find_identity(organization=org, email__iexact=normalized_email)
 
     if user is not None and user.is_verified and user.is_active:
         otp_code, expiry_seconds = create_otp(
-            normalized_email, OTPPurpose.PASSWORD_RESET
+            otp_identity(user), OTPPurpose.PASSWORD_RESET
         )
         _dispatch_otp_email(
             email=user.email,
             otp=otp_code,
             purpose=OTPPurpose.PASSWORD_RESET,
-            user_name=user.first_name,
+            user_name=_otp_recipient_name(user),
         )
 
     return expiry_seconds
 
 
-def confirm_password_reset(*, email: str, otp: str, new_password: str) -> None:
+def confirm_password_reset(*, email: str, otp: str, new_password: str, request=None) -> None:
     """
     Verify `PASSWORD_RESET` OTP, update password, and revoke existing refresh tokens.
     """
     normalized_email = _normalize_email(email)
-    user = User.objects.filter(email__iexact=normalized_email).first()
+    org = resolve_auth_organization(request=request)
+    user = find_identity(organization=org, email__iexact=normalized_email)
     if user is None or not user.is_verified or not user.is_active:
         raise ValidationError(
             message="Invalid or expired OTP.",
@@ -803,7 +849,7 @@ def confirm_password_reset(*, email: str, otp: str, new_password: str) -> None:
         )
 
     validate_password(new_password, user=user)
-    verify_otp(normalized_email, OTPPurpose.PASSWORD_RESET, otp)
+    verify_otp(otp_identity(user), OTPPurpose.PASSWORD_RESET, otp)
 
     with transaction.atomic():
         user.set_password(new_password)

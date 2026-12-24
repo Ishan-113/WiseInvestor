@@ -7,6 +7,11 @@ from integrations.brokers.zerodha_order_egress import dhan_order_session, local_
 
 def account_capabilities(account):
     broker = account.broker
+    from integrations.brokers.upstox_personal import is_personal_upstox, pilot_membership
+    from common.middleware import local_pilot_request
+    if is_personal_upstox(account):
+        enabled = local_pilot_request() and bool(pilot_membership(account.user_id, account.organization_id))
+        return {"orders":False,"quotes":False,"websocket":False,"funds":enabled,"holdings":enabled,"positions":enabled}
     base = dict(broker.effective_capabilities)
     if adapter_cls := HOSTED_ADAPTERS.get(broker.broker_code):
         base["orders"] = adapter_cls.orders_enabled_for(account)

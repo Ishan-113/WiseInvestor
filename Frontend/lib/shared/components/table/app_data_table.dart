@@ -84,10 +84,12 @@ class AppTableHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     return Container(
-      constraints: const BoxConstraints(minHeight: AppTableDensity.headerHeight),
+      constraints: const BoxConstraints(
+        minHeight: AppTableDensity.headerHeight,
+      ),
       padding: padding,
       decoration: BoxDecoration(
         color: backgroundColor ?? palette.surfaceSubtle,
@@ -201,7 +203,7 @@ class AppDataTable<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     if (rows.isEmpty) {
       return Padding(
@@ -286,10 +288,7 @@ class AppDataTable<T> extends StatelessWidget {
       color: palette.surface,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadius.mediumAll,
-        side: BorderSide(
-          color: palette.border,
-          width: AppBorderWidth.standard,
-        ),
+        side: BorderSide(color: palette.border, width: AppBorderWidth.standard),
       ),
       clipBehavior: Clip.antiAlias,
       child: tableWidget,

@@ -355,6 +355,10 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(createdController?.themeMode, ThemeMode.dark);
+          tester
+              .state<NavigatorState>(find.byType(Navigator))
+              .pushNamed('/login');
+          await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Account menu'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Account Settings'));
@@ -431,6 +435,10 @@ void main() {
           await tester.pumpWidget(
             UserApp(bootstrap: bootstrapWithAuthService(AppFlavor.user, auth)),
           );
+          await tester.pumpAndSettle();
+          tester
+              .state<NavigatorState>(find.byType(Navigator))
+              .pushNamed('/login');
           await tester.pumpAndSettle();
 
           await tester.tap(find.byTooltip('Account menu'));
@@ -567,6 +575,10 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          tester
+              .state<NavigatorState>(find.byType(Navigator))
+              .pushNamed('/login');
+          await tester.pumpAndSettle();
           // Tokens must not be exposed
           expect(
             find.textContaining('secret-access-token-value'),
@@ -631,12 +643,7 @@ void main() {
 
           expect(changePasswordCalls, 2);
           expect(bootstrap.authService.isAuthenticated, isFalse);
-          // Since 4493dca, clearing the session routes to the public landing.
-          // The explicit Sign in action still opens the normal authentication form.
-          expect(find.text('Sign in'), findsOneWidget);
-          await tester.ensureVisible(find.text('Sign in'));
-          await tester.tap(find.text('Sign in'));
-          await tester.pumpAndSettle();
+          // The explicit investor login route remains gated after logout.
           expect(find.text('Sign in to your account'), findsOneWidget);
         },
       );

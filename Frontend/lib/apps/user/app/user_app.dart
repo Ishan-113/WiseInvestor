@@ -164,13 +164,27 @@ class _UserAppState extends State<UserApp> {
     return ThemeScope(
       controller: controller,
       child: ListenableBuilder(
-        listenable: controller,
+        listenable: Listenable.merge([
+          controller,
+          if (widget.bootstrap.organizationContext != null)
+            widget.bootstrap.organizationContext!,
+        ]),
         builder: (context, _) {
+          final scope = widget.bootstrap.authService.tenantScope;
+          final selected =
+              widget.bootstrap.organizationContext?.selectedOrganization;
+          final brand = scope != null && selected?.slug == scope
+              ? selected!.brandColor
+              : null;
           return MaterialApp(
-            title: widget.bootstrap.config.appTitle,
+            title:
+                widget.bootstrap.authService.tenantScope
+                    ?.replaceAll(RegExp(r'[-_]'), ' ')
+                    .toUpperCase() ??
+                widget.bootstrap.config.appTitle,
             debugShowCheckedModeBanner: false,
-            theme: UserTheme.light,
-            darkTheme: UserTheme.dark,
+            theme: UserTheme.forTenant(brand, Brightness.light),
+            darkTheme: UserTheme.forTenant(brand, Brightness.dark),
             themeMode: controller.themeMode,
             initialRoute: _initialRoute,
             onGenerateInitialRoutes: (name) => [

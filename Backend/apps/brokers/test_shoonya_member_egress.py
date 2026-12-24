@@ -54,3 +54,70 @@ class ShoonyaMemberEgressTests(TestCase):
         self.assignment.save(update_fields=["released_at"])
         with self.assertRaises(BrokerConfigurationError):
             shoonya_member_session(self.user.pk,self.org.pk)
+
+
+    def test_first_connection_accepts_enrolled_member_without_account(self):
+        from apps.organizations.models import LocalMemberAuthEgressCredential
+        from integrations.brokers.zerodha_order_egress import member_credential_binding, shoonya_member_route_ready
+        self.account.delete()
+        self.assertFalse(shoonya_member_route_ready(self.user.pk, self.org.pk))
+        LocalMemberAuthEgressCredential.objects.create(assignment=self.assignment,verified_at=timezone.now(),
+            credential_encrypted=protect_proxy_credentials({"route":member_credential_binding(self.assignment),"username":"fixture-user","password":"fixture-transport"}))
+        self.assertTrue(shoonya_member_route_ready(self.user.pk, self.org.pk))
+        with shoonya_member_session(self.user.pk,self.org.pk) as session:
+            self.assertFalse(session.trust_env)
+            self.assertEqual(session.allowed_host,"api.shoonya.com")
+            with self.assertRaises(BrokerConfigurationError):
+                session.post("https://api.shoonya.com/NorenWClientAPI/PlaceOrder")
+            with self.assertRaises(BrokerConfigurationError):
+                session.get("https://api.shoonya.com/OAuthlogin/authorize/oauth")
+            with self.assertRaises(BrokerConfigurationError):
+                session.get("https://example.invalid/")
+        self.assertFalse(UserBrokerAccount.objects.filter(user=self.user).exists())
+        self.endpoint.proxy_port=444
+        self.endpoint.save(update_fields=["proxy_port"])
+        self.assertFalse(shoonya_member_route_ready(self.user.pk,self.org.pk))
+
+    def test_explicit_invalid_member_credential_blocks_legacy_route(self):
+        from apps.organizations.models import LocalMemberAuthEgressCredential
+        LocalMemberAuthEgressCredential.objects.create(assignment=self.assignment,verified_at=timezone.now(),credential_encrypted="invalid")
+        with self.assertRaises(BrokerConfigurationError):
+            shoonya_member_session(self.user.pk,self.org.pk)
+
+
+    def test_free_member_and_other_org_fail_closed(self):
+        from integrations.brokers.zerodha_order_egress import shoonya_member_route_ready
+        other_org=Organization.objects.create(name="Other",slug="other-route",code="OTHER-ROUTE")
+        add_or_update_member(organization=other_org,user=self.user,role_name=Role.RoleName.ORG_MEMBER)
+        self.assertFalse(shoonya_member_route_ready(self.user.pk,other_org.pk))
+        self.member.signup_plan="FREE"
+        self.member.save(update_fields=["signup_plan"])
+        self.assertFalse(shoonya_member_route_ready(self.user.pk,self.org.pk))
+
+    @patch("apps.brokers.management.commands.configure_member_auth_proxy.observed_ip")
+    @patch("apps.brokers.management.commands.configure_member_auth_proxy.getpass", side_effect=["fixture-username", "fixture-password", "fixture-username", "fixture-password"])
+    @patch("apps.brokers.management.commands.configure_member_auth_proxy.sys.stdin.isatty", return_value=True)
+    def test_enrollment_command_no_connected_account(self, tty, getpass, observed_ip):
+        from io import StringIO
+        from ipaddress import ip_address
+        from django.conf import settings
+        from django.core.management import call_command, CommandError
+        from apps.organizations.models import LocalMemberAuthEgressCredential
+        from integrations.brokers.zerodha_order_egress import shoonya_member_route_ready
+        self.account.delete()
+        # The command refuses nonlocal databases; model I/O still uses Django's test database.
+        with patch("apps.brokers.management.commands.configure_member_auth_proxy.connection") as command_connection:
+            command_connection.vendor="sqlite"
+            command_connection.settings_dict={"NAME":settings.BASE_DIR / "fixture.sqlite3"}
+            observed_ip.return_value=ip_address("192.0.2.99")
+            with self.assertRaises(CommandError):
+                call_command("configure_member_auth_proxy",membership_id=self.member.pk,stdout=StringIO())
+            self.assertFalse(LocalMemberAuthEgressCredential.objects.exists())
+            observed_ip.return_value=ip_address(self.endpoint.public_ip)
+            output=StringIO()
+            call_command("configure_member_auth_proxy",membership_id=self.member.pk,stdout=output)
+        enrolled=LocalMemberAuthEgressCredential.objects.get(assignment=self.assignment)
+        self.assertNotIn("fixture-password",enrolled.credential_encrypted)
+        self.assertNotIn("fixture-password",output.getvalue())
+        self.assertTrue(shoonya_member_route_ready(self.user.pk,self.org.pk))
+        self.assertFalse(UserBrokerAccount.objects.filter(user=self.user).exists())

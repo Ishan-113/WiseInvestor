@@ -290,7 +290,7 @@ class AdminOrganizationMemberListCreateView(APIView):
                 raise NotFoundError("Target user not found.", code="USER_NOT_FOUND")
         else:
             target_user, _ = services._get_or_create_org_user(
-                email=data["email"].strip(),
+                organization=org, email=data["email"].strip(),
                 password=data.get("password", ""),
                 first_name=data.get("first_name", ""),
                 last_name=data.get("last_name", ""),
@@ -441,9 +441,9 @@ class PublicOrganizationListView(APIView):
                 | Q(slug__icontains=term)
             )
 
-        return success_response(
-            data=PublicOrganizationSerializer(qs, many=True).data
-        )
+        response = success_response(data=PublicOrganizationSerializer(qs, many=True).data)
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class MyOrganizationsView(APIView):

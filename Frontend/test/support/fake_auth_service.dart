@@ -213,6 +213,7 @@ class FakeAuthService extends AuthService {
   Future<Map<String, dynamic>> resendOtp({
     required String email,
     String purpose = 'REGISTER_VERIFY',
+    String? organizationSlug,
   }) async {
     _record('resendOtp', <String, Object?>{'email': email, 'purpose': purpose});
     await _maybeFail('resendOtp');
@@ -222,6 +223,7 @@ class FakeAuthService extends AuthService {
   @override
   Future<Map<String, dynamic>> requestPasswordReset({
     required String email,
+    String? organizationSlug,
   }) async {
     _record('requestPasswordReset', <String, Object?>{'email': email});
     await _maybeFail('requestPasswordReset');
@@ -231,6 +233,7 @@ class FakeAuthService extends AuthService {
   @override
   Future<void> confirmPasswordReset({
     required String email,
+    String? organizationSlug,
     required String otp,
     required String newPassword,
   }) async {

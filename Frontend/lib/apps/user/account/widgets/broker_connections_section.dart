@@ -14,6 +14,7 @@ import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
 import '../data/broker_repository.dart';
 import '../screens/zerodha_setup_screen.dart';
+import '../screens/upstox_personal_setup_screen.dart';
 import 'broker_setup_layout.dart';
 import 'privacy_value.dart';
 
@@ -143,6 +144,10 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     BrokerProviderInfo provider, {
     required bool canConnect,
   }) async {
+    if (provider.personalUpstoxAvailable && canConnect) {
+      await _openPersonalUpstox(provider);
+      return;
+    }
     final proceed = await _pushSetup<bool>(
       (_) => _UpstoxSetupPage(
         executionIp: provider.executionIp,
@@ -154,6 +159,38 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     if (proceed == true && mounted && canConnect) {
       await _openConnectFlow(provider);
     }
+  }
+
+  Future<void> _openPersonalUpstox(
+    BrokerProviderInfo provider, {
+    String? accountId,
+    String? initialAlias,
+    String? initialClientId,
+  }) async {
+    if (!provider.personalUpstoxAvailable) {
+      setState(
+        () => _localErrorMessage =
+            'Personal Upstox is not enabled for this local membership.',
+      );
+      return;
+    }
+    final connected = await _pushSetup<ConnectedBrokerAccount>(
+      (_) => UpstoxPersonalSetupScreen(
+        repository: widget.brokerRepository,
+        redirectUrl: provider.setupRedirectUrl,
+        accountId: accountId,
+        initialAlias: initialAlias,
+        initialClientId: initialClientId,
+      ),
+    );
+    if (!mounted || connected == null) return;
+    widget.onAccountConnected?.call(connected);
+    if (mounted)
+      setState(() {
+        _localErrorMessage = null;
+        _successMessage =
+            'Personal Upstox portfolio connected. Orders are disabled.';
+      });
   }
 
   Future<void> _checkUpstoxIp(ConnectedBrokerAccount account) async {
@@ -246,6 +283,15 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
       return;
     }
 
+    if (provider.brokerCode == 'UPSTOX' && provider.personalUpstoxAvailable) {
+      await _openPersonalUpstox(
+        provider,
+        accountId: reconnectAccountId,
+        initialAlias: initialAlias,
+        initialClientId: initialClientId,
+      );
+      return;
+    }
     if (_showsHostedBrokerSetup(provider)) {
       await _openHostedBrokerSetup(provider);
       return;
@@ -392,6 +438,15 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
           isBackendAdapterReady: true,
         ),
       );
+      if (account.personalUpstox) {
+        await _openPersonalUpstox(
+          provider,
+          accountId: account.id,
+          initialAlias: account.accountAlias,
+          initialClientId: account.brokerClientId,
+        );
+        return;
+      }
       await _openConnectFlow(
         provider,
         initialAlias: account.accountAlias,
@@ -903,7 +958,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                               ? () => _openUpstoxSetup(
                                   broker,
                                   canConnect:
-                                      broker.isAvailableForConnection &&
+                                      (broker.isAvailableForConnection ||
+                                          broker.personalUpstoxAvailable) &&
                                       canConnectMore,
                                 )
                               : _showsHostedBrokerSetup(broker) ||
@@ -943,7 +999,7 @@ class _UpstoxSetupPage extends StatelessWidget {
           if (!brokerAvailable)
             const AppFeedbackBanner(
               title: 'Setup preview',
-              message: 'Real account linking is not enabled. An approved Upstox Business API app and verified callback are required. Do not enter or send a personal app key or secret.',
+              message: 'Real account linking is not enabled. An approved Upstox Business API app and verified callback are required. Upstox has paused new Business API onboarding. Do not enter or send a personal app key or secret.',
               variant: AppFeedbackVariant.info,
             )
           else if (!canConnect)
@@ -1044,7 +1100,7 @@ class _UpstoxSetupPage extends StatelessWidget {
                 ),
               ] else
                 Text(
-                  brokerAvailable ? 'Free an account slot to continue.' : 'Sign-in becomes available once your organization has configured the connection.',
+                  brokerAvailable ? 'Free an account slot to continue.' : 'Sign-in becomes available when the platform has an approved, configured Upstox connection.',
                 ),
             ],
           ),
@@ -1499,7 +1555,8 @@ class _BrokerProviderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final adapterAvailable = provider.isAvailableForConnection;
+    final adapterAvailable =
+        provider.isAvailableForConnection || provider.personalUpstoxAvailable;
     final canConnect = adapterAvailable && !isAccountLimitReached;
     final hasUpstoxGuide =
         provider.brokerCode == 'UPSTOX' && !provider.isSimulated;
@@ -1513,6 +1570,11 @@ class _BrokerProviderRow extends StatelessWidget {
               provider.supportsHoldings ||
               provider.supportsPositions))
         'Read-Only',
+      if (!provider.supportsOrders &&
+          provider.isBackendAdapterReady &&
+          provider.isAvailableForConnection &&
+          const {'ZERODHA', 'DHAN'}.contains(provider.brokerCode))
+        'Orders need verified account',
       if (provider.supportsQuotes) 'Quotes',
       if (provider.supportsFunds) 'Funds',
       if (provider.supportsHoldings) 'Holdings',
@@ -1553,7 +1615,11 @@ class _BrokerProviderRow extends StatelessWidget {
                           ),
                         ),
                         AppStatusBadge(
-                          label: hasHostedSetup
+                          label: provider.personalUpstoxAvailable
+                              ? 'Personal pilot ready'
+                              : hasUpstoxGuide && !adapterAvailable
+                              ? 'Configuration required'
+                              : hasHostedSetup
                               ? 'Setup Required'
                               : provider.availabilityNote,
                           variant: adapterAvailable
@@ -1735,6 +1801,12 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
   }
 
   Future<void> _openShoonyaSignIn() async {
+    if (widget.provider.authenticationRouteReady == false) {
+      setState(
+        () => _dialogError = 'Ask your organization operator to enroll your assigned authentication route, then refresh broker setup before requesting a new authorization code.',
+      );
+      return;
+    }
     final appId = _fieldControllers['api_key']?.text.trim() ?? '';
     if (appId.isEmpty) {
       setState(
@@ -2303,8 +2375,12 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                       'Open WiseInvestor on localhost to get the callback URL.',
                     ),
                   const Text(
-                    'Shoonya requires the backend public IP to match either registered static IP. WiseInvestor verifies the assigned HTTPS route before exchanging the code; the browser sign-in stays on Shoonya.',
+                    'Register your assigned static IPv4 in the API app; WiseInvestor verifies the backend HTTPS route before exchanging the code. The hosted sign-in itself stays on Shoonya and uses your browser network. If that page rejects your browser IP before issuing a code, contact Shoonya or sign in using a broker-approved connection; WiseInvestor cannot change the browser IP.',
                   ),
+                  if (widget.provider.authenticationRouteReady == false)
+                    const Text(
+                      'Assigned authentication route is not ready. Ask your organization operator to enroll it, then refresh setup before opening Shoonya.',
+                    ),
                   if (widget.provider.executionIp.isNotEmpty)
                     BrokerCopyBox(
                       label: 'Assigned static IP for Shoonya authentication',

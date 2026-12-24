@@ -334,8 +334,8 @@ class _AppResponsiveNavState extends State<AppResponsiveNav> {
     List<AppNavItem> overflowItems,
   ) async {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     await showModalBottomSheet<void>(
       context: context,

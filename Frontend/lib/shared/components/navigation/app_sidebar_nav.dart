@@ -45,8 +45,8 @@ class AppSidebarNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     return SizedBox(
       width: width,

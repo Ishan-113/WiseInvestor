@@ -15,15 +15,26 @@
           {% endif %}
         </p>
       </div>
-      <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_list' %}">Back to Organizations</a>
+      {% if enquiry %}<a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:enquiry_list' %}">Back to Enquiries</a>
+      {% else %}<a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:org_list' %}">Back to Organizations</a>{% endif %}
     </div>
 
     {% if form.non_field_errors %}
       <div class="wi-alert wi-alert--error" style="margin-bottom:14px;">{{ form.non_field_errors|striptags }}</div>
     {% endif %}
 
+    {% if enquiry %}
+      <section class="wi-glass-card" style="margin-bottom:16px;">
+        <h3 class="wi-section-title">Enquiry #{{ enquiry.pk }}</h3>
+        <p class="wi-text-muted">Prefilled details are editable. Review the contact information before choosing the administrator. Creating the organization closes and links this enquiry.</p>
+        <p><strong>Contact phone:</strong> {{ enquiry.phone|default:"Not supplied (earlier enquiry)" }}</p>
+        <p style="white-space:pre-wrap;overflow-wrap:anywhere;"><strong>Requirements:</strong> {{ enquiry.requirements|default:"Not supplied (earlier enquiry)" }}</p>
+        <p class="wi-text-muted">Requirements remain private and are not copied into the public description.</p>
+      </section>
+    {% endif %}
     <form method="post" data-loading>
       {% csrf_token %}
+      {% if enquiry %}<input type="hidden" name="enquiry_id" value="{{ enquiry.pk }}">{% endif %}
       <div class="wi-form-grid">
         <div class="wi-form-group">
           <label class="wi-label" for="{{ form.name.id_for_label }}">Organization Name</label>
@@ -105,7 +116,8 @@
         <button type="submit" class="wi-btn wi-btn--primary">
           {% if mode == 'edit' %}Save Changes{% else %}Create Organization{% endif %}
         </button>
-        <a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:org_list' %}">Cancel</a>
+        {% if enquiry %}<a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:enquiry_list' %}">Cancel</a>
+        {% else %}<a class="wi-btn wi-btn--ghost" href="{% url 'superadmin:org_list' %}">Cancel</a>{% endif %}
       </div>
     </form>
   </section>

@@ -218,8 +218,8 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     final selectionState = _computeSelectionState();
     final selectedAccount = selectionState.selectedAccount;

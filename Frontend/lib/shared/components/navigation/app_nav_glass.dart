@@ -14,7 +14,7 @@ class AppNavGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final reflectedTint = Color.alphaBlend(
       palette.interactiveLink.withValues(alpha: isDark ? 0.14 : 0.08),
       palette.surface,

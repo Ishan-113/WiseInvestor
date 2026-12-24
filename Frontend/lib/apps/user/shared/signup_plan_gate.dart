@@ -185,15 +185,28 @@ Future<void> saveSignupTier(
     );
   }
   final generation = authService.sessionGeneration;
+  final isDemoPayment = tier != 'FREE';
   final response = await client.post(
-    '/subscriptions/signup-plan/',
-    body: {'organization_slug': organizationSlug, 'tier': tier},
+    isDemoPayment
+        ? '/subscriptions/signup-plan/demo-payment/'
+        : '/subscriptions/signup-plan/',
+    body: {
+      'organization_slug': organizationSlug,
+      'tier': tier,
+      if (isDemoPayment) 'confirmed': true,
+    },
   );
   if (authService.sessionGeneration != generation ||
       !authService.isAuthenticated) {
-    return;
+    throw const ApiException(
+      message: 'Your session changed. Sign in again to continue.',
+    );
   }
-  if (response is! Map || response['tier'] != tier) {
+  if (response is! Map ||
+      response['tier'] != tier ||
+      (isDemoPayment &&
+          (response['demo'] != true ||
+              response['status'] != 'DEMO_COMPLETED'))) {
     throw const ApiException(
       message: 'Could not confirm your plan. Please try again.',
     );

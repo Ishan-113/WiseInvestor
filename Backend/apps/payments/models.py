@@ -1,4 +1,6 @@
 """Payment and PaymentWebhookEvent models."""
+import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -70,3 +72,39 @@ class PaymentWebhookEvent(models.Model):
                 name="uq_payment_webhook_gw_event",
             )
         ]
+
+
+class SubscriptionPaymentRegister(models.Model):
+    """Immutable demo checkout history, anchored to one tenant membership.
+
+    No real money, payment credentials, or Provider Payment record is involved.
+    """
+
+    class Status(models.TextChoices):
+        DEMO_COMPLETED = "DEMO_COMPLETED", "Demo completed (no charge)"
+
+    membership = models.ForeignKey(
+        "organizations.OrganizationMembership",
+        on_delete=models.CASCADE,
+        related_name="subscription_payment_register",
+    )
+    tier = models.CharField(
+        max_length=12, choices=[("SILVER", "Silver"), ("GOLD", "Gold"), ("PLATINUM", "Platinum")],
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=8, default="INR")
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DEMO_COMPLETED)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "subscription_payment_register"
+        verbose_name = "Subscription payment register"
+        verbose_name_plural = "Subscription Payment Register"
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["membership", "tier"], name="uq_signup_demo_membership_tier"),
+        ]
+
+    def __str__(self):
+        return f"Demo {self.reference} ({self.tier})"

@@ -3,13 +3,14 @@ from django.db.models import F
 from rest_framework.views import APIView
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from apps.organizations.context import resolve_request_organization
 from ..strategy_models import StrategyAssignment, StrategyScan
 
 
 class AssignedStrategySignals(APIView):
     """Read-only investor feed. No recommendation execution IDs or order action."""
-    permission_classes=[IsVerifiedUser]
+    permission_classes=[IsVerifiedUser, HasStrategyPlan]
 
     def get(self,request):
         org=resolve_request_organization(request,required=False)

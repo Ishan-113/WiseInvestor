@@ -249,12 +249,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Configuration required'), findsOneWidget);
       final setup = find.text('Upstox Setup');
       await tester.ensureVisible(setup);
       await tester.tap(setup);
       await tester.pumpAndSettle();
       expect(find.text('Set up Upstox'), findsOneWidget);
       expect(find.text('Setup preview'), findsOneWidget);
+      expect(find.textContaining('paused new Business API onboarding'), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byKey(const ValueKey('broker-setup-page')), findsOneWidget);
       expect(find.text('Copy Upstox IP'), findsOneWidget);

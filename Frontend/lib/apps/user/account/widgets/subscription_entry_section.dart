@@ -5,8 +5,7 @@ import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../screens/subscription_screen.dart';
 
-/// Account and Dashboard entry card for the planned Subscription & Payment
-/// Gateway experience.
+/// Account and Dashboard entry card for subscription selection.
 class SubscriptionEntrySection extends StatelessWidget {
   const SubscriptionEntrySection({
     super.key,
@@ -82,15 +81,19 @@ class SubscriptionEntrySection extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const AppStatusBadge(
-                            label: 'Coming Soon',
+                          AppStatusBadge(
+                            label: selectedTier == null
+                                ? 'Coming Soon'
+                                : 'Plan selected',
                             variant: AppStatusVariant.warning,
                           ),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.s4),
                       Text(
-                        'Subscription management is planned (Not Yet Available).',
+                        selectedTier == null
+                            ? 'Subscription management is planned (Not Yet Available).'
+                            : 'View your plan and local demo checkout options.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: palette.textSecondary,
                         ),
@@ -103,7 +106,7 @@ class SubscriptionEntrySection extends StatelessWidget {
 
             final actionButton = AppButton(
               text: 'View Subscription',
-              semanticsLabel: 'Open Subscription placeholder page',
+              semanticsLabel: 'Open Subscription page',
               variant: AppButtonVariant.outlined,
               size: AppButtonSize.small,
               onPressed: () => _openSubscription(context),
@@ -134,11 +137,13 @@ class SubscriptionEntrySection extends StatelessWidget {
     }
 
     return AppCard(
-      header: const AppSectionHeader(
+      header: AppSectionHeader(
         title: 'Subscription',
-        subtitle: 'Planned membership management and payment integration',
+        subtitle: selectedTier == null
+            ? 'Planned membership management and payment integration'
+            : 'Current plan and available upgrades',
         trailing: AppStatusBadge(
-          label: 'Coming Soon',
+          label: selectedTier == null ? 'Coming Soon' : 'Plan selected',
           variant: AppStatusVariant.warning,
         ),
       ),
@@ -152,13 +157,17 @@ class SubscriptionEntrySection extends StatelessWidget {
                 'Not Yet Available',
           ),
           const AppDivider(),
-          const AppInfoRow(
+          AppInfoRow(
             label: 'Payment Gateway',
-            value: 'Pending Implementation',
+            value: selectedTier == null
+                ? 'Pending Implementation'
+                : 'Local demo only; real billing pending',
           ),
           const SizedBox(height: AppSpacing.s12),
           Text(
-            'Subscription plans, billing history, and payment integration are planned for a future release.',
+            selectedTier == null
+                ? 'Subscription plans, billing history, and payment integration are planned for a future release.'
+                : 'You can upgrade via simulated checkout. No real payment is collected.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: palette.textSecondary,
             ),

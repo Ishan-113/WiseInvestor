@@ -40,10 +40,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Your selected tier: Free'), findsOneWidget);
     expect(find.text('Choose Free'), findsNothing);
-    await tester.tap(find.text('Choose Gold'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('subscription-Gold')),
+        matching: find.text('Upgrade'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    expect(find.text('Demo payment'), findsOneWidget);
+    expect(find.text('INR 1000'), findsOneWidget);
+    await tester.tap(find.text('Complete demo payment'));
     await tester.pumpAndSettle();
     expect(selected, 'GOLD');
   });
+  testWidgets('Gold can upgrade Platinum; lower tiers have no tag or action', (
+    tester,
+  ) async {
+    String? selected;
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubscriptionScreen(
+          selectedTier: 'GOLD',
+          onSelectTier: (tier) async {
+            selected = tier;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Selected'), findsOneWidget);
+    expect(find.text('Upgrade'), findsOneWidget);
+    expect(find.text('Coming Soon'), findsNothing);
+    expect(find.text('Choose Free'), findsNothing);
+    expect(find.text('Choose Silver'), findsNothing);
+    await tester.tap(find.text('Upgrade'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    expect(find.text('INR 1500'), findsOneWidget);
+    await tester.tap(find.text('Cancel and choose another plan'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    expect(find.text('Your selected tier: Gold'), findsOneWidget);
+    await tester.tap(find.text('Upgrade'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Complete demo payment'));
+    await tester.pumpAndSettle();
+    expect(selected, 'PLATINUM');
+  });
+
   group('Subscription plan previews', () {
     testWidgets('shows four plans without making HTTP calls', (tester) async {
       await HttpOverrides.runZoned(() async {
@@ -60,7 +107,11 @@ void main() {
         expect(card, findsOneWidget);
         for (final label in [
           name,
-          'Pricing to be announced',
+          'INR ${name == 'Silver'
+              ? 500
+              : name == 'Gold'
+              ? 1000
+              : 1500}',
           'Portfolio dashboard',
           'Research and recommendations',
           'Strategy insights',
@@ -71,7 +122,7 @@ void main() {
           );
         }
       }
-      expect(find.text('Coming Soon'), findsNWidgets(4));
+      expect(find.text('Coming Soon'), findsNothing);
       expect(find.text('Subscribe Now'), findsNothing);
       expect(find.text('Pay Now'), findsNothing);
       expect(find.byType(TextField), findsNothing);
@@ -222,6 +273,49 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Free investor sees a strategy upgrade prompt and no research content',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final session = FakeAuthService.authenticatedSession();
+      final auth = FakeAuthService(
+        initialSession: session.copyWith(
+          user: {
+            ...session.user!,
+            'organizations': [
+              {
+                'organization_slug': 'alpha',
+                'signup_plan_tier': 'FREE',
+                'is_default': true,
+              },
+            ],
+          },
+        ),
+      );
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UserHomeScreen(
+            environmentLabel: 'development',
+            authService: auth,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Strategies').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Upgrade your subscription to unlock Strategies and Signals'),
+        findsOneWidget,
+      );
+      expect(find.text('Open Signals'), findsNothing);
+      await tester.tap(find.text('View subscription plans'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SubscriptionScreen), findsOneWidget);
+    },
+  );
+
   group('Subscription Responsive & Light/Dark Theme Matrix', () {
     for (final width in const <double>[360, 800, 1280]) {
       for (final isDark in const <bool>[false, true]) {
@@ -246,7 +340,7 @@ void main() {
                   .brightness,
               isDark ? Brightness.dark : Brightness.light,
             );
-            expect(find.text('Coming Soon'), findsNWidgets(4));
+            expect(find.text('Coming Soon'), findsNothing);
             final surfaces = ['Silver', 'Gold', 'Platinum'].map((tier) {
               final card = find.descendant(
                 of: find.byKey(ValueKey('subscription-$tier')),

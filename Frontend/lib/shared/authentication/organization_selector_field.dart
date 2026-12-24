@@ -79,7 +79,8 @@ class OrganizationSelectorField extends StatelessWidget {
                       text: 'Retry',
                       variant: AppButtonVariant.text,
                       size: AppButtonSize.small,
-                      onPressed: () => controller.loadOrganizations(force: true),
+                      onPressed: () =>
+                          controller.loadOrganizations(force: true),
                     )
                   : null,
             ),
@@ -101,7 +102,8 @@ class OrganizationSelectorField extends StatelessWidget {
                       text: 'Refresh',
                       variant: AppButtonVariant.text,
                       size: AppButtonSize.small,
-                      onPressed: () => controller.loadOrganizations(force: true),
+                      onPressed: () =>
+                          controller.loadOrganizations(force: true),
                     )
                   : null,
             ),
@@ -168,8 +170,8 @@ class _OrganizationStatusField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     return FormField<String>(
       validator: validator,
@@ -200,7 +202,10 @@ class _OrganizationStatusField extends StatelessWidget {
               child: child,
             ),
             if (fieldState.hasError)
-              AppFieldErrorText(errorText: fieldState.errorText, enabled: enabled),
+              AppFieldErrorText(
+                errorText: fieldState.errorText,
+                enabled: enabled,
+              ),
           ],
         );
       },

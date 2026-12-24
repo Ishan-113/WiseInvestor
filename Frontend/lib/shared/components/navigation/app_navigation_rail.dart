@@ -39,8 +39,8 @@ class AppNavigationRailNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
 
     final selectedIndex = items.indexWhere((item) => item.id == selectedId);
 

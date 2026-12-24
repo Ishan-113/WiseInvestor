@@ -5,6 +5,7 @@
 
 {% block content %}
   {% privacy_toggle %}
+  {% if is_org_admin %}<p><a class="wi-btn wi-btn--primary wi-btn--sm" href="#payment-register">Subscription Payment Register</a></p>{% endif %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>
@@ -80,4 +81,26 @@
       <div class="wi-empty">No user subscriptions found for {{ organization.name }}.</div>
     {% endif %}
   </section>
+  {% if is_org_admin %}
+  <section class="wi-glass-card" id="payment-register">
+    <div class="wi-section-head">
+      <div><h2 class="wi-section-title">Subscription Payment Register</h2>
+      <p class="wi-text-muted">Local demo checkout history for {{ organization.name }} only. These are simulated payments, not real charges.</p></div>
+    </div>
+    <div class="wi-table-scroll"><table class="wi-table">
+      <thead><tr><th>Member</th><th>Tier</th><th>Demo amount</th><th>Status</th><th>Reference</th><th>Recorded</th></tr></thead>
+      <tbody>{% for record in payment_page.object_list %}
+        <tr>
+          <td>{% privacy_field record.membership.user.email "email" %}</td><td>{{ record.get_tier_display }}</td>
+          <td>{{ record.currency }} {{ record.amount }}</td><td>{{ record.get_status_display }}</td>
+          <td class="wi-font-mono">{{ record.reference }}</td><td>{{ record.created_at|date:"M d, Y H:i" }}</td>
+        </tr>
+      {% empty %}<tr><td colspan="6" class="wi-text-muted">No demo payments recorded yet.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p>Page {{ payment_page.number }} of {{ payment_page.paginator.num_pages }}
+      {% if payment_page.has_previous %}<a href="?{{ payment_query }}{% if payment_query %}&amp;{% endif %}payment_page={{ payment_page.previous_page_number }}#payment-register">Previous</a>{% endif %}
+      {% if payment_page.has_next %}<a href="?{{ payment_query }}{% if payment_query %}&amp;{% endif %}payment_page={{ payment_page.next_page_number }}#payment-register">Next</a>{% endif %}
+    </p>
+  </section>
+  {% endif %}
 {% endblock %}

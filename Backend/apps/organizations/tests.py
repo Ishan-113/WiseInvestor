@@ -89,7 +89,7 @@ class MultiOrganizationAdminTests(TestCase):
                 "name": name,
                 "code": code,
                 "contact_email": admin_email,
-                "admin_email": admin_email,
+                "admin_user_id": User.objects.get(email=admin_email).pk,
             },
             format="json",
         )
@@ -162,14 +162,14 @@ class MultiOrganizationAdminTests(TestCase):
         self.client.force_authenticate(user=self.bob)
         add_alice = self.client.post(
             reverse("admin_api:admin-organizations-members", kwargs={"org_id": beta_id}),
-            {"email": self.alice.email, "role_name": Role.RoleName.USER},
+            {"user_id": self.alice.pk, "role_name": Role.RoleName.USER},
             format="json",
         )
         self.assertEqual(add_alice.status_code, status.HTTP_201_CREATED)
 
         add_charlie = self.client.post(
             reverse("admin_api:admin-organizations-members", kwargs={"org_id": beta_id}),
-            {"email": self.charlie.email, "role_name": Role.RoleName.RESEARCH_ANALYST},
+            {"user_id": self.charlie.pk, "role_name": Role.RoleName.RESEARCH_ANALYST},
             format="json",
         )
         self.assertEqual(add_charlie.status_code, status.HTTP_201_CREATED)
@@ -738,7 +738,7 @@ class MultiTenantDjangoPortalTests(TestCase):
             {"email": "admin@xyzbrokers.in", "password": "XyzStrongPassword!123"},
         )
         self.assertEqual(cross_login.status_code, 200)
-        self.assertContains(cross_login, "not an active member of ABC Securities")
+        self.assertContains(cross_login, "Invalid email or password.")
 
         # Task 6: API POST /api/v1/auth/login/ supports optional organization_slug & blocks cross-tenant
         api_client = APIClient()

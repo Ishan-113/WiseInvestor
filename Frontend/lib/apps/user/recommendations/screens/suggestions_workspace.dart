@@ -222,7 +222,7 @@ class _SuggestionsWorkspaceState extends State<SuggestionsWorkspace> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final now = (widget.clock ?? DateTime.now)();
 
     final listenables = <Listenable>[
@@ -697,7 +697,7 @@ class _SuggestionFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     return Semantics(
       button: true,

@@ -699,7 +699,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final themeController = ThemeScope.maybeOf(context);
     final isMobileLayout =
         AppBreakpoints.getScreenType(MediaQuery.sizeOf(context).width) ==
@@ -937,7 +937,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         embedded: true,
         selectedTier: _selectedSignupTier,
         onSelectTier:
-            _selectedSignupTier == 'FREE' &&
+            _selectedSignupTier != null &&
                 widget.authService != null &&
                 widget.apiClient != null &&
                 widget.organizationContext?.selectedSlug != null
@@ -1046,13 +1046,40 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }) {
     final isWideDesktop = availableWidth >= 900;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final showDemoNotice =
         !widget.guestPreview &&
         snapshot != null &&
         snapshot.isDemo &&
         !_demoNoticeDismissed &&
         snapshot.dataNotice.trim().isNotEmpty;
+
+    if ((_selectedNavId == _navStrategies || _selectedNavId == _navSignals) &&
+        _selectedSignupTier == 'FREE') {
+      return AppCard(
+        header: const Text('Upgrade required'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.lock_outline, size: 32),
+            const SizedBox(height: AppSpacing.s12),
+            Text(
+              'Upgrade your subscription to unlock Strategies and Signals',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: AppSpacing.s8),
+            const Text(
+              'Free includes the portfolio and recommendations. Silver, Gold and Platinum unlock strategy research and static IP eligibility.',
+            ),
+            const SizedBox(height: AppSpacing.s16),
+            AppButton(
+              text: 'View subscription plans',
+              onPressed: () => _selectNav(_navSubscription),
+            ),
+          ],
+        ),
+      );
+    }
 
     return switch (_selectedNavId) {
       _navSuggestions => SuggestionsWorkspace(
@@ -1408,7 +1435,7 @@ class _AllocationHoldingsTable extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
 
     final table = AppDataTable<AssetAllocationItem>(
       columns: const <AppDataColumn>[

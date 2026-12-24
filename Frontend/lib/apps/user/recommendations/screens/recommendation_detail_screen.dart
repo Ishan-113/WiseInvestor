@@ -713,8 +713,8 @@ class _RecommendationDetailScreenState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+
+    final palette = AppColors.of(context);
     final now = (widget.clock ?? DateTime.now)();
     final rec = _recommendation;
 

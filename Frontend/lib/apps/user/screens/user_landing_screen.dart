@@ -2,12 +2,42 @@ import 'package:material_ui/material_ui.dart';
 
 import '../navigation/user_routes.dart';
 import '../../../core/organizations/organization_model.dart';
+import '../../../shared/themes/app_colors.dart';
 
 const _ink = Color(0xff081312);
 const _panel = Color(0xff102523);
 const _mint = Color(0xff91f0d6);
 const _white = Color(0xffeffaf7);
 const _muted = Color(0xffaac3bd);
+
+class _LandingSkin {
+  const _LandingSkin({
+    this.ink = _ink,
+    this.panel = _panel,
+    this.accent = _mint,
+    this.border = const Color(0xff30504a),
+    this.footer = const Color(0xff101f1b),
+    this.hero = const Color(0xff193d35),
+  });
+
+  factory _LandingSkin.forOrganization(OrganizationSummary? organization) {
+    final seed = AppColors.parseBrand(organization?.brandColor);
+    if (seed == AppColors.brandTeal) return const _LandingSkin();
+    final palette = AppColors.tenantPalette(seed, Brightness.dark);
+    final hero = Color.lerp(palette.surface, palette.interactivePrimary, .10)!;
+    return _LandingSkin(
+      ink: palette.background,
+      panel: palette.surface,
+      accent: AppColors.readableOn(palette.interactivePrimary, hero),
+      border: palette.border,
+      footer: palette.surfaceSubtle,
+      hero: hero,
+    );
+  }
+
+  final Color ink, panel, accent, border, footer, hero;
+  Color get onAccent => AppColors.readableOn(ink, accent);
+}
 
 class UserLandingScreen extends StatelessWidget {
   const UserLandingScreen({super.key, this.organization, this.imageBaseUri});
@@ -17,8 +47,9 @@ class UserLandingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final skin = _LandingSkin.forOrganization(organization);
     return Scaffold(
-      backgroundColor: _ink,
+      backgroundColor: skin.ink,
       body: SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -32,6 +63,11 @@ class UserLandingScreen extends StatelessWidget {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final wide = constraints.maxWidth >= 850;
+                        final cardColumns = constraints.maxWidth >= 1000
+                            ? 4
+                            : constraints.maxWidth >= 550
+                            ? 2
+                            : 1;
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -53,18 +89,18 @@ class UserLandingScreen extends StatelessWidget {
                                         width: 32,
                                         height: 32,
                                         fit: BoxFit.contain,
-                                        errorBuilder: (_, _, _) => const Icon(
-                                          Icons.insights_rounded,
-                                          color: _mint,
-                                        ),
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox.shrink(),
                                       )
-                                    else
-                                      const Icon(
+                                    else if (organization == null)
+                                      Icon(
                                         Icons.insights_rounded,
-                                        color: _mint,
+                                        color: skin.accent,
                                         size: 25,
                                       ),
-                                    const SizedBox(width: 9),
+                                    if (organization == null ||
+                                        organization!.logoUrl.isNotEmpty)
+                                      const SizedBox(width: 9),
                                     Text(
                                       organization?.name ?? 'WiseInvestor',
                                       style: const TextStyle(
@@ -78,7 +114,7 @@ class UserLandingScreen extends StatelessWidget {
                                 if (organization == null)
                                   TextButton(
                                     style: TextButton.styleFrom(
-                                      foregroundColor: _mint,
+                                      foregroundColor: skin.accent,
                                     ),
                                     onPressed: () => Navigator.of(context)
                                         .pushNamed(UserRoutes.forOrganizations),
@@ -113,7 +149,7 @@ class UserLandingScreen extends StatelessWidget {
                                           ),
                                         ),
                                         const SizedBox(width: 44),
-                                        const Expanded(child: _DemoCard()),
+                                        Expanded(child: _DemoCard(skin: skin)),
                                       ],
                                     )
                                   : Column(
@@ -125,14 +161,18 @@ class UserLandingScreen extends StatelessWidget {
                                           organization: organization,
                                         ),
                                         const SizedBox(height: 32),
-                                        const _DemoCard(),
+                                        _DemoCard(skin: skin),
                                       ],
                                     ),
                             ),
                             SizedBox(height: wide ? 72 : 40),
-                            const Text(
-                              'Inside your workspace',
-                              style: TextStyle(
+                            Text(
+                              organization?.landingText(
+                                    'features_title',
+                                    'Inside your workspace',
+                                  ) ??
+                                  'Inside your workspace',
+                              style: const TextStyle(
                                 color: _white,
                                 fontSize: 25,
                                 fontWeight: FontWeight.w700,
@@ -143,31 +183,70 @@ class UserLandingScreen extends StatelessWidget {
                               spacing: 12,
                               runSpacing: 12,
                               children: [
-                                for (final feature in const [
+                                for (final feature in [
                                   (
                                     Icons.account_balance_wallet_outlined,
-                                    'Portfolio',
-                                    'See your holdings and positions from connected brokers.',
+                                    organization?.landingText(
+                                          'portfolio_title',
+                                          'Portfolio',
+                                        ) ??
+                                        'Portfolio',
+                                    organization?.landingText(
+                                          'portfolio_text',
+                                          'See your holdings and positions from connected brokers.',
+                                        ) ??
+                                        'See your holdings and positions from connected brokers.',
                                   ),
                                   (
                                     Icons.article_outlined,
-                                    'Analyst research',
-                                    'Read published recommendations in your organization.',
+                                    organization?.landingText(
+                                          'research_title',
+                                          'Analyst research',
+                                        ) ??
+                                        'Analyst research',
+                                    organization?.landingText(
+                                          'research_text',
+                                          'Read published recommendations in your organization.',
+                                        ) ??
+                                        'Read published recommendations in your organization.',
                                   ),
                                   (
                                     Icons.science_outlined,
-                                    'Live strategies',
-                                    'Review eligible live signals and explore simulated strategies.',
+                                    organization?.landingText(
+                                          'strategies_title',
+                                          'Live strategies',
+                                        ) ??
+                                        'Live strategies',
+                                    organization?.landingText(
+                                          'strategies_text',
+                                          'Review eligible live signals and explore simulated strategies.',
+                                        ) ??
+                                        'Review eligible live signals and explore simulated strategies.',
+                                  ),
+                                  (
+                                    Icons.rate_review_outlined,
+                                    organization?.landingText(
+                                          'reviews_title',
+                                          'Customer reviews',
+                                        ) ??
+                                        'Customer reviews',
+                                    organization?.landingText(
+                                          'reviews_text',
+                                          'No customer reviews are displayed yet.',
+                                        ) ??
+                                        'No customer reviews are displayed yet.',
                                   ),
                                 ])
                                   SizedBox(
-                                    width: wide
-                                        ? (constraints.maxWidth - 24) / 3
-                                        : constraints.maxWidth,
+                                    width:
+                                        (constraints.maxWidth -
+                                            12 * (cardColumns - 1)) /
+                                        cardColumns,
                                     child: _Feature(
                                       feature.$1,
                                       feature.$2,
                                       feature.$3,
+                                      skin,
                                     ),
                                   ),
                               ],
@@ -179,7 +258,10 @@ class UserLandingScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              LandingFooter(organization: organization),
+              LandingFooter(
+                organization: organization,
+                imageBaseUri: imageBaseUri,
+              ),
             ],
           ),
         ),
@@ -193,13 +275,16 @@ class LandingFooter extends StatelessWidget {
     super.key,
     this.organizationPage = false,
     this.organization,
+    this.imageBaseUri,
   });
   final OrganizationSummary? organization;
 
   final bool organizationPage;
+  final Uri? imageBaseUri;
 
   @override
   Widget build(BuildContext context) {
+    final skin = _LandingSkin.forOrganization(organization);
     final groups = <(String, List<(String, String, String?)>)>[
       (
         'Platform',
@@ -269,9 +354,9 @@ class LandingFooter extends StatelessWidget {
       ),
     ];
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Color(0xff101f1b),
-        border: Border(top: BorderSide(color: Color(0xff30504a))),
+      decoration: BoxDecoration(
+        color: skin.footer,
+        border: Border(top: BorderSide(color: skin.border)),
       ),
       child: Center(
         child: ConstrainedBox(
@@ -304,12 +389,28 @@ class LandingFooter extends StatelessWidget {
                             children: [
                               Row(
                                 children: [
-                                  const Icon(
-                                    Icons.insights_rounded,
-                                    color: _mint,
-                                    size: 22,
-                                  ),
-                                  const SizedBox(width: 8),
+                                  if (organization != null &&
+                                      organization!.logoUrl.isNotEmpty)
+                                    Image.network(
+                                      imageBaseUri
+                                              ?.resolve(organization!.logoUrl)
+                                              .toString() ??
+                                          organization!.logoUrl,
+                                      width: 28,
+                                      height: 28,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) =>
+                                          const SizedBox.shrink(),
+                                    )
+                                  else if (organization == null)
+                                    Icon(
+                                      Icons.insights_rounded,
+                                      color: skin.accent,
+                                      size: 22,
+                                    ),
+                                  if (organization == null ||
+                                      organization!.logoUrl.isNotEmpty)
+                                    const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
                                       organization?.name ?? 'WiseInvestor',
@@ -326,10 +427,13 @@ class LandingFooter extends StatelessWidget {
                               Text(
                                 organizationPage
                                     ? 'A platform for research and advisory organizations.'
-                                    : (organization?.description.isNotEmpty ==
-                                              true
-                                          ? organization!.description
-                                          : 'A workspace for your portfolio, analyst research, and live strategy signals.'),
+                                    : organization?.landingText(
+                                            'footer_text',
+                                            organization!.description.isNotEmpty
+                                                ? organization!.description
+                                                : 'A workspace for your portfolio, analyst research, and live strategy signals.',
+                                          ) ??
+                                          'A workspace for your portfolio, analyst research, and live strategy signals.',
                                 style: const TextStyle(
                                   color: _muted,
                                   height: 1.5,
@@ -463,13 +567,15 @@ class _Intro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navigator = Navigator.of(context);
+    final skin = _LandingSkin.forOrganization(organization);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'THE INVESTOR WORKSPACE',
+        Text(
+          organization?.landingText('hero_eyebrow', 'THE INVESTOR WORKSPACE') ??
+              'THE INVESTOR WORKSPACE',
           style: TextStyle(
-            color: _mint,
+            color: skin.accent,
             fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 2,
@@ -477,7 +583,11 @@ class _Intro extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'Your portfolio.\nYour next move.',
+          organization?.landingText(
+                'hero_title',
+                'Your portfolio.\nYour next move.',
+              ) ??
+              'Your portfolio.\nYour next move.',
           style: TextStyle(
             color: _white,
             fontSize: wide ? 61 : 44,
@@ -503,8 +613,8 @@ class _Intro extends StatelessWidget {
           children: [
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: _mint,
-                foregroundColor: _ink,
+                backgroundColor: skin.accent,
+                foregroundColor: skin.onAccent,
               ),
               onPressed: () => navigator.pushNamed(
                 organization == null
@@ -540,26 +650,27 @@ class _Intro extends StatelessWidget {
   }
 }
 
-BoxDecoration _surface({bool hero = false}) => BoxDecoration(
-  color: _panel,
+BoxDecoration _surface(_LandingSkin skin, {bool hero = false}) => BoxDecoration(
+  color: skin.panel,
   borderRadius: BorderRadius.circular(hero ? 24 : 16),
-  border: Border.all(color: const Color(0xff30504a)),
+  border: Border.all(color: skin.border),
   gradient: hero
-      ? const LinearGradient(
+      ? LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xff193d35), Color(0xff101c1d)],
+          colors: [skin.hero, skin.panel],
         )
       : null,
 );
 
 class _DemoCard extends StatelessWidget {
-  const _DemoCard();
+  const _DemoCard({required this.skin});
+  final _LandingSkin skin;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(22),
-    decoration: _surface(hero: true),
+    decoration: _surface(skin, hero: true),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -585,10 +696,12 @@ class _DemoCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 22),
-        const SizedBox(
+        SizedBox(
           width: double.infinity,
           height: 92,
-          child: ExcludeSemantics(child: CustomPaint(painter: _DemoTrend())),
+          child: ExcludeSemantics(
+            child: CustomPaint(painter: _DemoTrend(skin)),
+          ),
         ),
         const SizedBox(height: 12),
         const Text(
@@ -601,12 +714,13 @@ class _DemoCard extends StatelessWidget {
 }
 
 class _DemoTrend extends CustomPainter {
-  const _DemoTrend();
+  const _DemoTrend(this.skin);
+  final _LandingSkin skin;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final grid = Paint()..color = const Color(0xff30504a);
+    final grid = Paint()..color = skin.border;
     for (final ratio in const [.15, .50, .85]) {
       canvas.drawLine(Offset(0, h * ratio), Offset(w, h * ratio), grid);
     }
@@ -622,38 +736,44 @@ class _DemoTrend extends CustomPainter {
     canvas.drawPath(
       area,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0x5591f0d6), Color(0x0091f0d6)],
+          colors: [
+            skin.accent.withValues(alpha: .33),
+            skin.accent.withValues(alpha: 0),
+          ],
         ).createShader(Offset.zero & size),
     );
     canvas.drawPath(
       line,
       Paint()
-        ..color = _mint
+        ..color = skin.accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.4,
     );
   }
 
   @override
-  bool shouldRepaint(_DemoTrend oldDelegate) => false;
+  bool shouldRepaint(_DemoTrend oldDelegate) =>
+      oldDelegate.skin.accent != skin.accent ||
+      oldDelegate.skin.border != skin.border;
 }
 
 class _Feature extends StatelessWidget {
-  const _Feature(this.icon, this.title, this.description);
+  const _Feature(this.icon, this.title, this.description, this.skin);
+  final _LandingSkin skin;
   final IconData icon;
   final String title, description;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(17),
-    decoration: _surface(),
+    decoration: _surface(skin),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: _mint, size: 22),
+        Icon(icon, color: skin.accent, size: 22),
         const SizedBox(height: 10),
         Text(
           title,

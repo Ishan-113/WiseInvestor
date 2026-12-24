@@ -313,15 +313,13 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
                                               ),
                                               _field(
                                                 'phone',
-                                                'Phone (optional)',
+                                                'Phone',
                                                 40,
-                                                mandatory: false,
                                               ),
                                               _field(
                                                 'requirements',
-                                                'Tell us about your requirements (optional)',
+                                                'Tell us about your requirements',
                                                 2000,
-                                                mandatory: false,
                                                 lines: 3,
                                               ),
                                               if (_error != null)
@@ -457,7 +455,6 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
     String key,
     String label,
     int length, {
-    bool mandatory = true,
     bool email = false,
     int lines = 1,
   }) => Padding(
@@ -467,7 +464,11 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
       enabled: !_busy,
       maxLength: length,
       maxLines: lines,
-      keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
+      keyboardType: email
+          ? TextInputType.emailAddress
+          : key == 'phone'
+          ? TextInputType.phone
+          : TextInputType.text,
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
@@ -475,7 +476,7 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
       ),
       validator: (value) {
         final v = (value ?? '').trim();
-        if (mandatory && v.isEmpty) return 'Required';
+        if (v.isEmpty) return 'Required';
         if (email && !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v))
           return 'Enter a valid email address';
         return null;

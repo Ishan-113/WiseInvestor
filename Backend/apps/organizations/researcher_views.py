@@ -1225,6 +1225,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                     "auto_publish": SystemSetting.auto_publish_enabled(self.organization),
                     "leg_formset": leg_formset,
                     "has_active_instruments": leg_formset.empty_form.fields["instrument"].queryset.exists(),
+                    "leg_instrument_meta": _build_leg_instrument_meta(leg_formset),
                 },
             )
 

@@ -27,7 +27,7 @@ class MyPositionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final palette = isDark ? AppColors.dark : AppColors.light;
+    final palette = AppColors.of(context);
     final semantic = isDark ? AppSemanticColors.dark : AppSemanticColors.light;
 
     final visible = positions.take(5).toList(growable: false);

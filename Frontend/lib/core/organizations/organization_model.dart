@@ -7,6 +7,8 @@ class OrganizationSummary {
     this.description = '',
     this.logoUrl = '',
     this.welcomeMessage = '',
+    this.landingCopy = const {},
+    this.brandColor = '#006B60',
   });
 
   final int id;
@@ -16,6 +18,13 @@ class OrganizationSummary {
   final String description;
   final String logoUrl;
   final String welcomeMessage;
+  final Map<String, String> landingCopy;
+  final String brandColor;
+
+  String landingText(String key, String fallback) {
+    final custom = landingCopy[key]?.trim();
+    return custom == null || custom.isEmpty ? fallback : custom;
+  }
 
   factory OrganizationSummary.fromJson(Map<String, dynamic> json) {
     final id = _parseId(json['id']);
@@ -31,6 +40,8 @@ class OrganizationSummary {
       description: description,
       logoUrl: json['logo_url']?.toString().trim() ?? '',
       welcomeMessage: json['welcome_message']?.toString().trim() ?? '',
+      landingCopy: _parseLandingCopy(json['landing_copy']),
+      brandColor: _parseBrandColor(json['brand_color']),
     );
   }
 
@@ -46,6 +57,7 @@ class OrganizationSummary {
       name: rawName,
       slug: rawSlug,
       code: json['organization_code']?.toString().trim() ?? '',
+      brandColor: _parseBrandColor(json['brand_color']),
     );
   }
 
@@ -57,6 +69,8 @@ class OrganizationSummary {
     'description': description,
     'logo_url': logoUrl,
     'welcome_message': welcomeMessage,
+    'landing_copy': landingCopy,
+    'brand_color': brandColor,
   };
 
   @override
@@ -69,6 +83,20 @@ class OrganizationSummary {
 
   @override
   int get hashCode => Object.hash(id, slug);
+}
+
+String _parseBrandColor(dynamic value) =>
+    value is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)
+    ? value.toUpperCase()
+    : '#006B60';
+
+Map<String, String> _parseLandingCopy(dynamic value) {
+  if (value is! Map) return const {};
+  return Map.unmodifiable({
+    for (final entry in value.entries)
+      if (entry.key is String && entry.value is String)
+        entry.key as String: entry.value as String,
+  });
 }
 
 int _parseId(dynamic value) {

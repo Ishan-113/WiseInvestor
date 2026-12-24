@@ -7,10 +7,10 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
-from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts import services
+from apps.accounts.session_tokens import AbsoluteSessionRefreshSerializer
 from apps.accounts.constants import OTPPurpose
 from apps.accounts.models import Role, ThemePreference, User
 from apps.accounts.serializers import (
@@ -125,7 +125,7 @@ class ResendOTPView(APIView):
         data = serializer.validated_data
 
         expiry_seconds = services.resend_otp(
-            email=data["email"],
+            request=request, email=data["email"],
             purpose=data.get("purpose", OTPPurpose.REGISTER_VERIFY),
         )
         return success_response(
@@ -160,7 +160,7 @@ class LoginView(APIView):
         )
         return success_response(
             data=challenge,
-            message="Enter the sign-in code sent to your email.",
+            message="Password accepted. The sign-in code has been requested.",
         )
 
 
@@ -189,8 +189,27 @@ class LoginOTPRequestView(APIView):
         )
         return success_response(
             data=challenge,
-            message="A fresh sign-in code has been sent.",
+            message="A fresh sign-in code has been requested.",
         )
+
+
+class LoginOTPStatusView(APIView):
+    """Read mail delivery status for a password-verified sign-in challenge."""
+    permission_classes = [AllowAny]
+    throttle_scope = "otp_delivery_status"
+
+    def post(self, request):
+        serializer = LoginOTPRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        state = services.login_otp_delivery_status(
+            challenge=data["challenge"], email=data["email"], request=request,
+            organization_slug=data.get("organization_slug") or None,
+            organization_id=data.get("organization_id"),
+        )
+        response = success_response(data={"delivery_status": state})
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class LoginOTPVerifyView(APIView):
@@ -264,11 +283,12 @@ class CustomTokenRefreshView(TokenRefreshView):
     """Rotate refresh token, blacklist the previous one, and return a new JWT pair."""
 
     permission_classes = [AllowAny]
+    serializer_class = AbsoluteSessionRefreshSerializer
 
     @extend_schema(
         tags=["Auth"],
         summary="Refresh JWT access token",
-        request=TokenRefreshSerializer,
+        request=AbsoluteSessionRefreshSerializer,
         responses={200: TokenPairSerializer},
     )
     def post(self, request, *args, **kwargs):
@@ -316,7 +336,7 @@ class PasswordResetRequestView(APIView):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         expiry_seconds = services.request_password_reset(
-            email=serializer.validated_data["email"]
+            email=serializer.validated_data["email"], request=request
         )
         return success_response(
             data={"otp_expires_in_seconds": expiry_seconds},
@@ -342,7 +362,7 @@ class PasswordResetConfirmView(APIView):
         data = serializer.validated_data
 
         services.confirm_password_reset(
-            email=data["email"],
+            request=request, email=data["email"],
             otp=data["otp"],
             new_password=data["new_password"],
         )

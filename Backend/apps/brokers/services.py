@@ -640,6 +640,10 @@ def initiate_broker_connection(
                 code="INVALID_BROKER_ACCOUNT",
             )
 
+    from integrations.brokers.upstox_personal import is_personal_upstox
+    if is_personal_upstox(reconnect_account):
+        raise ValidationError(message="Reconnect this local personal Upstox account through its own API app setup.",code="UPSTOX_PERSONAL_FLOW_REQUIRED")
+
     clean_client_id = broker_client_id.strip()
     if (
         not clean_client_id
@@ -1034,6 +1038,9 @@ def complete_broker_callback(
         reconnect_target = UserBrokerAccount.objects.filter(
             id=reconnect_account_id, user=user, broker=broker
         ).first()
+    from integrations.brokers.upstox_personal import is_personal_upstox
+    if is_personal_upstox(reconnect_target):
+        raise ValidationError(message="This personal Upstox account requires its own API app setup.",code="UPSTOX_PERSONAL_FLOW_REQUIRED")
     if reconnect_target is not None:
         if (
             organization is not None
@@ -1223,6 +1230,8 @@ def complete_broker_callback(
                 )
                 .first()
             )
+        if is_personal_upstox(account):
+            raise ValidationError(message="Hosted OAuth cannot replace a local personal account.",code="UPSTOX_PERSONAL_FLOW_REQUIRED")
         if account is not None and broker.broker_code.upper() in HOSTED_ADAPTERS and (
             account.organization_id != state_organization_id
         ):
@@ -1785,6 +1794,11 @@ def get_account_for_user(
         raise NotFoundError(
             "Broker account not found.", code="BROKER_ACCOUNT_NOT_FOUND"
         )
+    if require_connected:
+        from common.middleware import local_pilot_request
+        from integrations.brokers.upstox_personal import is_personal_upstox, pilot_denied, pilot_membership
+        if is_personal_upstox(account) and (not local_pilot_request() or not pilot_membership(user.pk, account.organization_id)):
+            raise pilot_denied()
     return account
 
 

@@ -345,6 +345,46 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   }
 
   @override
+  Future<Map<String, dynamic>> startUpstoxPersonal(
+    Map<String, dynamic> details,
+  ) async {
+    final org = activeOrganizationId;
+    final raw = await _apiClient.post(
+      'brokers/upstox/personal/start/',
+      body: details,
+      headers: _organizationHeaders,
+    );
+    if (activeOrganizationId != org)
+      throw StateError('Workspace changed. Restart sign-in.');
+    return ApiParsing.asMap(raw);
+  }
+
+  @override
+  Future<ConnectedBrokerAccount> finishUpstoxPersonal(
+    Map<String, dynamic> details,
+  ) async {
+    final org = activeOrganizationId;
+    final raw = await _apiClient.post(
+      'brokers/upstox/personal/finish/',
+      body: details,
+      headers: _organizationHeaders,
+    );
+    if (activeOrganizationId != org)
+      throw StateError('Workspace changed. Restart sign-in.');
+    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+    if (account.brokerCode != 'UPSTOX' ||
+        !account.personalUpstox ||
+        account.supportsOrders ||
+        (org != null && account.organizationId != org)) {
+      throw StateError('Unexpected personal Upstox account response.');
+    }
+    _upsertAccount(account);
+    _hasLoaded = true;
+    notifyListeners();
+    return account;
+  }
+
+  @override
   Future<Map<String, dynamic>> startDhanConsent(
     Map<String, dynamic> details,
   ) async {
@@ -836,6 +876,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       connectionMode: connectionMode,
       connectionModeLabel: connectionModeLabel,
       executionIp: ApiParsing.nonEmptyString(map['execution_ip']),
+      authenticationRouteReady: map['authentication_route_ready'] is bool
+          ? map['authentication_route_ready'] as bool
+          : null,
+      personalUpstoxAvailable: map['personal_upstox_available'] == true,
       setupRedirectUrl: ApiParsing.nonEmptyString(map['setup_redirect_url']),
       supportedExchanges: supportedExchanges,
       supportedProducts: supportedProducts,
@@ -1005,6 +1049,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
           ? null
           : ApiParsing.toInt(rawOrganizationId),
       hasCredentials: map['has_credentials'] == true || maskedApiKey.isNotEmpty,
+      personalUpstox: map['personal_upstox'] == true,
       maskedApiKey: maskedApiKey,
       credentialVersion: ApiParsing.toInt(map['credential_version']),
       credentialsConfiguredAt: ApiParsing.toDateTime(

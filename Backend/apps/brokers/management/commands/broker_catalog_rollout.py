@@ -4,6 +4,7 @@ from django.db import transaction
 
 from apps.brokers.apps import DEFAULT_BROKER_CATALOG
 from apps.brokers.models import Broker
+from apps.organizations.models import Organization
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
 
 
@@ -33,4 +34,23 @@ class Command(BaseCommand):
             for field in fields:
                 setattr(row, field, values[field])
             row.save(update_fields=fields)
+            # Tenant defaults shadow the global entry. Explicit approved rollout
+            # also updates blank, unlinked defaults without replacing customized
+            # broker settings, active accounts, or existing integrations.
+            for org in Organization.objects.filter(is_active=True, is_platform_org=False):
+                tenant, created = Broker.objects.select_for_update().get_or_create(
+                    organization=org, broker_code=code, defaults=values,
+                )
+                if created:
+                    continue
+                if (tenant.configuration or tenant.user_accounts.exists() or not tenant.is_public
+                        or tenant.connection_mode != defaults["connection_mode"]):
+                    self.stdout.write(f"{org.slug}: custom/linked configuration preserved.")
+                    continue
+                if tenant.is_active and tenant.is_configured:
+                    # Already in use; don't rewrite an operator's order policy.
+                    continue
+                for field in fields:
+                    setattr(tenant, field, values[field])
+                tenant.save(update_fields=[*fields, "updated_at"])
         self.stdout.write(f"{code} connection and portfolio enabled; orders disabled.")

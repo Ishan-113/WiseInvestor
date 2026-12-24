@@ -89,6 +89,7 @@ class AccountWorkspace extends StatelessWidget {
           );
     final strategyPreferences =
         strategyRepo == null ||
+            selectedSignupTier == "FREE" ||
             organizationContext?.selectedOrganization == null
         ? null
         : StrategyPreferencesPicker(
@@ -119,7 +120,7 @@ class AccountWorkspace extends StatelessWidget {
     final subscriptionSection = SubscriptionEntrySection(
       selectedTier: selectedSignupTier,
       onOpenSubscription:
-          selectedSignupTier == 'FREE' &&
+          selectedSignupTier != null &&
               authService != null &&
               apiClient != null &&
               organizationContext?.selectedSlug != null
@@ -133,7 +134,7 @@ class AccountWorkspace extends StatelessWidget {
                       final tier = authService!.session.signupPlanTierFor(slug);
                       return SubscriptionScreen(
                         selectedTier: tier,
-                        onSelectTier: tier == 'FREE'
+                        onSelectTier: tier != null
                             ? (chosen) => saveSignupTier(
                                 authService!,
                                 apiClient,

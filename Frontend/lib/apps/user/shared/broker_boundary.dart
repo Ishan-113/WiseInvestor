@@ -156,6 +156,8 @@ class BrokerProviderInfo {
     this.connectionMode = '',
     this.connectionModeLabel = '',
     this.executionIp = '',
+    this.authenticationRouteReady,
+    this.personalUpstoxAvailable = false,
     this.setupRedirectUrl = '',
     this.supportedExchanges = const <String>[],
     this.supportedProducts = const <String>[],
@@ -185,6 +187,8 @@ class BrokerProviderInfo {
   final String connectionMode;
   final String connectionModeLabel;
   final String executionIp;
+  final bool? authenticationRouteReady;
+  final bool personalUpstoxAvailable;
   final String setupRedirectUrl;
   final List<String> supportedExchanges;
   final List<String> supportedProducts;
@@ -405,6 +409,7 @@ class ConnectedBrokerAccount {
     this.availableDemoMargin = 0.0,
     this.supportsOrders = true,
     this.supportsAmo = false,
+    this.personalUpstox = false,
     this.isSimulated = false,
     this.isPrimary = false,
     this.syncEnabled = true,
@@ -435,6 +440,7 @@ class ConnectedBrokerAccount {
   final double availableDemoMargin;
   final bool supportsOrders;
   final bool supportsAmo;
+  final bool personalUpstox;
   final bool isSimulated;
   final bool isPrimary;
   final bool syncEnabled;
@@ -546,6 +552,7 @@ class ConnectedBrokerAccount {
       availableDemoMargin: availableDemoMargin ?? this.availableDemoMargin,
       supportsOrders: supportsOrders ?? this.supportsOrders,
       supportsAmo: supportsAmo,
+      personalUpstox: personalUpstox,
       isSimulated: isSimulated,
       isPrimary: isPrimary ?? this.isPrimary,
       syncEnabled: syncEnabled ?? this.syncEnabled,
@@ -671,6 +678,18 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     throw UnsupportedError(
       'Groww API IP check requires the WiseInvestor backend.',
     );
+  }
+
+  Future<Map<String, dynamic>> startUpstoxPersonal(
+    Map<String, dynamic> details,
+  ) {
+    throw UnsupportedError('Personal Upstox requires the local backend.');
+  }
+
+  Future<ConnectedBrokerAccount> finishUpstoxPersonal(
+    Map<String, dynamic> details,
+  ) {
+    throw UnsupportedError('Personal Upstox requires the local backend.');
   }
 
   Future<Map<String, dynamic>> startDhanConsent(Map<String, dynamic> details) {

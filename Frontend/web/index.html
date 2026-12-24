@@ -18,6 +18,19 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>WiseInvestor</title>
+  <script>
+    // Tenant routes know their slug before Flutter or the organization API loads.
+    // Never display another brand while that exact tenant's identity is loading.
+    (() => {
+      const candidate = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
+      const match = candidate.match(/^\/p\/([a-zA-Z0-9_-]+)(?:\/|$)/);
+      const name = match ? match[1].replace(/[-_]+/g, ' ').toUpperCase() : 'WiseInvestor';
+      window.wiseInvestorSplashName = name;
+      document.title = name;
+      const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (appleTitle) appleTitle.setAttribute('content', name);
+    })();
+  </script>
   <link rel="manifest" href="manifest.json">
 
   <style>
@@ -127,7 +140,10 @@
           <path d="M15.5 7.5H21V13" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
-      <h1 class="splash-title">WiseInvestor</h1>
+      <h1 class="splash-title" id="splash-title"></h1>
+      <script>
+        document.getElementById('splash-title').textContent = window.wiseInvestorSplashName;
+      </script>
       <p class="splash-subtitle">Preparing your investment workspace</p>
       <div class="splash-progress" aria-hidden="true"></div>
     </div>

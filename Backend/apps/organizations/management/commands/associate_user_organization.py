@@ -55,9 +55,6 @@ class Command(BaseCommand):
         if not org_lookup:
             raise CommandError("Organization identifier cannot be empty.")
 
-        user = User.objects.filter(email__iexact=email).first()
-        if user is None:
-            raise CommandError(f"User with email '{email}' was not found.")
 
         org = (
             Organization.objects.filter(is_platform_org=False)
@@ -78,6 +75,10 @@ class Command(BaseCommand):
                 f"Organization '{org.name}' (slug={org.slug}) is inactive."
             )
 
+        from apps.accounts.identity import find_identity
+        user = find_identity(organization=org, email__iexact=email) or find_identity(email__iexact=email, account_organization_id__isnull=True)
+        if user is None:
+            raise CommandError("No unambiguous eligible account found for this organization.")
         has_user_role = user.user_roles.filter(role__role_name=Role.RoleName.USER).exists()
         existing_membership = (
             OrganizationMembership.objects.select_related("role")

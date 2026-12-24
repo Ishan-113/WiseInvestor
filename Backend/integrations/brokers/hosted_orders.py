@@ -123,6 +123,8 @@ class HostedOrders:
 
     @classmethod
     def orders_enabled_for(cls, account):
+        if account.broker.broker_code == "UPSTOX" and (account.metadata or {}).get("personal_upstox_local") is True:
+            return False
         return (
             str(account.id) in cls._approved_accounts()
             and account.broker.is_active and account.broker.supports_orders

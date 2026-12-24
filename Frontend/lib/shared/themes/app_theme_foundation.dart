@@ -15,17 +15,18 @@ abstract final class AppThemeFoundation {
 
   static ThemeData get dark => buildTheme(brightness: Brightness.dark);
 
-  static ThemeData buildTheme({required Brightness brightness}) {
+  static ThemeData buildTheme({
+    required Brightness brightness,
+    Color? tenantBrand,
+  }) {
     final isLight = brightness == Brightness.light;
-    final palette = isLight ? AppColors.light : AppColors.dark;
+    final palette = AppColors.tenantPalette(tenantBrand, brightness);
     final semantic = isLight ? AppSemanticColors.light : AppSemanticColors.dark;
 
     final colorScheme = ColorScheme(
       brightness: brightness,
-      primary: isLight ? AppColors.brandTeal : AppColors.brandTealSoft,
-      onPrimary: isLight
-          ? palette.onInteractivePrimary
-          : AppColors.deepGraphite,
+      primary: palette.interactivePrimary,
+      onPrimary: palette.onInteractivePrimary,
       primaryContainer: palette.interactiveContainer,
       onPrimaryContainer: palette.onInteractiveContainer,
       secondary: isLight ? AppColors.deepGraphite : palette.textSecondary,
@@ -64,7 +65,10 @@ abstract final class AppThemeFoundation {
       onInverseSurface: isLight
           ? AppColors.dark.textPrimary
           : AppColors.light.textPrimary,
-      inversePrimary: isLight ? AppColors.brandTealSoft : AppColors.brandTeal,
+      inversePrimary: AppColors.tenantPalette(
+        tenantBrand,
+        isLight ? Brightness.dark : Brightness.light,
+      ).interactivePrimary,
     );
 
     final textTheme = AppTypography.buildTextTheme(
@@ -85,7 +89,7 @@ abstract final class AppThemeFoundation {
       textTheme: textTheme,
       primaryTextTheme: textTheme,
       iconTheme: IconThemeData(color: palette.textPrimary),
-      extensions: <ThemeExtension<dynamic>>[semantic],
+      extensions: <ThemeExtension<dynamic>>[semantic, AppPaletteScope(palette)],
       appBarTheme: AppBarTheme(
         centerTitle: false,
         elevation: AppElevation.none,

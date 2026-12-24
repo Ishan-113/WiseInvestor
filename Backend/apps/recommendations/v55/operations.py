@@ -18,6 +18,7 @@ from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.portal_utils import user_has_any_perm
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
+from apps.subscriptions.strategy_access import HasStrategyPlan
 from ..models import PaperCall, PaperFill
 from ..performance.storage import atomic_json
 from ..performance.v55 import root
@@ -250,7 +251,7 @@ def get_operations(org, user, day, clock):
 
 
 class V55Operations(APIView):
-    permission_classes = [IsVerifiedUser]
+    permission_classes = [IsVerifiedUser, HasStrategyPlan]
 
     def get(self, request):
         org = resolve_request_organization(request, required=True)

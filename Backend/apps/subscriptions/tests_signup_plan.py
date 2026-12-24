@@ -9,7 +9,7 @@ from apps.organizations.models import Organization
 from apps.subscriptions.models import UserSubscription
 
 
-@override_settings(OTP_USE_DJANGO_CACHE=True)
+@override_settings(OTP_USE_DJANGO_CACHE=True, DEBUG=True, SETTINGS_MODULE="config.settings.dev")
 class SignupPlanTests(APITestCase):
     endpoint = "/api/v1/subscriptions/signup-plan/"
 
@@ -55,15 +55,18 @@ class SignupPlanTests(APITestCase):
         self.assertEqual(self.client.post(self.endpoint, {
             "tier": "UNKNOWN", "organization_slug": self.org.slug,
         }, format="json").status_code, 400)
-        selection = {"tier": "GOLD", "organization_slug": self.org.slug}
+        selection = {"tier": "GOLD", "organization_slug": self.org.slug, "confirmed": True}
         for _ in range(2):
-            result = self.client.post(self.endpoint, selection, format="json")
+            result = self.client.post(self.endpoint + "demo-payment/", selection, format="json", HTTP_HOST="127.0.0.1")
             self.assertEqual(result.status_code, 200, result.data)
             self.assertTrue(result.data["data"]["strategy_onboarding_required"])
             self.assertTrue(result.data["data"]["strategy_broker_required"])
         self.assertEqual(self.client.post(self.endpoint, {
             **selection, "tier": "PLATINUM",
         }, format="json").status_code, 409)
+        self.assertEqual(self.client.post(self.endpoint + "demo-payment/", {
+            **selection, "tier": "SILVER",
+        }, format="json", HTTP_HOST="127.0.0.1").status_code, 409)
         me = self.client.get("/api/v1/auth/me/").data["data"]
         membership = me["organizations"][0]
         self.assertFalse(membership["signup_plan_required"])

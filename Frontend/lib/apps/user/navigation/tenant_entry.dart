@@ -4,8 +4,10 @@ import '../../../core/authentication/auth_service.dart';
 import '../../../core/organizations/organization_api_service.dart';
 import '../../../core/organizations/organization_context_controller.dart';
 import '../../../core/organizations/organization_model.dart';
+import '../app/user_theme.dart';
 
 bool sessionBelongsTo(AuthService auth, String slug) {
+  if (auth.tenantScope != null && auth.tenantScope != slug) return false;
   final memberships = auth.session.user?['organizations'];
   return memberships is List &&
       memberships.whereType<Map>().any(
@@ -50,7 +52,8 @@ class _TenantEntryState extends State<TenantEntry> {
     final org = await service.fetchBySlug(widget.slug);
     if (org != null &&
         mounted &&
-        widget.selectForAuth &&
+        (widget.selectForAuth ||
+            widget.authService.tenantScope == widget.slug) &&
         (!widget.authService.isAuthenticated ||
             sessionBelongsTo(widget.authService, org.slug))) {
       await widget.organizationContext.selectOrganization(org);
@@ -63,10 +66,32 @@ class _TenantEntryState extends State<TenantEntry> {
     future: _organization,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(
+                  widget.slug.replaceAll(RegExp(r'[-_]'), ' ').toUpperCase(),
+                ),
+              ],
+            ),
+          ),
+        );
       }
       final org = snapshot.data;
-      if (org != null) return widget.builder(context, org);
+      if (org != null) {
+        // Scope branding to this exact fetched route, not the prior selected tenant.
+        return Theme(
+          data: UserTheme.forTenant(
+            org.brandColor,
+            Theme.of(context).brightness,
+          ),
+          child: Builder(builder: (context) => widget.builder(context, org)),
+        );
+      }
       return Scaffold(
         body: Center(
           child: Column(

@@ -475,7 +475,8 @@ class AccountsAuthTests(TestCase):
 
         # Fresh OTP for org_a completes verification idempotently and preserves membership
         cache.clear()
-        reg_otp_2, _ = create_otp(new_user.email, OTPPurpose.REGISTER_VERIFY)
+        from apps.accounts.identity import otp_identity
+        reg_otp_2, _ = create_otp(otp_identity(new_user), OTPPurpose.REGISTER_VERIFY)
         verify_res = self.client.post(
             reverse("accounts:verify-otp"),
             {

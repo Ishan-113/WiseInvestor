@@ -11,6 +11,7 @@ from integrations.brokers.hosted_login import HOSTED_ADAPTERS
 from integrations.brokers.hosted_orders import HostedOrders
 from integrations.brokers.mock import MockBrokerAdapter
 from integrations.brokers.zerodha import ZerodhaBrokerAdapter
+from integrations.brokers.upstox_personal import LocalPersonalUpstoxAdapter, is_personal_upstox
 
 
 class BrokerAdapterFactory:
@@ -105,6 +106,9 @@ class BrokerAdapterFactory:
             if account.access_token_encrypted
             else ""
         )
+        if is_personal_upstox(account):
+            return LocalPersonalUpstoxAdapter(owner_id=account.user_id, organization_id=account.organization_id,
+                client_id=account.broker_client_id, access_token=access_token)
         refresh_token = (
             decrypt_secret(account.refresh_token_encrypted)
             if account.refresh_token_encrypted

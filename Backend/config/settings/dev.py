@@ -90,3 +90,7 @@ REST_FRAMEWORK = {  # noqa: F405
     ),
 }
 
+
+# Private local account-holder Upstox pilot; one membership only, disabled by default.
+UPSTOX_PERSONAL_LOCAL_DEV = True
+UPSTOX_PERSONAL_PILOT_MEMBERSHIP_ID = env.int("UPSTOX_PERSONAL_PILOT_MEMBERSHIP_ID", default=0)
