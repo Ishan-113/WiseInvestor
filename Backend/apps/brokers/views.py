@@ -141,7 +141,7 @@ class BrokerCredentialsConnectView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         code = data["broker_code"].strip().upper()
-        personal = code in {"SHOONYA", "ANGELONE"}
+        personal = code in {"SHOONYA", "ANGELONE", "ALICEBLUE"}
         if (personal or code == "GROWW") and (
             not settings.DEBUG
             or settings.SETTINGS_MODULE != "config.settings.dev"
@@ -157,6 +157,7 @@ class BrokerCredentialsConnectView(APIView):
             raise Throttled(wait=5)
         personal_fields = {
             "SHOONYA": ("api_key", "api_secret", "request_token"),
+            "ALICEBLUE": ("api_key", "api_secret", "request_token"),
             "ANGELONE": ("api_key", "broker_pin", "otp_code"),
         }
         account = services.connect_with_credentials(

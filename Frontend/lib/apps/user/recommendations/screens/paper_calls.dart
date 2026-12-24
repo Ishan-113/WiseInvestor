@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api_recommendation_repository.dart';
 import 'strategy_card.dart';
+import 'assigned_strategy_signals.dart';
 import 'strategy_format.dart';
 import 'v55_equity_curve.dart';
 import 'v55_trade_ledger.dart';
@@ -173,88 +174,102 @@ class _PaperCallsState extends State<PaperCalls> {
   @override
   Widget build(BuildContext context) {
     final content = widget.signalsOnly
-        ? _buildLiveSignals(context)
-        : StrategyCard(
-            title: 'V55 Long',
-            subtitle: 'NSE cash equity · Intraday',
-            backtest: null,
-            evidenceOverride: FutureBuilder<Map<String, dynamic>>(
-              future: archive,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Column(
-                    children: [
-                      const Text('Historical backtest unavailable'),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          archive = widget.repo.v55Ledger('archive');
-                        }),
-                        child: const Text('Retry'),
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildLiveSignals(context),
+              AssignedStrategySignals(repo: widget.repo),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StrategyCard(
+                title: 'V55 Long',
+                subtitle: 'NSE cash equity · Intraday',
+                backtest: null,
+                evidenceOverride: FutureBuilder<Map<String, dynamic>>(
+                  future: archive,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Column(
+                        children: [
+                          const Text('Historical backtest unavailable'),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              archive = widget.repo.v55Ledger('archive');
+                            }),
+                            child: const Text('Retry'),
+                          ),
+                          StrategyPerformanceButton(
+                            load: widget.repo.strategyPerformance,
+                            loadPage: widget.repo.strategyPerformance,
+                            exportPdf: widget.repo.exportPerformancePdf,
+                          ),
+                          V55DailyLedgerButton(
+                            load: widget.repo.v55Ledger,
+                            loadPage: widget.repo.v55LedgerPage,
+                          ),
+                        ],
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final a = snapshot.data!;
+                    final count = (a['trades'] as List).length;
+                    final wins = a['wins'] as int;
+                    final points = (a['equity_points'] as List)
+                        .map(
+                          (r) => ((r[0] as num).toInt(), (r[1] as num).toInt()),
+                        )
+                        .toList();
+                    return StrategyBacktest(
+                      variant: a['strategy'] as String,
+                      period: "${a['archive_start']} - ${a['archive_end']}",
+                      net: a['net_inr'] as num,
+                      winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
+                      trades: count.toString(),
+                      chart: V55EquityCurve(
+                        points: points,
+                        start: a["archive_start"] as String,
                       ),
-                      StrategyPerformanceButton(
-                        load: widget.repo.strategyPerformance,
-                        loadPage: widget.repo.strategyPerformance,
-                        exportPdf: widget.repo.exportPerformancePdf,
+                      ledger: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          StrategyPerformanceButton(
+                            load: widget.repo.strategyPerformance,
+                            loadPage: widget.repo.strategyPerformance,
+                            exportPdf: widget.repo.exportPerformancePdf,
+                          ),
+                          V55DailyLedgerButton(
+                            load: widget.repo.v55Ledger,
+                            loadPage: widget.repo.v55LedgerPage,
+                          ),
+                        ],
                       ),
-                      V55DailyLedgerButton(
-                        load: widget.repo.v55Ledger,
-                        loadPage: widget.repo.v55LedgerPage,
+                      drawdown: strategyInr(a['max_drawdown_inr']),
+                      details: BacktestBreakdown(
+                        wins: wins,
+                        losses: a['losses'] as int,
+                        tradedSessions: a['traded_sessions'] as int,
+                        archiveSessions: a['archive_sessions'] as int,
+                        startingCapital: strategyInr(
+                          a['starting_capital_inr'],
+                          decimals: 0,
+                        ),
+                        modeledCost:
+                            '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
+                        kiteComparison: a['kite_comparison'] as Map?,
                       ),
-                    ],
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final a = snapshot.data!;
-                final count = (a['trades'] as List).length;
-                final wins = a['wins'] as int;
-                final points = (a['equity_points'] as List)
-                    .map((r) => ((r[0] as num).toInt(), (r[1] as num).toInt()))
-                    .toList();
-                return StrategyBacktest(
-                  variant: a['strategy'] as String,
-                  period: "${a['archive_start']} - ${a['archive_end']}",
-                  net: a['net_inr'] as num,
-                  winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
-                  trades: count.toString(),
-                  chart: V55EquityCurve(
-                    points: points,
-                    start: a["archive_start"] as String,
-                  ),
-                  ledger: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      StrategyPerformanceButton(
-                        load: widget.repo.strategyPerformance,
-                        loadPage: widget.repo.strategyPerformance,
-                        exportPdf: widget.repo.exportPerformancePdf,
-                      ),
-                      V55DailyLedgerButton(
-                        load: widget.repo.v55Ledger,
-                        loadPage: widget.repo.v55LedgerPage,
-                      ),
-                    ],
-                  ),
-                  drawdown: strategyInr(a['max_drawdown_inr']),
-                  details: BacktestBreakdown(
-                    wins: wins,
-                    losses: a['losses'] as int,
-                    tradedSessions: a['traded_sessions'] as int,
-                    archiveSessions: a['archive_sessions'] as int,
-                    startingCapital: strategyInr(
-                      a['starting_capital_inr'],
-                      decimals: 0,
-                    ),
-                    modeledCost:
-                        '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
-                    kiteComparison: a['kite_comparison'] as Map?,
-                  ),
-                );
-              },
-            ),
-            signals: _buildSignals(context),
+                    );
+                  },
+                ),
+                signals: _buildSignals(context),
+              ),
+              AssignedStrategySignals(repo: widget.repo, overviewOnly: true),
+            ],
           );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
@@ -276,6 +291,13 @@ class _PaperCallsState extends State<PaperCalls> {
               Text('${open['symbol']} • ${open['quantity']} confirmed shares'),
               Text(
                 '${open['account']} · Stop ${open['stop']} · Target ${open['target']}',
+              ),
+              const Text('Exit plan only - not submitted to Kite.'),
+              Text('SELL stop trigger: ${open['stop']}'),
+              Text('SELL limit target: ${open['target']}'),
+              const Text(
+                'Manage one exit for the confirmed open quantity. '
+                'Do not leave simultaneous independent sell orders.',
               ),
               if (open['quote_fresh'] != true)
                 const Text('Kite price is stale. Check Positions.'),

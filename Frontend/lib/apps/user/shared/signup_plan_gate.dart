@@ -14,12 +14,14 @@ class SignupPlanGate extends StatelessWidget {
     required this.apiClient,
     required this.organizationContext,
     required this.builder,
+    this.onSignOut,
   });
 
   final AuthService authService;
   final ApiClient? apiClient;
   final OrganizationContextController organizationContext;
   final WidgetBuilder builder;
+  final Future<void> Function()? onSignOut;
 
   Map<String, dynamic>? _activeMembership() {
     final raw = authService.session.user?['organizations'];
@@ -56,7 +58,7 @@ class SignupPlanGate extends StatelessWidget {
         return SubscriptionScreen(
           key: ValueKey('signup-plan-$slug'),
           organizationName: membership['organization_name']?.toString(),
-          onSignOut: authService.logout,
+          onSignOut: onSignOut ?? authService.logout,
           onSelectTier: (tier) =>
               saveSignupTier(authService, apiClient, slug, tier),
         );

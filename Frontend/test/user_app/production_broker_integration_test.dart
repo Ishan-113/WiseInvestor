@@ -504,6 +504,129 @@ void main() {
     });
   }
 
+  testWidgets(
+    'AliceBlue local setup requests individual OAuth credentials without enabling orders',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var writes = 0;
+      final api = _mockApiClient((request) async {
+        if (request.url.path.endsWith('/brokers/')) {
+          return _json([
+            {
+              'broker_code': 'ALICEBLUE',
+              'broker_name': 'AliceBlue ANT',
+              'adapter_ready': true,
+              'is_active': true,
+              'is_configured': true,
+              'connection_mode': 'CREDENTIALS',
+              'supports_orders': false,
+              'setup_fields': [
+                {
+                  'key': 'account_alias',
+                  'label': 'Account alias',
+                  'required': false,
+                },
+                {
+                  'key': 'broker_client_id',
+                  'label': 'AliceBlue user ID',
+                  'required': true,
+                },
+                {
+                  'key': 'api_key',
+                  'label': 'AliceBlue app code',
+                  'required': true,
+                  'is_sensitive': true,
+                },
+                {
+                  'key': 'api_secret',
+                  'label': 'AliceBlue API secret',
+                  'field_type': 'password',
+                  'required': true,
+                },
+                {
+                  'key': 'request_token',
+                  'label': 'One-time authorization code',
+                  'field_type': 'password',
+                  'required': true,
+                },
+              ],
+            },
+          ]);
+        }
+        if (request.url.path.endsWith('/brokers/accounts/')) return _json([]);
+        if (request.url.path.endsWith('/brokers/credentials/connect/')) {
+          writes++;
+          final body = jsonDecode(request.body);
+          expect(body['broker_code'], 'ALICEBLUE');
+          expect(body['broker_client_id'], 'AL123');
+          expect(body['api_key'], 'fixture-app');
+          expect(body['api_secret'], 'fixture-secret');
+          expect(body['request_token'], 'fixture-code');
+          return _json({
+            'success': false,
+            'error': {
+              'code': 'ALICEBLUE_AUTH_CODE_REJECTED',
+              'message': 'Fresh code required.',
+            },
+          }, statusCode: 400);
+        }
+        return _json({}, statusCode: 404);
+      });
+      final repo = ApiBrokerConnectionRepository(apiClient: api);
+      addTearDown(repo.dispose);
+      await repo.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UserTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: BrokerConnectionsSection(
+                brokerRepository: repo,
+                localWebOrigin: Uri.parse('http://127.0.0.1:5173'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Create your AliceBlue API app'),
+        findsOneWidget,
+      );
+      expect(find.text('Open AliceBlue sign-in'), findsOneWidget);
+      expect(
+        find.text('http://127.0.0.1:5173/aliceblue-callback.html'),
+        findsOneWidget,
+      );
+      expect(writes, 0);
+      final fields = find.byWidgetPredicate(
+        (widget) => widget is EditableText && !widget.readOnly,
+      );
+      expect(fields, findsNWidgets(5));
+      for (final (index, value) in [
+        (1, 'AL123'),
+        (2, 'fixture-app'),
+        (3, 'fixture-secret'),
+        (4, 'fixture-code'),
+      ]) {
+        await tester.ensureVisible(fields.at(index));
+        await tester.enterText(fields.at(index), value);
+      }
+      await tester.ensureVisible(find.text('Verify & Connect'));
+      await tester.tap(find.text('Verify & Connect'));
+      await tester.pumpAndSettle();
+      expect(writes, 1);
+      expect(find.text('Verification Failed'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(fields.at(4)).controller.text,
+        isEmpty,
+      );
+    },
+  );
+
   group('Optional Broker Onboarding', () {
     testWidgets(
       'scrolls to all broker choices without opening setup and persists skip decision on "I\'ll do this later"',

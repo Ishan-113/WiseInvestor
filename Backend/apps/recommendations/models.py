@@ -378,3 +378,6 @@ class PaperFill(models.Model):
 
     class Meta:
         unique_together = ("call", "user", "wallet")
+
+# Independent strategy registry; imported for Django model discovery.
+from .strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan  # noqa: F401

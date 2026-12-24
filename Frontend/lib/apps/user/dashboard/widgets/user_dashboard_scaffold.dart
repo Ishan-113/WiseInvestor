@@ -71,6 +71,7 @@ class UserDashboardScaffold extends StatefulWidget {
     this.userProfileRepository,
     this.organizationContext,
     this.authService,
+    this.onSignOut,
     this.clock,
     this.appBarActions,
     this.topBanner,
@@ -98,6 +99,7 @@ class UserDashboardScaffold extends StatefulWidget {
        userProfileRepository = null,
        organizationContext = null,
        authService = null,
+       onSignOut = null,
        clock = null,
        sidebarFooterLabel = null;
 
@@ -118,6 +120,7 @@ class UserDashboardScaffold extends StatefulWidget {
   final UserProfileRepository? userProfileRepository;
   final OrganizationContextController? organizationContext;
   final AuthService? authService;
+  final Future<void> Function()? onSignOut;
   final DateTime Function()? clock;
   final List<Widget>? appBarActions;
   final Widget? topBanner;
@@ -722,27 +725,34 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     );
 
     final appBar = AppBar(
-      title: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: palette.interactiveContainer,
-              borderRadius: AppRadius.smallAll,
-            ),
-            child: Icon(
-              Icons.trending_up_rounded,
-              size: 18,
-              color: palette.onInteractiveContainer,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.s8),
-          const Flexible(
-            child: Text('WiseInvestor', overflow: TextOverflow.ellipsis),
-          ),
-        ],
+      title: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 72) {
+            return const Text('WiseInvestor', overflow: TextOverflow.ellipsis);
+          }
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: palette.interactiveContainer,
+                  borderRadius: AppRadius.smallAll,
+                ),
+                child: Icon(
+                  Icons.trending_up_rounded,
+                  size: 18,
+                  color: palette.onInteractiveContainer,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.s8),
+              const Flexible(
+                child: Text('WiseInvestor', overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          );
+        },
       ),
       actions: <Widget>[
         if (themeController != null)
@@ -781,13 +791,14 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                 tooltip: 'Account menu',
                 offset: const Offset(0, 44),
                 icon: const Icon(Icons.account_circle_outlined),
-                onSelected: (value) {
+                onSelected: (value) async {
                   switch (value) {
                     case 'account_settings':
                       _selectNav(_navAccount);
                       break;
                     case 'sign_out':
-                      widget.authService?.logout();
+                      await (widget.onSignOut?.call() ??
+                          widget.authService?.logout());
                       break;
                   }
                 },
@@ -1125,6 +1136,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         profileRepository: _profileRepository,
         authLauncher: widget.authLauncher,
         authService: widget.authService,
+        onSignOut: widget.onSignOut,
         apiClient: widget.apiClient,
         organizationContext: widget.organizationContext,
         themeController: ThemeScope.maybeOf(context),

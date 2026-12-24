@@ -199,15 +199,22 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
               portfolioRepository: _previewPortfolioRepo,
               clock: widget.clock,
               sidebarFooterLabel: null,
-              appBarActions: const <Widget>[
-                Padding(
-                  padding: EdgeInsets.only(right: AppSpacing.s12),
-                  child: AppStatusBadge(
-                    label: 'Preview Mode',
-                    variant: AppStatusVariant.warning,
-                    icon: Icon(Icons.visibility_outlined),
-                    semanticsLabel: 'Demo preview mode, not authenticated',
-                  ),
+              appBarActions: <Widget>[
+                Builder(
+                  builder: (context) {
+                    final narrow = MediaQuery.sizeOf(context).width < 600;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.s8),
+                      child: AppStatusBadge(
+                        label: narrow ? 'Demo' : 'Preview Mode',
+                        variant: AppStatusVariant.warning,
+                        icon: narrow
+                            ? null
+                            : const Icon(Icons.visibility_outlined),
+                        semanticsLabel: 'Demo preview mode, not authenticated',
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

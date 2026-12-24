@@ -615,9 +615,10 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
         dash_url = reverse("org_portal:dashboard", kwargs={"organization_slug": self.org_alpha.slug})
         dash_html = admin_client.get(dash_url).content.decode("utf-8")
         self.assertIn("Organisation Workspace", dash_html)
-        self.assertIn(self.analyst.email, dash_html)
-        self.assertIn(self.support.email, dash_html)
-        self.assertIn(self.org_member.email, dash_html)
+        # Privacy masking is required even for the default admin workspace.
+        for member in (self.analyst, self.support, self.org_member):
+            self.assertIn(f"{member.email[0]}***@a***.test", dash_html)
+            self.assertNotIn(member.email, dash_html)
         self.assertIn("Equity", dash_html)
         self.assertIn("Support Responsibilities", dash_html)
         self.assertIn("Recommendation Created", dash_html)
@@ -632,7 +633,9 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
 
         # Search & Role Filter on Organisation Workspace
         filtered_html = admin_client.get(f"{dash_url}?member_role=SUPPORT").content.decode("utf-8")
-        self.assertIn(self.support.email, filtered_html)
+        self.assertIn("s***@a***.test", filtered_html)
+        self.assertNotIn("a***@a***.test", filtered_html)
+        self.assertNotIn(self.support.email, filtered_html)
         self.assertNotIn(self.analyst.email, filtered_html)
 
         # Individual Member Profiles (Research Analyst vs Support)
@@ -847,7 +850,9 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
         org_admin_client = Client()
         self._login_org_user(org_admin_client, self.org_admin)
         dash_url = reverse("org_portal:dashboard", kwargs={"organization_slug": self.org_alpha.slug})
-        self.assertIn("sync.e2e@alpha.com", org_admin_client.get(dash_url).content.decode("utf-8"))
+        workspace_html = org_admin_client.get(dash_url).content.decode("utf-8")
+        self.assertIn("s***@a***.com", workspace_html)
+        self.assertNotIn("sync.e2e@alpha.com", workspace_html)
 
         # Deactivating user in Django Admin immediately blocks active WiseInvestor session
         sync_client = Client()

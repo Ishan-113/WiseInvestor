@@ -7,6 +7,7 @@ from urllib.parse import quote, urlsplit
 import requests
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
 
 from integrations.brokers.exceptions import BrokerConfigurationError
 
@@ -248,3 +249,45 @@ def shoonya_order_session(account):
     if proxy_url is None:
         raise error
     return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")
+
+
+@sensitive_variables()
+def shoonya_member_session(user_id, organization_id, *, verify_ip=False):
+    """Read-only/auth transport for a member's existing verified IP assignment.
+
+    An envelope stays bound to its original account and assignment. Only the
+    same active member/tenant can use that already enrolled transport for
+    Shoonya authentication and read-only calls, never for order submission.
+    """
+    from apps.organizations.models import LocalZerodhaEgressCredential
+
+    error = BrokerConfigurationError(
+        message="Shoonya connection needs a verified assigned static IP route for this organization member.",
+        code="SHOONYA_AUTH_STATIC_ROUTE_UNAVAILABLE",
+    )
+    if not (settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
+            and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)):
+        raise error
+    assignment = assigned_egress_route_for_member(user_id, organization_id)
+    if assignment is None or ip_address(assignment.endpoint.public_ip).version != 4:
+        raise error
+    entries = LocalZerodhaEgressCredential.objects.select_related("account", "account__broker").filter(
+        assignment=assignment, account__user_id=user_id,
+        account__organization_id=organization_id, account__broker__is_active=True,
+        account__is_connected=True,
+    ).order_by("-verified_at", "pk")
+    for entry in entries:
+        try:
+            proxy_url = _database_proxy_url(entry.account, assignment)
+            if not proxy_url:
+                continue
+            if verify_ip:
+                # No broker payload is ever sent to the echo service.
+                with _session_for_proxy(proxy_url, allowed_host="api.ipify.org") as probe:
+                    response = probe.get("https://api.ipify.org", timeout=8, allow_redirects=False)
+                    if response.status_code != 200 or ip_address(response.text.strip()) != ip_address(assignment.endpoint.public_ip):
+                        continue
+            return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")
+        except (BrokerConfigurationError, requests.RequestException, ValueError):
+            continue
+    raise error

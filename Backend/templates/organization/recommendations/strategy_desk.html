@@ -1,0 +1,67 @@
+{% extends "base/organization_base.html" %}
+{% block title %}Strategy desk | {{ organization.name }}{% endblock %}
+{% block content %}
+<style>
+.strategy-directory { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; margin:16px 0; }
+.strategy-card { display:flex; flex-direction:column; gap:10px; padding:20px; border:1px solid var(--wi-border); background:var(--wi-surface); border-radius:12px; text-decoration:none; color:inherit; min-height:148px; }
+.strategy-card:hover,.strategy-card:focus-visible { border-color:#65d2be; outline:2px solid #65d2be; outline-offset:2px; }
+.strategy-card h3,.strategy-card p { margin:0; }
+.strategy-card .wi-btn { align-self:flex-start; margin-top:auto; min-height:40px; }
+.strategy-section { margin-bottom:16px; }
+</style>
+<section class="wi-glass-card strategy-section">
+  <h2 class="wi-section-title">Strategy desk{% if selected %} / {{ selected.name }}{% endif %}</h2>
+  {% if selected %}
+  <p><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">Back to all strategies</a></p>
+  <p>{{ selected.version }} &middot; {{ selected.symbols|join:", " }} &middot; {% if selected.enabled %}Enabled for analysis{% else %}Research only - awaiting validated data{% endif %}</p>
+  {% else %}
+  <p class="wi-text-muted">Choose a strategy to open its workspace. Existing V55 rules and access are unchanged.</p>
+  <div class="strategy-directory">
+    {% if can_open_v55 %}
+    <a class="strategy-card" href="{% url 'org_portal:v55' organization_slug=organization.slug %}">
+      <h3>V55 Long</h3><p>Equity strategy &middot; Scanner, shortlisted stocks and signal review</p>
+      <span class="wi-btn wi-btn--primary">Open V55 workspace →</span>
+    </a>
+    {% endif %}
+    {% for s in strategies %}
+    <a class="strategy-card" href="?strategy={{ s.code|urlencode }}">
+      <h3>{{ s.name }}</h3><p>{{ s.symbols|join:", " }} &middot; {{ s.version }}</p>
+      <p>{% if s.enabled %}Enabled for analysis{% else %}Research only - awaiting validated data{% endif %}</p>
+      <span class="wi-btn wi-btn--primary">Open {{ s.name }} →</span>
+    </a>
+    {% empty %}<p>No additional strategies configured.</p>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% if can_assign and not selected %}
+<section class="wi-glass-card">
+<h2 class="wi-section-title">Member assignments</h2>
+<p class="wi-text-muted">Assign more than one strategy to a member. V55's existing access is unchanged.</p>
+<div style="overflow-x:auto"><table class="wi-table"><thead><tr><th>Member</th><th>Strategy assignment</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.member.user.first_name }} {{ row.member.user.last_name }} (#{{ row.member.id }})</td><td>
+{% for item in row.strategies %}
+<form method="post" style="display:inline-block;margin:4px">{% csrf_token %}
+<input type="hidden" name="action" value="assign"><input type="hidden" name="strategy" value="{{ item.strategy.id }}">
+<input type="hidden" name="member" value="{{ row.member.id }}">
+<input type="hidden" name="enabled" value="{% if item.assigned %}0{% else %}1{% endif %}">
+<button class="wi-btn wi-btn--sm {% if item.assigned %}wi-btn--primary{% endif %}">{{ item.strategy.name }}: {% if item.assigned %}Assigned (remove){% else %}Assign{% endif %}</button>
+</form>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+<p>Page {{ members.number }} of {{ members.paginator.num_pages }} {% if members.has_previous %}<a href="?members={{ members.previous_page_number }}&page={{ scans.number }}">Previous</a>{% endif %} {% if members.has_next %}<a href="?members={{ members.next_page_number }}&page={{ scans.number }}">Next</a>{% endif %}</p></section>
+{% endif %}
+{% if selected %}
+<section class="wi-glass-card strategy-section">
+<h2 class="wi-section-title">Backend signal review</h2>
+<p class="wi-text-muted">No live feed configured yet. Only fresh, confirmed candidates from an approved source can be published; no automated order execution.</p>
+<div style="overflow-x:auto"><table class="wi-table"><thead><tr><th>Strategy / symbol</th><th>Observed</th><th>View / confidence</th><th>Decision</th><th>Review</th></tr></thead><tbody>
+{% for s in scans %}
+<tr><td>{{ s.strategy.name }} / {{ s.symbol }}</td><td>{{ s.observed_at|date:"m/d/y H:i:s" }}</td><td>{{ s.result.view }} / {{ s.result.confidence }}%</td><td>{{ s.status }}: {{ s.result.reason }}</td><td>
+{% if s.result.best %}<strong>{{ s.result.best.name }}</strong><br>Max loss per lot: ₹{{ s.result.best.max_loss }}<br>Modeled max profit: ₹{{ s.result.best.max_profit }}{% endif %}
+{% if s.status == "candidate" and s.expires_at > clock %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish research signal</button></form>
+{% endif %}</td></tr>
+{% empty %}<tr><td colspan="5">No scan records yet. No signals fabricated.</td></tr>{% endfor %}
+</tbody></table></div>
+<p>Page {{ scans.number }} of {{ scans.paginator.num_pages }} {% if scans.has_previous %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.previous_page_number }}">Previous</a>{% endif %} {% if scans.has_next %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.next_page_number }}">Next</a>{% endif %}</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -46,7 +46,7 @@ class _UserAppState extends State<UserApp> {
               : Uri.base.path.isEmpty
               ? '/'
               : Uri.base.path)
-        : UserRoutes.home;
+        : UserRoutes.login;
     widget.bootstrap.authService.addListener(_syncOrganizationContext);
     _syncOrganizationContext();
     widget.bootstrap.initializeAuthentication();

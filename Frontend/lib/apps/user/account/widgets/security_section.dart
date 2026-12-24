@@ -19,11 +19,13 @@ class SecuritySection extends StatelessWidget {
     required this.profile,
     required this.environmentLabel,
     this.authService,
+    this.onSignOut,
   });
 
   final UserDisplayProfile profile;
   final String environmentLabel;
   final AuthService? authService;
+  final Future<void> Function()? onSignOut;
 
   void _openChangePassword(BuildContext context) {
     Navigator.of(context).push(
@@ -70,7 +72,7 @@ class SecuritySection extends StatelessWidget {
     );
 
     if (confirmed == true) {
-      await auth.logout();
+      await (onSignOut?.call() ?? auth.logout());
     }
   }
 

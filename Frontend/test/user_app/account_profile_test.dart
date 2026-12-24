@@ -467,13 +467,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(auth.didCall('logout'), isTrue);
-          // Since 4493dca, clearing the session routes to the public landing.
-          // The explicit Sign in action still opens the normal authentication form.
-          expect(find.text('Sign in'), findsOneWidget);
-          await tester.ensureVisible(find.text('Sign in'));
-          await tester.tap(find.text('Sign in'));
-          await tester.pumpAndSettle();
+          // Unscoped accounts return to generic sign-in, not the enquiry page.
           expect(find.text('Sign in to your account'), findsOneWidget);
+          expect(find.text('Portfolio Overview'), findsNothing);
         },
       );
 

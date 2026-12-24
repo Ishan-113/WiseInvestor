@@ -37,6 +37,35 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 ## Daily log
 
+### 24 December 2026 (IST)
+
+#### Mayank (MayankGupta2310)
+
+**V55 exit review**
+
+- Signals shows confirmed open share quantity and explicit sell stop/limit target reference levels. Neither is submitted automatically; check the broker's existing orders and remaining position before any exit. Kite MIS does not support GTT OCO.
+- Offline Kite equity replay converts the original mock pending stop to a target limit instead of submitting a second competing sell order. No change to live order submission, V55 rules or SMA9 alerts; mock fills remain hypothetical.
+
+**Pre-deployment regression**
+
+- Restored native investor startup to the authenticated login gate; the web root remains the institutional enquiries page. Unscoped sign-out returns to login; scoped sign-out still returns to that organization's landing page.
+- An already-loaded public announcement opens within its exact selected organization without an unnecessary second organization lookup.
+- Fixed narrow dashboard header overflow and kept a visible compact Demo badge. Updated admin regression expectations to verify masking and absence of clear email addresses.
+- Pre-open local checks: previous V55 journal complete, eligible analyst, calendar open, risk pauses off, scoped Kite session present before 06:00 IST, enrolled execution-route capability available in the local configuration. These are metadata, not live market or order acceptance proof. Renew the market-data and investor Kite sessions after the daily cutoff.
+- Deployment gate: current V55 scheduler and instrument-data session are intentionally loopback development-only. Production requires a separately configured tenant-scoped market-data credential workflow, durable scanner/worker and journal storage, and verified broker egress. Do not enable DEBUG on a public server or claim live scanner/SL/TP readiness from fixture tests. No live order submitted.
+
+- Final overnight verification: 402 Django tests (in-memory SQLite, external network blocked), 370 Flutter tests plus 30 opt-in visual captures, and 4 preview-server tests passed. Flutter static analysis found 0 errors, 3 warnings and 37 lint infos. Django system/migration checks passed. Rebuilt the local frontend and checked HTTP 200 on the tenant landing and backend, with an exact match between served and compiled JS. Previous compiled build retained for rollback. No live broker API call or order was made in those tests.
+
+**Options Radar research integration**
+
+- Reviewed standalone options-strategy-radar archive, without importing config, credentials, sessions, tunnel, or automatic trade engine. Its 442 NIFTY scans included 95 credit candidates but no selling entries; three recorded bull call spreads do not validate the selling model.
+- Added independent tenant-scoped strategy definitions, member assignments and versioned scan records (recommendations 0007). V55 signal, entry, exit and accounting code unchanged. New Options Radar starts disabled, with only defined-risk bull put, bear call, iron condor and iron butterfly research candidates. Corrected neutral confidence and removed negative volatile selling confidence; preserved directional PCR/OI/EMA/RSI inputs and modeled expiry EV ranking, with strict timestamp/bid-ask/lot/hedge guards.
+- Added organization strategy desk with admin-only assignment and scoped analyst publication; investors receive only assigned, fresh, published research signals via strategy-signals API. Strategies overview and Signals page show the new model without taking over V55. No broker order execution ID or live automatic orders. Account sizing helper fails closed when actual funds or basket margin is missing.
+- Explicit normalized-snapshot replay/ingestion interface; provider integration is not enabled. Authorized option-chain feed, historical validation and real margin/position reconciliation are outstanding before live execution. Rules, input schema and operating limitations documented in Backend/apps/recommendations/options_radar/README.md. Focused tests used synthetic fixtures, not live market data.
+- Repaired strategy navigation: the analyst strategy directory has independently clickable V55 and Options Radar cards, a scoped per-strategy review page, and return navigation. Admin assignment remains permission-gated; analysts cannot change assignments. The existing V55 workspace and rules remain intact. Initial integration: 32 focused Django and 13 Flutter tests passed. After navigation repair: 17 targeted Django tests passed; local services responded after the backend restart.
+- Market session on 24 December: V55 scan completed at 09:30:23 IST, 2,459 scanned, 304 initial quote gaps (106 recovered, 198 stale), no shortlisted stocks or actionable entries. No broker orders. The scan is not proof of broker execution or complete quote coverage.
+- Separate private NIFTY research observer and offline replay harness are outside the shared repository; no raw Kite data, session files, personal data, journals, or broker credentials are included. The observer is exploratory, not production or a verified historical backtest. Five offline harness fixture tests passed; licensed multi-year historical options-chain data is still required. Do not publish or redistribute private Kite market data.
+
 ### 23 December 2026 (IST)
 
 #### Ishan
@@ -128,6 +157,14 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 - Portfolio overview: promoted actual available broker funds to the headline; current holdings value remains a secondary metric and unknown funds stay unavailable rather than zero.
 - Added Risk Controls: independent global platform, organization, V55 Long, organization-member and personal entry pauses with reason, explicit resume/confirmation and audit logging. Server checks before new execution and again at queued broker dispatch; new hosted Kite reviews and V55 simulation entries also respect pauses. Cancellation, reconciliation, settlement and scanner remain unchanged. Existing in-flight/external broker orders are not recalled. No live orders tested. Organization migration 0012_trading_pause defaults to no active pauses.
 - Moved only the desktop Holdings & Funds link up; connected investor desktops default to compact icon navigation while retaining the user’s explicit expand/collapse preference. My Trades pagination remains a follow-up; the existing development-only dashboard preview had two known failures (mobile overflow and outdated landing expectation), separate from the passing connected-dashboard suite.
+- Investor sign-out now clears the session and replaces the authenticated navigation stack with the active organization public landing (`/p/<slug>/landing`), including dashboard menu, confirmed Security sign-out and signup-plan sign-out. Unknown organization falls back to the institutional homepage; explicit cross-organization access still requires sign-out and retains membership checks. 18 focused Flutter tests passed, including the three sign-out paths, returning to login from the landing and removal of protected back navigation. No backend or broker changes.
+
+**Shoonya authentication and AliceBlue local broker pilot**
+
+- Shoonya Step 3: three historical credential attempts mapped to HTTP 502 / BROKER_INTEGRATION_ERROR; upstream emsg was discarded, so the exact historical rejection is unknown. Direct backend egress differed from the member assignment. The verified same-member HTTPS proxy independently returned the assigned public IP. The registered broker primary/backup IP still needs the user to confirm. Personal GenAcsTok now verifies the enrolled same-user/tenant assignment before exchanging the one-time code and all non-order portfolio calls use that scoped transport. The broker-hosted browser sign-in remains separate. Dedicated order route and order approvals are unchanged; no direct fallback or broker order. Recognized upstream IP, checksum and code rejections are categorized without raw errors or credentials. Clear used/failed authorization code on the frontend.
+- Added AliceBlue ANT individual OAuth setup (A3 app creation, local redirect, broker-hosted sign-in, one-time authCode / userId verification and documented checkSum exchange). Local-only opt-in for AiNexTech: auth and read-only profile/funds/holdings/positions; no order, modification, cancellation or quote trading support. Available funds represent the broker trading limit; no independent cash ledger claim. Ambiguous holdings and missing position quotes fail rather than fabricating portfolio figures. Read-only endpoints and response mappings use official documentation, not a verified live response. Tutorial subtitles were rate-limited. Production vendor approval is separate. The DB was backed up before applying the local catalog; no schema migration required.
+- Local preview access logs omit query strings and callback pages use no-store. Never inspect, share or replay prior raw callback codes. 23 isolated Django tests and four preview-server tests passed; actual broker sign-in is user-controlled. No live trades.
+
 ### 22 December 2026 (IST)
 
 #### Shared

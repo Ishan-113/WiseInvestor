@@ -1448,11 +1448,11 @@ def connect_with_credentials(
                               code="INVALID_BROKER_CREDENTIALS")
 
     cleaned_token = (access_token or "").strip()
-    mode_flag = {"SHOONYA": "personal_oauth", "ANGELONE": "personal_2fa"}.get(broker.broker_code)
+    mode_flag = {"SHOONYA": "personal_oauth", "ANGELONE": "personal_2fa", "ALICEBLUE": "personal_oauth"}.get(broker.broker_code)
     personal = mode_flag is not None
     if personal != bool(personal_oauth) or (
         personal and ((broker.configuration or {}).get(mode_flag) is not True
-                      or (broker.broker_code == "ANGELONE" and broker.organization_id is None))
+                      or (broker.broker_code in {"ANGELONE", "ALICEBLUE"} and broker.organization_id is None))
     ):
         raise ValidationError(message="Invalid broker credentials flow.", code="INVALID_BROKER_CREDENTIALS")
     if not personal and (not cleaned_token or any(ch.isspace() for ch in cleaned_token)):
@@ -1520,6 +1520,8 @@ def connect_with_credentials(
         client_id=clean_client_id or expected_client_id,
         configuration=broker.configuration,
     )
+    if broker.broker_code == "SHOONYA" and personal:
+        adapter.bind_member_egress(user.pk, broker.organization_id or getattr(organization, "pk", None))
     try:
         auth_result = adapter.authenticate(
             user,

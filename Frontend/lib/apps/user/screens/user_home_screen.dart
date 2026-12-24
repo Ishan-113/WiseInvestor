@@ -32,6 +32,7 @@ class UserHomeScreen extends StatelessWidget {
     this.portfolioRepository,
     this.userProfileRepository,
     this.organizationContext,
+    this.onSignOut,
     this.clock,
   });
 
@@ -48,6 +49,7 @@ class UserHomeScreen extends StatelessWidget {
   final BrokerPortfolioRepository? portfolioRepository;
   final UserProfileRepository? userProfileRepository;
   final OrganizationContextController? organizationContext;
+  final Future<void> Function()? onSignOut;
   final DateTime Function()? clock;
 
   @override
@@ -81,6 +83,7 @@ class UserHomeScreen extends StatelessWidget {
       portfolioRepository: portfolioRepository,
       userProfileRepository: userProfileRepository,
       organizationContext: organizationContext,
+      onSignOut: onSignOut,
       clock: clock,
     );
   }

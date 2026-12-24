@@ -206,7 +206,7 @@ class BrokerCredentialsConnectSerializer(serializers.Serializer):
             return attrs
         if "broker_pin" in attrs or "otp_code" in attrs:
             raise serializers.ValidationError("These fields are for Angel One only.")
-        if code == "SHOONYA":
+        if code in {"SHOONYA", "ALICEBLUE"}:
             for field in ("api_key", "api_secret", "request_token", "broker_client_id"):
                 value = attrs.get(field, "")
                 if (
@@ -214,9 +214,9 @@ class BrokerCredentialsConnectSerializer(serializers.Serializer):
                     or any(c.isspace() or not c.isprintable() for c in value)
                     or (field == "request_token" and ("://" in value or any(c in value for c in "?&#")))
                 ):
-                    raise serializers.ValidationError({field: "Enter the value from Shoonya, not a full URL."})
+                    raise serializers.ValidationError({field: "Enter the value from Shoonya, not a full URL." if code == "SHOONYA" else "Enter the AliceBlue value, not a full URL."})
             if "access_token" in attrs:
-                raise serializers.ValidationError("Use the one-time Shoonya authorization code, not an access token.")
+                raise serializers.ValidationError("Use the one-time Shoonya authorization code, not an access token." if code == "SHOONYA" else "Use the one-time AliceBlue authorization code, not an access token.")
         elif "access_token" not in attrs:
             raise serializers.ValidationError({"access_token": "This field is required."})
         elif any(field in attrs for field in ("api_key", "api_secret", "request_token")):

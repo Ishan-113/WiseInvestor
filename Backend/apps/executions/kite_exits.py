@@ -88,7 +88,7 @@ class KiteExits:
                   and last_price.is_finite() and last_price > 0
                   and (last_price >= self.target if self.long else last_price <= self.target)):
                 child.state = "CHECK_BROKER"
-                result = self.adapter.modify_order(order_id, {"order_type": "MARKET", "market_protection": -1})
+                result = self.adapter.modify_order(order_id, {"order_type": "LIMIT", "price": str(self.target)})
                 if result.broker_order_id != order_id or result.order_status == "REJECTED":
                     raise ValueError("Check target exit in Kite")
                 child.state = "TARGET_SUBMITTED"

@@ -4,6 +4,7 @@ from typing import Any
 from common.exceptions import BrokerIntegrationError
 from common.utilities import decrypt_secret
 from integrations.brokers.base import BrokerAdapter
+from integrations.brokers.aliceblue import AliceBlueBrokerAdapter
 from integrations.brokers.dhan import DhanBrokerAdapter
 from integrations.brokers.groww import GrowwBrokerAdapter
 from integrations.brokers.hosted_login import HOSTED_ADAPTERS
@@ -24,6 +25,7 @@ class BrokerAdapterFactory:
         "ZERODHA": ZerodhaBrokerAdapter,
         "DHAN": DhanBrokerAdapter,
         "GROWW": GrowwBrokerAdapter,
+        "ALICEBLUE": AliceBlueBrokerAdapter,
         **HOSTED_ADAPTERS,
     }
 

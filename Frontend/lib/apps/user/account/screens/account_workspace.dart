@@ -34,6 +34,7 @@ class AccountWorkspace extends StatelessWidget {
     this.profileRepository,
     this.authLauncher,
     this.authService,
+    this.onSignOut,
     this.apiClient,
     this.organizationContext,
     this.selectedSignupTier,
@@ -53,6 +54,7 @@ class AccountWorkspace extends StatelessWidget {
   final UserProfileRepository? profileRepository;
   final BrokerAuthLauncher? authLauncher;
   final AuthService? authService;
+  final Future<void> Function()? onSignOut;
   final ApiClient? apiClient;
   final OrganizationContextController? organizationContext;
   final String? selectedSignupTier;
@@ -90,6 +92,7 @@ class AccountWorkspace extends StatelessWidget {
       profile: profile,
       environmentLabel: environmentLabel,
       authService: authService,
+      onSignOut: onSignOut,
     );
 
     final subscriptionSection = SubscriptionEntrySection(

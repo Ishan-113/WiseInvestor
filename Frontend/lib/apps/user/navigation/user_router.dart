@@ -267,6 +267,22 @@ class UserRouter {
     String route,
   ) {
     final args = settings.arguments;
+    // The announcement card already has public content from the chosen org.
+    // Do not require a second organization fetch to open its detail.
+    final selectedOrg = organizationContext.selectedOrganization;
+    if (route == UserRoutes.informationAnnouncementDetail &&
+        args is PublicAnnouncement &&
+        selectedOrg != null &&
+        selectedOrg.slug == slug) {
+      return _publicRoute(
+        settings,
+        (_) => InformationAnnouncementDetailScreen(
+          announcement: args,
+          imageBaseUri: _imageBaseUri,
+          organization: selectedOrg,
+        ),
+      );
+    }
     final authRoute = [
       UserRoutes.login,
       UserRoutes.register,
@@ -456,6 +472,24 @@ class UserRouter {
     );
   }
 
+  Future<void> _signOutToLanding(
+    BuildContext context,
+    OrganizationSummary? tenant,
+  ) async {
+    final navigator = Navigator.of(context);
+    final slug = organizationContext.selectedSlug ?? tenant?.slug;
+    final destination = slug == null
+        ? UserRoutes.login
+        : UserRoutes.tenant(slug, UserRoutes.home);
+    try {
+      await authService.logout();
+    } finally {
+      if (navigator.mounted && !authService.isAuthenticated) {
+        navigator.pushNamedAndRemoveUntil(destination, (_) => false);
+      }
+    }
+  }
+
   Widget _gate(
     WidgetBuilder unauthenticatedBuilder, {
     OrganizationSummary? tenant,
@@ -463,7 +497,7 @@ class UserRouter {
     final environmentLabel = config.environment.name;
     return AuthGate(
       authService: authService,
-      builder: (_) =>
+      builder: (gateContext) =>
           tenant != null && !sessionBelongsTo(authService, tenant.slug)
           ? Scaffold(
               body: Center(
@@ -483,6 +517,7 @@ class UserRouter {
               authService: authService,
               apiClient: apiClient,
               organizationContext: organizationContext,
+              onSignOut: () => _signOutToLanding(gateContext, tenant),
               builder: (_) => BrokerOnboardingGate(
                 authService: authService,
                 environmentLabel: environmentLabel,
@@ -493,6 +528,7 @@ class UserRouter {
                   environmentLabel: environmentLabel,
                   apiClient: apiClient,
                   organizationContext: organizationContext,
+                  onSignOut: () => _signOutToLanding(gateContext, tenant),
                 ),
               ),
             ),

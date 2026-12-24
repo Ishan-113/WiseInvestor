@@ -14,7 +14,10 @@ from .v55.ledger import V55Ledger
 from .v55.operations import V55Operations
 from .performance.api import StrategyPerformance
 
+from .options_radar.api import AssignedStrategySignals
+
 urlpatterns = [
+    path("strategy-signals/", AssignedStrategySignals.as_view(), name="strategy-signals"),
     path("paper/", PaperFeed.as_view(), name="paper"),
     path("v55-operations/", V55Operations.as_view(), name="v55-operations"),
     path("v55-ledger/", V55Ledger.as_view(), name="v55-ledger"),

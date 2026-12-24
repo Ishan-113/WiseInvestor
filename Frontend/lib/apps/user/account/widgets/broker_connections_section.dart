@@ -45,7 +45,7 @@ class BrokerConnectionsSection extends StatefulWidget {
 bool _showsHostedBrokerSetup(BrokerProviderInfo provider) =>
     !provider.isSimulated &&
     !provider.isAvailableForConnection &&
-    const {'ANGELONE', 'SHOONYA'}.contains(provider.brokerCode);
+    const {'ANGELONE', 'SHOONYA', 'ALICEBLUE'}.contains(provider.brokerCode);
 
 class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
   String? _successMessage;
@@ -193,6 +193,8 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
     final requirements = provider.brokerCode == 'ANGELONE'
         ? 'Ask your organization administrator to configure the Angel One '
               'Publisher app and register its HTTPS callback.'
+        : provider.brokerCode == 'ALICEBLUE'
+        ? 'AliceBlue personal sign-in is a local read-only pilot. Hosted vendor access requires broker approval.'
         : "Ask your organization administrator to configure Shoonya's "
               'vendor OAuth app and register its callback.';
     await _pushSetup<void>(
@@ -1702,12 +1704,35 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
   final _verifyStep = GlobalKey();
 
   bool _isVerificationField(BrokerSetupField field) =>
-      (_isDhan || _isShoonya) && field.key == 'request_token' ||
+      (_isDhan || _isShoonya || _isAliceBlue) && field.key == 'request_token' ||
       _isAngelOne && {'broker_pin', 'otp_code'}.contains(field.key) ||
       _isGroww && field.key == 'access_token';
 
   bool get _isShoonya =>
       widget.provider.brokerCode.trim().toUpperCase() == 'SHOONYA';
+
+  bool get _isAliceBlue =>
+      widget.provider.brokerCode.trim().toUpperCase() == 'ALICEBLUE';
+
+  Future<void> _openAliceBlueSignIn() async {
+    final appCode = _fieldControllers['api_key']?.text.trim() ?? '';
+    if (appCode.isEmpty) {
+      setState(
+        () => _fieldErrors['api_key'] = 'Enter your AliceBlue app code first.',
+      );
+      revealBrokerSetupStep(_credentialsStep);
+      return;
+    }
+    try {
+      final uri = Uri.https('ant.aliceblueonline.com', '/', {
+        'appcode': appCode,
+      });
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _dialogError = 'Could not open AliceBlue sign-in.');
+    }
+  }
 
   Future<void> _openShoonyaSignIn() async {
     final appId = _fieldControllers['api_key']?.text.trim() ?? '';
@@ -2097,17 +2122,17 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
               accountId: widget.reconnectAccountId,
               accountAlias: aliasText,
               brokerClientId: clientIdText,
-              apiKey: (_isShoonya || _isAngelOne)
+              apiKey: (_isShoonya || _isAngelOne || _isAliceBlue)
                   ? _fieldControllers['api_key']?.text
                   : null,
               brokerPin: _isAngelOne
                   ? _fieldControllers['broker_pin']?.text
                   : null,
               otpCode: _isAngelOne ? _fieldControllers['otp_code']?.text : null,
-              apiSecret: _isShoonya
+              apiSecret: (_isShoonya || _isAliceBlue)
                   ? _fieldControllers['api_secret']?.text
                   : null,
-              requestToken: _isShoonya
+              requestToken: (_isShoonya || _isAliceBlue)
                   ? _fieldControllers['request_token']?.text
                   : null,
             );
@@ -2125,6 +2150,8 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
         _dhanLoginUrl = null;
         _fieldControllers['request_token']?.clear();
       }
+      if (_isAliceBlue || _isShoonya)
+        _fieldControllers['request_token']?.clear();
       if (_isAngelOne) {
         _fieldControllers['broker_pin']?.clear();
         _fieldControllers['otp_code']?.clear();
@@ -2199,6 +2226,9 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
     final shoonyaCallback = _isShoonya && isLocal
         ? origin.resolve('/shoonya-callback.html').toString()
         : null;
+    final aliceBlueCallback = _isAliceBlue && isLocal
+        ? origin.resolve('/aliceblue-callback.html').toString()
+        : null;
     final growwCallback = _isGroww && isLocal
         ? origin.resolve('/groww-callback.html').toString()
         : null;
@@ -2206,7 +2236,8 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
     final title = widget.isReconnect ? 'Reconnect $name' : 'Connect $name';
     final fields = _setupFields.where(_showSetupField);
     final isDhanPrepared = _dhanAttempt != null;
-    final hasAppStep = _isDhan || _isShoonya || _isGroww || _isAngelOne;
+    final hasAppStep =
+        _isDhan || _isShoonya || _isGroww || _isAngelOne || _isAliceBlue;
     final credentialsNumber = hasAppStep ? 2 : 1;
     final error = _dialogError == null
         ? null
@@ -2229,10 +2260,12 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                   ? 'How to connect DhanHQ'
                   : _isShoonya
                   ? 'Create your Shoonya API app'
+                  : _isAliceBlue
+                  ? 'Create your AliceBlue API app'
                   : _isAngelOne
                   ? 'Create your SmartAPI app'
                   : 'Create and approve your Groww API access',
-              subtitle: _isDhan || _isShoonya
+              subtitle: _isDhan || _isShoonya || _isAliceBlue
                   ? 'Create the app and register its redirect URL.'
                   : 'Complete this step on the broker’s website.',
               children: [
@@ -2270,7 +2303,53 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                       'Open WiseInvestor on localhost to get the callback URL.',
                     ),
                   const Text(
-                    'Shoonya also requires the actual API server egress IP to be allowlisted.',
+                    'Shoonya requires the backend public IP to match either registered static IP. WiseInvestor verifies the assigned HTTPS route before exchanging the code; the browser sign-in stays on Shoonya.',
+                  ),
+                  if (widget.provider.executionIp.isNotEmpty)
+                    BrokerCopyBox(
+                      label: 'Assigned static IP for Shoonya authentication',
+                      value: widget.provider.executionIp,
+                      copyLabel: 'Copy assigned IP',
+                      copiedMessage: 'Assigned IP copied.',
+                      maskIp: true,
+                    )
+                  else
+                    const Text(
+                      'Ask the organization admin to assign a verified static IP before connecting.',
+                    ),
+                ],
+                if (_isAliceBlue) ...[
+                  const Text(
+                    'Open the AliceBlue A3 developer portal, choose My Apps and create an individual app. Register its redirect URL and the actual server egress static IP wherever required. Do not assume the assigned order IP routes this pilot.',
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppButton(
+                      text: 'Open AliceBlue developer portal',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: _isWorking
+                          ? null
+                          : () async {
+                              await launchUrl(
+                                Uri.https('a3.aliceblueonline.com', '/'),
+                                mode: LaunchMode.externalApplication,
+                              );
+                            },
+                    ),
+                  ),
+                  if (aliceBlueCallback != null)
+                    BrokerCopyBox(
+                      label: 'AliceBlue redirect URL',
+                      value: aliceBlueCallback,
+                      copyLabel: 'Copy callback URL',
+                      copiedMessage: 'Callback URL copied.',
+                    )
+                  else
+                    const Text(
+                      'Open WiseInvestor on localhost for this personal pilot.',
+                    ),
+                  const Text(
+                    'Orders are disabled. Do not register an invented postback or IP.',
                   ),
                 ],
                 if (_isAngelOne) ...[
@@ -2327,7 +2406,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
             key: _credentialsStep,
             number: credentialsNumber,
             title: 'Enter Account Details',
-            subtitle: _isDhan || _isShoonya
+            subtitle: _isDhan || _isShoonya || _isAliceBlue
                 ? 'Use the information from the app you created above.'
                 : 'Give the account a recognizable name and enter the required details.',
             children: [
@@ -2386,13 +2465,15 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
           BrokerSetupStepCard(
             key: _verifyStep,
             number: credentialsNumber + 1,
-            title: _isDhan || _isShoonya
+            title: _isDhan || _isShoonya || _isAliceBlue
                 ? 'Sign In and Verify'
                 : 'Verify and Connect',
             subtitle: _isDhan
                 ? 'Sign in on Dhan and enter the one-time Token ID from the redirect.'
                 : _isShoonya
-                ? 'Sign in on Shoonya and paste only the one-time return code.'
+                ? 'Sign in on Shoonya and paste only a fresh one-time return code. A used or failed code must not be retried.'
+                : _isAliceBlue
+                ? 'Sign in on AliceBlue and paste the fresh authCode; the returned userId must match your account.'
                 : _isAngelOne
                 ? 'Use the six-digit code from your authenticator, never its setup key or QR code.'
                 : _isGroww
@@ -2411,17 +2492,23 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                   'Your PIN and TOTP code are not saved. This pilot syncs your portfolio only.',
                 ),
               if (_isGroww) const Text('This pilot syncs your portfolio only.'),
-              if ((_isDhan && isDhanPrepared) || _isShoonya)
+              if ((_isDhan && isDhanPrepared) || _isShoonya || _isAliceBlue)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: AppButton(
                     text: _isDhan
                         ? 'Open Dhan sign-in'
+                        : _isAliceBlue
+                        ? 'Open AliceBlue sign-in'
                         : 'Open Shoonya sign-in',
                     variant: AppButtonVariant.outlined,
                     onPressed: _isWorking
                         ? null
-                        : (_isDhan ? _openDhanSignIn : _openShoonyaSignIn),
+                        : (_isDhan
+                              ? _openDhanSignIn
+                              : _isAliceBlue
+                              ? _openAliceBlueSignIn
+                              : _openShoonyaSignIn),
                   ),
                 ),
               for (final field in fields)

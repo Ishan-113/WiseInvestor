@@ -240,12 +240,29 @@ void main() {
   );
 
   testWidgets(
-    'successful login passes selected organization and logout returns to login',
+    'successful login passes selected organization and logout returns to organization landing',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final auth = FakeAuthService();
-      final orgContext = _seededOrgController();
+      final orgContext = OrganizationContextController(
+        initialOrganizations: _sampleOrgs,
+        apiService: OrganizationApiService(
+          apiClient: ApiClient(
+            config: AppConfig.fromEnvironment(flavor: AppFlavor.user),
+            authService: auth,
+            client: http_testing.MockClient(
+              (request) async => http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': [_sampleOrgs.first.toJson()],
+                }),
+                200,
+              ),
+            ),
+          ),
+        ),
+      );
       addTearDown(orgContext.dispose);
 
       await tester.pumpWidget(
@@ -294,7 +311,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(auth.didCall('logout'), isTrue);
-      expect(find.text('Sign in to your account'), findsOneWidget);
+      expect(find.text('Portfolio preview'), findsOneWidget);
+      expect(find.textContaining('Alpha Capital'), findsWidgets);
+      expect(find.text('Sign in to your account'), findsNothing);
       expect(find.text('Portfolio Overview'), findsNothing);
     },
   );

@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 import requests
 from django.conf import settings
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from common.exceptions import BrokerIntegrationError, ValidationError
 from integrations.brokers.base import BrokerProfileData, FundsData, HoldingData, OrderBookEntry, PositionData, TradeBookEntry
@@ -19,7 +20,7 @@ from integrations.brokers.hosted_orders import (
 from integrations.brokers.hosted_portfolio import _invalid, _number, _quantity, _rows, _symbol
 
 
-from integrations.brokers.zerodha_order_egress import shoonya_order_session
+from integrations.brokers.zerodha_order_egress import shoonya_order_session, shoonya_member_session
 
 
 class ShoonyaFeatures(HostedOrders):
@@ -63,7 +64,11 @@ class ShoonyaFeatures(HostedOrders):
         query = urlencode({"client_id": cls._setting("API_KEY"), "state": state})
         return f"{cls.login_endpoint}?{query}"
 
+    def bind_member_egress(self, user_id, organization_id):
+        self._member_egress = (user_id, organization_id)
+
     def bind_order_account(self, account):
+        self.bind_member_egress(account.user_id, account.organization_id)
         self._order_account = account
         super().bind_order_account(account)
         self._noren_actid = str(((account.metadata or {}).get("profile") or {}).get("account_id") or "")
@@ -73,6 +78,7 @@ class ShoonyaFeatures(HostedOrders):
             raise BrokerSessionExpiredError()
         return {"uid": self.client_id, "actid": getattr(self, "_noren_actid", "") or self.client_id}
 
+    @sensitive_variables()
     def _noren(self, operation, payload, *, authenticated=True, placing=False):
         body = json.dumps(payload, separators=(",", ":"))
         request = {"timeout": 10, "allow_redirects": False}
@@ -100,15 +106,23 @@ class ShoonyaFeatures(HostedOrders):
             if routed:
                 with shoonya_order_session(self._order_account) as session:
                     response = session.post(url, **request)
+            elif self._personal_mode(self.configuration):
+                scope = getattr(self, "_member_egress", (None, None))
+                with shoonya_member_session(*scope, verify_ip=operation == "GenAcsTok") as session:
+                    response = session.post(url, **request)
             else:
                 response = requests.post(url, **request)
             if response.status_code == 429:
                 raise BrokerRateLimitError()
             if response.status_code in (401, 403):
+                if operation == "GenAcsTok" and self._personal_mode(self.configuration):
+                    raise BrokerIntegrationError(message=f"Shoonya token exchange returned HTTP {response.status_code}. Check API authorization and registered IP.", code="SHOONYA_AUTH_HTTP_REJECTED")
                 raise BrokerSessionExpiredError()
             if placing and (response.status_code >= 500 or 300 <= response.status_code < 400 or response.status_code == 408):
                 raise BrokerOrderSubmissionUnknown()
             if response.status_code != 200:
+                if operation == "GenAcsTok" and self._personal_mode(self.configuration):
+                    raise BrokerIntegrationError(message=f"Shoonya token exchange returned HTTP {response.status_code}.", code="SHOONYA_AUTH_HTTP_REJECTED")
                 raise BrokerIntegrationError(message="Shoonya rejected the request.")
             result = response.json()
         except (requests.RequestException, ValueError):
@@ -120,6 +134,15 @@ class ShoonyaFeatures(HostedOrders):
                 return result
             if result.get("stat") == "Not_Ok":
                 error = str(result.get("emsg") or "").lower()
+                if operation == "GenAcsTok" and self._personal_mode(self.configuration):
+                    # Only report recognized categories; never relay raw emsg, code or checksum.
+                    if "ip" in error and any(word in error for word in ("whitelist", "not allowed", "not registered", "invalid ip", "restriction", "mismatch")):
+                        raise ValidationError(message="Shoonya reported an IP authorization rejection. Verify both registered IPs.", code="SHOONYA_AUTH_IP_REJECTED")
+                    if "checksum" in error:
+                        raise ValidationError(message="Shoonya rejected the checksum. Confirm the API client ID and secret from the same app.", code="SHOONYA_AUTH_CHECKSUM_REJECTED")
+                    if "code" in error and any(word in error for word in ("invalid", "expired", "used")):
+                        raise ValidationError(message="Shoonya rejected the one-time code. Start a fresh sign-in.", code="SHOONYA_AUTH_CODE_REJECTED")
+                    raise BrokerIntegrationError(message="Shoonya rejected the token exchange without a recognized error category.", code="SHOONYA_AUTH_REJECTED")
                 if "session expired" in error or "invalid session" in error:
                     raise BrokerSessionExpiredError()
                 if operation in {"Holdings", "PositionBook", "TradeBook", "OrderBook"} and error in {"no data", "no data found"}:
@@ -132,6 +155,7 @@ class ShoonyaFeatures(HostedOrders):
             raise BrokerOrderSubmissionUnknown()
         raise BrokerIntegrationError(message="Shoonya returned an invalid response.")
 
+    @sensitive_variables()
     def authenticate(self, user, credentials):
         personal = self._personal_mode(self.configuration)
         if personal:

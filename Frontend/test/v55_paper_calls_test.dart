@@ -212,6 +212,12 @@ void main() {
     await tester.ensureVisible(find.text('Review & place trade'));
     await tester.tap(find.text('Review & place trade'));
     expect(reviewed, 42);
+    expect(
+      find.text('Exit plan only - not submitted to Kite.'),
+      findsOneWidget,
+    );
+    expect(find.text('SELL stop trigger: 98'), findsOneWidget);
+    expect(find.text('SELL limit target: 110'), findsOneWidget);
     expect(repo.orders, 0);
     // API removes the live review ID on expiry or when publication is withdrawn.
     await tester.ensureVisible(find.text('Refresh'));

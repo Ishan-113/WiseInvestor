@@ -37,14 +37,16 @@ class ShoonyaPersonalTests(TestCase):
                      "request_token": "one-time-code"}
 
     @patch("integrations.brokers.shoonya.requests.post")
-    def test_personal_oauth_and_portfolio_bearer(self, post):
+    @patch("integrations.brokers.shoonya.shoonya_member_session")
+    def test_personal_oauth_and_portfolio_bearer(self, route, post):
         payloads = {
             "GenAcsTok": {"stat": "Ok", "uid": "OWNER123", "actid": "ACCOUNT123", "susertoken": "test-session"},
             "Limits": {"stat": "Ok", "actid": "ACCOUNT123", "cash": "100"},
             "Holdings": [],
             "PositionBook": [],
         }
-        post.side_effect = lambda url, **kw: Mock(status_code=200, json=lambda: payloads[url.rsplit("/", 1)[-1]])
+        proxy_post = route.return_value.__enter__.return_value.post
+        proxy_post.side_effect = lambda url, **kw: Mock(status_code=200, json=lambda: payloads[url.rsplit("/", 1)[-1]])
         result = self.client.post(self.path, self.body, format="json", HTTP_HOST="127.0.0.1")
         self.assertEqual(result.status_code, 200, result.data)
         self.assertNotContains(result, "test-session")
@@ -54,9 +56,11 @@ class ShoonyaPersonalTests(TestCase):
         synced = self.client.post(reverse("brokers:account-sync", kwargs={"account_id": account.pk}),
                                   HTTP_HOST="127.0.0.1")
         self.assertEqual(synced.status_code, 200, synced.data)
-        ops = [call.args[0].rsplit("/", 1)[-1] for call in post.call_args_list]
+        post.assert_not_called()
+        self.assertTrue(route.call_args_list[0].kwargs["verify_ip"])
+        ops = [call.args[0].rsplit("/", 1)[-1] for call in proxy_post.call_args_list]
         self.assertCountEqual(ops, list(payloads))
-        for call in post.call_args_list:
+        for call in proxy_post.call_args_list:
             body = call.kwargs["data"]
             self.assertTrue(body.startswith("jData="))
             self.assertNotIn("jKey", body)
@@ -67,13 +71,24 @@ class ShoonyaPersonalTests(TestCase):
                 self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer test-session")
 
     @patch("integrations.brokers.shoonya.requests.post")
-    def test_wrong_account_is_not_linked(self, post):
-        post.return_value = Mock(status_code=200, json=lambda: {
+    @patch("integrations.brokers.shoonya.shoonya_member_session")
+    def test_wrong_account_is_not_linked(self, route, post):
+        route.return_value.__enter__.return_value.post.return_value = Mock(status_code=200, json=lambda: {
             "stat": "Ok", "uid": "OTHER123", "actid": "ACCOUNT123", "susertoken": "test-session",
         })
         result = self.client.post(self.path, self.body, format="json", HTTP_HOST="127.0.0.1")
         self.assertEqual(result.status_code, 400, result.data)
         self.assertFalse(UserBrokerAccount.objects.filter(user=self.user).exists())
+        post.assert_not_called()
+
+    @patch("integrations.brokers.shoonya.requests.post")
+    @patch("integrations.brokers.shoonya.shoonya_member_session", side_effect=BrokerConfigurationError(code="SHOONYA_AUTH_STATIC_ROUTE_UNAVAILABLE"))
+    def test_missing_static_route_fails_without_direct_request(self, route, post):
+        result = self.client.post(self.path, self.body, format="json", HTTP_HOST="127.0.0.1")
+        self.assertEqual(result.status_code, 400)
+        self.assertFalse(UserBrokerAccount.objects.filter(user=self.user).exists())
+        post.assert_not_called()
+        route.assert_called_once()
 
     @override_settings(DEBUG=False)
     @patch("integrations.brokers.shoonya.requests.post")

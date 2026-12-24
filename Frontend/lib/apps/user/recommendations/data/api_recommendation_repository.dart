@@ -16,6 +16,11 @@ class ApiRecommendationRepository extends ChangeNotifier
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
+  Future<Map<String, dynamic>> assignedStrategySignals() async =>
+      ApiParsing.asMap(
+        await _apiClient.get('recommendations/strategy-signals/'),
+      );
+
   Future<List<Map<String, dynamic>>> paperCalls() async =>
       ApiParsing.extractList(await _apiClient.get('recommendations/paper/'));
 

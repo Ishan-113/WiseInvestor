@@ -105,6 +105,8 @@ class ExitTests(TestCase):
         self.assertEqual(entry[2]["product"], "MIS")
         self.assertEqual((stop[2]["transaction_type"], stop[2]["order_type"]), ("SELL", "SL-M"))
         self.assertEqual(change[:2], ("PUT", "/orders/regular/mock-2"))
+        self.assertEqual((change[2]["order_type"], D(change[2]["price"])), ("LIMIT", D("105")))
+        self.assertEqual(len(result["requests"]), 3)  # No second competing sell order.
 
     def test_cnc_confirm_through_stop(self):
         self.rec.validity = "POSITIONAL"

@@ -133,6 +133,13 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<path d="M3 18L9 12l4 4 8-10M15 6h6v6"/>',
     },
     {
+        "nav_key": "org_strategy_desk",
+        "label": "Strategy assignments",
+        "url_name": "org_portal:strategy_desk",
+        "permissions": ("recommendations.add_recommendation", "organizations.change_organizationmembership"),
+        "icon": '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h10M12 7v10"/>',
+    },
+    {
         "nav_key": "org_research",
         "label": "Research",
         "url_name": "org_portal:research_list",
@@ -266,6 +273,10 @@ def build_org_nav_items(
     for entry in ORG_PORTAL_MENU:
         if entry["nav_key"] == "org_strategies" and (
             membership is None or membership.role.role_name != Role.RoleName.RESEARCH_ANALYST
+        ):
+            continue
+        if entry["nav_key"] == "org_strategy_desk" and (
+            membership is None or membership.role.role_name not in (Role.RoleName.RESEARCH_ANALYST, Role.RoleName.ORG_ADMIN, Role.RoleName.ADMIN)
         ):
             continue
         if not user_has_any_perm(user, entry["permissions"], membership=membership):

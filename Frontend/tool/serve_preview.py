@@ -18,13 +18,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             self.path = '/index.html'
         return super().send_head()
 
+    def log_request(self, code='-', size='-'):
+        path = urlsplit(self.path).path
+        # OAuth responses may contain single-use credentials in a query string.
+        self.log_message('"%s %s %s" %s %s', self.command, path, self.request_version, code, size)
+
     def list_directory(self, path):
         self.send_error(404)
         return None
 
     def end_headers(self):
         # Use conditional cache validation, so rebuilding does not leave a stale app.
-        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Cache-Control', 'no-store' if urlsplit(self.path).path.endswith('-callback.html') else 'no-cache')
         self.send_header('X-Content-Type-Options', 'nosniff')
         super().end_headers()
 

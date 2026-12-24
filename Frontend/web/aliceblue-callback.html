@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>AliceBlue sign-in return | WiseInvestor</title>
+  <style>
+    body { margin: 3rem auto; padding: 0 1.25rem; max-width: 36rem; font: 1rem/1.55 system-ui, sans-serif; color: #172b2a; }
+    input { box-sizing: border-box; width: 100%; padding: .75rem; font: 1rem monospace; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AliceBlue sign-in return</h1>
+    <p id="message">No authorization code received. Return to the WiseInvestor tab to restart sign-in.</p>
+    <p id="user"></p>
+    <input id="code" aria-label="One-time authorization code" type="text" readonly hidden
+           autocomplete="off" spellcheck="false">
+  </main>
+  <script>
+    (() => {
+      const url = new URL(location.href);
+      const codes = url.searchParams.getAll('authCode');
+      const users = url.searchParams.getAll('userId');
+      const message = document.getElementById('message');
+      const field = document.getElementById('code');
+      history.replaceState(null, '', url.pathname);
+      if (!['http:', 'https:'].includes(url.protocol)
+          || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        message.textContent = 'This callback is available only for the local WiseInvestor pilot.';
+        return;
+      }
+      if (url.searchParams.has('error')
+          || /^(cancelled|canceled|error|failed|failure)$/i.test(url.searchParams.get('status') || '')) {
+        message.textContent = 'Sign-in was not completed. Return to the WiseInvestor tab to try again.';
+        return;
+      }
+      const code = codes.length === 1 ? codes[0] : '';
+      if (users.length !== 1 || !/^[A-Za-z0-9_-]{1,100}$/.test(users[0])) return;
+      if (!code || code.length > 2048 || /[\s\u0000-\u001f\u007f]/u.test(code)) return;
+      field.value = code;
+      field.hidden = false;
+      message.textContent = 'Confirm the returned user ID matches the account in WiseInvestor, then copy this one-time authCode and close this tab.';
+      document.getElementById('user').textContent = 'Returned user ID: ' + users[0];
+    })();
+  </script>
+</body>
+</html>

@@ -28,7 +28,7 @@ void main() {
       pending.complete(prefs);
       await tester.pumpAndSettle();
       expect(find.byType(Navigator), findsOneWidget);
-      expect(find.text('Make an enquiry'), findsOneWidget);
+      expect(find.text('Sign in to your account'), findsOneWidget);
     },
   );
 }
