@@ -7,8 +7,8 @@ import '../screens/broker_onboarding_screen.dart';
 import 'broker_boundary.dart';
 import 'signup_plan_gate.dart';
 
-/// Gating widget that presents the optional [BrokerOnboardingScreen] upon successful
-/// authentication if onboarding has not been completed or skipped.
+/// Require a verified broker for first-time paid strategy onboarding.
+/// Free access keeps the existing optional broker setup.
 class BrokerOnboardingGate extends StatelessWidget {
   const BrokerOnboardingGate({
     super.key,
@@ -38,21 +38,58 @@ class BrokerOnboardingGate extends StatelessWidget {
           authService,
           organizationContext,
         );
-        // Paid subscriptions open the workspace; broker setup is optional.
         final paidTier = const {
           'SILVER',
           'GOLD',
           'PLATINUM',
         }.contains(membership?['signup_plan_tier']);
-        if (!paidTier && authService.session.needsOnboarding) {
+        final requiredBroker =
+            paidTier &&
+            membership?['strategy_onboarding_required'] == true &&
+            membership?['strategy_broker_required'] == true;
+        if (requiredBroker ||
+            (!paidTier && authService.session.needsOnboarding)) {
+          final slug = membership?['organization_slug'];
+          final generation = authService.sessionGeneration;
           return BrokerOnboardingScreen(
             authService: authService,
             environmentLabel: environmentLabel,
             apiClient: apiClient,
             brokerRepository: brokerRepository,
             organizationContext: organizationContext,
+            requiredConnection: requiredBroker,
             onSignOut: onSignOut,
-            onOnboardingFinished: authService.completeOnboarding,
+            onOnboardingFinished: () {
+              if (requiredBroker) {
+                if (!authService.isAuthenticated ||
+                    authService.sessionGeneration != generation ||
+                    activeSignupMembership(
+                          authService,
+                          organizationContext,
+                        )?['organization_slug'] !=
+                        slug) {
+                  return;
+                }
+                final session = authService.session;
+                final profile = session.user!;
+                authService.updateSession(
+                  session.copyWith(
+                    user: {
+                      ...profile,
+                      'organizations': [
+                        for (final row in profile['organizations'] as List)
+                          if (row is Map<String, dynamic> &&
+                              row['organization_slug'] == slug)
+                            {...row, 'strategy_broker_required': false}
+                          else
+                            row,
+                      ],
+                    },
+                  ),
+                );
+              }
+              authService.completeOnboarding();
+            },
           );
         }
         return builder(context);

@@ -545,13 +545,18 @@ class UserRouter {
                 apiClient: apiClient,
                 organizationContext: organizationContext,
                 onSignOut: () => _signOutToLanding(gateContext, tenant),
-                // Strategy matching is available voluntarily in Account.
-                builder: (_) => UserHomeScreen(
+                builder: (_) => StrategyOnboardingGate(
                   authService: authService,
-                  environmentLabel: environmentLabel,
                   apiClient: apiClient,
                   organizationContext: organizationContext,
                   onSignOut: () => _signOutToLanding(gateContext, tenant),
+                  builder: (_) => UserHomeScreen(
+                    authService: authService,
+                    environmentLabel: environmentLabel,
+                    apiClient: apiClient,
+                    organizationContext: organizationContext,
+                    onSignOut: () => _signOutToLanding(gateContext, tenant),
+                  ),
                 ),
               ),
             ),

@@ -11,11 +11,8 @@ import '../account/widgets/broker_connections_section.dart';
 import '../shared/broker_auth_launcher.dart';
 import '../shared/broker_boundary.dart';
 
-/// Optional broker onboarding screen presented after successful authentication
-/// before reaching the User Dashboard.
-///
-/// Offers optional connection to supported brokers or skipping ("I'll do this later"), ensuring users can explore
-/// WiseInvestor without connecting a broker.
+/// Paid first-time strategy onboarding requires verified broker authorization.
+/// The same screen allows optional connection or skipping for Free users.
 class BrokerOnboardingScreen extends StatefulWidget {
   const BrokerOnboardingScreen({
     super.key,
@@ -241,6 +238,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                       children: [
                         BrokerConnectionsSection(
                           brokerRepository: _brokerRepository,
+                          requiredOnboarding: widget.requiredConnection,
                           authLauncher: widget.authLauncher,
                           onDashboard: _finishOnboarding,
                           onAccountConnected: (account) {

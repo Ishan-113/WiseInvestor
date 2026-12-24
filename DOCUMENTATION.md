@@ -102,6 +102,36 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 #### Mayank (MayankGupta2310)
 
+**Final handoff QA and Account strategy-retake restoration**
+
+- Reviewed handoffs against 43d0200; no tracked files deleted and core V55, Radar, order risk/entry cap and kill-switch implementation unchanged. Found the Account & Settings strategy-retake widget was constructed but never rendered; restored it on desktop/mobile, scoped it to the displayed tenant, and verified paid retake/Free exclusion with four new cases.
+- Full 490 Django and 402 Flutter tests passed, 30 visual cases passed separately, 4 preview-server and 6 callback tests passed; after the isolated retake UI fix, 28 affected account/subscription cases passed. 94 templates compiled, migration/drift checks passed, and 167 static files collected to isolated QA output. Production fixture had no Django errors/security warnings; 72 OpenAPI documentation warnings remain. Analyzer had zero errors before retake fix; nonfatal lint findings remain. Final local and synthetic production builds passed; served local JS prefix 9fa8d654555337ce verified. No real payments/orders, broker sessions or local account data changed by QA. No push.
+- See [release QA and deployment-owner checklist](docs/RELEASE_QA_2026-12-24.md) for exact counts, test limitations, and staging/live-readiness prerequisites. Deploy the proper production environment and supervised strategy workers; do not use the dummy QA endpoint or assume live broker/payment acceptance from these tests.
+
+
+**Restored paid investor onboarding after 765002d (Mayank)**
+
+- Mayank confirmed the original sequence: verified subscription payment, same-tenant non-demo broker authorization, mandatory server-backed strategy questionnaire, then dashboard. Restored the broker and strategy gates removed by the earlier checkout handoff. Tenant-branded checkout, published reviews, payment records, existing broker capabilities and all order safeguards remain unchanged. Free users retain optional broker setup and no strategy access; already completed and legacy paid memberships retain access.
+- The newly created Platinum demo membership had a pending backend questionnaire, no saved answers and an unverified broker; the old frontend simply bypassed both gates. It now resumes at the broker step without charging again. After Django verifies the broker, the picker loads the server-provided questions, preview and confirmation. The backend saves first confirmed answers, match and selected strategies separately from retakes; session flags only change after the server response. No account, broker connection, receipt or questionnaire data was fabricated or reset. Updated gateway handoff and required-broker UI wording.
+- 37 distinct focused Flutter tests passed, including checkout retry, broker rejection/verification, questionnaire confirmation, three paid-session resume states, Free and legacy access, tenant and broker navigation; the final 11-test rerun passed after wording changes. All 42 isolated Django payment/subscription/strategy tests passed with external socket access blocked. No backend source or schema changes. New release compiled in 77.9s; frontend restarted on 5173, matching JS SHA-256 prefix 60b35af6c186e152. Tenant landing/login/register and backend health HTTP 200. No live orders or payments; changes local, not pushed.
+
+
+**Local verification of Ishan's 765002d checkout and customer reviews handoff**
+
+- Fast-forwarded local main from 85ba8d2 to 765002d4e5c605fc7781b838e00631988b77feba. Reapplied Mayank's existing documentation edit without conflicts; retained its recovery stash. No push or local investor cleanup. No V55 or broker source changes in the incoming commit.
+- Verified SQLite backup `pre-765002d-20261224-210413.sqlite3` before payments 0003, then applied migrations. Integrity and foreign-key checks passed; six existing user identities/password hashes, five membership records and zero original receipts preserved. Django system check, migration check and drift check passed.
+- All 490 Django tests passed in an isolated in-memory database with external sockets blocked. All 64 focused Flutter tests passed covering hosted/demo checkout, signup and optional onboarding, landing and tenant customer review navigation, information, strategy preferences, Signals and broker selection. No real payment details, charge, provider request, real broker order or customer review created in tests. Local payment mode DEMO; all four Razorpay merchant settings blank. Real gateway onboarding, public HTTPS webhook and settlement verification are still outstanding.
+- Flutter release rebuilt in 71.2 seconds; preview on 5173 and Django on 8000 started. Served JS SHA-256 prefix 199d3d685644e82f matches the new build. Platform root and AiNextech landing/login/register, RMB frontend route shell and backend health return HTTP 200. Only AiNextech is active in this local database; its public tenant endpoint returns HTTP 200, unpublished Customer Reviews returns 404 and unauthenticated gateway admin redirects to login. No cross-tenant reviews seeded; isolation verified with fixtures. No real orders or charges, no local credentials copied.
+
+
+
+**Local verification of Ishan's 85ba8d2 handoff**
+
+- Fast-forwarded 43d0200 to 85ba8d2f21ed6a0ab5812f39db8ca543f60462db without conflicts. Verified both commits are ancestors; original V55 engine/rules unchanged. No broker credentials, database, journals or private market data shared.
+- Created and integrity-checked local SQLite backup before applying organizations 0013–0015, accounts 0004–0005 and payments 0002; executions 0002 and recommendations 0008–0010 were already applied. All six existing user IDs, emails and password hashes unchanged. Post-migration SQLite integrity/foreign-key checks, Django check and migration drift check passed.
+- Local broker catalog dry-run preserved existing AiNexTech Angel One, Shoonya, AliceBlue and Groww personal configuration; Upstox hosted setup remains unavailable without approval. No broker account or capability modified and no live orders submitted.
+- All 481 isolated Django tests passed with external network blocked; 70 focused Flutter tests passed across tenant/session isolation, onboarding, subscription, broker cards, strategy preferences, Signals and V55 performance. Rebuilt Flutter release and restarted both services. Served JS matches compiled SHA256 prefix AF38C9DD2635DDF8; tenant landing/login/register, platform root and backend health returned HTTP 200. Test results are fixture evidence, not live broker acceptance or profitable trading.
+
 **Investor onboarding and capital limits**
 
 - First-time order is mandatory subscription selection, verified non-demo broker in the same organization, then the animated strategy questionnaire and dashboard. Django owns and validates the questions, answers, match preview and investor confirmation; first confirmed answers/results persist separately from retakes. No repeat questionnaire for completed users; legacy access and existing positions are preserved. Retakes are in Account & Settings. Multiple answers allowed; questionnaire v3 offers at most two eligible reviewed strategies, and the investor confirms a subset. Only V55 currently qualifies; Options Radar is not eligible for assignment through matching.

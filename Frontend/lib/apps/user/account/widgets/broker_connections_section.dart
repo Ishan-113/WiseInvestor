@@ -29,6 +29,7 @@ class BrokerConnectionsSection extends StatefulWidget {
     this.onDashboard,
     this.onOpenPortfolio,
     this.localWebOrigin,
+    this.requiredOnboarding = false,
   });
 
   final BrokerConnectionRepository brokerRepository;
@@ -37,6 +38,7 @@ class BrokerConnectionsSection extends StatefulWidget {
   final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
   final Uri? localWebOrigin;
+  final bool requiredOnboarding;
 
   @override
   State<BrokerConnectionsSection> createState() =>
@@ -802,7 +804,9 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                   ? AppEmptyState(
                       icon: const Icon(Icons.link_off_rounded),
                       title: 'No Broker Accounts Connected',
-                      description: 'Connecting a broker is optional. Browse Dashboard and Recommendations, or choose a broker from the list below.',
+                      description: widget.requiredOnboarding
+                          ? 'Connect and authorize a supported broker before completing strategy onboarding.'
+                          : 'Connecting a broker is optional. Browse Dashboard and Recommendations, or choose a broker from the list below.',
                       action: AppButton(
                         text: 'Connect Broker',
                         icon: const Icon(Icons.link_rounded),

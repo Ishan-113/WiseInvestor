@@ -133,7 +133,14 @@ class StrategyOnboardingGate extends StatelessWidget {
     }
 
     void completed() {
-      if (!authService.isAuthenticated) return;
+      if (!authService.isAuthenticated ||
+          authService.sessionGeneration != generation ||
+          activeSignupMembership(
+                authService,
+                organizationContext,
+              )?['organization_slug'] !=
+              slug)
+        return;
       final session = authService.session;
       final profile = session.user!;
       authService.updateSession(
@@ -163,6 +170,7 @@ class StrategyOnboardingGate extends StatelessWidget {
       body: SafeArea(
         child: StrategyPreferencesPicker(
           key: ValueKey('strategy-$slug'),
+          organizationName: membership['organization_name']?.toString(),
           load: load,
           save: repo.saveStrategyPreferences,
           onSaved: completed,

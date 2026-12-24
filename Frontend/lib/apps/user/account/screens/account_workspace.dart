@@ -80,22 +80,22 @@ class AccountWorkspace extends StatelessWidget {
       onSaveLocalDraft: onSaveLocalProfileDraft,
     );
 
-    final strategyRepo = apiClient == null
+    final strategyOrganization = organizationContext?.selectedOrganization;
+    final strategyRepo = apiClient == null || strategyOrganization == null
         ? null
         : ApiRecommendationRepository(
             apiClient: apiClient!,
-            organizationIdProvider: () =>
-                organizationContext?.selectedOrganization?.id,
+            organizationIdProvider: () => strategyOrganization.id,
           );
     final strategyPreferences =
         strategyRepo == null ||
             selectedSignupTier == "FREE" ||
-            organizationContext?.selectedOrganization == null
+            strategyOrganization == null
         ? null
         : StrategyPreferencesPicker(
-            key: ValueKey(organizationContext?.selectedOrganization?.id),
+            key: ValueKey(strategyOrganization.id),
             immersive: false,
-            organizationName: organizationContext?.selectedOrganization?.name,
+            organizationName: strategyOrganization.name,
             load: strategyRepo.strategyPreferences,
             save: strategyRepo.saveStrategyPreferences,
             onSaved: () {},
@@ -194,6 +194,10 @@ class AccountWorkspace extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         preferencesSection,
+                        if (strategyPreferences != null) ...[
+                          const SizedBox(height: AppSpacing.s16),
+                          strategyPreferences,
+                        ],
                         const SizedBox(height: AppSpacing.s16),
                         securitySection,
                       ],
@@ -205,6 +209,10 @@ class AccountWorkspace extends StatelessWidget {
               profileSection,
               const SizedBox(height: AppSpacing.s16),
               preferencesSection,
+              if (strategyPreferences != null) ...[
+                const SizedBox(height: AppSpacing.s16),
+                strategyPreferences,
+              ],
               if (notificationPrefs != null) ...[
                 const SizedBox(height: AppSpacing.s16),
                 notificationPrefs,

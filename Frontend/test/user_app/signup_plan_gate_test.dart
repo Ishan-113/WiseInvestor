@@ -25,7 +25,7 @@ void main() {
   });
 
   testWidgets(
-    'paid signup opens tenant checkout then dashboard without broker or strategy gate',
+    'paid checkout resumes verified broker and server questionnaire before dashboard',
     (tester) async {
       final profile = FakeAuthService.authenticatedSession().copyWith(
         needsOnboarding: true,
@@ -47,6 +47,7 @@ void main() {
       final auth = FakeAuthService(initialSession: profile);
       final calls = <Map<String, dynamic>>[];
       var shouldFail = true;
+      var brokerConnected = false;
       final api = ApiClient(
         config: _config,
         authService: auth,
@@ -106,8 +107,41 @@ void main() {
               200,
             );
           }
-          if (request.url.path.contains('strategy-preferences')) {
-            fail('Do not force the questionnaire during signup.');
+          if (request.url.path.endsWith(
+            '/recommendations/strategy-preferences/',
+          )) {
+            expect(request.headers['X-Organization-ID'], '7');
+            final data = <String, dynamic>{
+              'questions': [
+                {
+                  'id': 'risk',
+                  'title': 'Risk experience?',
+                  'options': [
+                    {'id': 'avoid', 'label': 'Avoid losses'},
+                  ],
+                },
+              ],
+              'questionnaire_version': 1,
+              'completed': false,
+              'broker_required': !brokerConnected,
+            };
+            if (request.method == 'POST') {
+              final body = jsonDecode(request.body);
+              if (body['action'] == 'preview') {
+                data['match'] = {
+                  'code': null,
+                  'name': 'No available match',
+                  'reasons': ['Risk screen'],
+                };
+              } else {
+                expect(body['match_code'], isNull);
+                data['completed'] = true;
+              }
+            }
+            return http.Response(
+              jsonEncode({'success': true, 'data': data}),
+              200,
+            );
           }
           return http.Response(jsonEncode({'success': true, 'data': []}), 200);
         }),
@@ -187,16 +221,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls, hasLength(2));
       expect(find.text('Choose your subscription'), findsNothing);
-      expect(find.byType(BrokerOnboardingScreen), findsNothing);
+      expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
       expect(find.text('Find your strategy'), findsNothing);
+      expect(find.text("I'll do this later"), findsNothing);
+      final verify = find.text('Check connection and continue');
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Connect and authorize a supported broker before continuing.',
+        ),
+        findsOneWidget,
+      );
+      brokerConnected = true;
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(find.text('Find your strategy'), findsOneWidget);
+      expect(find.byType(BrokerOnboardingScreen), findsNothing);
+      await tester.ensureVisible(find.text('Avoid losses'));
+      await tester.tap(find.text('Avoid losses'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Find my match'));
+      await tester.tap(find.text('Find my match'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue without a strategy'));
+      await tester.tap(find.text('Continue without a strategy'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.byType(UserHomeScreen), findsOneWidget);
-      expect(find.text('WiseInvestor'), findsNothing);
       expect(find.text('RMB'), findsWidgets);
       final memberships = auth.session.user!['organizations'] as List;
       expect(memberships.single['signup_plan_tier'], 'GOLD');
       expect(memberships.single['signup_plan_required'], false);
-      expect(memberships.single['strategy_onboarding_required'], true);
-      expect(memberships.single['strategy_broker_required'], true);
+      expect(memberships.single['strategy_onboarding_required'], false);
+      expect(memberships.single['strategy_broker_required'], false);
     },
   );
 
@@ -282,4 +342,107 @@ void main() {
       expect(member['strategy_broker_required'], false);
     },
   );
+
+  for (final state in ['broker', 'questionnaire', 'completed']) {
+    testWidgets(
+      'paid session resumes at $state from backend membership flags',
+      (tester) async {
+        final auth = FakeAuthService(
+          initialSession: FakeAuthService.authenticatedSession().copyWith(
+            needsOnboarding: false,
+            user: {
+              'id': 102,
+              'organizations': [
+                {
+                  'organization_id': 7,
+                  'organization_name': 'RMB',
+                  'organization_slug': 'rmb',
+                  'organization_code': 'RMB',
+                  'is_default': true,
+                  'signup_plan_required': false,
+                  'signup_plan_tier': 'PLATINUM',
+                  'strategy_onboarding_required': state != 'completed',
+                  'strategy_broker_required': state == 'broker',
+                  'strategy_onboarding_completed': state == 'completed',
+                },
+              ],
+            },
+          ),
+        );
+        var questionnaireReads = 0;
+        final api = ApiClient(
+          config: _config,
+          authService: auth,
+          client: MockClient((request) async {
+            Object data = [];
+            if (request.url.path.endsWith('/organizations/')) {
+              data = [
+                {'id': 7, 'name': 'RMB', 'slug': 'rmb', 'code': 'RMB'},
+              ];
+            } else if (request.url.path.endsWith(
+              '/recommendations/strategy-preferences/',
+            )) {
+              questionnaireReads++;
+              expect(request.headers['X-Organization-ID'], '7');
+              data = {
+                'questions': [
+                  {
+                    'id': 'risk',
+                    'title': 'Risk experience?',
+                    'options': [
+                      {'id': 'avoid', 'label': 'Avoid losses'},
+                    ],
+                  },
+                ],
+                'questionnaire_version': 3,
+                'completed': false,
+                'broker_required': false,
+              };
+            } else if (request.url.path.contains(
+              '/subscriptions/signup-plan/',
+            )) {
+              fail(
+                'Already paid membership must not be charged or asked to pay again.',
+              );
+            }
+            return http.Response(
+              jsonEncode({'success': true, 'data': data}),
+              200,
+            );
+          }),
+        );
+        final router = UserRouter(
+          config: _config,
+          authService: auth,
+          apiClient: api,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            onGenerateRoute: router.onGenerateRoute,
+            initialRoute: '/p/rmb/login',
+            onGenerateInitialRoutes: (name) => [
+              router.onGenerateRoute(RouteSettings(name: name)),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Choose your subscription'), findsNothing);
+        expect(
+          find.byType(BrokerOnboardingScreen),
+          state == 'broker' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Find your strategy'),
+          state == 'questionnaire' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.byType(UserHomeScreen),
+          state == 'completed' ? findsOneWidget : findsNothing,
+        );
+        expect(questionnaireReads, state == 'questionnaire' ? 1 : 0);
+        if (state == 'broker')
+          expect(find.text("I'll do this later"), findsNothing);
+      },
+    );
+  }
 }
