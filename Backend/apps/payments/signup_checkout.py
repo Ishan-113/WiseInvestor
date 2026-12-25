@@ -118,7 +118,10 @@ def apply_provider_event(body, mode, event_id):
         if reference != row.reference.hex or link.get("currency") != row.currency or link.get("amount") != expected:
             raise ValidationError("Payment link does not match the registered checkout.")
         if kind == "payment_link.paid":
-            payment = (body["payload"].get("payment") or {}).get("entity") or {}
+            payment_envelope = body["payload"].get("payment")
+            if not isinstance(payment_envelope, dict):
+                raise ValidationError("Invalid payment entity.")
+            payment = payment_envelope.get("entity")
             if not isinstance(payment, dict):
                 raise ValidationError("Invalid payment entity.")
             pid = payment.get("id")
@@ -167,7 +170,10 @@ def reconcile_checkout(record, link_id):
     if state not in ("created", "paid", "cancelled", "expired"):
         raise ValidationError("Payment link requires manual reconciliation.")
     if state == "paid":
-        captures = [p for p in (link.get("payments") or []) if p.get("status") == "captured"]
+        payments = link.get("payments")
+        if not isinstance(payments, list) or any(not isinstance(payment, dict) for payment in payments):
+            raise ValidationError("Invalid provider capture list.")
+        captures = [payment for payment in payments if payment.get("status") == "captured"]
         if len(captures) != 1 or captures[0].get("amount") != expected:
             raise ValidationError("Cannot identify a single full capture.")
         payment = razorpay.fetch_payment(captures[0].get("payment_id"))

@@ -336,6 +336,15 @@ class UserBrokerAccount(models.Model):
             and not self.is_token_expired
         )
 
+    def matches_connected_session(self, snapshot) -> bool:
+        return (
+            self.is_connected
+            and self.status == self.Status.CONNECTED
+            and self.access_token_encrypted == snapshot.access_token_encrypted
+            and self.last_authenticated_at == snapshot.last_authenticated_at
+            and self.credential_version == snapshot.credential_version
+        )
+
     REMOVED_CONNECTION_KEY = "removed_from_connections"
 
     @property

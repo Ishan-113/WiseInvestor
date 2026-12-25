@@ -417,6 +417,44 @@ class BrokerConnectionTests(TestCase):
             ).exists()
         )
 
+    def test_old_sync_results_do_not_change_a_reconnected_account(self):
+        from integrations.brokers.exceptions import BrokerSessionExpiredError
+
+        account_id = self._connect()["id"]
+        routes = (
+            (reverse("brokers:account-sync", args=[account_id]), {}),
+            (reverse("portfolio:portfolio-sync"), {"user_broker_account_id": account_id}),
+        )
+        fetch_funds = MockBrokerAdapter.get_funds
+
+        def reconnect_during_fetch(adapter):
+            current = UserBrokerAccount.objects.get(pk=account_id)
+            current.mark_connected(
+                access_token="replacement-fixture", refresh_token=None, expires_at=None,
+            )
+            current.metadata = {"fixture": "new session"}
+            current.save()
+            if error:
+                raise error("Fixture provider response")
+            return fetch_funds(adapter)
+
+        for url, payload in routes:
+            for error in (None, BrokerSessionExpiredError, RuntimeError):
+                with self.subTest(url=url, provider_error=error), patch.object(
+                    MockBrokerAdapter, "get_funds", autospec=True,
+                    side_effect=reconnect_during_fetch,
+                ):
+                    response = self.client.post(url, payload, format="json")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.data["error"]["code"], "BROKER_SESSION_CHANGED")
+                    current = UserBrokerAccount.objects.get(pk=account_id)
+                    self.assertTrue(current.is_usable)
+                    self.assertEqual(current.metadata, {"fixture": "new session"})
+                    self.assertTrue(BrokerAuthSession.objects.filter(
+                        user_broker_account=current,
+                        authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+                    ).exists())
+
     def test_expired_session_requires_reconnect(self):
         account = self._connect()
         stored = UserBrokerAccount.objects.get(id=account["id"])

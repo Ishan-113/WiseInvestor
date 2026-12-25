@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 from apps.analytics import services as analytics_services
 from apps.analytics.services import _account_relation_q, _execution_org_q
 from apps.brokers import services as broker_services
-from apps.brokers.models import BrokerConnectionEvent, UserBrokerAccount
+from apps.brokers.models import UserBrokerAccount
 from apps.organizations.context import resolve_organization_scope
 from apps.portfolio.models import Holding, Position, StrategyPnL
 from apps.portfolio.serializers import (
@@ -200,42 +200,38 @@ class PortfolioSyncView(APIView):
             try:
                 synced.append(analytics_services.sync_broker_account_portfolio(account))
             except BrokerSessionExpiredError as exc:
-                broker_services.mark_account_session_expired(
+                expired = broker_services.mark_account_session_expired(
                     account,
                     reason="Broker session expired or was revoked. Reconnect to continue.",
                     code="BROKER_SESSION_EXPIRED",
+                    sync_failed=True,
                 )
-                account.mark_sync_failure(reason="Broker session expired (reconnection required).")
-                account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
+                code = "BROKER_RECONNECT_REQUIRED" if expired else "BROKER_SESSION_CHANGED"
+                message = (
+                    "Broker session has expired. Reconnect before syncing." if expired
+                    else "Broker session changed while syncing. Retry using the current session."
+                )
                 if single_account_mode:
-                    raise ValidationError(
-                        message="Broker session has expired. Reconnect before syncing.",
-                        code="BROKER_RECONNECT_REQUIRED",
-                    ) from exc
+                    raise ValidationError(message=message, code=code) from exc
                 skipped.append(account.id)
                 failed.append(
                     {
                         "account_id": account.id,
                         "broker_code": account.broker.broker_code,
-                        "code": "BROKER_RECONNECT_REQUIRED",
-                        "message": exc.message,
+                        "code": code,
+                        "message": message,
                     }
                 )
             except Exception as exc:  # noqa: BLE001 - isolate partial multi-account failures
                 reason = f"Portfolio sync failed ({type(exc).__name__})."
-                account.mark_sync_failure(reason=reason)
-                account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
-                BrokerConnectionEvent.objects.create(
-                    user=request.user,
-                    user_broker_account=account,
-                    organization=account.organization,
-                    actor=request.user,
-                    event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
-                    detail={"broker_code": account.broker.broker_code},
-                )
+                if not broker_services.record_broker_sync_failure(account, reason):
+                    exc = ValidationError(
+                        message="Broker session changed while syncing. Retry using the current session.",
+                        code="BROKER_SESSION_CHANGED",
+                    )
                 if single_account_mode:
                     if isinstance(exc, (BrokerIntegrationError, ValidationError)):
-                        raise
+                        raise exc
                     raise BrokerIntegrationError(
                         message="Unable to synchronize portfolio data from the broker.",
                         code="BROKER_SYNC_FAILED",
@@ -248,7 +244,7 @@ class PortfolioSyncView(APIView):
                         "code": getattr(exc, "code", "BROKER_SYNC_FAILED"),
                         "message": (
                             exc.message
-                            if isinstance(exc, BrokerIntegrationError)
+                            if isinstance(exc, (BrokerIntegrationError, ValidationError))
                             else "Unable to synchronize portfolio data from the broker."
                         ),
                     }

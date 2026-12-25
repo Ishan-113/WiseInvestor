@@ -223,6 +223,12 @@ def sync_broker_account_portfolio(
             funds = None
 
     with transaction.atomic():
+        current = UserBrokerAccount.objects.select_for_update().get(pk=account.pk)
+        if not current.matches_connected_session(account):
+            raise ValidationError(
+                message="Broker session changed while syncing. Retry using the current session.",
+                code="BROKER_SESSION_CHANGED",
+            )
         synced_position_keys = set()
         synced_holding_inst_ids = set()
 
@@ -330,7 +336,7 @@ def sync_broker_account_portfolio(
             if h.instrument_id not in synced_holding_inst_ids:
                 h.delete()
 
-        metadata = dict(account.metadata or {})
+        metadata = dict(current.metadata or {})
         if profile is not None:
             metadata["profile"] = {
                 "client_id": profile.client_id,

@@ -51,6 +51,10 @@ class CheckoutTests(APITestCase):
             signature = hmac.new(b"fixture-signing-key", raw, hashlib.sha256).hexdigest()
             return self.client.post(self.webhook, raw, content_type="application/json", HTTP_X_RAZORPAY_SIGNATURE=signature)
         self.assertEqual(self.client.post(self.webhook, json.dumps(payload), content_type="application/json").status_code, 401)
+        payment_entity = payload["payload"]["payment"]
+        payload["payload"]["payment"] = ["invalid-envelope"]
+        self.assertEqual(deliver().status_code, 400)
+        payload["payload"]["payment"] = payment_entity
         payload["payload"]["payment"]["entity"]["amount"] = 1
         self.assertEqual(deliver().status_code, 400)
         self.member.refresh_from_db()
@@ -132,3 +136,34 @@ class CheckoutTests(APITestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(SubscriptionPaymentRegister.objects.exists())
+
+    def test_reconciliation_rejects_malformed_provider_fields_without_enabling_plan(self):
+        row = SubscriptionPaymentRegister.objects.create(
+            membership=self.member, tier="GOLD", amount="1000", gateway="RAZORPAY_TEST",
+            status="PENDING", provider_link_id="plink_fixture",
+        )
+        link = {
+            "id": row.provider_link_id, "reference_id": row.reference.hex,
+            "amount": 100000, "currency": "INR",
+        }
+        for malformed in (
+            {"status": "paid", "payments": ["invalid-entry"]},
+            {"status": "created", "short_url": "https://rzp.io:invalid/fixture"},
+        ):
+            with self.subTest(provider_status=malformed["status"]), patch(
+                "integrations.payments.razorpay.requests.get",
+            ) as get, patch("integrations.payments.razorpay.requests.post") as post:
+                get.return_value.status_code = 200
+                get.return_value.json.return_value = {**link, **malformed}
+                response = self.client.post(
+                    self.url, {"organization_slug": "alpha", "tier": "GOLD", "check": True},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400)
+                get.assert_called_once()
+                post.assert_not_called()
+            row.refresh_from_db()
+            self.assertEqual(row.status, "PENDING")
+            self.assertFalse(row.checkout_url)
+            self.member.refresh_from_db()
+            self.assertEqual(self.member.signup_plan, "PENDING")
