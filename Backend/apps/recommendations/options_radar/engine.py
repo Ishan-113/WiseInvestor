@@ -128,6 +128,7 @@ def _analyze(data, now, *, analysis_only=False):
     sideways=(abs(spot-opening)/path if path else 0)<.30 and abs(net)<.40
     e20,e50,r=ema(daily,20),ema(daily,50),rsi(daily)
     grid={}
+    contracts=set()
     for row in data["chain"]:
         k=number(row["strike"],positive=True)
         if k in grid:
@@ -135,11 +136,19 @@ def _analyze(data, now, *, analysis_only=False):
         grid[k]={}
         for typ in ("CE","PE"):
             q=row[typ]
+            contract=q["contract"]
+            if not isinstance(contract,str) or not contract or contract!=contract.strip():
+                return reject("Invalid option contract")
+            if contract in contracts:
+                return reject("Duplicate option contract")
+            contracts.add(contract)
             grid[k][typ]=dict(oi=number(q["oi"]),change=number(q["oi_change"]),
                 iv=number(q["iv"]),bid=number(q["bid"]),ask=number(q["ask"]),
-                symbol=str(q["contract"]),at=stamp(q["observed_at"]))
+                symbol=contract,at=stamp(q["observed_at"]))
             if grid[k][typ]["oi"]<0:
                 return reject("Invalid open interest")
+            if not 0 <= (observed-grid[k][typ]["at"]).total_seconds() <= MAX_AGE:
+                return reject("Option chain contains stale or future OI")
     strikes=sorted(grid)
     if len(strikes)<5:
         return reject("Incomplete option chain")

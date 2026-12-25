@@ -730,8 +730,7 @@ class UserBrokerAccountDetailView(APIView):
             include_unscoped=include_unscoped,
             standalone_only=_standalone_only(request, org),
         )
-        if account.refresh_status():
-            account.save()
+        services.refresh_account_session_status(account)
         return success_response(data=UserBrokerAccountSerializer(account).data)
 
     @extend_schema(
@@ -924,8 +923,7 @@ class UserBrokerAccountFundsView(APIView):
             standalone_only=_standalone_only(request, org),
             require_connected=True,
         )
-        if account.refresh_status():
-            account.save()
+        services.refresh_account_session_status(account)
         if not account.is_usable:
             raise ValidationError(
                 message="Broker session has expired. Reconnect before fetching funds.",

@@ -137,29 +137,6 @@ class Data:
             if completed<=obs and dt(c[0]).date()==DATE:
                 bars.append({"close":float(c[4]),"completed_at":completed.isoformat()})
         if len(bars)<6:raise RuntimeError("Insufficient completed intraday candles")
-        grid={}
-        near_missing=0
-        bad_iv=0
-        for r in self.near_rows:
-            q=quotes.get("NFO:"+r["tradingsymbol"])
-            if not q or q.get("oi") is None or not q.get("timestamp"):
-                near_missing+=1;continue
-            item=normalize(r,q,spot,obs,self.oi0)
-            if not item["iv"]:bad_iv+=1
-            grid.setdefault(float(r["strike"]),{"strike":float(r["strike"])})[r["instrument_type"]]=item
-        rows=[r for r in grid.values() if "CE" in r and "PE" in r]
-        # Do not interpret incomplete OI walls as a complete chain.
-        listed={}
-        for r in self.near_rows:listed.setdefault(float(r["strike"]),set()).add(r["instrument_type"])
-        expected={k for k,v in listed.items() if v=={"CE","PE"}}
-        observed={r["strike"] for r in rows}
-        missing=expected-observed
-        near_gap=sum(abs(k-spot)<=spot*.02 for k in missing)
-        coverage=len(observed)/len(expected) if expected else 0
-        if missing:
-            log("chain_coverage",paired_observed=len(observed),paired_expected=len(expected),missing_near_atm=near_gap,unpaired_master=len(listed)-len(expected))
-        if coverage<.95 or near_gap:
-            raise RuntimeError(f"Incomplete chain ({len(observed)}/{len(expected)} pairs; {near_gap} near-ATM gaps); no signal")
         def monthly_values(quote_set, clock):
             vals=[]; issues=[]
             for r in monthly:
@@ -183,6 +160,37 @@ class Data:
             if len(ivs)!=2:
                 raise RuntimeError("Monthly ATM IV unavailable: "+(", ".join(sorted(set(issues))) or "missing paired contract"))
             log("monthly_iv_recovered",attempts=2)
+        # A monthly retry advances the snapshot clock. Validate ALL near OI at
+        # this final clock before it can seed a baseline or influence direction.
+        grid={}
+        near_missing=0
+        bad_iv=0
+        for r in self.near_rows:
+            q=quotes.get("NFO:"+r["tradingsymbol"])
+            try:
+                oi=q["oi"]
+                if isinstance(oi,bool) or not math.isfinite(float(oi)) or float(oi)<0:
+                    raise ValueError("Invalid OI")
+                if not 0<=(obs-dt(q["timestamp"])).total_seconds()<=90:
+                    raise ValueError("Stale or future OI")
+            except (KeyError,TypeError,ValueError,OverflowError):
+                near_missing+=1;continue
+            item=normalize(r,q,spot,obs,self.oi0)
+            if not item["iv"]:bad_iv+=1
+            grid.setdefault(float(r["strike"]),{"strike":float(r["strike"])})[r["instrument_type"]]=item
+        rows=[r for r in grid.values() if "CE" in r and "PE" in r]
+        # Do not interpret incomplete OI walls as a complete chain.
+        listed={}
+        for r in self.near_rows:listed.setdefault(float(r["strike"]),set()).add(r["instrument_type"])
+        expected={k for k,v in listed.items() if v=={"CE","PE"}}
+        observed={r["strike"] for r in rows}
+        missing=expected-observed
+        near_gap=sum(abs(k-spot)<=spot*.02 for k in missing)
+        coverage=len(observed)/len(expected) if expected else 0
+        if missing:
+            log("chain_coverage",paired_observed=len(observed),paired_expected=len(expected),missing_near_atm=near_gap,unpaired_master=len(listed)-len(expected))
+        if coverage<.95 or near_gap:
+            raise RuntimeError(f"Incomplete chain ({len(observed)}/{len(expected)} pairs; {near_gap} near-ATM gaps); no signal")
         return dict(symbol=SYMBOL,observed_at=obs.isoformat(),expiry=self.near,spot=spot,lot_size=self.lot,
                     daily_closes=self.daily,intraday_open=float(history[0][1]),intraday_closes=bars,
                     monthly_atm_iv=sum(ivs)/2,monthly_expiry=self.monthly,chain=rows),dict(contracts=len(self.near_rows),quote_rows=len(rows)*2,
@@ -238,6 +246,10 @@ def main():
             try:
                 snap,diag=data.snapshot()
                 obs=stamp(snap["observed_at"])
+                # A slow quote call can finish after the market closes. Do not
+                # simulate an executable fill outside the observation session.
+                if obs.date()!=DATE or not session_open(obs):
+                    break
                 result["last_observation"]=obs.isoformat()
                 result["diagnostics"]=diag
                 result["research_scope"]="partial-chain exploratory" if diag["partial_chain"] else "paired listed chain"
@@ -294,9 +306,14 @@ def main():
                 # Never print an exception message from a request that could include auth.
                 err=str(e) if isinstance(e,RuntimeError) else type(e).__name__
                 result["errors"]+=1;result["last_error"]=err;result["last_error_at"]=now().isoformat();log("data_error",reason=err);save(result)
-                if isinstance(e,RuntimeError) and ("HTTP 403" in err or "HTTP 401" in err):break
+                if isinstance(e,RuntimeError) and ("HTTP 403" in err or "HTTP 401" in err):
+                    result["status"]="blocked"
+                    break
             time.sleep(2)
-        result["status"]="unresolved_paper_position" if position else "finished"
+        if position:
+            result["status"]="unresolved_paper_position"
+        elif result["status"] != "blocked":
+            result["status"]="finished"
     except Exception as e:
         result["status"]="blocked";result["last_error"]=str(e) if isinstance(e,RuntimeError) else type(e).__name__
     finally:

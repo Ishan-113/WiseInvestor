@@ -71,6 +71,38 @@ class PerformanceTests(SimpleTestCase):
                 self.assertEqual(s["longest_losing_streak"],3)
             self.assertEqual(len(list((base/"daily").glob("*.json"))),16)
 
+    def test_rejected_backtest_rerun_leaves_entire_archive_unchanged(self):
+        # Two synthetic dates. The first would be superseded and the second
+        # replaced; a later invalid row must not mutate any existing file.
+        first, second, third = fixture_rows()[0], fixture_rows()[2], fixture_rows()[3]
+        with TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            write_backtest(base,"dhan_trend",[first,second,third])
+            def snapshot():
+                return {p.relative_to(base):p.read_bytes() for p in base.rglob("*.json")}
+            before=snapshot()
+            # Gross P&L is invalid on a later date.
+            with self.assertRaisesRegex(ValueError,"Gross P&L mismatch"):
+                write_backtest(base,"dhan_trend",[dict(second,trade_id="replacement"),dict(third,gross_pnl=0)],
+                    expected_days=[first["entry_time"][:10]])
+            self.assertEqual(snapshot(),before)
+            # Conflict with untouched date must be discovered before replacing
+            # a daily file or moving the no-trade date to superseded/.
+            with self.assertRaisesRegex(ValueError,"Conflicting duplicate trade ID"):
+                write_backtest(base,"dhan_trend",[dict(third,trade_id=second["trade_id"])],
+                    expected_days=[first["entry_time"][:10]])
+            self.assertEqual(snapshot(),before)
+            # A schema-valid extension may still be unserializable.
+            with self.assertRaises(ValueError):
+                write_backtest(base,"dhan_trend",[dict(third,extra=float("nan"))],
+                    expected_days=[first["entry_time"][:10]])
+            self.assertEqual(snapshot(),before)
+            result=write_backtest(base,"dhan_trend",[dict(third,trade_id="corrected")],
+                expected_days=[first["entry_time"][:10]])
+            self.assertEqual(result["missing_days"],[])
+            self.assertEqual(result["total_trades"],2)
+            self.assertEqual(len(list((base/"superseded").glob("*.json"))),1)
+
     def test_compact_atomic_json_preserves_values_and_invalid_write(self):
         import json
         from .performance.storage import atomic_json

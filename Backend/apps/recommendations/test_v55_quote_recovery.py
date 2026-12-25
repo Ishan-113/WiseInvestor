@@ -1,4 +1,7 @@
 from datetime import datetime, timedelta
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import SimpleTestCase
 from .v55 import paper
@@ -12,6 +15,36 @@ def packet(stamp):
 
 
 class QuoteRecoveryTests(SimpleTestCase):
+    def test_prior_balance_ignores_audit_sidecar_but_not_latest_real_journal(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / '2026-12-22.json').write_text(json.dumps({'complete': True, 'balance': 101000}))
+            (folder / '2026-12-23.json').write_text(json.dumps({'complete': True, 'balance': 102000}))
+            (folder / '2026-12-23.resistance_audit.json').write_text(json.dumps({'day': '2026-12-23', 'details': {}}))
+            (folder / '20261223.json').write_text('{}')  # Not a canonical date journal.
+            (folder / '2026-12-24.json').write_text('{}')  # Today's journal is not prior.
+            self.assertEqual(paper.prior_session_balance(folder, START.date()), 102000)
+
+    def test_prior_genuine_incomplete_or_malformed_journal_blocks_before_data_access(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / '1'
+            folder.mkdir()
+            (folder / '2026-12-22.json').write_text(json.dumps({'complete': True, 'balance': 101000}))
+            path = folder / '2026-12-23.json'
+            with patch.object(paper, 'now', return_value=START), patch.object(paper, 'connect') as connect:
+                for payload in ('{"complete": false}', '{', '{"complete":true}', '{"complete":true,"balance":NaN}', '{"complete":1,"balance":100000}'):
+                    with self.subTest(payload=payload):
+                        path.write_text(payload)
+                        with self.assertRaises(ValueError):
+                            paper.main(folder)
+                connect.assert_not_called()
+
+    def test_balance_defaults_only_when_no_date_journal_exists(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / '2026-12-23.resistance_audit.json').write_text('{}')
+            self.assertEqual(paper.prior_session_balance(folder, START.date()), 100000)
+
     def test_classifies_distinct_failures_and_retries_only_failed_packets(self):
         requested=[]
         def read(path, *, i, _retry_deadline=None):

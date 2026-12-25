@@ -13,6 +13,7 @@ Security properties:
 import hmac
 import json
 import logging
+import time
 from datetime import datetime, timezone
 
 import redis
@@ -78,35 +79,41 @@ def create_otp(email: str, purpose: str, *, binding: str | None = None) -> tuple
         "attempts": 0,
         "max_attempts": max_attempts,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": time.time() + expiry_seconds,
     }
 
     if getattr(settings, "OTP_USE_DJANGO_CACHE", False):
-        if cache.get(cooldown_key):
+        # Reserve the cooldown key atomically before creating a new code.
+        if not cache.add(cooldown_key, "1", timeout=cooldown_seconds):
             raise RateLimitExceededError(
                 message="Please wait before requesting another OTP.",
                 code="OTP_COOLDOWN",
                 retry_after=cooldown_seconds,
             )
         cache.set(otp_key, json.dumps(payload), timeout=expiry_seconds)
-        cache.set(cooldown_key, "1", timeout=cooldown_seconds)
         return otp_code, expiry_seconds
 
     client = get_otp_redis_client()
     try:
-        ttl_remaining = client.ttl(cooldown_key)
-        if ttl_remaining and ttl_remaining > 0:
-            raise RateLimitExceededError(
-                message=(
-                    f"Please wait {ttl_remaining} seconds before requesting another OTP."
-                ),
-                code="OTP_COOLDOWN",
-                retry_after=int(ttl_remaining),
-            )
-
         with client.pipeline() as pipe:
-            pipe.set(otp_key, json.dumps(payload), ex=expiry_seconds)
-            pipe.set(cooldown_key, "1", ex=cooldown_seconds)
-            pipe.execute()
+            for _ in range(5):
+                try:
+                    pipe.watch(cooldown_key)
+                    ttl_remaining = pipe.ttl(cooldown_key)
+                    if ttl_remaining != -2:  # Redis: -2 means the key is absent.
+                        pipe.unwatch()
+                        retry_after = max(1, ttl_remaining) if ttl_remaining >= 0 else cooldown_seconds
+                        raise RateLimitExceededError(
+                            message=f"Please wait {retry_after} seconds before requesting another OTP.",
+                            code="OTP_COOLDOWN", retry_after=retry_after,
+                        )
+                    pipe.multi()
+                    pipe.set(otp_key, json.dumps(payload), ex=expiry_seconds)
+                    pipe.set(cooldown_key, "1", ex=cooldown_seconds)
+                    pipe.execute()
+                    return otp_code, expiry_seconds
+                except redis.WatchError:
+                    continue
     except RateLimitExceededError:
         raise
     except redis.RedisError as exc:
@@ -122,7 +129,10 @@ def create_otp(email: str, purpose: str, *, binding: str | None = None) -> tuple
             status_code=503,
         ) from exc
 
-    return otp_code, expiry_seconds
+    raise WiseInvestorError(
+        message="Unable to create OTP due to concurrent updates. Please retry.",
+        code="OTP_CREATION_RETRY", status_code=409,
+    )
 
 
 def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None = None) -> bool:
@@ -161,6 +171,17 @@ def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None =
                         )
 
                     payload = json.loads(raw)
+                    ttl_remaining = pipe.pttl(otp_key)
+                    if ttl_remaining <= 0:
+                        # A missing, expired or unexpectedly persistent code
+                        # must not be accepted or renewed.
+                        pipe.multi()
+                        pipe.delete(otp_key)
+                        pipe.execute()
+                        raise ValidationError(
+                            message="OTP has expired or was not requested.",
+                            code="OTP_EXPIRED",
+                        )
                     _check_binding(payload, binding)
                     attempts = int(payload.get("attempts", 0))
                     max_attempts = int(
@@ -187,19 +208,14 @@ def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None =
 
                     new_attempts = attempts + 1
                     remaining_attempts = max(0, max_attempts - new_attempts)
-                    ttl_remaining = pipe.ttl(otp_key)
-
                     pipe.multi()
                     if new_attempts >= max_attempts:
                         pipe.delete(otp_key)
                     else:
                         payload["attempts"] = new_attempts
-                        effective_ttl = (
-                            int(ttl_remaining)
-                            if ttl_remaining and ttl_remaining > 0
-                            else expiry_seconds
-                        )
-                        pipe.set(otp_key, json.dumps(payload), ex=effective_ttl)
+                        # Keep Redis's original deadline exactly, including
+                        # any time elapsed since reading the millisecond TTL.
+                        pipe.set(otp_key, json.dumps(payload), keepttl=True)
                     pipe.execute()
 
                     if new_attempts >= max_attempts:
@@ -264,6 +280,16 @@ def _verify_otp_django_cache(
         )
 
     payload = json.loads(raw)
+    # Legacy payloads contain created_at. A failed guess must never start a
+    # fresh cache TTL, including for codes issued before this change.
+    try:
+        expires_at = (float(payload["expires_at"]) if "expires_at" in payload else
+                      datetime.fromisoformat(payload["created_at"]).timestamp() + expiry_seconds)
+    except (KeyError, TypeError, ValueError):
+        expires_at = 0
+    if not expires_at > time.time():
+        cache.delete(otp_key)
+        raise ValidationError(message="OTP has expired or was not requested.", code="OTP_EXPIRED")
     _check_binding(payload, binding)
     attempts = int(payload.get("attempts", 0))
     max_attempts = int(payload.get("max_attempts", max_attempts_default))
@@ -293,7 +319,7 @@ def _verify_otp_django_cache(
         )
 
     payload["attempts"] = new_attempts
-    cache.set(otp_key, json.dumps(payload), timeout=expiry_seconds)
+    cache.set(otp_key, json.dumps(payload), timeout=max(0, expires_at - time.time()))
     raise ValidationError(
         message="Invalid OTP code.",
         code="INVALID_OTP",

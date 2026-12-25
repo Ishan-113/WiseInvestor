@@ -55,7 +55,11 @@ def resolve_organization_scope(request) -> tuple[Organization | None, bool]:
                 "RESEARCH_ANALYST",
                 "SUPPORT",
             }
-            if not is_platform_super_admin(user) and not global_staff:
+            tenant_identity = global_staff and (
+                user.account_organization_id is not None
+                or OrganizationMembership.objects.filter(user=user).exists()
+            )
+            if not is_platform_super_admin(user) and (not global_staff or tenant_identity):
                 active_org_count = OrganizationMembership.objects.filter(
                     user=user, is_active=True, organization__is_active=True
                 ).count()
@@ -169,10 +173,15 @@ def resolve_request_organization(
         )
     )
 
-    # Membership sync also creates analyst/support UserRole rows. Those rows
-    # must not make a tenant request look like a standalone platform request.
-    scoped_staff = any(m.role.role_name in global_staff_roles for m in memberships)
-    if auto_single and (not global_staff_roles or scoped_staff):
+    # Staff UserRole rows used to be mirrored from tenant memberships. Neither
+    # revocation nor a downgrade may turn a tenant identity into platform staff.
+    tenant_identity = (
+        user.account_organization_id is not None
+        or bool(memberships)
+        or OrganizationMembership.objects.filter(user=user).exists()
+    )
+    scoped_staff = bool(global_staff_roles and tenant_identity)
+    if auto_single:
         if len(memberships) == 1:
             membership = memberships[0]
             request._resolved_organization = membership.organization
@@ -187,6 +196,11 @@ def resolve_request_organization(
                     "header or `organization_id` query parameter."
                 ),
                 code="ORGANIZATION_CONTEXT_REQUIRED",
+            )
+        if not memberships and tenant_identity:
+            raise PermissionDeniedError(
+                message="No active organization membership is available for this account.",
+                code="ORGANIZATION_ACCESS_DENIED",
             )
 
     request._resolved_organization = None

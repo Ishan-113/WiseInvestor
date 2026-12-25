@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/authentication/auth_session.dart';
 import '../../shared/api_parsing.dart';
 import '../models/notification_models.dart';
 
@@ -68,7 +69,11 @@ class ApiNotificationRepository extends NotificationRepository {
   ApiNotificationRepository({
     required this._apiClient,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _lastSession = _apiClient.authService.session;
+    _lastGeneration = _apiClient.authService.sessionGeneration;
+    _apiClient.authService.addListener(_sessionChanged);
+  }
 
   final ApiClient _apiClient;
   final DateTime Function() _clock;
@@ -81,6 +86,42 @@ class ApiNotificationRepository extends NotificationRepository {
   bool _isLoadingPreferences = false;
   bool _hasLoaded = false;
   String? _errorMessage;
+  bool _disposed = false;
+  late AuthSession _lastSession;
+  late int _lastGeneration;
+  int _listRequest = 0;
+  int _preferencesRequest = 0;
+
+  int get _generation => _apiClient.authService.sessionGeneration;
+  bool _current(int generation) => !_disposed && generation == _generation;
+
+  void _sessionChanged() {
+    if (_disposed || _lastGeneration == _generation) return;
+    final sameScope = _apiClient.sameAuthenticatedReadScope(_lastSession);
+    _lastSession = _apiClient.authService.session;
+    _lastGeneration = _generation;
+    _isLoading = false;
+    _isLoadingPreferences = false;
+    _errorMessage = null;
+    if (!sameScope) {
+      _notifications.clear();
+      _preferences.clear();
+      _hasLoaded = false;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _notifications.clear();
+    _preferences.clear();
+    _hasLoaded = false;
+    _isLoading = false;
+    _isLoadingPreferences = false;
+    _apiClient.authService.removeListener(_sessionChanged);
+    super.dispose();
+  }
 
   @override
   List<AppNotificationItem> get notifications =>
@@ -107,7 +148,7 @@ class ApiNotificationRepository extends NotificationRepository {
 
   @override
   void clearError() {
-    if (_errorMessage != null) {
+    if (!_disposed && _errorMessage != null) {
       _errorMessage = null;
       notifyListeners();
     }
@@ -115,34 +156,58 @@ class ApiNotificationRepository extends NotificationRepository {
 
   @override
   Future<void> refresh() async {
+    if (_disposed) return;
+    final generation = _generation;
+    final request = ++_listRequest;
+    bool current() => _current(generation) && request == _listRequest;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final raw = await _apiClient.get('notifications/');
+      if (!current()) return;
+      // Mark-read is monotonic on the backend. A list request may have been
+      // captured before a successful concurrent mark-read; keep that confirmed
+      // timestamp while still applying new notifications from the result.
+      final knownReads = {
+        for (final item in _notifications)
+          if (item.readAt != null) item.id: item.readAt!,
+      };
       final mapped = ApiParsing.extractList(raw)
-          .map(_mapNotification)
+          .map((row) {
+            final item = _mapNotification(row);
+            final readAt = knownReads[item.id];
+            return item.isUnread && readAt != null
+                ? item.copyWith(readAt: readAt)
+                : item;
+          })
           .toList(growable: false);
       _notifications
         ..clear()
         ..addAll(mapped);
       _hasLoaded = true;
     } catch (error) {
+      if (!current()) return;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to load notifications from backend.',
       );
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (current()) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   @override
   Future<bool> markAsRead(int notificationId) async {
+    if (_disposed) return false;
+    final generation = _generation;
     try {
       final raw = await _apiClient.post('notifications/$notificationId/read/');
+      if (!_current(generation)) return false;
       final updated = _mapNotification(ApiParsing.asMap(raw));
       final index = _notifications.indexWhere((n) => n.id == notificationId);
       if (index >= 0) {
@@ -153,6 +218,7 @@ class ApiNotificationRepository extends NotificationRepository {
       notifyListeners();
       return true;
     } catch (error) {
+      if (!_current(generation)) return false;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to mark notification as read.',
@@ -164,22 +230,30 @@ class ApiNotificationRepository extends NotificationRepository {
 
   @override
   Future<void> markAllVisibleAsRead(NotificationCategory category) async {
+    if (_disposed) return;
+    final generation = _generation;
     final unread = filtered(category)
         .where((item) => item.isUnread)
         .toList(growable: false);
     for (final item in unread) {
+      if (!_current(generation)) return;
       await markAsRead(item.id);
     }
   }
 
   @override
   Future<void> loadPreferences() async {
+    if (_disposed) return;
+    final generation = _generation;
+    final request = ++_preferencesRequest;
+    bool current() => _current(generation) && request == _preferencesRequest;
     _isLoadingPreferences = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final raw = await _apiClient.get('notifications/preferences/');
+      if (!current()) return;
       final mapped = ApiParsing.extractList(raw)
           .map(_mapPreference)
           .toList(growable: false);
@@ -187,13 +261,16 @@ class ApiNotificationRepository extends NotificationRepository {
         ..clear()
         ..addAll(mapped);
     } catch (error) {
+      if (!current()) return;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to load notification preferences.',
       );
     } finally {
-      _isLoadingPreferences = false;
-      notifyListeners();
+      if (current()) {
+        _isLoadingPreferences = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -203,6 +280,10 @@ class ApiNotificationRepository extends NotificationRepository {
     required String eventType,
     required bool enabled,
   }) async {
+    if (_disposed) return false;
+    final generation = _generation;
+    final request = ++_preferencesRequest;
+    bool current() => _current(generation) && request == _preferencesRequest;
     _isLoadingPreferences = true;
     _errorMessage = null;
     notifyListeners();
@@ -216,6 +297,7 @@ class ApiNotificationRepository extends NotificationRepository {
           'enabled': enabled,
         },
       );
+      if (!current()) return false;
       final saved = _mapPreference(ApiParsing.asMap(raw));
       final index = _preferences.indexWhere(
         (item) =>
@@ -229,14 +311,17 @@ class ApiNotificationRepository extends NotificationRepository {
       }
       return true;
     } catch (error) {
+      if (!current()) return false;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to save notification preference.',
       );
       return false;
     } finally {
-      _isLoadingPreferences = false;
-      notifyListeners();
+      if (current()) {
+        _isLoadingPreferences = false;
+        notifyListeners();
+      }
     }
   }
 

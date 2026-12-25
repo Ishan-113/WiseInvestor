@@ -149,13 +149,15 @@ def initiate_execution(
         raise ValidationError(message="After Market Orders require assisted execution.", code="INVALID_ORDER_SESSION")
     idem_key = (idempotency_key or "").strip() or generate_idempotency_key()
 
-    existing = (
-        TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
-        .select_related("user_broker_account", "recommendation")
-        .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
-        .first()
-    )
-    if existing is not None:
+    def find_existing():
+        existing = (
+            TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
+            .select_related("user_broker_account", "recommendation")
+            .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
+            .first()
+        )
+        if existing is None:
+            return None
         if existing.recommendation_snapshot.get("order_session", "REGULAR") != order_session:
             raise IdempotencyConflictError(message="This request key already belongs to a different order session.")
         if organization is not None:
@@ -176,6 +178,10 @@ def initiate_execution(
                 message="Idempotency key already used for a different execution request.",
                 code="IDEMPOTENCY_PARAMETER_MISMATCH",
             )
+        return existing
+
+    existing = find_existing()
+    if existing is not None:
         return existing, False
 
     from apps.organizations.risk_controls import require_entries_enabled
@@ -219,7 +225,8 @@ def initiate_execution(
             if recommendation.visibility == Recommendation.Visibility.PLAN
             else None
         )
-        ensure_user_entitlement(user, required_plan_code=required_plan)
+        ensure_user_entitlement(user, required_plan_code=required_plan,
+                                organization_id=recommendation.organization_id)
 
     if execution_mode == TradeExecution.ExecutionMode.AUTOMATED:
         if not settings.FEATURE_FLAGS.get("AUTOMATED_EXECUTION_ENABLED", False):
@@ -261,16 +268,8 @@ def initiate_execution(
                 code="BROKER_ACCOUNT_NOT_CONNECTED",
             )
         if not broker_account.is_usable:
-            if broker_account.refresh_status():
-                broker_account.save(
-                    update_fields=[
-                        "status",
-                        "status_changed_at",
-                        "last_error",
-                        "last_error_code",
-                        "updated_at",
-                    ]
-                )
+            from apps.brokers.services import refresh_account_session_status
+            refresh_account_session_status(broker_account)
             raise ValidationError(
                 message="Broker session has expired. Reconnect the account before executing.",
                 code="BROKER_RECONNECT_REQUIRED",
@@ -470,27 +469,37 @@ def initiate_execution(
     from apps.executions.tasks import submit_execution_orders_task
 
     with transaction.atomic():
-        if v55_entry:
+        from .entry_limits import is_live_account, bounded_value, reserve
+        live_entry = execution_mode != TradeExecution.ExecutionMode.MANUAL and is_live_account(broker_account)
+        if v55_entry or live_entry:
             from django.contrib.auth import get_user_model
             get_user_model().objects.select_for_update().get(pk=user.pk)
+            # The first request may have committed while this one prepared its
+            # legs. Preserve a same-key replay before checking fresh-key claims.
+            existing = find_existing()
+            if existing is not None:
+                return existing, False
+        if v55_entry:
             if TradeExecution.objects.filter(user=user, recommendation=recommendation).exists():
                 raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
                                       code="V55_ALREADY_SUBMITTED")
             if not v55_review.review_is_current(recommendation, user, v55_review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
                                       code="V55_REVIEW_UNAVAILABLE")
-        if dhan and TradeExecutionLeg.objects.filter(
+        if live_entry and TradeExecutionLeg.objects.filter(
             trade_execution__user_broker_account=broker_account,
             trade_execution__recommendation=recommendation,
+            trade_execution__execution_mode__in=[TradeExecution.ExecutionMode.ASSISTED,
+                                                   TradeExecution.ExecutionMode.AUTOMATED],
             execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
-            remarks=_HOSTED_SUBMISSION_STARTED,
-        ).exists():
+        ).filter(models.Q(broker_orders__isnull=True) |
+                 models.Q(broker_orders__broker_order_id__regex=r"^\s*$")).exists():
             raise ValidationError(
-                message="Dhan has not confirmed the previous submission. Check the Dhan order book before trying again.",
+                message=("Dhan has not confirmed the previous submission. Check the Dhan order book before trying again."
+                         if dhan else "A previous submission is pending or unconfirmed. Check the broker order book before trying again."),
                 code="BROKER_SUBMISSION_UNCONFIRMED",
             )
-        from .entry_limits import is_live_account, bounded_value, reserve
-        if execution_mode != TradeExecution.ExecutionMode.MANUAL and is_live_account(broker_account):
+        if live_entry:
             org_id = getattr(broker_account,"organization_id",None) or recommendation.organization_id
             amount=bounded_value(recommendation,prepared_legs,org_id)
             snapshot["entry_budget"]=reserve(user.pk,amount)
@@ -734,26 +743,34 @@ def process_assisted_execution_orders(
                 order_session="AMO" if after_market else "REGULAR",
             )
 
+            from .kite_replay import ReplayAdapter
+            # Recheck at dispatch, not only when a queued request was created.
+            require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+            if type(adapter) is not ReplayAdapter:
+                from .entry_limits import dispatch_check
+                dispatch_check(execution)
             try:
-                from .kite_replay import ReplayAdapter
-                # Recheck at dispatch, not only when a queued request was created.
-                require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
-                if type(adapter) is not ReplayAdapter:
-                    from .entry_limits import dispatch_check
-                    dispatch_check(execution)
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)
                 else:
                     resp = adapter.place_order(order_req)
             except BrokerIntegrationError as exc:
-                if (after_market or dhan or v55_entry) and exc.code not in {
+                # Hosted adapters already distinguish an explicit rejection from
+                # an uncertain transport result. Other live adapters must keep
+                # the durable claim on all but known pre-acceptance failures.
+                if guarded and not hosted and exc.code not in {
                     "BROKER_INVALID_INPUT", "BROKER_PERMISSION_DENIED", "BROKER_RECONNECT_REQUIRED",
                     "BROKER_RATE_LIMITED", "DHAN_STATIC_ROUTE_UNAVAILABLE",
+                    "BROKER_NOT_CONFIGURED", "BROKER_OPERATION_NOT_SUPPORTED", "BROKER_CREDENTIALS_REQUIRED",
                 }:
                     raise BrokerOrderSubmissionUnknown() from None
                 raise
+            except Exception:
+                if guarded and type(adapter) is not ReplayAdapter:
+                    raise BrokerOrderSubmissionUnknown() from None
+                raise
             acknowledged = guarded
-            if (after_market or dhan or v55_entry) and not resp.broker_order_id:
+            if guarded and (not isinstance(resp.broker_order_id, str) or not resp.broker_order_id.strip()):
                 raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,

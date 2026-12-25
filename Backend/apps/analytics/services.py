@@ -222,7 +222,17 @@ def sync_broker_account_portfolio(
             partial_warnings.append(f"funds:{type(exc).__name__}")
             funds = None
 
+    # Network calls are finished. Lock only the DB persistence phase, so a
+    # retired session cannot replace a newer connection's entire snapshot.
+    from apps.brokers.services import broker_session_matches
+
     with transaction.atomic():
+        current = UserBrokerAccount.objects.select_for_update().get(pk=account.pk)
+        if not broker_session_matches(current, account):
+            raise ValidationError(
+                message="Broker connection changed while syncing. Please retry.",
+                code="BROKER_SYNC_SESSION_CHANGED",
+            )
         synced_position_keys = set()
         synced_holding_inst_ids = set()
 
@@ -330,7 +340,7 @@ def sync_broker_account_portfolio(
             if h.instrument_id not in synced_holding_inst_ids:
                 h.delete()
 
-        metadata = dict(account.metadata or {})
+        metadata = dict(current.metadata or {})
         if profile is not None:
             metadata["profile"] = {
                 "client_id": profile.client_id,
@@ -368,19 +378,19 @@ def sync_broker_account_portfolio(
             ]
         )
 
-    summary = get_consolidated_portfolio_summary(account.user)
-    PortfolioSnapshot.objects.update_or_create(
-        user=account.user,
-        snapshot_date=now.date(),
-        defaults={
-            "invested_value": Decimal(summary["invested_value"]),
-            "current_value": Decimal(summary["current_value"]),
-            "realized_pnl": Decimal(summary["realized_pnl"]),
-            "unrealized_pnl": Decimal(summary["unrealized_pnl"]),
-            "total_pnl": Decimal(summary["total_pnl"]),
-            "broker_count": summary["connected_broker_count"],
-        },
-    )
+        summary = get_consolidated_portfolio_summary(account.user)
+        PortfolioSnapshot.objects.update_or_create(
+            user=account.user,
+            snapshot_date=now.date(),
+            defaults={
+                "invested_value": Decimal(summary["invested_value"]),
+                "current_value": Decimal(summary["current_value"]),
+                "realized_pnl": Decimal(summary["realized_pnl"]),
+                "unrealized_pnl": Decimal(summary["unrealized_pnl"]),
+                "total_pnl": Decimal(summary["total_pnl"]),
+                "broker_count": summary["connected_broker_count"],
+            },
+        )
     return {
         "account_id": account.id,
         "broker_code": account.broker.broker_code,

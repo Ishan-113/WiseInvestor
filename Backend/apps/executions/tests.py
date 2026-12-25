@@ -894,14 +894,22 @@ class WiseInvestorPlatformTests(TestCase):
                 url,
             )
 
-        # Index quotes use a tenant broker connection, unlike the public feed.
-        indices = self.client.get(reverse("marketdata:indices"))
-        self.assertEqual(indices.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(indices.data["error"]["code"], "ORGANIZATION_CONTEXT_REQUIRED")
-        self.assertEqual(
-            self.client.get(reverse("recommendations:recommendation-list")).status_code,
-            status.HTTP_200_OK,
-        )
+        # A legacy multi-membership identity must choose a tenant even for
+        # recommendations; public standalone browsing remains allowed separately.
+        for url in (reverse("marketdata:indices"), reverse("recommendations:recommendation-list"),
+                    reverse("recommendations:recommendation-detail", args=[rec_a.id])):
+            missing_scope = self.client.get(url)
+            self.assertEqual(missing_scope.status_code, status.HTTP_400_BAD_REQUEST, url)
+            self.assertEqual(missing_scope.data["error"]["code"], "ORGANIZATION_CONTEXT_REQUIRED", url)
+        for org, rec, foreign in ((org_a, rec_a, rec_b), (org_b, rec_b, rec_a)):
+            headers = {"HTTP_X_ORGANIZATION_ID": str(org.id)}
+            scoped_feed = self.client.get(reverse("recommendations:recommendation-list"), **headers)
+            self.assertEqual(scoped_feed.status_code, status.HTTP_200_OK)
+            self.assertEqual([item["id"] for item in scoped_feed.data["results"]], [rec.id])
+            self.assertEqual(self.client.get(reverse("recommendations:recommendation-detail", args=[rec.id]), **headers).status_code,
+                             status.HTTP_200_OK)
+            self.assertEqual(self.client.get(reverse("recommendations:recommendation-detail", args=[foreign.id]), **headers).status_code,
+                             status.HTTP_404_NOT_FOUND)
 
         # 2c. Invalid, non-existent, inactive, and unauthorized organization headers fail cleanly
         bad_id_res = self.client.get(

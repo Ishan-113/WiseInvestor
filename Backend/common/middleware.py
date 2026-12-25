@@ -45,12 +45,15 @@ _SENSITIVE_VALUE_RE = re.compile(
         )
         [\"']?\s*[:=]\s*
     )
-    (?P<value>\"[^\"]*\"|'[^']*'|[^\s&,;)\]}]+)
+    # Consume escaped delimiters as part of quoted credentials rather than
+    # leaving a sensitive suffix after the first escaped quote.
+    (?P<value>\"(?:\\[\s\S]|[^\"\\])*\"|'(?:\\[\s\S]|[^'\\])*'|[^\s&,;)\]}]+)
     """
 )
-_SENSITIVE_HEADER_RE = re.compile(
-    r"(?im)^(?P<prefix>[ \t]*[A-Za-z0-9_.-]*(?:authorization|auth|token|secret|api[-_]?key|credential)[A-Za-z0-9_.-]*[ \t]*:[ \t]*).+$"
-)
+# Find header shape once, then test the field name separately. Walking the
+# marker inside two unbounded repeats is quadratic on long non-header tokens.
+_HEADER_RE = re.compile(r"(?im)^(?P<prefix>[ \t]*(?P<field>[A-Za-z0-9_.-]+)[ \t]*:[ \t]*).+$")
+_HEADER_SENSITIVE_MARKER_RE = re.compile(r"authorization|auth|token|secret|api[-_]?key|credential", re.I)
 _BEARER_CREDENTIAL_RE = re.compile(r"(?i)\b(?:bearer|basic)\s+[^\s,;]+")
 _SENSITIVE_FIELD_MARKERS = (
     "authorization",
@@ -84,8 +87,10 @@ def sanitize_sensitive_log_text(message: object, *, secrets=()) -> str:
     sanitized = str(message)
     for secret in sorted((str(value) for value in secrets if value), key=len, reverse=True):
         sanitized = sanitized.replace(secret, "REDACTED")
-    sanitized = _SENSITIVE_HEADER_RE.sub(
-        lambda match: f"{match.group('prefix')}REDACTED", sanitized
+    sanitized = _HEADER_RE.sub(
+        lambda match: f"{match.group('prefix')}REDACTED"
+        if _HEADER_SENSITIVE_MARKER_RE.search(match.group('field')) else match.group(0),
+        sanitized,
     )
     # Mask bearer/basic pairs before field replacement can hide the scheme.
     sanitized = _BEARER_CREDENTIAL_RE.sub("REDACTED", sanitized)

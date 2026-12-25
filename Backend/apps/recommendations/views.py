@@ -13,10 +13,7 @@ from rest_framework.views import APIView
 from apps.audit.services import log_admin_action
 from apps.executions import services as execution_services
 from apps.executions.serializers import ExecuteRecommendationSerializer, TradeExecutionSerializer
-from apps.organizations.context import (
-    resolve_organization_scope,
-    resolve_request_organization,
-)
+from apps.organizations.context import resolve_organization_scope
 from apps.organizations.models import OrganizationMembership
 from apps.recommendations import services
 from apps.recommendations.models import Recommendation, RecommendationOutcome
@@ -46,6 +43,7 @@ def _check_rec_access(user, rec: Recommendation) -> bool:
             if rec.visibility == Recommendation.Visibility.PLAN
             else None
         ),
+        organization_id=rec.organization_id,
     )
 
 
@@ -58,7 +56,7 @@ def _recommendation_list_access(user):
             return True
         plan_code = rec.required_plan_code if rec.visibility == Recommendation.Visibility.PLAN else None
         # The existing entitlement service treats an empty plan code as general premium access.
-        key = plan_code or None
+        key = (rec.organization_id, plan_code or None)
         if key not in decisions:
             decisions[key] = _check_rec_access(user, rec)
         return decisions[key]
@@ -78,7 +76,7 @@ def _get_subscriber_recommendations_qs(request):
     if not is_platform_super_admin(request.user):
         restricted_orgs = restricted_strategy_memberships(request.user).values("organization_id")
         qs = qs.exclude(recommendation_code__startswith=PREFIX, organization_id__in=restricted_orgs)
-    org = resolve_request_organization(request, required=False, auto_single=False)
+    org, _ = resolve_organization_scope(request)
     if org is not None:
         return qs.filter(organization=org)
 

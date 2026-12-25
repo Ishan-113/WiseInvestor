@@ -38,6 +38,121 @@ def snapshot(clock=CLOCK):
 
 
 class RadarObserverPolicyTests(SimpleTestCase):
+    def test_stale_non_atm_oi_cannot_drive_direction(self):
+        for age in (91, -1):
+            with self.subTest(age=age):
+                s = snapshot()
+                s['chain'][0]['CE']['observed_at'] = (CLOCK-timedelta(seconds=age)).isoformat()
+                s['chain'][0]['CE']['oi'] = 10000000
+                result = engine.analyze(s, CLOCK)
+                self.assertFalse(result['eligible'])
+                self.assertEqual(result['reason'], 'Option chain contains stale or future OI')
+                self.assertNotIn('pcr', result)
+
+    def _observer_snapshot_fixture(self, *, stale_age=None, monthly_retry=False, stale_strike=9900):
+        from .options_radar import private_observer as observer
+        data = object.__new__(observer.Data)
+        data.index = {'instrument_token': 1}
+        data.daily = [10000.] * 70
+        data.oi0 = {}
+        data.lot = 65
+        data.near, data.monthly = '2026-12-29', '2027-01-25'
+        data.near_rows = [{'strike': str(k), 'instrument_type': typ,
+            'tradingsymbol': f'NEAR-{k}-{typ}', 'expiry': data.near}
+            for k in range(9500, 10501, 50) for typ in ('CE', 'PE')]
+        data.month_rows = [{'strike': '10000', 'instrument_type': typ,
+            'tradingsymbol': f'MONTH-{typ}', 'expiry': data.monthly} for typ in ('CE', 'PE')]
+        clock = CLOCK
+        def quote(stamp):
+            return {'timestamp': stamp.isoformat(), 'oi': 123,
+                    'depth': {'buy':[{'price':100,'quantity':65}], 'sell':[{'price':101,'quantity':65}]}}
+        def read(path, params):
+            if path == 'quote':
+                return {'NSE:NIFTY 50': {'last_price': 10000, 'timestamp': CLOCK.isoformat()}}
+            return {'candles': [[(CLOCK-timedelta(minutes=5*(6-i))).isoformat(), 10000, 10000, 10000, 10000, 1] for i in range(6)]}
+        def quoted(rows):
+            nonlocal clock
+            if len(rows) == 2 and monthly_retry:
+                clock = CLOCK + timedelta(seconds=2)
+            packets = {}
+            for row in rows:
+                key = row['tradingsymbol']
+                if monthly_retry and len(rows) > 2 and key.startswith('MONTH'):
+                    continue
+                ts = CLOCK-timedelta(seconds=stale_age) if stale_age is not None and key == f'NEAR-{stale_strike}-CE' else clock
+                packets['NFO:'+key] = quote(ts)
+            return packets
+        data.get, data.quoted = read, quoted
+        with patch.object(observer, 'DATE', CLOCK.date()), patch.object(observer, 'now', side_effect=lambda:clock), patch.object(observer, 'implied', return_value=18), patch.object(observer, 'log'):
+            return data.snapshot()
+
+    def test_stale_or_future_near_atm_quote_is_missing_chain_data(self):
+        for age in (91, -1):
+            with self.subTest(age=age), self.assertRaisesRegex(RuntimeError, 'near-ATM gaps'):
+                self._observer_snapshot_fixture(stale_age=age)
+
+    def test_monthly_retry_revalidates_near_chain_at_final_observed_time(self):
+        with self.assertRaisesRegex(RuntimeError, 'near-ATM gaps'):
+            self._observer_snapshot_fixture(stale_age=89, monthly_retry=True)
+
+    def test_fresh_chain_and_tolerated_far_missing_pair(self):
+        s, diag = self._observer_snapshot_fixture()
+        self.assertEqual(len(s['chain']), 21)
+        self.assertFalse(diag['partial_chain'])
+        self.assertEqual(s['monthly_atm_iv'], 18)
+        s, diag = self._observer_snapshot_fixture(stale_age=91, stale_strike=9500)
+        self.assertEqual(len(s['chain']), 20)
+        self.assertTrue(diag['partial_chain'])
+        self.assertNotIn(9500, {r['strike'] for r in s['chain']})
+
+    def test_auth_failure_stops_observer_as_blocked_not_finished(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .options_radar import private_observer as observer
+        for status in (401, 403):
+            with self.subTest(status=status), TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                with patch.multiple(observer, DATE=CLOCK.date(), LOCK=folder/'scan.lock', LOG=folder/'scan.jsonl', SUMMARY=folder/'summary.json'), patch.object(observer, 'now', return_value=CLOCK), patch.object(observer, 'Data') as data, patch.object(observer, 'save') as save:
+                    data.return_value.snapshot.side_effect = RuntimeError(f'Kite market-data HTTP {status}')
+                    observer.main()
+                    result = save.call_args.args[0]
+                    self.assertEqual(result['status'], 'blocked')
+                    self.assertEqual(result['errors'], 1)
+                    self.assertFalse(result['open'])
+                    self.assertFalse((folder/'scan.lock').exists())
+
+    def test_quote_response_crossing_market_close_cannot_fill_paper_exit(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .options_radar import private_observer as observer
+        prefetch = [CLOCK, CLOCK+timedelta(minutes=3), CLOCK+timedelta(minutes=4), CLOCK.replace(hour=15,minute=29,second=59)]
+        clock = prefetch[0]
+        index = 0
+        def sleep(_):
+            nonlocal clock
+            if index < len(prefetch):
+                clock = prefetch[index]
+        def quote():
+            nonlocal clock, index
+            index += 1
+            if index == len(prefetch):
+                clock = CLOCK.replace(hour=15,minute=30)
+            return {'observed_at':clock.isoformat(),'lot_size':65,'expiry':'2026-12-29','monthly_expiry':'2027-01-25'}, {'partial_chain':False}
+        best = {'key':'bull_put_spread','name':'Bull Put Spread','legs':[
+            {'side':'BUY','type':'PE','strike':9900}, {'side':'SELL','type':'PE','strike':10000}]}
+        decision = {'eligible':True,'view':'bullish','confidence':100,'best':best,'expiry':'2026-12-29'}
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with patch.multiple(observer, DATE=CLOCK.date(), LOCK=folder/'scan.lock'), patch.object(observer,'now',side_effect=lambda:clock), patch.object(observer.time,'sleep',side_effect=sleep), patch.object(observer,'Data') as data, patch.object(observer,'log'), patch.object(observer,'save') as save, patch.object(observer,'analyze',return_value=decision), patch.object(observer,'execution_quotes',side_effect=[[5,10],[5,5],[5,5]]) as fills:
+                data.return_value.snapshot.side_effect=quote
+                observer.main()
+                result=save.call_args.args[0]
+                self.assertEqual(result['simulated_entries'],1)
+                self.assertEqual(result['status'],'unresolved_paper_position')
+                self.assertEqual(result['closed'],[])
+                self.assertTrue(result['open'])
+                self.assertEqual(fills.call_count,2)
+
     def test_distinct_monthly_selector(self):
         from datetime import date
         from .options_radar.observer_policy import select_expiries

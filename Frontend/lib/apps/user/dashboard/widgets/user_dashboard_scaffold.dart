@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/authentication/auth_service.dart';
@@ -233,14 +235,19 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final nextOrgId = widget.organizationContext?.selectedOrganization?.id;
     if (nextOrgId == _lastOrganizationId) return;
     _lastOrganizationId = nextOrgId;
+    _lastDashboardIdentity = _dashboardIdentity();
+    _loadDecisionScope();
     setState(() {
       _snapshot = null;
+      _recommendations = const [];
+      _isRefreshing = false;
       _loadError = null;
     });
     if (_brokerRepository is ApiBrokerConnectionRepository) {
       _brokerRepository.refresh();
     }
     _loadInitialDashboard();
+    _loadRecommendations();
   }
 
   void _initRepositories() {
@@ -347,17 +354,67 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
             : null);
   }
 
-  String _decisionUserKey() {
-    final email = widget.profile.email?.trim();
-    if (email != null && email.isNotEmpty) return email;
-    final name = widget.profile.displayName?.trim();
-    if (name != null && name.isNotEmpty) return name;
-    return 'default';
+  String? _loadedDecisionScope;
+  Object? _lastDashboardIdentity;
+
+  Object _dashboardIdentity() {
+    final auth = widget.authService ?? widget.apiClient?.authService;
+    final session = auth?.session;
+    return (
+      session?.isAuthenticated,
+      session?.user?['id'] ?? auth?.sessionGeneration,
+      session?.role,
+      jsonEncode(session?.roles),
+      jsonEncode(session?.user?['roles']),
+      jsonEncode(session?.user?['organizations']),
+      _decisionUserKey(),
+    );
   }
 
-  void _loadInitialData() {
-    _recommendations = _recommendationRepository.getInitialRecommendations();
-    _decisionRepository.loadForUser(_decisionUserKey());
+  String _decisionUserKey() {
+    final session =
+        (widget.authService ?? widget.apiClient?.authService)?.session;
+    if (session == null || !session.isAuthenticated) return '';
+    final userId = int.tryParse('${session.user?['id']}');
+    if (userId == null || userId <= 0) return '';
+    final selectedId = widget.organizationContext?.selectedOrganization?.id;
+    final raw = session.user?['organizations'];
+    final memberships = raw is List
+        ? raw
+              .whereType<Map>()
+              .where((member) => member['is_active'] != false)
+              .toList()
+        : const <Map>[];
+    final matches = memberships.where((membership) {
+      final memberId = int.tryParse('${membership['organization_id']}');
+      return selectedId != null
+          ? memberId == selectedId
+          : membership['is_default'] == true || memberships.length == 1;
+    }).toList();
+    // A duplicate default is ambiguous until an explicit tenant is selected.
+    final member = matches.length == 1 ? matches.single : null;
+    final tenantId =
+        selectedId ?? int.tryParse('${member?['organization_id']}');
+    if (tenantId == null || tenantId <= 0 || member == null) return '';
+    // Email can be shared by independently registered tenant accounts. Do not
+    // read or migrate older email-keyed records: their tenant is ambiguous.
+    return 'v2:$tenantId:$userId';
+  }
+
+  void _loadDecisionScope({bool force = false}) {
+    final key = _decisionUserKey();
+    if (!force && _loadedDecisionScope == key) return;
+    _loadedDecisionScope = key;
+    _decisionRepository.loadForUser(key);
+  }
+
+  void _loadInitialData({bool clearCached = false}) {
+    _lastDashboardIdentity = _dashboardIdentity();
+    _isRefreshing = false;
+    _recommendations = clearCached
+        ? const []
+        : _recommendationRepository.getInitialRecommendations();
+    _loadDecisionScope(force: true);
 
     if (_notificationRepository is ApiNotificationRepository) {
       _notificationRepository.refresh();
@@ -369,15 +426,10 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _orderRepository.refresh();
     }
 
-    _recommendationRepository
-        .fetchRecommendations()
-        .then((items) {
-          if (!mounted) return;
-          setState(() => _recommendations = items);
-        })
-        .catchError((_) {});
+    _loadRecommendations();
 
-    _snapshot = _repository.getInitialSnapshot();
+    _dashboardRequest++;
+    _snapshot = clearCached ? null : _repository.getInitialSnapshot();
     if (_snapshot == null) {
       _loadInitialDashboard();
     }
@@ -415,7 +467,6 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     }
     if (widget.profile != oldWidget.profile) {
       _localProfileDraft = null;
-      _decisionRepository.loadForUser(_decisionUserKey());
     }
     final changedRepo =
         widget.apiClient != oldWidget.apiClient ||
@@ -435,6 +486,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _initRepositories();
       _loadError = null;
       _loadInitialData();
+    } else if (_lastDashboardIdentity != _dashboardIdentity()) {
+      // A mounted home screen can receive a different authenticated investor
+      // while the repository instance and selected organization remain stable.
+      _loadError = null;
+      _loadInitialData(clearCached: true);
+    } else {
+      _loadDecisionScope();
     }
   }
 
@@ -446,6 +504,18 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   }
 
   int _dashboardRequest = 0;
+  int _recommendationRequest = 0;
+
+  Future<void> _loadRecommendations() async {
+    final request = ++_recommendationRequest;
+    try {
+      final items = await _recommendationRepository.fetchRecommendations();
+      if (!mounted || request != _recommendationRequest) return;
+      setState(() => _recommendations = items);
+    } catch (_) {
+      // The repository exposes its own actionable error state.
+    }
+  }
 
   Future<void> _loadInitialDashboard() async {
     final request = ++_dashboardRequest;
@@ -471,6 +541,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
 
   Future<void> _refreshDashboard() async {
     if (_isRefreshing) return;
+    final request = ++_recommendationRequest;
     setState(() {
       _isRefreshing = true;
       _loadError = null;
@@ -483,13 +554,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         _orderRepository.refresh(),
         _notificationRepository.refresh(),
       ]);
-      if (!mounted) return;
+      if (!mounted || request != _recommendationRequest) return;
       setState(() {
         _recommendations = results[2] as List<WiseRecommendation>;
         _isRefreshing = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _recommendationRequest) return;
       setState(() {
         _loadError = error;
         _isRefreshing = false;

@@ -113,7 +113,7 @@ abstract class SuggestionDecisionRepository extends ChangeNotifier {
   }
 }
 
-/// SharedPreferences-backed decision store scoped to the active user.
+/// SharedPreferences-backed decision store scoped to the active user and tenant.
 class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
   LocalSuggestionDecisionRepository({
     DateTime Function()? clock,
@@ -124,7 +124,18 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
   final bool _persistToStorage;
   final Map<int, UserSuggestionDecision> _decisions =
       <int, UserSuggestionDecision>{};
-  String _userKey = 'default';
+  String _userKey = '';
+  int _loadGeneration = 0;
+  bool _isDisposed = false;
+  Future<void> _pendingSave = Future<void>.value();
+  Future<void>? _pendingLoad;
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _loadGeneration++;
+    super.dispose();
+  }
 
   static const String _keyPrefix = 'wise_investor.suggestion_decisions.';
 
@@ -141,18 +152,30 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
 
   @override
   Future<void> loadForUser(String userKey) async {
-    final clean = userKey.trim().isEmpty ? 'default' : userKey.trim();
+    if (_isDisposed) return;
+    final clean = userKey.trim();
+    final generation = ++_loadGeneration;
     _userKey = clean;
     _decisions.clear();
+    notifyListeners();
 
-    if (!_persistToStorage) {
-      notifyListeners();
+    // Missing identity must never fall back to a shared persisted namespace.
+    if (!_persistToStorage || clean.isEmpty) {
+      _pendingLoad = null;
       return;
     }
+    final pending = _readDecisions(clean, generation);
+    _pendingLoad = pending;
+    await pending;
+    if (identical(_pendingLoad, pending)) _pendingLoad = null;
+  }
 
+  Future<void> _readDecisions(String clean, int generation) async {
     try {
+      await _pendingSave;
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_keyPrefix$_userKey');
+      if (_isDisposed || generation != _loadGeneration) return;
+      final raw = prefs.getString('$_keyPrefix$clean');
       if (raw != null && raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is List) {
@@ -162,6 +185,7 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
                 entry.map((k, v) => MapEntry(k.toString(), v)),
               );
               if (mapped != null) {
+                // Mutations wait until the current scope is loaded.
                 _decisions[mapped.recommendationId] = mapped;
               }
             }
@@ -171,7 +195,7 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
     } catch (_) {
       // Keep in-memory state if SharedPreferences is unavailable in tests.
     }
-    notifyListeners();
+    if (!_isDisposed && generation == _loadGeneration) notifyListeners();
   }
 
   @override
@@ -179,6 +203,11 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
     WiseRecommendation recommendation, {
     String? brokerAccountId,
   }) async {
+    if (_isDisposed) return;
+    final pending = _pendingLoad;
+    final generation = _loadGeneration;
+    if (pending != null) await pending;
+    if (_isDisposed || generation != _loadGeneration) return;
     final existing = _decisions[recommendation.id];
     _decisions[recommendation.id] = UserSuggestionDecision(
       recommendationId: recommendation.id,
@@ -192,12 +221,18 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
       underlyingSymbol: recommendation.underlyingSymbol,
       title: recommendation.title,
     );
+    final saved = _save();
     notifyListeners();
-    await _save();
+    await saved;
   }
 
   @override
   Future<void> declineSuggestion(WiseRecommendation recommendation) async {
+    if (_isDisposed) return;
+    final pending = _pendingLoad;
+    final generation = _loadGeneration;
+    if (pending != null) await pending;
+    if (_isDisposed || generation != _loadGeneration) return;
     _decisions[recommendation.id] = UserSuggestionDecision(
       recommendationId: recommendation.id,
       recommendationCode: recommendation.recommendationCode,
@@ -208,8 +243,9 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
       underlyingSymbol: recommendation.underlyingSymbol,
       title: recommendation.title,
     );
+    final saved = _save();
     notifyListeners();
-    await _save();
+    await saved;
   }
 
   @override
@@ -217,27 +253,41 @@ class LocalSuggestionDecisionRepository extends SuggestionDecisionRepository {
     int recommendationId,
     String? brokerAccountId,
   ) async {
+    if (_isDisposed) return;
+    final pending = _pendingLoad;
+    final generation = _loadGeneration;
+    if (pending != null) await pending;
+    if (_isDisposed || generation != _loadGeneration) return;
     final existing = _decisions[recommendationId];
     if (existing == null) return;
     _decisions[recommendationId] = existing.copyWith(
       selectedBrokerAccountId: brokerAccountId,
       clearBrokerAccount: brokerAccountId == null || brokerAccountId.isEmpty,
     );
+    final saved = _save();
     notifyListeners();
-    await _save();
+    await saved;
   }
 
-  Future<void> _save() async {
-    if (!_persistToStorage) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final encoded = jsonEncode(
-        _decisions.values.map((d) => d.toJson()).toList(growable: false),
-      );
-      await prefs.setString('$_keyPrefix$_userKey', encoded);
-    } catch (_) {
-      // Non-fatal in isolated widget tests without SharedPreferences channel.
+  Future<void> _save() {
+    if (!_persistToStorage || _isDisposed || _userKey.isEmpty) {
+      return Future<void>.value();
     }
+    // Capture both key and data before awaiting: a tenant switch must not
+    // redirect an in-flight write to the next investor's namespace.
+    final key = '$_keyPrefix$_userKey';
+    final encoded = jsonEncode(
+      _decisions.values.map((d) => d.toJson()).toList(growable: false),
+    );
+    _pendingSave = _pendingSave.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(key, encoded);
+      } catch (_) {
+        // Non-fatal in isolated widget tests without SharedPreferences channel.
+      }
+    });
+    return _pendingSave;
   }
 }
 

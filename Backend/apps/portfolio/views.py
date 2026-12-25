@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 from apps.analytics import services as analytics_services
 from apps.analytics.services import _account_relation_q, _execution_org_q
 from apps.brokers import services as broker_services
-from apps.brokers.models import BrokerConnectionEvent, UserBrokerAccount
+from apps.brokers.models import UserBrokerAccount
 from apps.organizations.context import resolve_organization_scope
 from apps.portfolio.models import Holding, Position, StrategyPnL
 from apps.portfolio.serializers import (
@@ -184,16 +184,7 @@ class PortfolioSyncView(APIView):
         failed = []
         single_account_mode = requested_account_id is not None
         for account in accounts:
-            if account.refresh_status():
-                account.save(
-                    update_fields=[
-                        "status",
-                        "status_changed_at",
-                        "last_error",
-                        "last_error_code",
-                        "updated_at",
-                    ]
-                )
+            broker_services.refresh_account_session_status(account)
             if not account.sync_enabled or not account.is_usable:
                 skipped.append(account.id)
                 continue
@@ -204,9 +195,8 @@ class PortfolioSyncView(APIView):
                     account,
                     reason="Broker session expired or was revoked. Reconnect to continue.",
                     code="BROKER_SESSION_EXPIRED",
+                    sync_failure_reason="Broker session expired (reconnection required).",
                 )
-                account.mark_sync_failure(reason="Broker session expired (reconnection required).")
-                account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
                 if single_account_mode:
                     raise ValidationError(
                         message="Broker session has expired. Reconnect before syncing.",
@@ -223,16 +213,7 @@ class PortfolioSyncView(APIView):
                 )
             except Exception as exc:  # noqa: BLE001 - isolate partial multi-account failures
                 reason = f"Portfolio sync failed ({type(exc).__name__})."
-                account.mark_sync_failure(reason=reason)
-                account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
-                BrokerConnectionEvent.objects.create(
-                    user=request.user,
-                    user_broker_account=account,
-                    organization=account.organization,
-                    actor=request.user,
-                    event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
-                    detail={"broker_code": account.broker.broker_code},
-                )
+                broker_services.mark_account_sync_failed(account, reason=reason)
                 if single_account_mode:
                     if isinstance(exc, (BrokerIntegrationError, ValidationError)):
                         raise

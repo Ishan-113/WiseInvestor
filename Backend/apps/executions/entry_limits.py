@@ -10,11 +10,13 @@ from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.db.models import F, Q
+from django.db.models.functions import Round
 from django.utils import timezone
 from common.exceptions import ValidationError
 from .models import DailyEntryBudget, StrategyQuantityLimit, TradeExecution, TradeExecutionLeg
 
 CAP=Decimal("100000")
+LEDGER_QUANTUM=Decimal("0.0001")
 IST=ZoneInfo("Asia/Kolkata")
 V55="v55-long"
 GENERAL="research-recommendation"
@@ -106,6 +108,12 @@ def accounted_other(user_id,day,exclude_execution_id=None):
         price=positive(leg.limit_price)
         avg=positive(leg.average_fill_price)
         if same_day:
+            if leg.filled_quantity>leg.requested_quantity:
+                # An impossible broker fill cannot establish remaining entry
+                # capacity. Preserve the report; require reconciliation rather
+                # than silently treating the extra shares as authorized.
+                fail("Reported fill exceeds the authorized quantity. Reconcile it before another entry.",
+                     "ENTRY_TURNOVER_UNVERIFIED")
             # Already reserved: only include higher verified fill amount.
             if avg and price and leg.filled_quantity:
                 other+=max(Decimal(0),(avg-price)*leg.filled_quantity)
@@ -132,12 +140,21 @@ def reserve(user_id,amount,*,day=None,exclude_execution_id=None):
     amount=positive(amount)
     if amount is None:
         fail("Entry value is missing.","ENTRY_CAPITAL_UNVERIFIED")
+    if amount>CAP:
+        fail("This entry exceeds the INR 100,000 daily turnover allowance. Closing a trade does not restore it.")
+    if amount!=amount.quantize(LEDGER_QUANTUM):
+        fail("Entry value exceeds the supported ledger precision.","ENTRY_CAPITAL_UNVERIFIED")
     with transaction.atomic():
         budget,_=DailyEntryBudget.objects.get_or_create(user_id=user_id,day=day)
         other=accounted_other(user_id,day,exclude_execution_id)
         threshold=CAP-other-amount
-        if threshold<0 or not DailyEntryBudget.objects.filter(pk=budget.pk,committed__lte=threshold).update(
-            committed=F("committed")+amount,updated_at=timezone.now()):
+        # Normalize both operands to the ledger's declared four decimals.
+        # SQLite can otherwise compare an accumulated binary fraction slightly
+        # above its exact decimal value and wrongly reject an exact-cap entry.
+        eligible=DailyEntryBudget.objects.filter(pk=budget.pk).annotate(
+            ledger_committed=Round(F("committed"),precision=4))
+        if threshold<0 or not eligible.filter(ledger_committed__lte=threshold).update(
+            committed=Round(F("committed")+amount,precision=4),updated_at=timezone.now()):
             fail("This entry exceeds the INR 100,000 daily turnover allowance. Closing a trade does not restore it.")
     return {"day":day.isoformat(),"amount":str(amount)}
 

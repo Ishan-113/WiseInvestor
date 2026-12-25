@@ -51,13 +51,22 @@ def candles(read,token,start,limit,step=1):
     data=read(f'instruments/historical/{int(token)}/{interval}',**{'from':begin.strftime(fmt),'to':end.strftime(fmt)})
     days=collections.defaultdict(dict)
     for stamp,*vals in data['candles']:
-        t=dt.datetime.fromisoformat(stamp).astimezone(IST)
+        t=dt.datetime.fromisoformat(stamp)
+        if t.utcoffset() is None:
+            raise ValueError('Historical candle timestamp must include timezone')
+        t=t.astimezone(IST)
         k=offset(t)
-        if not begin<=t<=end or not 0<=k<375 or k%step:continue
+        if not begin<=t<=end or not 0<=k<375:continue
+        if t.second or t.microsecond or k%step:
+            raise ValueError('Historical candle timestamp not aligned to interval')
         o,h,l,c,v=vals[:5]
         if not (all(map(math.isfinite,(o,h,l,c,v))) and 0<l<=min(o,c)<=max(o,c)<=h and v>=0):
             raise ValueError('Invalid candle')
-        days[t.date()][k//step]=[o,h,l,c,v]
+        values=[o,h,l,c,v]
+        day=days[t.date()]
+        if k//step in day and day[k//step]!=values:
+            raise ValueError('Conflicting duplicate historical candle')
+        day[k//step]=values
     return days
 
 def candidate(symbol,prev,date,opening,history,decisions=None,resistance_details=None):
@@ -133,7 +142,10 @@ def opening_quote_issue(quote, clock):
         values = (quote["ohlc"]["close"], quote["ohlc"]["high"], quote["volume"])
         if not all(isinstance(v, (int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in values):
             raise ValueError
-    except (TypeError, ValueError, KeyError):
+        prev, high, volume = values
+        if prev <= 0 or high < 0 or volume < 0:
+            raise ValueError
+    except (TypeError, ValueError, KeyError, OverflowError):
         return "Malformed quote price or volume"
     return None
 
@@ -221,18 +233,33 @@ def collect_opening_quotes(read, symbols, start, progress):
     return valid, failed, diagnostics
 
 
+def prior_session_balance(folder, date):
+    prior = []
+    for path in folder.glob('*.json'):
+        try:
+            day = dt.date.fromisoformat(path.stem)
+        except ValueError:
+            continue  # Audit sidecars and unrelated JSON are not day journals.
+        if path.stem == day.isoformat() and day < date:
+            prior.append((day, path))
+    if not prior:
+        return 100000
+    snapshot = json.loads(max(prior)[1].read_text())
+    if not isinstance(snapshot, dict) or snapshot.get('complete') is not True:
+        raise ValueError('Previous session incomplete. Review journal.')
+    balance = snapshot.get('balance')
+    if type(balance) not in (int, float) or not math.isfinite(balance):
+        raise ValueError('Previous session balance invalid. Review journal.')
+    return balance
+
+
 def main(folder, on_snapshot=None, *, require_scoped=False):
     start=now().replace(hour=9,minute=15,second=0,microsecond=0)
     date=start.date()
     if date.weekday()>4 or now().hour<6 or offset(now())>=15:
         raise ValueError('Start on a trading day from 06:00 to before 09:30 IST')
     folder.mkdir(exist_ok=True)
-    prior=sorted(f for f in folder.glob('*.json') if f.stem<str(date))
-    balance=100000
-    if prior:
-        snapshot=json.loads(prior[-1].read_text())
-        if not snapshot['complete']:raise ValueError('Previous session incomplete. Review journal.')
-        balance=snapshot['balance']
+    balance=prior_session_balance(folder, date)
     path=folder/(str(date)+'.json')
     if path.exists():raise ValueError('Session already exists')
     def progress(message, **telemetry):

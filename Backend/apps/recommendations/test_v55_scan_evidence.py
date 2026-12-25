@@ -109,6 +109,19 @@ class V55ScanEvidenceTests(TestCase):
         self.assertEqual(calls[0]["to"], "2026-12-23 09:29:59")
         self.assertEqual(calls[1]["from"], (start-dt.timedelta(days=85)).strftime("%Y-%m-%d %H:%M:%S"))
 
+    def test_historical_candle_timestamps_reject_ambiguous_or_conflicting_rows(self):
+        start = dt.datetime(2026, 12, 23, 9, 15, tzinfo=paper.IST)
+        valid = [start.isoformat(),100,102,99,101,1000]
+        duplicate = [start.astimezone(dt.timezone.utc).isoformat(),100,102,99,101,1000]
+        def retrieve(rows):
+            return paper.candles(lambda *a, **k: {'candles':rows}, 1, start, 15, 5)
+        self.assertEqual(retrieve([valid,duplicate])[start.date()],{0:valid[1:]})
+        for rows in ([valid,[duplicate[0],100,103,99,102,1000]],
+                     [[start.replace(tzinfo=None).isoformat(),*valid[1:]]],
+                     [[(start+dt.timedelta(seconds=30)).isoformat(),*valid[1:]]]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                retrieve(rows)
+
     def test_wait_rechecks_clock_after_short_sleep(self):
         start=dt.datetime(2026,12,23,9,15,tzinfo=paper.IST)
         clock=start

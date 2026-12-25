@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/network/api_client.dart';
+import '../../../../core/authentication/auth_session.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../shared/api_parsing.dart';
 import '../models/recommendation_models.dart';
@@ -15,7 +16,12 @@ class ApiRecommendationRepository extends ChangeNotifier
     required this._apiClient,
     this.organizationIdProvider,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _lastOrganizationId = organizationId;
+    _lastSession = _apiClient.authService.session;
+    _lastGeneration = _apiClient.authService.sessionGeneration;
+    _apiClient.authService.addListener(_sessionChanged);
+  }
 
   final int? Function()? organizationIdProvider;
   int? get organizationId => organizationIdProvider?.call();
@@ -144,24 +150,91 @@ class ApiRecommendationRepository extends ChangeNotifier
   bool _isLoading = false;
   bool _hasLoaded = false;
   String? _errorMessage;
+  bool _disposed = false;
+  late AuthSession _lastSession;
+  late int _lastGeneration;
+  int? _lastOrganizationId;
+  int _scopeEpoch = 0;
+  int _pageRequest = 0;
 
-  bool get isLoading => _isLoading;
+  int get _generation => _apiClient.authService.sessionGeneration;
+  bool _current(int epoch, int generation, int? tenant) =>
+      !_disposed &&
+      epoch == _scopeEpoch &&
+      generation == _generation &&
+      organizationId == tenant;
+
+  void _clearScopeData() {
+    _items = const [];
+    _currentPage = 1;
+    _totalPages = 1;
+    _totalCount = 0;
+    _hasLoaded = false;
+    _isLoading = false;
+    _errorMessage = null;
+  }
+
+  void _syncOrganization() {
+    if (_lastOrganizationId == organizationId) return;
+    _lastOrganizationId = organizationId;
+    _scopeEpoch++;
+    _clearScopeData();
+  }
+
+  void _sessionChanged() {
+    if (_disposed || _lastGeneration == _generation) return;
+    final sameScope = _apiClient.sameAuthenticatedReadScope(_lastSession);
+    _lastSession = _apiClient.authService.session;
+    _lastGeneration = _generation;
+    _scopeEpoch++;
+    if (!sameScope || _lastOrganizationId != organizationId) {
+      _lastOrganizationId = organizationId;
+      _clearScopeData();
+    } else {
+      _isLoading = false;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _scopeEpoch++;
+    _clearScopeData();
+    _apiClient.authService.removeListener(_sessionChanged);
+    super.dispose();
+  }
+
+  bool get _scopeCurrent =>
+      !_disposed &&
+      _lastOrganizationId == organizationId &&
+      _lastGeneration == _generation;
+
+  bool get isLoading => _scopeCurrent && _isLoading;
   int _currentPage = 1, _totalPages = 1, _totalCount = 0;
-  int get currentPage => _currentPage;
-  int get totalPages => _totalPages;
-  int get totalCount => _totalCount;
-  bool get hasLoaded => _hasLoaded;
-  String? get errorMessage => _errorMessage;
+  int get currentPage => _scopeCurrent ? _currentPage : 1;
+  int get totalPages => _scopeCurrent ? _totalPages : 1;
+  int get totalCount => _scopeCurrent ? _totalCount : 0;
+  bool get hasLoaded => _scopeCurrent && _hasLoaded;
+  String? get errorMessage => _scopeCurrent ? _errorMessage : null;
 
   @override
   List<WiseRecommendation> getInitialRecommendations() =>
-      List<WiseRecommendation>.unmodifiable(_items);
+      _scopeCurrent ? List<WiseRecommendation>.unmodifiable(_items) : const [];
 
   @override
   Future<List<WiseRecommendation>> fetchRecommendations() =>
       fetchRecommendationsPage(1);
 
   Future<List<WiseRecommendation>> fetchRecommendationsPage(int page) async {
+    if (_disposed) return const [];
+    _syncOrganization();
+    final epoch = _scopeEpoch;
+    final generation = _generation;
+    final tenant = organizationId;
+    final request = ++_pageRequest;
+    bool current() =>
+        _current(epoch, generation, tenant) && request == _pageRequest;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -170,7 +243,9 @@ class ApiRecommendationRepository extends ChangeNotifier
       final raw = await _apiClient.get(
         'recommendations/',
         queryParameters: {'page': '$page'},
+        headers: _organizationHeaders,
       );
+      if (!current()) return getInitialRecommendations();
       final envelope = ApiParsing.asMap(raw);
       _currentPage = envelope['current_page'] as int? ?? 1;
       _totalPages = envelope['total_pages'] as int? ?? 1;
@@ -236,21 +311,34 @@ class ApiRecommendationRepository extends ChangeNotifier
           .toList(growable: false);
       _hasLoaded = true;
     } catch (error) {
+      if (!current()) return getInitialRecommendations();
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to load researcher recommendations from backend.',
       );
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (current()) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
     return getInitialRecommendations();
   }
 
   @override
   Future<WiseRecommendation?> fetchById(int id) async {
+    if (_disposed) return null;
+    _syncOrganization();
+    final epoch = _scopeEpoch;
+    final generation = _generation;
+    final tenant = organizationId;
+    bool current() => _current(epoch, generation, tenant);
     try {
-      final raw = await _apiClient.get('recommendations/$id/');
+      final raw = await _apiClient.get(
+        'recommendations/$id/',
+        headers: _organizationHeaders,
+      );
+      if (!current()) return null;
       final mapped = _mapRecommendation(ApiParsing.asMap(raw));
       final updated = _items.toList();
       final idx = updated.indexWhere((r) => r.id == id);
@@ -263,6 +351,7 @@ class ApiRecommendationRepository extends ChangeNotifier
       notifyListeners();
       return mapped;
     } on ApiException catch (error) {
+      if (!current()) return null;
       if (error.statusCode == 403) {
         final existing = getById(id);
         if (existing != null) {
@@ -308,6 +397,7 @@ class ApiRecommendationRepository extends ChangeNotifier
 
   @override
   List<WiseRecommendation> forInstrument(String symbol) {
+    if (!_scopeCurrent) return const [];
     return _items
         .where((rec) => rec.matchesInstrument(symbol))
         .toList(growable: false);
@@ -315,6 +405,7 @@ class ApiRecommendationRepository extends ChangeNotifier
 
   @override
   List<WiseRecommendation> forStrategies() {
+    if (!_scopeCurrent) return const [];
     return _items
         .where(
           (rec) =>
@@ -326,6 +417,7 @@ class ApiRecommendationRepository extends ChangeNotifier
 
   @override
   WiseRecommendation? getById(int id) {
+    if (!_scopeCurrent) return null;
     for (final rec in _items) {
       if (rec.id == id) return rec;
     }

@@ -9,12 +9,13 @@ from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.services import resolve_auth_organization
+from apps.organizations.context import resolve_organization_scope
 from apps.organizations.ip_allocation import clear_static_ip_request
 from apps.organizations.models import OrganizationMembership, OrganizationEgressAssignment
 from apps.payments.models import SubscriptionPaymentRegister
 from apps.payments.signup_checkout import PRICES, checkout_mode, start_checkout, activate_paid_member, reconcile_checkout, OPEN
 from apps.subscriptions import services
-from apps.subscriptions.models import SubscriptionPlan, UserSubscription
+from apps.subscriptions.models import UserSubscription
 from apps.subscriptions.serializers import (
     DemoSignupPaymentSerializer,
     SignupPlanSerializer,
@@ -36,7 +37,8 @@ class SubscriptionPlanListView(APIView):
         responses={200: SubscriptionPlanSerializer(many=True)},
     )
     def get(self, request):
-        plans = SubscriptionPlan.objects.filter(is_active=True)
+        org, _ = resolve_organization_scope(request)
+        plans = services.scoped_subscription_plans(getattr(org, "pk", None)).filter(is_active=True)
         return success_response(data=SubscriptionPlanSerializer(plans, many=True).data)
 
 
@@ -49,9 +51,10 @@ class MySubscriptionsView(APIView):
         responses={200: UserSubscriptionSerializer(many=True)},
     )
     def get(self, request):
-        subs = UserSubscription.objects.filter(user=request.user).select_related(
-            "subscription_plan"
-        )
+        org, _ = resolve_organization_scope(request)
+        subs = UserSubscription.objects.filter(user=request.user,
+            subscription_plan__in=services.scoped_subscription_plans(getattr(org, "pk", None)),
+        ).select_related("subscription_plan")
         return success_response(data=UserSubscriptionSerializer(subs, many=True).data)
 
 
@@ -68,10 +71,12 @@ class SubscribeView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        org, _ = resolve_organization_scope(request)
         res = services.create_subscription_checkout(
             user=request.user,
             plan_code=data["plan_code"],
             gateway_code=data.get("gateway", "MOCK_PAY"),
+            organization_id=getattr(org, "pk", None),
         )
         return success_response(
             data={

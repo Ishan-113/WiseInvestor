@@ -41,7 +41,7 @@ from apps.portfolio.models import Holding, Position
 from apps.recommendations.models import Recommendation, RecommendationLeg
 from common.exceptions import BrokerIntegrationError, ValidationError
 from common.middleware import SensitiveDataLogFilter
-from integrations.brokers.base import OrderRequest
+from integrations.brokers.base import BrokerProfileData, FundsData, OrderRequest
 from integrations.brokers.exceptions import (
     BrokerConfigurationError,
     BrokerOperationNotSupportedError,
@@ -533,6 +533,301 @@ class ZerodhaBrokerTests(TestCase):
         acct_obj.refresh_from_db()
         self.assertEqual(acct_obj.status, UserBrokerAccount.Status.DISCONNECTED)
         self.assertEqual(acct_obj.access_token_encrypted, "")
+
+    def test_explicit_disconnect_rejects_old_callback_and_allows_fresh_reconnect(self):
+        account, _ = self._connect_zerodha(user_id="ZD_DISCONNECT")
+        account_id = account["id"]
+        start = self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+        self.assertEqual(start.status_code, 200)
+        state = start.data["data"]["state"]
+
+        with patch("requests.Session.request", return_value=_mock_response(200, {"status": "success", "data": True})):
+            self.assertEqual(self.client.delete(reverse("brokers:account-detail", args=[account_id])).status_code, 200)
+
+        with patch("requests.Session.request") as mock_request:
+            old_callback = self.client.get(reverse("brokers:broker-callback"), {
+                "broker_code": "ZERODHA", "state": state, "request_token": "old-request-token",
+            })
+        self.assertEqual(old_callback.status_code, 400)
+        self.assertEqual(old_callback.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        mock_request.assert_not_called()
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(saved.access_token_encrypted)
+        self.assertTrue(saved.has_credentials)
+
+        result, mock_request = self._connect_zerodha(user_id="ZD_DISCONNECT", account_id=account_id)
+        self.assertEqual(result["status"], UserBrokerAccount.Status.CONNECTED)
+        mock_request.assert_called_once()
+
+    def test_distinct_oauth_states_allow_only_one_new_connection_generation(self):
+        for first in (0, 1):
+            with self.subTest(first_callback=first):
+                account, _ = self._connect_zerodha(user_id=f"ZD_GENERATION_{first}")
+                account_id = account["id"]
+                states = [self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+                          for _ in range(2)]
+                self.assertTrue(all(state.status_code == 200 for state in states))
+                states = [state.data["data"]["state"] for state in states]
+
+                def callback(index, token):
+                    with patch("requests.Session.request", return_value=_mock_response(200, {
+                        "status": "success", "data": {"user_id": f"ZD_GENERATION_{first}", "access_token": token},
+                    })) as request:
+                        response = self.client.get(reverse("brokers:broker-callback"), {
+                            "state": states[index], "broker_code": "ZERODHA", "request_token": "fixture-code",
+                        })
+                    return response, request
+
+                fresh, request = callback(first, "first-completed-fixture")
+                self.assertEqual(fresh.status_code, 200)
+                request.assert_called_once()
+                stale, request = callback(1 - first, "stale-fixture")
+                self.assertEqual(stale.status_code, 400)
+                self.assertEqual(stale.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+                request.assert_not_called()
+                current = UserBrokerAccount.objects.get(pk=account_id)
+                self.assertEqual(current.get_access_token(), "first-completed-fixture")
+                self.assertEqual(current.status, UserBrokerAccount.Status.CONNECTED)
+                next_result, _ = self._connect_zerodha(user_id=f"ZD_GENERATION_{first}", account_id=account_id)
+                self.assertEqual(next_result["status"], UserBrokerAccount.Status.CONNECTED)
+
+    def test_legacy_bound_oauth_state_without_generation_reference_requires_fresh_login(self):
+        account, _ = self._connect_zerodha(user_id="ZD_LEGACY_STATE")
+        account_id = account["id"]
+        pending = self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+        self.assertEqual(pending.status_code, 200)
+        state = pending.data["data"]["state"]
+        key = f"{STATE_CACHE_PREFIX}{state}"
+        legacy_payload = cache.get(key)
+        legacy_payload.pop("session_reference")
+        cache.set(key, legacy_payload, timeout=60)
+        with patch("requests.Session.request") as request:
+            stale = self.client.get(reverse("brokers:broker-callback"), {
+                "state": state, "broker_code": "ZERODHA", "request_token": "fixture-code",
+            })
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(stale.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        request.assert_not_called()
+        fresh, _ = self._connect_zerodha(user_id="ZD_LEGACY_STATE", account_id=account_id)
+        self.assertEqual(fresh["status"], UserBrokerAccount.Status.CONNECTED)
+
+    def test_in_flight_oauth_result_cannot_replace_fresh_sequential_reauthorization(self):
+        account, _ = self._connect_zerodha(user_id="ZD_IN_FLIGHT_GENERATION")
+        account_id = account["id"]
+        pending = self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+        self.assertEqual(pending.status_code, 200)
+        state = pending.data["data"]["state"]
+
+        def exchange(*args, **kwargs):
+            fresh, _ = self._connect_zerodha(user_id="ZD_IN_FLIGHT_GENERATION", account_id=account_id)
+            self.assertEqual(fresh["status"], UserBrokerAccount.Status.CONNECTED)
+            return _mock_response(200, {"status": "success", "data": {
+                "user_id": "ZD_IN_FLIGHT_GENERATION", "access_token": "retired-fixture-token",
+            }})
+
+        with patch("requests.Session.request", side_effect=exchange):
+            delayed = self.client.get(reverse("brokers:broker-callback"), {
+                "state": state, "broker_code": "ZERODHA", "request_token": "fixture-code",
+            })
+        self.assertEqual(delayed.status_code, 400)
+        self.assertEqual(delayed.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        current = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(current.get_access_token(), "kite_access_tok_secret_value")
+        self.assertEqual(current.status, UserBrokerAccount.Status.CONNECTED)
+
+    def test_disconnect_during_callback_exchange_rejects_stale_result(self):
+        account, _ = self._connect_zerodha(user_id="ZD_IN_FLIGHT")
+        account_id = account["id"]
+        start = self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+        self.assertEqual(start.status_code, 200)
+        state = start.data["data"]["state"]
+        disconnect_url = reverse("brokers:account-detail", args=[account_id])
+
+        def exchange(*args, **kwargs):
+            if kwargs.get("method") == "DELETE":
+                return _mock_response(200, {"status": "success", "data": True})
+            self.assertEqual(self.client.delete(disconnect_url).status_code, 200)
+            return _mock_response(200, {"status": "success", "data": {
+                "user_id": "ZD_IN_FLIGHT", "access_token": "stale-test-token",
+            }})
+
+        with patch("requests.Session.request", side_effect=exchange):
+            callback = self.client.get(reverse("brokers:broker-callback"), {
+                "broker_code": "ZERODHA", "state": state, "request_token": "in-flight-request-token",
+            })
+        self.assertEqual(callback.status_code, 400)
+        self.assertEqual(callback.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(saved.access_token_encrypted)
+
+    def test_delayed_expired_funds_response_cannot_invalidate_new_session(self):
+        account, _ = self._connect_zerodha(user_id="ZD_NEW_SESSION")
+        account_id = account["id"]
+
+        def request(*args, **kwargs):
+            if kwargs.get("method") == "POST":
+                return _mock_response(200, {"status": "success", "data": {
+                    "user_id": "ZD_NEW_SESSION", "access_token": "new-test-token",
+                }})
+            start = self.client.post(reverse("brokers:account-reconnect", args=[account_id]))
+            self.assertEqual(start.status_code, 200)
+            callback = self.client.get(reverse("brokers:broker-callback"), {
+                "broker_code": "ZERODHA", "state": start.data["data"]["state"],
+                "request_token": "fresh-request-token",
+            })
+            self.assertEqual(callback.status_code, 200)
+            return _mock_response(403, {"status": "error", "message": "Invalid session", "error_type": "TokenException"})
+
+        with patch("requests.Session.request", side_effect=request):
+            old_funds = self.client.get(reverse("brokers:account-funds", args=[account_id]))
+        self.assertEqual(old_funds.status_code, 400)
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.CONNECTED)
+        self.assertEqual(saved.get_access_token(), "new-test-token")
+        self.assertTrue(BrokerAuthSession.objects.filter(
+            user_broker_account=saved,
+            authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+            token_reference=hashlib.sha256(b"new-test-token").hexdigest()[:24],
+        ).exists())
+
+    def test_delayed_expired_funds_response_cannot_change_disconnected_session(self):
+        account, _ = self._connect_zerodha(user_id="ZD_DISCONNECTED_SESSION")
+        account_id = account["id"]
+
+        def request(*args, **kwargs):
+            if kwargs.get("method") == "DELETE":
+                return _mock_response(200, {"status": "success", "data": True})
+            disconnect = self.client.delete(reverse("brokers:account-detail", args=[account_id]))
+            self.assertEqual(disconnect.status_code, 200)
+            return _mock_response(403, {"status": "error", "message": "Invalid session", "error_type": "TokenException"})
+
+        with patch("requests.Session.request", side_effect=request):
+            old_funds = self.client.get(reverse("brokers:account-funds", args=[account_id]))
+        self.assertEqual(old_funds.status_code, 400)
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(saved.access_token_encrypted)
+        self.assertFalse(saved.is_connected)
+
+    def test_local_expiry_cannot_overwrite_fresh_session_during_account_detail(self):
+        account, _ = self._connect_zerodha(user_id="ZD_LOCAL_EXPIRY")
+        account_id = account["id"]
+        UserBrokerAccount.objects.filter(pk=account_id).update(
+            token_expiry=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+        original = UserBrokerAccount.is_token_expired.fget
+        injected = False
+
+        def expired(instance):
+            nonlocal injected
+            result = original(instance)
+            if result and not injected and instance.pk == account_id:
+                injected = True
+                fresh = UserBrokerAccount.objects.get(pk=account_id)
+                fresh.mark_connected(access_token="fresh-test-session", refresh_token=None,
+                                     expires_at=datetime.now(timezone.utc) + timedelta(hours=2))
+                fresh.save()
+            return result
+
+        with patch.object(UserBrokerAccount, "is_token_expired", property(expired)):
+            detail = self.client.get(reverse("brokers:account-detail", args=[account_id]))
+        self.assertTrue(injected)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data["data"]["status"], UserBrokerAccount.Status.CONNECTED)
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.CONNECTED)
+        self.assertEqual(saved.get_access_token(), "fresh-test-session")
+
+    def test_local_expiry_still_marks_current_session_and_auth_record_expired(self):
+        account, _ = self._connect_zerodha(user_id="ZD_LATE_EXPIRY")
+        account_id = account["id"]
+        UserBrokerAccount.objects.filter(pk=account_id).update(
+            token_expiry=datetime.now(timezone.utc) - timedelta(minutes=1),
+        )
+        with patch("requests.Session.request") as request:
+            detail = self.client.get(reverse("brokers:account-detail", args=[account_id]))
+        self.assertEqual(detail.status_code, 200)
+        request.assert_not_called()
+        saved = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(saved.status, UserBrokerAccount.Status.RECONNECT_REQUIRED)
+        self.assertFalse(BrokerAuthSession.objects.filter(
+            user_broker_account=saved,
+            authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+        ).exists())
+
+    def _save_fresh_sync_generation(self, account_id):
+        fresh = UserBrokerAccount.objects.get(pk=account_id)
+        fresh.mark_connected(access_token="new-fixture-token", refresh_token=None,
+                             expires_at=datetime.now(timezone.utc) + timedelta(hours=2))
+        fresh.metadata = {"new_generation": True}
+        fresh.mark_sync_success()
+        fresh.save()
+        exchange, _ = Exchange.objects.get_or_create(exchange_code="NSE", defaults={"exchange_name": "NSE"})
+        stock, _ = Instrument.objects.get_or_create(exchange=exchange, trading_symbol="AUDIT-FIXTURE")
+        Holding.objects.create(user=self.user, user_broker_account=fresh, instrument=stock,
+                               quantity=2, last_synced_at=datetime.now(timezone.utc))
+
+    def test_stale_successful_sync_cannot_delete_fresh_generation_holdings(self):
+        account, _ = self._connect_zerodha(user_id="ZD_STALE_SYNC")
+        account_id = account["id"]
+        adapter = MagicMock()
+        adapter.get_profile.return_value = BrokerProfileData(client_id="ZD_STALE_SYNC", name="Old fixture")
+        adapter.get_funds.return_value = FundsData(Decimal(0), Decimal(0), Decimal(0))
+        adapter.get_holdings.return_value = []
+
+        def positions():
+            self._save_fresh_sync_generation(account_id)
+            return {"net": [], "day": []}
+
+        adapter.get_positions_breakdown.side_effect = positions
+        with patch("apps.brokers.services.BrokerAdapterFactory.get_adapter_for_account", return_value=adapter):
+            stale = self.client.post(reverse("brokers:account-sync", args=[account_id]))
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(stale.data["error"]["code"], "BROKER_SYNC_SESSION_CHANGED")
+        current = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertTrue(current.metadata["new_generation"])
+        self.assertEqual(current.last_sync_status, UserBrokerAccount.SyncStatus.OK)
+        self.assertEqual(Holding.objects.filter(user_broker_account=current).count(), 1)
+
+    def test_stale_generic_broker_sync_failure_cannot_overwrite_new_session(self):
+        account, _ = self._connect_zerodha(user_id="ZD_STALE_FAILURE")
+        account_id = account["id"]
+        adapter = MagicMock()
+
+        def profile():
+            self._save_fresh_sync_generation(account_id)
+            raise BrokerIntegrationError(message="Fixture timeout")
+
+        adapter.get_profile.side_effect = profile
+        with patch("apps.brokers.services.BrokerAdapterFactory.get_adapter_for_account", return_value=adapter):
+            stale = self.client.post(reverse("brokers:account-sync", args=[account_id]))
+        self.assertEqual(stale.status_code, 502)
+        current = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(current.last_sync_status, UserBrokerAccount.SyncStatus.OK)
+        self.assertFalse(BrokerConnectionEvent.objects.filter(user_broker_account=current,
+                         event_type=BrokerConnectionEvent.EventType.SYNC_FAILED).exists())
+
+    def test_stale_generic_portfolio_sync_failure_cannot_overwrite_new_session(self):
+        account, _ = self._connect_zerodha(user_id="ZD_PORTFOLIO_STALE")
+        account_id = account["id"]
+        adapter = MagicMock()
+
+        def positions():
+            self._save_fresh_sync_generation(account_id)
+            raise BrokerIntegrationError(message="Fixture timeout")
+
+        adapter.get_positions_breakdown.side_effect = positions
+        with patch("apps.analytics.services.BrokerAdapterFactory.get_adapter_for_account", return_value=adapter):
+            stale = self.client.post(reverse("portfolio:portfolio-sync"), {
+                "user_broker_account_id": account_id,
+            }, format="json")
+        self.assertEqual(stale.status_code, 502)
+        current = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(current.last_sync_status, UserBrokerAccount.SyncStatus.OK)
+        self.assertFalse(BrokerConnectionEvent.objects.filter(user_broker_account=current,
+                         event_type=BrokerConnectionEvent.EventType.SYNC_FAILED).exists())
 
     # ------------------------------------------------------------------
     # Read-Only Client Edge Cases & Error Matrix

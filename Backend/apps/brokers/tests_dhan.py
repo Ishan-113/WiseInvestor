@@ -455,6 +455,66 @@ class DhanBrokerTests(TestCase):
             ).exists()
         )
 
+    def test_direct_reconnect_cannot_undo_concurrent_explicit_disconnect(self):
+        first, _ = self._connect_dhan(client_id="1000005555")
+        self.assertEqual(first.status_code, 200)
+        account_id = first.data["data"]["id"]
+
+        def request(*args, **kwargs):
+            if kwargs.get("method") == "DELETE":
+                return _mock_response(200, {})
+            disconnect = self.client.delete(reverse("brokers:account-detail", args=[account_id]))
+            self.assertEqual(disconnect.status_code, 200)
+            return _mock_response(200, {
+                "dhanClientId": "1000005555", "tokenValidity": _future_dhan_validity_str(),
+                "activeSegment": "Equity", "ddpi": "Active", "mtf": "Active",
+                "dataPlan": "Active", "dataValidity": _future_dhan_validity_str(),
+            })
+
+        with patch("requests.Session.request", side_effect=request):
+            stale = self.client.post(reverse("brokers:broker-credentials-connect"), {
+                "broker_code": "DHAN", "broker_client_id": "1000005555",
+                "access_token": "stale-test-token", "account_alias": "Dhan Test",
+                "account_id": account_id,
+            }, format="json")
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(stale.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        account = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(account.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(account.access_token_encrypted)
+
+        fresh, _ = self._connect_dhan(account_id=account_id, client_id="1000005555", access_token="fresh-test-token")
+        self.assertEqual(fresh.status_code, 200)
+        account.refresh_from_db()
+        self.assertEqual(account.status, UserBrokerAccount.Status.CONNECTED)
+        self.assertEqual(account.get_access_token(), "fresh-test-token")
+
+    def test_delayed_direct_verification_cannot_replace_newer_connection_generation(self):
+        first, _ = self._connect_dhan(client_id="1000005555")
+        self.assertEqual(first.status_code, 200)
+        account_id = first.data["data"]["id"]
+
+        def response(*args, **kwargs):
+            fresh, _ = self._connect_dhan(client_id="1000005555", account_id=account_id,
+                                          access_token="fresh-fixture-token")
+            self.assertEqual(fresh.status_code, 200)
+            return _mock_response(200, {
+                "dhanClientId": "1000005555", "tokenValidity": _future_dhan_validity_str(),
+                "activeSegment": "Equity", "ddpi": "Active", "mtf": "Active",
+                "dataPlan": "Active", "dataValidity": _future_dhan_validity_str(),
+            })
+
+        with patch("requests.Session.request", side_effect=response):
+            stale = self.client.post(reverse("brokers:broker-credentials-connect"), {
+                "broker_code": "DHAN", "broker_client_id": "1000005555",
+                "access_token": "stale-fixture-token", "account_id": account_id,
+            }, format="json")
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(stale.data["error"]["code"], "BROKER_CREDENTIALS_CHANGED")
+        current = UserBrokerAccount.objects.get(pk=account_id)
+        self.assertEqual(current.get_access_token(), "fresh-fixture-token")
+        self.assertEqual(current.status, UserBrokerAccount.Status.CONNECTED)
+
     def test_sync_and_funds_normalize_dhan_payloads_and_handle_expiry(self):
         connect_res, _ = self._connect_dhan(
             client_id="1000003333",

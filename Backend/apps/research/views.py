@@ -7,8 +7,7 @@ from rest_framework import serializers, status
 from rest_framework.views import APIView
 
 from apps.audit.services import log_admin_action
-from apps.organizations.context import resolve_request_organization
-from apps.organizations.models import OrganizationMembership
+from apps.organizations.context import resolve_organization_scope
 from apps.research.models import ResearchArticle, ResearchAttachment
 from apps.subscriptions.services import user_has_entitlement
 from common.exceptions import NotFoundError, SubscriptionRequiredError
@@ -30,6 +29,14 @@ class ResearchArticleSerializer(serializers.ModelSerializer):
         source="organization.code", read_only=True, default=None
     )
     attachments = ResearchAttachmentSerializer(many=True, read_only=True)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        has_access = self.context.get("has_access")
+        if has_access is not None and not has_access(instance):
+            data["body"] = ""
+            data["attachments"] = []
+        return data
 
     class Meta:
         model = ResearchArticle
@@ -62,11 +69,24 @@ def _get_subscriber_research_queryset(request):
         status=ResearchArticle.Status.PUBLISHED
     ).select_related("author", "organization")
 
-    org = resolve_request_organization(request, required=False, auto_single=False)
+    org, _ = resolve_organization_scope(request)
     if org is not None:
         return qs.filter(organization=org)
 
     return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True))
+
+
+def _research_access(request, article):
+    if article.visibility == ResearchArticle.Visibility.FREE:
+        return True
+    if not hasattr(request, "_research_entitlements"):
+        request._research_entitlements = {}
+    decisions = request._research_entitlements
+    if article.organization_id not in decisions:
+        decisions[article.organization_id] = user_has_entitlement(
+            request.user, organization_id=article.organization_id,
+        )
+    return decisions[article.organization_id]
 
 
 class ResearchArticleListView(APIView):
@@ -74,11 +94,13 @@ class ResearchArticleListView(APIView):
 
     @extend_schema(tags=["Research"], summary="List published research articles")
     def get(self, request):
-        qs = _get_subscriber_research_queryset(request)
+        qs = _get_subscriber_research_queryset(request).prefetch_related("attachments")
         paginator = StandardPageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         return paginator.get_paginated_response(
-            ResearchArticleSerializer(page, many=True).data
+            ResearchArticleSerializer(page, many=True, context={
+                "has_access": lambda article: _research_access(request, article),
+            }).data
         )
 
 
@@ -95,7 +117,7 @@ class ResearchArticleDetailView(APIView):
         )
         if article is None:
             raise NotFoundError("Research article not found.", code="ARTICLE_NOT_FOUND")
-        if article.visibility == ResearchArticle.Visibility.PREMIUM and not user_has_entitlement(request.user):
+        if not _research_access(request, article):
             raise SubscriptionRequiredError(
                 message="Premium subscription required for this research article.",
                 code="PREMIUM_SUBSCRIPTION_REQUIRED",

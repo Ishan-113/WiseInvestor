@@ -149,8 +149,15 @@ class HasRole(IsVerifiedUser):
                 return True
             return False
 
+        # Membership synchronization historically mirrored staff roles into
+        # UserRole. Never interpret those as platform grants for tenant users.
         if get_global_user_roles(request.user) & roles:
-            return True
+            tenant_identity = (
+                request.user.account_organization_id is not None
+                or OrganizationMembership.objects.filter(user=request.user).exists()
+            )
+            if not tenant_identity:
+                return True
 
         expanded_required = set()
         for role in roles:

@@ -42,3 +42,33 @@ class CheckEntrypointTests(TestCase):
                      skip_checks=False, verbosity=2),
                 call("test", "apps.accounts", interactive=False, verbosity=2),
             ])
+
+    def test_offline_guard_detects_even_swallowed_attempts_and_restores_methods(self):
+        import socket
+        from offline_test_guard import block_test_network, OfflineNetworkAttempt
+        connect = socket.socket.connect
+        resolver = socket.getaddrinfo
+        reverse_resolver = socket.getnameinfo
+        with self.assertRaisesRegex(RuntimeError, "socket.connect.*socket.getaddrinfo.*socket.getnameinfo"):
+            with block_test_network():
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    with self.assertRaises(OfflineNetworkAttempt):
+                        sock.connect(("127.0.0.1", 9))
+                with self.assertRaises(OfflineNetworkAttempt):
+                    socket.getaddrinfo("fixture.invalid", 443)
+                with self.assertRaises(OfflineNetworkAttempt):
+                    socket.getnameinfo(("192.0.2.1", 443), 0)
+        self.assertIs(socket.socket.connect, connect)
+        self.assertIs(socket.getaddrinfo, resolver)
+        self.assertIs(socket.getnameinfo, reverse_resolver)
+
+    def test_offline_guard_allows_no_network_fixture_work(self):
+        from offline_test_guard import block_test_network
+        with block_test_network():
+            import socket
+            from django.core.mail.utils import DNS_NAME
+            self.assertEqual(DNS_NAME.get_fqdn(), "fixture.invalid")
+            left, right = socket.socketpair()
+            with left, right:
+                left.sendall(b"fixture")
+                self.assertEqual(right.recv(7), b"fixture")

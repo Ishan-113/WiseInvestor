@@ -8,20 +8,23 @@ ZERO = Decimal(0)
 
 
 def deduplicate(rows):
-    seen, orders, result, duplicates = {}, {}, [], []
+    seen, orders, result, duplicates = {}, set(), [], []
     for row in rows:
         trade_id = row["trade_id"]
         keys = [(str(row["broker"]), str(row["client_id"]), order) for order in row["order_ids"]]
         other = seen.get(trade_id)
-        duplicate = other is not None or any(k in orders for k in keys)
-        if duplicate:
-            duplicates.append(trade_id)
-            if other and other != row:
+        if other is not None:
+            if other != row:
                 raise ValueError("Conflicting duplicate trade ID: " + trade_id)
-            # Overlapping order IDs are review issues, not additional trades.
+            duplicates.append(trade_id)
             continue
+        # A closed trade may contain multiple exit legs, but separate trade
+        # identities sharing a provider order have no allocation provenance.
+        # Reject the ambiguous accounting instead of picking the first row.
+        if any(k in orders for k in keys):
+            raise ValueError("Conflicting broker order identity: " + trade_id)
         seen[trade_id] = row
-        orders.update({k: trade_id for k in keys})
+        orders.update(keys)
         result.append(row)
     return result, duplicates
 

@@ -291,7 +291,7 @@ def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
 
             checks.append(run("gate-unit", [str(python), "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"], root))
             with ThreadPoolExecutor(max_workers=2) as executor:
-                back_task = executor.submit(run, "django", [str(python), "check_all.py"], backend)
+                back_task = executor.submit(run, "django", [str(python), "check_all.py", "--offline"], backend)
                 front_task = executor.submit(run, "flutter", [flutter_cmd, "test", "--no-pub", "--reporter", "expanded"], front)
                 checks.extend((back_task.result(), front_task.result()))
             if all(c["exit_code"] == 0 for c in checks):

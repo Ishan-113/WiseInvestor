@@ -314,16 +314,7 @@ def get_zerodha_setup_info(
         )
     accounts = list(accounts_qs)
     for acc in accounts:
-        if acc.refresh_status():
-            acc.save(
-                update_fields=[
-                    "status",
-                    "status_changed_at",
-                    "last_error",
-                    "last_error_code",
-                    "updated_at",
-                ]
-            )
+        refresh_account_session_status(acc)
 
     selected_account = None
     if account_id is not None:
@@ -555,6 +546,11 @@ def save_zerodha_credentials(
     return account
 
 
+def _broker_session_reference(account: UserBrokerAccount) -> str:
+    """Identify an encrypted session generation without retaining a token in OAuth state."""
+    return hashlib.sha256((account.access_token_encrypted or "").encode("utf-8")).hexdigest()
+
+
 def initiate_broker_connection(
     *,
     user,
@@ -685,6 +681,9 @@ def initiate_broker_connection(
         "credential_version": (
             reconnect_account.credential_version if reconnect_account is not None else None
         ),
+        "session_reference": (
+            _broker_session_reference(reconnect_account) if reconnect_account is not None else None
+        ),
         "account_alias": (
             account_alias.strip()
             or (reconnect_account.account_alias if reconnect_account is not None else "")
@@ -753,37 +752,72 @@ def _resolve_callback_broker(payload: dict[str, Any]) -> Broker:
     return broker
 
 
+def broker_session_matches(current: UserBrokerAccount, observed: UserBrokerAccount) -> bool:
+    """True if a broker response still belongs to the current connected session."""
+    return (
+        current.is_connected
+        and current.status == UserBrokerAccount.Status.CONNECTED
+        and current.credential_version == observed.credential_version
+        and current.access_token_encrypted == observed.access_token_encrypted
+    )
+
+
+def mark_account_sync_failed(account: UserBrokerAccount, *, reason: str, ip_address: str | None = None) -> bool:
+    """Do not attach failures from retired sessions to a new broker connection."""
+    with transaction.atomic():
+        current = UserBrokerAccount.objects.select_for_update().get(pk=account.pk)
+        if not broker_session_matches(current, account):
+            return False
+        current.mark_sync_failure(reason=reason)
+        current.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
+            user=current.user,
+            account=current,
+            organization=current.organization,
+            detail={"broker_code": current.broker.broker_code},
+            ip_address=ip_address,
+        )
+    return True
+
+
 def mark_account_session_expired(
     account: UserBrokerAccount,
     *,
     reason: str = "Broker session expired. Reconnect to continue.",
     code: str = "BROKER_SESSION_EXPIRED",
-) -> None:
-    """Transition an account to RECONNECT_REQUIRED and expire active sessions."""
-    account.mark_reconnect_required(reason=reason, code=code)
-    account.save(
-        update_fields=[
-            "status",
-            "status_changed_at",
-            "last_error",
-            "last_error_code",
-            "updated_at",
-        ]
-    )
-    BrokerAuthSession.objects.filter(
-        user_broker_account=account,
-        authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
-    ).update(authentication_status=BrokerAuthSession.AuthStatus.EXPIRED)
-    _log_event(
-        event_type=BrokerConnectionEvent.EventType.STATUS_CHANGED,
-        user=account.user,
-        account=account,
-        organization=account.organization,
-        detail={
-            "status": account.status,
-            "reason": code,
-        },
-    )
+    sync_failure_reason: str = "",
+) -> bool:
+    """Expire only the session that actually failed, not a newer connection."""
+    with transaction.atomic():
+        current = UserBrokerAccount.objects.select_for_update().get(pk=account.pk)
+        if not broker_session_matches(current, account):
+            return False
+        current.mark_reconnect_required(reason=reason, code=code)
+        fields = ["status", "status_changed_at", "last_error", "last_error_code", "updated_at"]
+        if sync_failure_reason:
+            current.mark_sync_failure(reason=sync_failure_reason)
+            fields.extend(["last_sync_status", "last_sync_error"])
+        current.save(update_fields=fields)
+        BrokerAuthSession.objects.filter(
+            user_broker_account=current,
+            authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+        ).update(authentication_status=BrokerAuthSession.AuthStatus.EXPIRED)
+        _log_event(
+            event_type=BrokerConnectionEvent.EventType.STATUS_CHANGED,
+            user=current.user,
+            account=current,
+            organization=current.organization,
+            detail={"status": current.status, "reason": code},
+        )
+    return True
+
+
+def refresh_account_session_status(account: UserBrokerAccount) -> None:
+    """Persist local expiry conditionally and reload the account if it changed."""
+    if account.status == UserBrokerAccount.Status.CONNECTED and account.is_token_expired:
+        mark_account_session_expired(account)
+        account.refresh_from_db()
 
 
 def complete_broker_callback(
@@ -806,6 +840,7 @@ def complete_broker_callback(
     state_broker: Broker | None = None
     reconnect_account_id: int | None = None
     state_credential_version: int | None = None
+    state_session_reference: str | None = None
     state_organization_id: int | None = None
     expected_client_id = ""
     reconnect_target: UserBrokerAccount | None = None
@@ -930,6 +965,7 @@ def complete_broker_callback(
             or state_payload.get("reconnect_account_id")
         )
         state_credential_version = state_payload.get("credential_version")
+        state_session_reference = state_payload.get("session_reference")
         if state_broker.organization is not None:
             organization = state_broker.organization
         elif organization is None and state_organization_id is not None:
@@ -974,7 +1010,7 @@ def complete_broker_callback(
                     "BROKER_CREDENTIALS_CHANGED", account=reconnect_target
                 )
                 raise ValidationError(
-                    message="Broker credentials were modified after login started. Please initiate connection again.",
+                    message="Broker credentials or connection changed after login started. Please initiate connection again.",
                     code="BROKER_CREDENTIALS_CHANGED",
                 )
             if (
@@ -995,6 +1031,12 @@ def complete_broker_callback(
             raise ValidationError(
                 message="Invalid or expired broker connection state.",
                 code="INVALID_BROKER_STATE",
+            )
+        if reconnect_target is not None and state_session_reference != _broker_session_reference(reconnect_target):
+            record_callback_failure("BROKER_CREDENTIALS_CHANGED", account=reconnect_target)
+            raise ValidationError(
+                message="Broker credentials or connection changed after login started. Please initiate connection again.",
+                code="BROKER_CREDENTIALS_CHANGED",
             )
     elif not getattr(settings, "BROKER_ALLOW_STATELESS_CALLBACK", False):
         record_callback_failure("MISSING_BROKER_STATE")
@@ -1213,11 +1255,12 @@ def complete_broker_callback(
                     code="BROKER_ORGANIZATION_MISMATCH",
                 )
             if (
-                state_credential_version is not None
-                and account.credential_version != state_credential_version
+                (state_credential_version is not None
+                 and account.credential_version != state_credential_version)
+                or state_session_reference != _broker_session_reference(account)
             ):
                 raise ValidationError(
-                    message="Broker credentials were modified after login started. Please initiate connection again.",
+                    message="Broker credentials or connection changed after login started. Please initiate connection again.",
                     code="BROKER_CREDENTIALS_CHANGED",
                 )
         if account is None:
@@ -1617,6 +1660,14 @@ def connect_with_credentials(
             account = UserBrokerAccount.objects.select_for_update().get(
                 id=reconnect_target.id
             )
+            if (
+                account.credential_version != reconnect_target.credential_version
+                or account.access_token_encrypted != reconnect_target.access_token_encrypted
+            ):
+                raise ValidationError(
+                    message="Broker credentials or connection changed during verification. Please reconnect again.",
+                    code="BROKER_CREDENTIALS_CHANGED",
+                )
         if account is None:
             account = (
                 UserBrokerAccount.objects.select_for_update()
@@ -1822,30 +1873,7 @@ def list_accounts_for_user(
         )
     accounts = [account for account in qs if not account.is_removed_from_connections]
     for account in accounts:
-        if account.refresh_status():
-            account.save(
-                update_fields=[
-                    "status",
-                    "status_changed_at",
-                    "last_error",
-                    "last_error_code",
-                    "updated_at",
-                ]
-            )
-            BrokerAuthSession.objects.filter(
-                user_broker_account=account,
-                authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
-            ).update(authentication_status=BrokerAuthSession.AuthStatus.EXPIRED)
-            _log_event(
-                event_type=BrokerConnectionEvent.EventType.STATUS_CHANGED,
-                user=user,
-                account=account,
-                organization=account.organization,
-                detail={
-                    "status": account.status,
-                    "reason": "TOKEN_EXPIRED",
-                },
-            )
+        refresh_account_session_status(account)
     return accounts
 
 
@@ -1865,6 +1893,7 @@ def disconnect_broker_account(
             organization=organization,
             include_unscoped=include_unscoped,
             standalone_only=standalone_only,
+            lock=True,
         )
         was_primary = account.is_primary
         if account.access_token_encrypted and BrokerAdapterFactory.is_registered(
@@ -1876,6 +1905,8 @@ def disconnect_broker_account(
             except Exception:
                 pass
         account.mark_disconnected()
+        # Invalidate any OAuth state issued before this explicit disconnect.
+        account.credential_version += 1
         if account.broker.broker_code == "GROWW":
             account.api_key_encrypted = ""
             account.api_secret_encrypted = ""
@@ -1986,8 +2017,7 @@ def sync_broker_account(
         standalone_only=standalone_only,
         require_connected=True,
     )
-    if account.refresh_status():
-        account.save()
+    refresh_account_session_status(account)
     if account.status == UserBrokerAccount.Status.RECONNECT_REQUIRED:
         raise ValidationError(
             message="Broker session has expired. Reconnect before syncing.",
@@ -2006,40 +2036,30 @@ def sync_broker_account(
         holdings = adapter.get_holdings()
         positions_breakdown = adapter.get_positions_breakdown()
     except BrokerSessionExpiredError as exc:
-        mark_account_session_expired(
+        if mark_account_session_expired(
             account,
             reason="Broker session expired or was revoked. Reconnect to continue.",
             code="BROKER_SESSION_EXPIRED",
-        )
-        account.mark_sync_failure(reason="Broker session expired (reconnection required).")
-        account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
-            user=user,
-            account=account,
-            organization=account.organization,
-            detail={
-                "broker_code": account.broker.broker_code,
-                "reason": "BROKER_SESSION_EXPIRED",
-            },
-            ip_address=ip_address,
-        )
+            sync_failure_reason="Broker session expired (reconnection required).",
+        ):
+            _log_event(
+                event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
+                user=user,
+                account=account,
+                organization=account.organization,
+                detail={
+                    "broker_code": account.broker.broker_code,
+                    "reason": "BROKER_SESSION_EXPIRED",
+                },
+                ip_address=ip_address,
+            )
         raise ValidationError(
             message="Broker session has expired. Reconnect before syncing.",
             code="BROKER_RECONNECT_REQUIRED",
         ) from exc
     except Exception as exc:  # noqa: BLE001 - provider errors are normalized
         reason = f"Broker sync failed ({type(exc).__name__})."
-        account.mark_sync_failure(reason=reason)
-        account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
-            user=user,
-            account=account,
-            organization=account.organization,
-            detail={"broker_code": account.broker.broker_code},
-            ip_address=ip_address,
-        )
+        mark_account_sync_failed(account, reason=reason, ip_address=ip_address)
         if isinstance(exc, BrokerIntegrationError):
             raise
         raise BrokerIntegrationError(
