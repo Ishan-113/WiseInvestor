@@ -71,6 +71,31 @@ class PerformanceTests(SimpleTestCase):
                 self.assertEqual(s["longest_losing_streak"],3)
             self.assertEqual(len(list((base/"daily").glob("*.json"))),16)
 
+    def test_compact_atomic_json_preserves_values_and_invalid_write(self):
+        import json
+        from .performance.storage import atomic_json
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/"report.json"
+            value={"trades":[{"symbol":"TEST", "net":1.25}],"label":"\u20b9"}
+            atomic_json(path,value)
+            raw=path.read_text(encoding="utf-8")
+            self.assertEqual(json.loads(raw),value)
+            self.assertLess(len(raw),len(json.dumps(value,ensure_ascii=False,indent=2)))
+            with self.assertRaises(ValueError):atomic_json(path,{"bad":float("nan")})
+            self.assertEqual(path.read_text(encoding="utf-8"),raw)
+
+    def test_fast_daily_summary_matches_full_summary(self):
+        from collections import defaultdict
+        from .performance.summary import daily_summary
+        grouped=defaultdict(list)
+        for row in v55.archive_rows()+fixture_rows():
+            grouped[row["entry_time"][:10]].append(row)
+        for rows in [[],*grouped.values(),fixture_rows(),[fixture_rows()[0]]*2+fixture_rows()[1:]]:
+            result=daily_summary(rows)
+            reference=summarize(rows)
+            reference["max_intraday_drawdown"]=reference["max_drawdown"]
+            self.assertEqual(result,{k:reference[k] for k in result})
+
     def test_option_parser_and_validation(self):
         self.assertEqual(parse_symbol("NIFTY22DEC2625500PE"),
             dict(underlying="NIFTY",expiry="2026-12-22",strike=25500.0,option_type="PE"))
@@ -123,7 +148,11 @@ class ForwardTests(TestCase):
                 quantity=14,price=Decimal("220.90"),settlement=dict(remaining=0,exit_time="12:00",
                 exit_price="224.20",gross="46.20",costs="6.19",net="40.01"))
             PaperFill.objects.filter(pk=f.pk).update(placed_at=timezone.datetime.fromisoformat("2026-12-22T09:32:39+05:30"))
-            s=v55.export_forward(self.org_alpha.pk,self.member_user.pk,20000,call.day)
+            from unittest.mock import patch
+            with patch.object(v55,"db_rows",wraps=v55.db_rows) as db_read, patch.object(v55,"read_days",wraps=v55.read_days) as disk_read:
+                s=v55.export_forward(self.org_alpha.pk,self.member_user.pk,20000,call.day)
+                self.assertEqual(db_read.call_count,1)
+                self.assertEqual(disk_read.call_count,1)
             self.assertEqual((s["total_trades"],s["net_pnl"]),(1,40.01))
             data=v55.comparison(self.org_alpha.pk,self.member_user.pk,20000)
             self.assertEqual(data["forward"]["checks"]["mismatched_days"],[])

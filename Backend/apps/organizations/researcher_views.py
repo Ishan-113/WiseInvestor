@@ -110,6 +110,29 @@ def _optional_portal_nav_context(request, organization: Organization) -> dict:
 
 def _build_public_analyst_cards(memberships, request, organization: Organization | None = None):
     """Build strictly public-safe analyst directory cards (zero emails/IDs/drafts)."""
+    memberships = list(memberships)
+    if not memberships:
+        return []
+    org_ids = {organization.id if organization is not None else m.organization_id for m in memberships}
+    user_ids = {m.user_id for m in memberships}
+    # Group on the organization AND user, since a legacy analyst can belong to
+    # multiple organizations. Only public statuses are counted as before.
+    rec_counts = {
+        (org_id, user_id): total
+        for org_id, user_id, total in Recommendation.objects.filter(
+            organization_id__in=org_ids,
+            created_by_id__in=user_ids,
+            status__in=PUBLIC_VISIBLE_REC_STATUSES,
+        ).order_by().values_list("organization_id", "created_by_id").annotate(total=Count("id"))
+    }
+    article_counts = {
+        (org_id, user_id): total
+        for org_id, user_id, total in ResearchArticle.objects.filter(
+            organization_id__in=org_ids,
+            author_id__in=user_ids,
+            status=ResearchArticle.Status.PUBLISHED,
+        ).order_by().values_list("organization_id", "author_id").annotate(total=Count("id"))
+    }
     viewer = getattr(request, "user", None)
     viewer_authenticated = bool(
         viewer
@@ -119,12 +142,8 @@ def _build_public_analyst_cards(memberships, request, organization: Organization
     )
     viewer_membership_by_org: dict[int, OrganizationMembership | None] = {}
     if viewer_authenticated:
-        org_ids = {
-            (organization.id if organization is not None else m.organization_id)
-            for m in memberships
-        }
         for vm in (
-            OrganizationMembership.objects.select_related("role", "organization")
+            OrganizationMembership.objects.select_related("role", "organization", "user")
             .filter(organization_id__in=org_ids, user=viewer, is_active=True)
         ):
             viewer_membership_by_org[vm.organization_id] = vm
@@ -132,16 +151,9 @@ def _build_public_analyst_cards(memberships, request, organization: Organization
     cards = []
     for m in memberships:
         org = organization or m.organization
-        pub_rec_count = Recommendation.objects.filter(
-            organization=org,
-            created_by=m.user,
-            status__in=PUBLIC_VISIBLE_REC_STATUSES,
-        ).count()
-        pub_art_count = ResearchArticle.objects.filter(
-            organization=org,
-            author=m.user,
-            status=ResearchArticle.Status.PUBLISHED,
-        ).count()
+        pair = org.id, m.user_id
+        pub_rec_count = rec_counts.get(pair, 0)
+        pub_art_count = article_counts.get(pair, 0)
         analyst_slug = get_analyst_public_identifier(m)
         profile_path = reverse(
             "org_portal:analyst_profile",

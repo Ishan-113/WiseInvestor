@@ -49,6 +49,23 @@ def _check_rec_access(user, rec: Recommendation) -> bool:
     )
 
 
+def _recommendation_list_access(user):
+    """Reuse identical entitlement decisions within one recommendation list request."""
+    decisions = {}
+
+    def has_access(rec):
+        if rec.visibility == Recommendation.Visibility.FREE:
+            return True
+        plan_code = rec.required_plan_code if rec.visibility == Recommendation.Visibility.PLAN else None
+        # The existing entitlement service treats an empty plan code as general premium access.
+        key = plan_code or None
+        if key not in decisions:
+            decisions[key] = _check_rec_access(user, rec)
+        return decisions[key]
+
+    return has_access
+
+
 def _get_subscriber_recommendations_qs(request):
     qs = (
         Recommendation.objects.exclude(
@@ -137,7 +154,7 @@ class RecommendationListView(APIView):
         serializer = RecommendationSummarySerializer(
             page,
             many=True,
-            context={"has_access_fn": lambda r: _check_rec_access(request.user, r)},
+            context={"has_access_fn": _recommendation_list_access(request.user)},
         )
         return paginator.get_paginated_response(serializer.data)
 

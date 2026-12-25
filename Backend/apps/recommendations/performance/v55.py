@@ -9,7 +9,7 @@ from pathlib import Path
 from django.conf import settings
 from ..models import PaperFill
 from .schema import IST, dec, money
-from .storage import LOCK, folder, write_day, write_backtest, rebuild, read_days
+from .storage import LOCK, folder, write_day, write_backtest, rebuild, read_days, _rebuild_from_validated_days
 from .summary import summarize
 
 STRATEGY = "v55_long"
@@ -148,17 +148,20 @@ def coverage(org_id, docs, start=None, end=None, db_dates=()):
 def export_forward(org_id,user_id,wallet,day):
     base=forward_base(org_id,user_id,wallet)
     with LOCK:
-        rows=db_rows(org_id,user_id,wallet,day)
+        # Read the closed fills once, so today's rows and coverage use the same DB snapshot.
+        all_rows=db_rows(org_id,user_id,wallet)
+        rows=[r for r in all_rows if r["entry_time"][:10]==str(day)]
         doc=write_day(base,STRATEGY,"forward",day,rows)
-        # Reconcile actual DB count and P&L of this date. JSON is derived, not a source.
+        # Re-read and validate every saved document once. Reconciliation, coverage and
+        # summary operate on that exact snapshot rather than racing separate reads.
+        stored=read_days(base,STRATEGY,"forward")
         if doc:
-            stored=read_days(base,STRATEGY,"forward")
             actual=next(d for d in stored if d["date"]==str(day))
             if actual["trades"]!=rows:
                 raise ValueError("DB/JSON trade mismatch")
-        checks=coverage(org_id,read_days(base,STRATEGY,"forward"),db_dates={r["entry_time"][:10] for r in db_rows(org_id,user_id,wallet)})
+        checks=coverage(org_id,stored,db_dates={r["entry_time"][:10] for r in all_rows})
         expected=(set(checks["missing_days"])|set(checks["known_no_trade"])) if checks["missing_days"] is not None else None
-        return rebuild(base,STRATEGY,"forward",starting_capital=wallet,expected_days=expected,known_no_trade=checks["known_no_trade"])
+        return _rebuild_from_validated_days(base,STRATEGY,"forward",stored,starting_capital=wallet,expected_days=expected,known_no_trade=checks["known_no_trade"])
 
 
 def safe_export(org_id,user_id,wallet,day):

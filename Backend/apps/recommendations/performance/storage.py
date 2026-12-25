@@ -19,7 +19,9 @@ def atomic_json(path, payload):
     try:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as f:
             tmp = Path(f.name)
-            json.dump(payload,f,ensure_ascii=False,allow_nan=False,indent=2)
+            # Generated reports are machine-read JSON: omit indentation while
+            # retaining the same values, UTF-8 encoding and durable fsync/replace.
+            json.dump(payload,f,ensure_ascii=False,allow_nan=False,separators=(",",":"))
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp,path)
@@ -73,17 +75,22 @@ def read_days(base,strategy,mode,start=None,end=None):
     return docs
 
 
+def _rebuild_from_validated_days(base,strategy,mode,docs,starting_capital=None,expected_days=None,known_no_trade=()):
+    """Write a summary from one already validated snapshot under LOCK."""
+    all_rows=[row for doc in docs for row in doc["trades"]]
+    summary=summarize(all_rows,starting_capital)
+    summary.update(schema_version=1,strategy=strategy,mode=mode,
+        generated_at=datetime.now(IST).isoformat(),daily_files=len(docs),
+        missing_days=sorted(set(expected_days)-{d["date"] for d in docs}-set(known_no_trade)) if expected_days is not None else None,
+        duplicate_trade_ids=summary["duplicate_trade_ids"]+[i for d in docs for i in d.get("duplicate_trade_ids",[])])
+    atomic_json(base/"summary.json",summary)
+    return summary
+
+
 def rebuild(base,strategy,mode,starting_capital=None,expected_days=None,known_no_trade=()):
     with LOCK:
         docs=read_days(base,strategy,mode)
-        all_rows=[row for doc in docs for row in doc["trades"]]
-        summary=summarize(all_rows,starting_capital)
-        summary.update(schema_version=1,strategy=strategy,mode=mode,
-            generated_at=datetime.now(IST).isoformat(),daily_files=len(docs),
-            missing_days=sorted(set(expected_days)-{d["date"] for d in docs}-set(known_no_trade)) if expected_days is not None else None,
-            duplicate_trade_ids=summary["duplicate_trade_ids"]+[i for d in docs for i in d.get("duplicate_trade_ids",[])])
-        atomic_json(base/"summary.json",summary)
-        return summary
+        return _rebuild_from_validated_days(base,strategy,mode,docs,starting_capital,expected_days,known_no_trade)
 
 
 def write_backtest(base,strategy,rows,starting_capital=None,expected_days=None):

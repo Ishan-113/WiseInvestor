@@ -6,7 +6,10 @@ import sys
 
 def main() -> None:
     """Run administrative tasks."""
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
+    # Ordinary tests use the isolated test database and fast fixture-only hasher.
+    # An explicit environment variable or Django --settings option still wins.
+    default_settings = "config.settings.test" if sys.argv[1:2] == ["test"] else "config.settings.dev"
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", default_settings)
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

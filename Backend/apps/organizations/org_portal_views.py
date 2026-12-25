@@ -1477,6 +1477,44 @@ class OrganizationRolesPermissionsView(OrganizationPortalMixin, View):
         )
 
 
+def _organization_analyst_stats(members_qs, recs_qs, articles_qs):
+    """Build the organization-scoped report without per-analyst COUNT queries."""
+    analysts_qs = members_qs.filter(role__role_name=Role.RoleName.RESEARCH_ANALYST)
+    analysts = list(analysts_qs.select_related("user").order_by("user__first_name", "user__email"))
+    if not analysts:
+        return []
+    # Use a subquery rather than a potentially unbounded parameter list.
+    user_ids = analysts_qs.order_by().values("user_id")
+    rec_counts = {
+        row["created_by_id"]: row
+        for row in recs_qs.filter(created_by_id__in=user_ids).order_by()
+        .values("created_by_id").annotate(
+            total_calls=Count("id"),
+            published_calls=Count("id", filter=Q(status__in=[
+                Recommendation.Status.PUBLISHED,
+                Recommendation.Status.ACTIVE,
+            ])),
+            review_calls=Count("id", filter=Q(status=Recommendation.Status.REVIEW)),
+        )
+    }
+    article_counts = dict(
+        articles_qs.filter(author_id__in=user_ids).order_by()
+        .values_list("author_id").annotate(total=Count("id"))
+    )
+    return [
+        {
+            "name": m.user.full_name or m.user.email,
+            "email": m.user.email,
+            "is_active": m.is_active,
+            "total_calls": rec_counts.get(m.user_id, {}).get("total_calls", 0),
+            "published_calls": rec_counts.get(m.user_id, {}).get("published_calls", 0),
+            "review_calls": rec_counts.get(m.user_id, {}).get("review_calls", 0),
+            "articles": article_counts.get(m.user_id, 0),
+        }
+        for m in analysts
+    ]
+
+
 class OrganizationReportsView(OrganizationPortalMixin, View):
     """Organisation-scoped Reports & Analytics (members, recommendations, analysts, activity)."""
 
@@ -1500,34 +1538,13 @@ class OrganizationReportsView(OrganizationPortalMixin, View):
             recs_qs.values("category").annotate(total=Count("id")).order_by("category")
         )
 
-        analysts = (
-            members_qs.filter(role__role_name=Role.RoleName.RESEARCH_ANALYST)
-            .select_related("user")
-            .order_by("user__first_name", "user__email")
-        )
-        analyst_stats = []
-        for m in analysts:
-            u_recs = recs_qs.filter(created_by=m.user)
-            u_arts = articles_qs.filter(author=m.user)
-            analyst_stats.append(
-                {
-                    "name": m.user.full_name or m.user.email,
-                    "email": m.user.email,
-                    "is_active": m.is_active,
-                    "total_calls": u_recs.count(),
-                    "published_calls": u_recs.filter(
-                        status__in=[
-                            Recommendation.Status.PUBLISHED,
-                            Recommendation.Status.ACTIVE,
-                        ]
-                    ).count(),
-                    "review_calls": u_recs.filter(
-                        status=Recommendation.Status.REVIEW
-                    ).count(),
-                    "articles": u_arts.count(),
-                }
-            )
+        analyst_stats = _organization_analyst_stats(members_qs, recs_qs, articles_qs)
 
+        member_counts = members_qs.aggregate(
+            total_members=Count("id"),
+            active_members=Count("id", filter=Q(is_active=True)),
+            inactive_members=Count("id", filter=Q(is_active=False)),
+        )
         return render(
             request,
             self.template_name,
@@ -1536,9 +1553,7 @@ class OrganizationReportsView(OrganizationPortalMixin, View):
                 "active_nav": "org_reports",
                 "page_title": f"Reports & Analytics — {self.organization.name}",
                 "summary": {
-                    "total_members": members_qs.count(),
-                    "active_members": members_qs.filter(is_active=True).count(),
-                    "inactive_members": members_qs.filter(is_active=False).count(),
+                    **member_counts,
                     "total_recs": recs_qs.count(),
                     "total_articles": articles_qs.count(),
                     "total_logs": logs_qs.count(),

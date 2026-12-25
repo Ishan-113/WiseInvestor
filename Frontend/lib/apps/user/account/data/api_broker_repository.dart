@@ -1,6 +1,17 @@
+import '../../../../core/authentication/auth_session.dart';
 import '../../../../core/network/api_client.dart';
 import '../../shared/api_parsing.dart';
 import '../../shared/broker_boundary.dart';
+
+class _BrokerScope {
+  const _BrokerScope(this.organizationId, this.generation, this.epoch);
+  final int? organizationId;
+  final int generation;
+  final int epoch;
+  Map<String, String>? get headers => organizationId == null
+      ? null
+      : <String, String>{'X-Organization-ID': '$organizationId'};
+}
 
 /// Production broker connection repository backed by WiseInvestor Django APIs:
 /// - `GET brokers/?include_inactive=true`
@@ -18,7 +29,12 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     DateTime Function()? clock,
     this.organizationId,
     this.organizationIdProvider,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _lastOrganizationId = activeOrganizationId;
+    _lastSessionGeneration = _apiClient.authService.sessionGeneration;
+    _lastSession = _apiClient.authService.session;
+    _apiClient.authService.addListener(_sessionChanged);
+  }
 
   final ApiClient _apiClient;
   final DateTime Function() _clock;
@@ -37,45 +53,93 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   String? _errorMessage;
   BrokerAccountLimits? _accountLimits;
   int? _lastOrganizationId;
+  late int _lastSessionGeneration;
+  late AuthSession _lastSession;
+  int _operationEpoch = 0;
+  int _scopeEpoch = 0;
+  int _limitsEpoch = 0;
+  int _pendingMutations = 0;
+  int _pendingRefreshes = 0;
+  bool _disposed = false;
+
+  bool get _scopeCurrent =>
+      !_disposed &&
+      _lastOrganizationId == activeOrganizationId &&
+      _lastSessionGeneration == _apiClient.authService.sessionGeneration;
+
+  void _clearScopeData() {
+    _brokers.clear();
+    _accounts.clear();
+    _accountLimits = null;
+    _hasLoaded = false;
+    _errorMessage = null;
+    _isLoading = false;
+    _pendingMutations = 0;
+  }
+
+  void _sessionChanged() {
+    final generation = _apiClient.authService.sessionGeneration;
+    if (_disposed) return;
+    final sameScope = _apiClient.sameAuthenticatedReadScope(_lastSession);
+    _lastSession = _apiClient.authService.session;
+    if (generation == _lastSessionGeneration) return;
+    _operationEpoch++;
+    _scopeEpoch++;
+    _pendingMutations = 0;
+    _lastSessionGeneration = generation;
+    if (sameScope && _lastOrganizationId == activeOrganizationId) {
+      _isLoading = false;
+    } else {
+      _lastOrganizationId = activeOrganizationId;
+      _clearScopeData();
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _operationEpoch++;
+    _scopeEpoch++;
+    _apiClient.authService.removeListener(_sessionChanged);
+    super.dispose();
+  }
 
   int? get activeOrganizationId =>
       organizationIdProvider?.call() ?? organizationId;
 
-  Map<String, String>? get _organizationHeaders {
-    final orgId = activeOrganizationId;
-    return orgId == null
-        ? null
-        : <String, String>{'X-Organization-ID': '$orgId'};
-  }
+  @override
+  List<BrokerProviderInfo> get availableBrokers => _scopeCurrent
+      ? List<BrokerProviderInfo>.unmodifiable(_brokers)
+      : const [];
 
   @override
-  List<BrokerProviderInfo> get availableBrokers =>
-      List<BrokerProviderInfo>.unmodifiable(_brokers);
+  List<ConnectedBrokerAccount> get accounts => _scopeCurrent
+      ? List<ConnectedBrokerAccount>.unmodifiable(_accounts)
+      : const [];
 
   @override
-  List<ConnectedBrokerAccount> get accounts =>
-      List<ConnectedBrokerAccount>.unmodifiable(_accounts);
+  List<ConnectedBrokerAccount> get usableAccounts => _scopeCurrent
+      ? List<ConnectedBrokerAccount>.unmodifiable(
+          _accounts.where((account) => account.isUsableForOrders),
+        )
+      : const [];
 
   @override
-  List<ConnectedBrokerAccount> get usableAccounts =>
-      List<ConnectedBrokerAccount>.unmodifiable(
-        _accounts.where((account) => account.isUsableForOrders),
-      );
+  BrokerAccountLimits? get accountLimits =>
+      _scopeCurrent ? _accountLimits : null;
 
   @override
-  BrokerAccountLimits? get accountLimits => _accountLimits;
+  bool get isLoading => _scopeCurrent && (_isLoading || _pendingMutations > 0);
 
   @override
-  bool get isLoading => _isLoading;
-
-  @override
-  bool get hasLoaded => _hasLoaded;
+  bool get hasLoaded => _scopeCurrent && _hasLoaded;
 
   @override
   bool get isSimulatedMode => false;
 
   @override
-  String? get errorMessage => _errorMessage;
+  String? get errorMessage => _scopeCurrent ? _errorMessage : null;
 
   @override
   void clearError() {
@@ -85,34 +149,94 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     }
   }
 
-  void _beginOperation() {
-    _isLoading = true;
-    _errorMessage = null;
-    final currentOrgId = activeOrganizationId;
-    if (_lastOrganizationId != currentOrgId) {
-      _brokers.clear();
-      _accounts.clear();
-      _accountLimits = null;
-      _hasLoaded = false;
-      _lastOrganizationId = currentOrgId;
+  _BrokerScope _captureScope() {
+    if (_disposed) throw StateError('Broker repository disposed.');
+    if (!_scopeCurrent) {
+      _scopeEpoch++;
+      _operationEpoch++;
+      _clearScopeData();
+      _lastOrganizationId = activeOrganizationId;
+      _lastSessionGeneration = _apiClient.authService.sessionGeneration;
     }
+    return _BrokerScope(
+      _lastOrganizationId,
+      _lastSessionGeneration,
+      _scopeEpoch,
+    );
+  }
+
+  bool _currentScope(_BrokerScope scope) =>
+      _scopeCurrent &&
+      scope.epoch == _scopeEpoch &&
+      scope.organizationId == activeOrganizationId &&
+      scope.generation == _apiClient.authService.sessionGeneration;
+
+  void _requireScope(_BrokerScope scope) {
+    if (!_currentScope(scope)) {
+      throw StateError(
+        'Workspace or session changed. Check the original workspace before retrying.',
+      );
+    }
+  }
+
+  _BrokerScope _beginMutation() {
+    final scope = _captureScope();
+    // Invalidate older refreshes without cancelling unrelated same-scope mutations.
+    _operationEpoch++;
+    _isLoading = false;
+    _pendingMutations++;
+    _errorMessage = null;
     notifyListeners();
+    return scope;
+  }
+
+  void _mutationApplied(_BrokerScope scope) {
+    _requireScope(scope);
+    // A refresh started before this completion can contain a stale account list.
+    _operationEpoch++;
+    _limitsEpoch++;
+    _isLoading = false;
+  }
+
+  void _finishMutation(_BrokerScope scope) {
+    if (!_currentScope(scope)) return;
+    _pendingMutations--;
+    notifyListeners();
+  }
+
+  void _scopeError(_BrokerScope scope, Object error, String fallback) {
+    if (_currentScope(scope))
+      _errorMessage = ApiParsing.friendlyError(error, fallback: fallback);
   }
 
   @override
   Future<void> refresh() async {
-    _beginOperation();
+    final scope = _captureScope();
+    final reuseInFlight = _pendingRefreshes++ == 0;
+    final epoch = ++_operationEpoch;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    bool current() => _currentScope(scope) && epoch == _operationEpoch;
 
     try {
+      if (!current()) return;
+      final headers = scope.headers;
       final results = await Future.wait<dynamic>(<Future<dynamic>>[
         _apiClient.get(
           'brokers/',
           queryParameters: const <String, String>{'include_inactive': 'true'},
-          headers: _organizationHeaders,
+          headers: headers,
         ),
-        _apiClient.get('brokers/accounts/', headers: _organizationHeaders),
+        _apiClient.get(
+          'brokers/accounts/',
+          headers: headers,
+          reuseInFlight: reuseInFlight,
+        ),
+        _fetchLimits(headers),
       ]);
 
+      if (!current()) return;
       final parsedBrokers = ApiParsing.extractList(
         results[0],
       ).map(_mapBrokerProvider).toList(growable: false)..sort(_sortBrokers);
@@ -128,29 +252,43 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         ..clear()
         ..addAll(parsedAccounts);
       _hasLoaded = true;
-      await _loadLimits();
+      final limits = results[2] as BrokerAccountLimits?;
+      _limitsEpoch++;
+      if (limits != null) _accountLimits = limits;
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to load broker connections from backend.',
-      );
+      if (current()) {
+        _errorMessage = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to load broker connections from backend.',
+        );
+      }
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _pendingRefreshes--;
+      if (current()) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Limits are auxiliary metadata; a failure must not hide the catalog or
   /// connected accounts that already loaded successfully.
-  Future<void> _loadLimits() async {
+  Future<void> _loadLimits(_BrokerScope scope) async {
+    _requireScope(scope);
+    final epoch = ++_limitsEpoch;
+    final limits = await _fetchLimits(scope.headers);
+    _requireScope(scope);
+    if (epoch == _limitsEpoch && limits != null) _accountLimits = limits;
+  }
+
+  Future<BrokerAccountLimits?> _fetchLimits(
+    Map<String, String>? headers,
+  ) async {
     try {
-      final raw = await _apiClient.get(
-        'brokers/limits/',
-        headers: _organizationHeaders,
-      );
+      final raw = await _apiClient.get('brokers/limits/', headers: headers);
       final map = ApiParsing.asMap(raw);
-      if (map.isEmpty || !map.containsKey('max_accounts')) return;
-      _accountLimits = BrokerAccountLimits(
+      if (map.isEmpty || !map.containsKey('max_accounts')) return null;
+      return BrokerAccountLimits(
         maxAccounts: ApiParsing.toInt(map['max_accounts']),
         usedAccounts: ApiParsing.toInt(map['used_accounts']),
         remainingAccounts: ApiParsing.toInt(map['remaining_accounts']),
@@ -162,11 +300,13 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       );
     } catch (_) {
       // Keep the previously known limits (if any).
+      return null;
     }
   }
 
   @override
   Future<ZerodhaSetupInfo> fetchZerodhaSetup({String? accountId}) async {
+    final scope = _captureScope();
     _errorMessage = null;
     try {
       final cleanAccountId = accountId?.trim() ?? '';
@@ -175,8 +315,9 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         queryParameters: cleanAccountId.isEmpty
             ? null
             : <String, String>{'account_id': cleanAccountId},
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _requireScope(scope);
       final map = ApiParsing.asMap(raw);
       final brokerRaw = ApiParsing.asMap(map['broker']);
       final accountsRaw = ApiParsing.extractList(map['accounts'])
@@ -202,11 +343,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
             : _mapConnectedAccount(selectedRaw),
       );
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to load Zerodha setup details.',
-      );
-      notifyListeners();
+      _scopeError(scope, error, 'Unable to load Zerodha setup details.');
+      if (_currentScope(scope)) notifyListeners();
       rethrow;
     }
   }
@@ -219,9 +357,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     required String apiKey,
     required String apiSecret,
   }) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final cleanAccountId = accountId?.trim() ?? '';
       final body = <String, dynamic>{
         'api_key': apiKey.trim(),
@@ -239,16 +378,17 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         raw = await _apiClient.put(
           'brokers/accounts/$cleanAccountId/credentials/',
           body: body,
-          headers: _organizationHeaders,
+          headers: scope.headers,
         );
       } else {
         raw = await _apiClient.post(
           'brokers/zerodha/credentials/',
           body: body,
-          headers: _organizationHeaders,
+          headers: scope.headers,
         );
       }
 
+      _mutationApplied(scope);
       final map = ApiParsing.asMap(raw);
       final accountMap = ApiParsing.asMap(map['account']);
       final mapped = _mapConnectedAccount(
@@ -256,20 +396,16 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       );
       _upsertAccount(mapped);
       _hasLoaded = true;
-      await _loadLimits();
+      await _loadLimits(scope);
       return ZerodhaCredentialsSaveResult(
         account: mapped,
         callbackUrl: ApiParsing.nonEmptyString(map['callback_url']),
       );
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to save Zerodha credentials.',
-      );
+      _scopeError(scope, error, 'Unable to save Zerodha credentials.');
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
@@ -280,9 +416,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String accountAlias = '',
     String brokerClientId = '',
   }) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final body = <String, dynamic>{
         'broker_code': brokerCode.trim().toUpperCase(),
       };
@@ -300,21 +437,18 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final raw = await _apiClient.post(
         'brokers/connect/',
         body: body,
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _requireScope(scope);
       return _mapAuthInitiation(
         ApiParsing.asMap(raw),
         fallbackBrokerCode: brokerCode,
       );
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to start broker authorization.',
-      );
+      _scopeError(scope, error, 'Unable to start broker authorization.');
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
@@ -322,25 +456,36 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<ConnectedBrokerAccount> connectGrowwApproval(
     Map<String, dynamic> details,
   ) async {
-    final raw = await _apiClient.post(
-      'brokers/groww/approval/connect/',
-      body: details,
-      headers: _organizationHeaders,
-    );
-    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
-    _upsertAccount(account);
-    _hasLoaded = true;
-    notifyListeners();
-    return account;
+    final scope = _beginMutation();
+    try {
+      _requireScope(scope);
+      final raw = await _apiClient.post(
+        'brokers/groww/approval/connect/',
+        body: details,
+        headers: scope.headers,
+      );
+      final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+      _mutationApplied(scope);
+      _upsertAccount(account);
+      _hasLoaded = true;
+      return account;
+    } catch (error) {
+      _scopeError(scope, error, 'Unable to complete broker connection.');
+      rethrow;
+    } finally {
+      _finishMutation(scope);
+    }
   }
 
   @override
   Future<Map<String, dynamic>> checkGrowwApiIp() async {
+    final scope = _captureScope();
     final raw = await _apiClient.post(
       'brokers/groww/approval/ip/',
       body: const <String, dynamic>{},
-      headers: _organizationHeaders,
+      headers: scope.headers,
     );
+    _requireScope(scope);
     return ApiParsing.asMap(raw);
   }
 
@@ -348,14 +493,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<Map<String, dynamic>> startUpstoxPersonal(
     Map<String, dynamic> details,
   ) async {
-    final org = activeOrganizationId;
+    final scope = _captureScope();
     final raw = await _apiClient.post(
       'brokers/upstox/personal/start/',
       body: details,
-      headers: _organizationHeaders,
+      headers: scope.headers,
     );
-    if (activeOrganizationId != org)
-      throw StateError('Workspace changed. Restart sign-in.');
+
+    _requireScope(scope);
     return ApiParsing.asMap(raw);
   }
 
@@ -363,36 +508,46 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<ConnectedBrokerAccount> finishUpstoxPersonal(
     Map<String, dynamic> details,
   ) async {
-    final org = activeOrganizationId;
-    final raw = await _apiClient.post(
-      'brokers/upstox/personal/finish/',
-      body: details,
-      headers: _organizationHeaders,
-    );
-    if (activeOrganizationId != org)
-      throw StateError('Workspace changed. Restart sign-in.');
-    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
-    if (account.brokerCode != 'UPSTOX' ||
-        !account.personalUpstox ||
-        account.supportsOrders ||
-        (org != null && account.organizationId != org)) {
-      throw StateError('Unexpected personal Upstox account response.');
+    final scope = _beginMutation();
+    try {
+      _requireScope(scope);
+      final org = scope.organizationId;
+      final raw = await _apiClient.post(
+        'brokers/upstox/personal/finish/',
+        body: details,
+        headers: scope.headers,
+      );
+      _requireScope(scope);
+      final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+      if (account.brokerCode != 'UPSTOX' ||
+          !account.personalUpstox ||
+          account.supportsOrders ||
+          (org != null && account.organizationId != org)) {
+        throw StateError('Unexpected personal Upstox account response.');
+      }
+      _mutationApplied(scope);
+      _upsertAccount(account);
+      _hasLoaded = true;
+      return account;
+    } catch (error) {
+      _scopeError(scope, error, 'Unable to complete broker connection.');
+      rethrow;
+    } finally {
+      _finishMutation(scope);
     }
-    _upsertAccount(account);
-    _hasLoaded = true;
-    notifyListeners();
-    return account;
   }
 
   @override
   Future<Map<String, dynamic>> startDhanConsent(
     Map<String, dynamic> details,
   ) async {
+    final scope = _captureScope();
     final raw = await _apiClient.post(
       'brokers/dhan/consent/start/',
       body: details,
-      headers: _organizationHeaders,
+      headers: scope.headers,
     );
+    _requireScope(scope);
     return ApiParsing.asMap(raw);
   }
 
@@ -400,16 +555,25 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<ConnectedBrokerAccount> finishDhanConsent(
     Map<String, dynamic> details,
   ) async {
-    final raw = await _apiClient.post(
-      'brokers/dhan/consent/finish/',
-      body: details,
-      headers: _organizationHeaders,
-    );
-    final account = _mapConnectedAccount(ApiParsing.asMap(raw));
-    _upsertAccount(account);
-    _hasLoaded = true;
-    notifyListeners();
-    return account;
+    final scope = _beginMutation();
+    try {
+      _requireScope(scope);
+      final raw = await _apiClient.post(
+        'brokers/dhan/consent/finish/',
+        body: details,
+        headers: scope.headers,
+      );
+      final account = _mapConnectedAccount(ApiParsing.asMap(raw));
+      _mutationApplied(scope);
+      _upsertAccount(account);
+      _hasLoaded = true;
+      return account;
+    } catch (error) {
+      _scopeError(scope, error, 'Unable to complete broker connection.');
+      rethrow;
+    } finally {
+      _finishMutation(scope);
+    }
   }
 
   @override
@@ -425,9 +589,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String? brokerPin,
     String? otpCode,
   }) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final body = <String, dynamic>{
         'broker_code': brokerCode.trim().toUpperCase(),
         if (accessToken.trim().isNotEmpty) 'access_token': accessToken.trim(),
@@ -451,34 +616,37 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final raw = await _apiClient.post(
         'brokers/credentials/connect/',
         body: body,
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
       _upsertAccount(mapped);
       _hasLoaded = true;
-      await _loadLimits();
+      await _loadLimits(scope);
       return mapped;
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
+      _scopeError(
+        scope,
         error,
-        fallback: 'Unable to connect broker with the supplied credentials.',
+        'Unable to connect broker with the supplied credentials.',
       );
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
   @override
   Future<BrokerAuthInitiation> initiateReconnect(String accountId) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final raw = await _apiClient.post(
         'brokers/accounts/$accountId/reconnect/',
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _requireScope(scope);
       final map = ApiParsing.asMap(raw);
       var fallbackBrokerCode = '';
       for (final account in _accounts) {
@@ -489,14 +657,14 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       }
       return _mapAuthInitiation(map, fallbackBrokerCode: fallbackBrokerCode);
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
+      _scopeError(
+        scope,
         error,
-        fallback: 'Unable to start broker reconnect authorization.',
+        'Unable to start broker reconnect authorization.',
       );
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
@@ -540,9 +708,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     String? brokerClientId,
     String? accountAlias,
   }) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final params = <String, String>{
         'broker_code': brokerCode.trim().toUpperCase(),
         'state': state.trim(),
@@ -558,22 +727,23 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final raw = await _apiClient.get(
         'brokers/callback/',
         queryParameters: params,
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
       _upsertAccount(mapped);
       _hasLoaded = true;
-      await _loadLimits();
+      await _loadLimits(scope);
       return mapped;
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
+      _scopeError(
+        scope,
         error,
-        fallback: 'Unable to complete broker callback verification.',
+        'Unable to complete broker callback verification.',
       );
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
@@ -601,13 +771,15 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
 
   @override
   Future<BrokerSyncResult> syncAccount(String accountId) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final raw = await _apiClient.post(
         'brokers/accounts/$accountId/sync/',
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       final map = ApiParsing.asMap(raw);
       final syncedAt = ApiParsing.toDateTime(map['synced_at']) ?? _clock();
       final result = BrokerSyncResult(
@@ -643,6 +815,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       }
       return result;
     } catch (error) {
+      if (!_currentScope(scope)) rethrow;
       final idx = _accounts.indexWhere((account) => account.id == accountId);
       if (idx >= 0) {
         _accounts[idx] = _accounts[idx].copyWith(
@@ -653,14 +826,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
           ),
         );
       }
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to sync broker account.',
-      );
+      _scopeError(scope, error, 'Unable to sync broker account.');
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
@@ -671,9 +840,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
     bool? syncEnabled,
     bool? isPrimary,
   }) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final body = <String, dynamic>{};
       if (accountAlias != null) body['account_alias'] = accountAlias.trim();
       if (syncEnabled != null) body['sync_enabled'] = syncEnabled;
@@ -682,8 +852,9 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       final raw = await _apiClient.patch(
         'brokers/accounts/$accountId/',
         body: body,
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       final mapped = _mapConnectedAccount(ApiParsing.asMap(raw));
       if (isPrimary == true) {
         for (var index = 0; index < _accounts.length; index++) {
@@ -695,23 +866,21 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       _upsertAccount(mapped);
       return mapped;
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to update broker account settings.',
-      );
+      _scopeError(scope, error, 'Unable to update broker account settings.');
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
   @override
   Future<String> checkUpstoxRegisteredIp(String accountId) async {
+    final scope = _captureScope();
     final raw = await _apiClient.get(
       'brokers/accounts/$accountId/upstox/registered-ip/',
-      headers: _organizationHeaders,
+      headers: scope.headers,
     );
+    _requireScope(scope);
     return ApiParsing.nonEmptyString(ApiParsing.asMap(raw)['result']);
   }
 
@@ -719,56 +888,59 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
   Future<List<BrokerConnectionEvent>> fetchAccountEvents(
     String accountId,
   ) async {
+    final scope = _captureScope();
     _errorMessage = null;
     try {
       final raw = await _apiClient.get(
         'brokers/accounts/$accountId/events/',
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _requireScope(scope);
       return ApiParsing.extractList(raw)
           .map(_mapConnectionEvent)
           .toList(growable: false);
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to load broker account activity.',
-      );
-      notifyListeners();
+      _scopeError(scope, error, 'Unable to load broker account activity.');
+      if (_currentScope(scope)) notifyListeners();
       rethrow;
     }
   }
 
   @override
   Future<void> removeDisconnectedAccount(String accountId) async {
-    _beginOperation();
+    final scope = _beginMutation();
     try {
+      _requireScope(scope);
       await _apiClient.delete(
         'brokers/accounts/$accountId/',
         queryParameters: const {'remove': '1'},
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       _accounts.removeWhere((account) => account.id == accountId);
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
+      _scopeError(
+        scope,
         error,
-        fallback: 'Unable to remove the disconnected broker account.',
+        'Unable to remove the disconnected broker account.',
       );
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 
   @override
   Future<void> disconnectAccount(String accountId) async {
-    _beginOperation();
+    final scope = _beginMutation();
 
     try {
+      _requireScope(scope);
       final raw = await _apiClient.delete(
         'brokers/accounts/$accountId/',
-        headers: _organizationHeaders,
+        headers: scope.headers,
       );
+      _mutationApplied(scope);
       final map = ApiParsing.asMap(raw);
       final idx = _accounts.indexWhere((account) => account.id == accountId);
       if (idx >= 0) {
@@ -793,14 +965,10 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
         }
       }
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to disconnect broker account.',
-      );
+      _scopeError(scope, error, 'Unable to disconnect broker account.');
       rethrow;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _finishMutation(scope);
     }
   }
 

@@ -311,7 +311,7 @@ class StrategyTenantTests(TestCase):
             self.assertFalse(ingest(self.strategy,day,resumed,resumed_log,prior_files=(summary,ledger))[1])
             self.assertEqual(StrategyScan.objects.count(),0)
             self.assertEqual(self.feed(self.user,self.org).data["data"]["signals"],[])
-            c=Client();c.force_login(self.analyst)
+            c=Client(HTTP_HOST="localhost");c.force_login(self.analyst)
             url=reverse("org_portal:strategy_desk",kwargs={"organization_slug":self.org.slug})
             response=c.get(url,{"strategy":self.strategy.code})
             self.assertContains(response,"Options Radar paper session")
@@ -332,6 +332,12 @@ class StrategyTenantTests(TestCase):
             self.assertContains(fragment,"Successful scans")
             self.assertIn("no-store",fragment["Cache-Control"])
             self.assertEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"},REMOTE_ADDR="192.0.2.10").status_code,403)
+            with override_settings(ALLOWED_HOSTS=["localhost","evil.example.test"]):
+                for headers in ({"HTTP_HOST":"evil.example.test"},{"HTTP_X_FORWARDED_FOR":"192.0.2.10"},
+                                {"HTTP_FORWARDED":"for=192.0.2.10"},{"HTTP_X_FORWARDED_HOST":"evil.example.test"},
+                                {"HTTP_X_REAL_IP":"192.0.2.10"},{"HTTP_X_FORWARDED_PROTO":"https"}):
+                    self.assertEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"},**headers).status_code,403)
+                    self.assertNotContains(c.get(url,{"strategy":self.strategy.code},**headers),"Options Radar paper session")
             c.force_login(self.foreign)
             self.assertNotEqual(c.get(url,{"strategy":self.strategy.code,"paper_panel":"1"}).status_code,200)
             c.force_login(self.user)
@@ -380,7 +386,7 @@ class StrategyTenantTests(TestCase):
         history=[{"at":(CLOCK+timedelta(minutes=i)).isoformat(),"event":"Scan","result":f"Fixture event {i:02d}","eligible":False} for i in range(25)]
         RadarPaperSession.objects.create(strategy=self.strategy,day=CLOCK.date(),observed_at=CLOCK+timedelta(minutes=24),
             summary={"status":"finished","scans":25,"net_pnl":"0.00"},history=history)
-        client=Client(); client.force_login(self.analyst)
+        client=Client(HTTP_HOST="localhost"); client.force_login(self.analyst)
         url=reverse("org_portal:strategy_desk",kwargs={"organization_slug":self.org.slug})
         with override_settings(DEBUG=True):
             first=client.get(url,{"strategy":self.strategy.code})

@@ -380,4 +380,4 @@ class PaperFill(models.Model):
         unique_together = ("call", "user", "wallet")
 
 # Independent strategy registry; imported for Django model discovery.
-from .strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan, StrategyPreference, RadarPaperSession  # noqa: F401
+from .strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan, StrategyPreference, RadarPaperSession, HybridResearchRun  # noqa: F401

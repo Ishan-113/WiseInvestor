@@ -1,3 +1,4 @@
+import '../../../../core/authentication/auth_session.dart';
 import '../../../../core/network/api_client.dart';
 import '../../shared/api_parsing.dart';
 import '../models/trading_models.dart';
@@ -12,7 +13,11 @@ import 'order_repository.dart';
 /// - `GET portfolio/pnl/` (`StrategyPnLSerializer` for actual execution P&L)
 class ApiOrderRepository extends OrderRepository {
   ApiOrderRepository({required this._apiClient, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+    : _clock = clock ?? DateTime.now {
+    _lastSessionGeneration = _apiClient.authService.sessionGeneration;
+    _lastSession = _apiClient.authService.session;
+    _apiClient.authService.addListener(_sessionChanged);
+  }
 
   final ApiClient _apiClient;
 
@@ -41,6 +46,38 @@ class ApiOrderRepository extends OrderRepository {
   bool _isLoading = false;
   bool _hasLoaded = false;
   String? _errorMessage;
+  late int _lastSessionGeneration;
+  late AuthSession _lastSession;
+  int _refreshEpoch = 0;
+  int _pendingRefreshes = 0;
+  bool _disposed = false;
+
+  void _sessionChanged() {
+    final generation = _apiClient.authService.sessionGeneration;
+    if (_disposed) return;
+    final sameScope = _apiClient.sameAuthenticatedReadScope(_lastSession);
+    _lastSession = _apiClient.authService.session;
+    if (generation == _lastSessionGeneration) return;
+    _lastSessionGeneration = generation;
+    _refreshEpoch++;
+    _isLoading = false;
+    if (!sameScope) {
+      _orders.clear();
+      _executions.clear();
+      _trades.clear();
+      _hasLoaded = false;
+      _errorMessage = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _refreshEpoch++;
+    _apiClient.authService.removeListener(_sessionChanged);
+    super.dispose();
+  }
 
   @override
   bool get isSimulatedMode => false;
@@ -84,16 +121,26 @@ class ApiOrderRepository extends OrderRepository {
 
   @override
   Future<void> refresh() async {
+    final generation = _apiClient.authService.sessionGeneration;
+    final epoch = ++_refreshEpoch;
+    final reuseInFlight = _pendingRefreshes++ == 0;
+    bool current() =>
+        !_disposed &&
+        epoch == _refreshEpoch &&
+        generation == _apiClient.authService.sessionGeneration;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
+      if (!current()) return;
       final results = await Future.wait<dynamic>(<Future<dynamic>>[
-        _apiClient.get('orders/'),
+        _apiClient.get('orders/', reuseInFlight: reuseInFlight),
         _apiClient.get('executions/'),
+        _fetchStrategyPnl(),
       ]);
 
+      if (!current()) return;
       final orderRows = ApiParsing.extractList(results[0]);
       final mappedOrders = <SimulatedOrderRecord>[];
       final ordersByExecutionLegId = <int, SimulatedOrderRecord>{};
@@ -142,20 +189,7 @@ class ApiOrderRepository extends OrderRepository {
         }
       }
 
-      // Optionally enrich executions with StrategyPnL when backend provides it.
-      final pnlByExecutionId = <String, Map<String, dynamic>>{};
-      try {
-        final pnlRaw = await _apiClient.get('portfolio/pnl/');
-        final pnlMap = ApiParsing.asMap(pnlRaw);
-        for (final s in ApiParsing.extractList(pnlMap['strategies'])) {
-          final execId = ApiParsing.nonEmptyString(s['trade_execution']);
-          if (execId.isNotEmpty) {
-            pnlByExecutionId[execId] = s;
-          }
-        }
-      } catch (_) {
-        // P&L enrichment is best-effort; executions remain accurate without it.
-      }
+      final pnlByExecutionId = results[2] as Map<String, Map<String, dynamic>>;
 
       final mappedExecutions = ApiParsing.extractList(results[1])
           .map(
@@ -176,14 +210,39 @@ class ApiOrderRepository extends OrderRepository {
       _rebuildTradesFromOrders(rawFills);
       _hasLoaded = true;
     } catch (error) {
-      _errorMessage = ApiParsing.friendlyError(
-        error,
-        fallback: 'Unable to load orders and executions from backend.',
-      );
+      if (current()) {
+        _errorMessage = ApiParsing.friendlyError(
+          error,
+          fallback: 'Unable to load orders and executions from backend.',
+        );
+      }
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      _pendingRefreshes--;
+      if (current()) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
+  }
+
+  // Optional P&L enrichment is an independent read, so fetch it in parallel
+  // with orders/executions without making its failure fatal.
+  Future<Map<String, Map<String, dynamic>>> _fetchStrategyPnl() async {
+    final pnlByExecutionId = <String, Map<String, dynamic>>{};
+    try {
+      final pnlRaw = await _apiClient.get('portfolio/pnl/');
+      final pnlMap = ApiParsing.asMap(pnlRaw);
+      for (final s in ApiParsing.extractList(pnlMap['strategies'])) {
+        final execId = ApiParsing.nonEmptyString(s['trade_execution']);
+        if (execId.isNotEmpty) {
+          pnlByExecutionId[execId] = s;
+        }
+      }
+    } catch (_) {
+      // P&L enrichment is best-effort; executions remain accurate without it.
+    }
+
+    return pnlByExecutionId;
   }
 
   @override
@@ -205,6 +264,7 @@ class ApiOrderRepository extends OrderRepository {
     Map<int, String>? limitPrices,
     String? v55SizeTicket,
   }) async {
+    _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -274,6 +334,7 @@ class ApiOrderRepository extends OrderRepository {
 
   @override
   Future<bool> cancelOrderAsync(String orderId) async {
+    _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -297,6 +358,7 @@ class ApiOrderRepository extends OrderRepository {
   Future<SimulatedStrategyExecution?> reconcileExecution(
     String executionId,
   ) async {
+    _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();

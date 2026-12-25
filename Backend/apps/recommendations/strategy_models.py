@@ -78,3 +78,21 @@ class RadarPaperSession(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["strategy", "day"], name="unique_radar_paper_session")]
+
+
+class HybridResearchRun(models.Model):
+    """Tenant-scoped published research evidence; not an assignable trading strategy."""
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.PROTECT, related_name="hybrid_research_runs")
+    fingerprint = models.CharField(max_length=64)
+    version = models.CharField(max_length=40)
+    scope = models.CharField(max_length=40)
+    capital = models.PositiveIntegerField()
+    start = models.DateField()
+    end = models.DateField()
+    summary = models.JSONField(default=dict)
+    ledger = models.JSONField(default=list)
+    published = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization", "fingerprint"], name="unique_hybrid_research_run")]

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../authentication/auth_service.dart';
+import '../authentication/auth_session.dart';
 import '../config/app_environment.dart';
 import '../../shared/utilities/app_logger.dart';
 import 'api_exception.dart';
@@ -21,6 +22,65 @@ class ApiClient {
   final AppConfig config;
   final AuthService authService;
   final http.Client _client;
+
+  /// A profile name/phone edit increments sessionGeneration but does not
+  /// change the authenticated read scope. Any other identity, credential,
+  /// membership or role change fails closed and clears repository data.
+  bool sameAuthenticatedReadScope(AuthSession previous) {
+    final current = authService.session;
+    if (!previous.isAuthenticated ||
+        !current.isAuthenticated ||
+        previous.accessToken != current.accessToken ||
+        previous.refreshToken != current.refreshToken ||
+        previous.role != current.role ||
+        jsonEncode(previous.roles) != jsonEncode(current.roles))
+      return false;
+    const profileOnly = {'first_name', 'last_name', 'mobile', 'updated_at'};
+    Map<String, dynamic> scope(AuthSession session) => {
+      for (final key in (session.user?.keys.toList() ?? <String>[])..sort())
+        if (!profileOnly.contains(key)) key: session.user![key],
+    };
+    return jsonEncode(scope(previous)) == jsonEncode(scope(current));
+  }
+
+  // Only concurrent identical dashboard list reads are shared. The HTTP
+  // response is decoded separately for every caller (no mutable model cache).
+  final Map<String, Future<http.Response>> _inFlightLists = {};
+  static const _sharedListEndpoints = {'orders/', 'brokers/accounts/'};
+
+  Future<http.Response> _getResponse(
+    String endpoint,
+    Uri uri,
+    Map<String, String> headers,
+    int generation,
+    Duration timeout,
+    bool reuseInFlight,
+  ) async {
+    final path = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
+    if (!_sharedListEndpoints.contains(path) ||
+        uri.hasQuery ||
+        !headers.containsKey('Authorization')) {
+      return _client.get(uri, headers: headers).timeout(timeout);
+    }
+    final names = headers.keys.toList()..sort();
+    // Full request identity (including access token and tenant headers) is
+    // never logged and only exists while this request is in flight.
+    final key = jsonEncode([
+      uri.toString(),
+      generation,
+      timeout.inMicroseconds,
+      for (final name in names) [name, headers[name]],
+    ]);
+    final pending = _inFlightLists[key];
+    if (reuseInFlight && pending != null) return pending;
+    final response = _client.get(uri, headers: headers).timeout(timeout);
+    _inFlightLists[key] = response;
+    try {
+      return await response;
+    } finally {
+      if (identical(_inFlightLists[key], response)) _inFlightLists.remove(key);
+    }
+  }
 
   static const Set<String> _sensitiveQueryParameterNames = <String>{
     'requesttoken',
@@ -130,6 +190,7 @@ class ApiClient {
     Map<String, String>? headers,
     bool includeAuth = true,
     bool allowAuthRetry = true,
+    bool reuseInFlight = true,
   }) async {
     return _sendRequest(
       HttpMethod.get,
@@ -138,6 +199,7 @@ class ApiClient {
       headers: headers,
       includeAuth: includeAuth,
       allowAuthRetry: allowAuthRetry,
+      reuseInFlight: reuseInFlight,
     );
   }
 
@@ -228,6 +290,7 @@ class ApiClient {
     bool includeAuth = true,
     bool allowAuthRetry = true,
     bool isRetryAfterRefresh = false,
+    bool reuseInFlight = true,
     Duration? requestTimeout,
   }) async {
     final uri = buildUri(endpoint, queryParameters: queryParameters);
@@ -248,15 +311,25 @@ class ApiClient {
       );
     }
 
+    // A write (including the legacy state-changing broker callback GET)
+    // invalidates sharing before and after it completes. Never cache results.
+    final isMutation =
+        method != HttpMethod.get || uri.path.endsWith('/brokers/callback/');
+    if (isMutation) _inFlightLists.clear();
     try {
       http.Response response;
       final encodedBody = body != null ? jsonEncode(body) : null;
 
       switch (method) {
         case HttpMethod.get:
-          response = await _client
-              .get(uri, headers: requestHeaders)
-              .timeout(requestTimeout ?? config.requestTimeout);
+          response = await _getResponse(
+            endpoint,
+            uri,
+            requestHeaders,
+            requestGeneration,
+            requestTimeout ?? config.requestTimeout,
+            reuseInFlight,
+          );
           break;
         case HttpMethod.post:
           response = await _client
@@ -339,6 +412,7 @@ class ApiClient {
             includeAuth: includeAuth,
             allowAuthRetry: false,
             isRetryAfterRefresh: true,
+            reuseInFlight: reuseInFlight,
             requestTimeout: requestTimeout,
           );
         }
@@ -356,6 +430,8 @@ class ApiClient {
         code: 'REQUEST_FAILED',
         details: exc.toString(),
       );
+    } finally {
+      if (isMutation) _inFlightLists.clear();
     }
   }
 

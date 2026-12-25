@@ -56,9 +56,11 @@ app_name = "org_portal"
 from apps.recommendations.v55.portal import PaperDesk
 
 from apps.recommendations.options_radar.portal import StrategyDesk
+from apps.recommendations.hybrid_v55.portal import HybridResearchDesk
 
 urlpatterns = [
     path("workspace/strategies/", StrategyDesk.as_view(), name="strategy_desk"),
+    path("workspace/strategies/v55-hybrid/", HybridResearchDesk.as_view(), name="hybrid_v55"),
     path("risk-controls/", OrganizationRiskControlView.as_view(), name="risk_controls"),
     path("", OrganizationPortalLandingView.as_view(), name="landing"),
     path("login/", OrganizationPortalLoginView.as_view(), name="login"),

@@ -12,6 +12,7 @@ from django.db import transaction
 from django.core.paginator import Paginator
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from common.middleware import is_local_pilot_request
 from .engine import CODE
 from ..strategy_models import RadarPaperSession
 
@@ -199,7 +200,11 @@ def ingest(strategy, day, summary_file, log_file, *, prior_files=None):
 
 
 def private_report_allowed(request):
-    return bool(settings.DEBUG and request.META.get("REMOTE_ADDR") in ("127.0.0.1","::1"))
+    # Loopback alone also matches a reverse proxy. Require a direct local Host
+    # and refuse all forwarding headers before exposing private research data.
+    return bool(settings.DEBUG and is_local_pilot_request(request) and not any(
+        value for key, value in request.META.items() if key.startswith("HTTP_X_FORWARDED_")
+    ))
 
 
 def panel_context(strategy, page_number=None):

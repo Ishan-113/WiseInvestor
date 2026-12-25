@@ -5,6 +5,7 @@ All environment-specific overrides belong in config/settings/dev.py or
 config/settings/prod.py.
 """
 from datetime import timedelta
+import os
 from pathlib import Path
 
 import environ
@@ -36,7 +37,9 @@ env = environ.Env(
 )
 
 env_file = BASE_DIR / ".env"
-if env_file.exists():
+# The isolated test settings must never import a developer's local credentials.
+# Development and production retain their existing environment loading behavior.
+if env_file.exists() and os.environ.get("DJANGO_SETTINGS_MODULE") != "config.settings.test":
     environ.Env.read_env(str(env_file))
 
 SECRET_KEY = env(

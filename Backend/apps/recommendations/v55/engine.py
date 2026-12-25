@@ -39,6 +39,39 @@ def signal(r,tick=.01,decisions=None,resistance_details=None):
                     "room_pct":round((t/e-1)*100,4),"required_pct":1.0}
             return record("Breakout", "Less than 1% room to target at entry")
         return dict(r,t=t,i=i,e=e,stop=.999*m,room=t/e-1,risk=1-.999*m/e,amb=lo<=m)
+def _price_mean(values):
+    """Exact numeric mean without building a Fraction for every price.
+
+    Binary-float denominators are powers of two, so their common denominator
+    is just the largest. Keep the numerator integral, then divide once with
+    the same rounding and return type as statistics.mean. Other numeric types
+    and nonfinite values use the standard implementation unchanged.
+    """
+    if not values:
+        return statistics.mean(values)
+    numerator, denominator, saw_float = 0, 1, False
+    for value in values:
+        if type(value) is int:
+            p, q = value, 1
+        elif type(value) is float:
+            saw_float = True
+            try:
+                p, q = value.as_integer_ratio()
+            except (ValueError, OverflowError):
+                return statistics.mean(values)
+        else:
+            return statistics.mean(values)
+        if q > denominator:
+            numerator *= q // denominator
+            denominator = q
+        numerator += p * (denominator // q)
+    divisor = denominator * len(values)
+    if not saw_float:
+        quotient, remainder = divmod(numerator, divisor)
+        if not remainder:
+            return quotient
+    return numerator / divisor
+
 def exit_trade(x,protect=0,cap=0,buffer=0,fail=0,lock=.002):
     b,i,e,stop,t=x['bars'],x['i'],x['e'],x['stop'],x['t']
     if cap:t=min(t,e*(1+cap))
@@ -53,7 +86,7 @@ def exit_trade(x,protect=0,cap=0,buffer=0,fail=0,lock=.002):
         if j%15==14:
             seq.append(z)
             if z<x['m']:reason='midpoint'
-            elif z<statistics.mean(seq[-9:]):reason='MA9'
+            elif z<_price_mean(seq[-9:]):reason='MA9'
         if fail and j==i+fail-1 and z<x['h']:reason='failed'
         if reason:return (j+1,b[j+1][0],reason) if j+1 in b else (j,z,'pending')
         # A high in this minute can only affect the next minute's stop.

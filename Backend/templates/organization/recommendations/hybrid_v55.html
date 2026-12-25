@@ -1,0 +1,110 @@
+{% extends "base/organization_base.html" %}
+{% load tz indian_currency %}
+{% block title %}V55 Hybrid | {{ organization.name }}{% endblock %}
+{% block extra_css %}<style>
+.sd { display:grid; gap:16px; width:100%; min-width:0; }
+.sd h2,.sd h3,.sd p { margin:0; }
+.sd-overline { font-size:10px; font-weight:750; text-transform:uppercase; letter-spacing:.12em; color:var(--wi-text-muted); }
+.sd-title { font-size:clamp(24px,3vw,34px); font-weight:750; letter-spacing:-.035em; line-height:1.18; }
+.sd-muted { color:var(--wi-text-muted); }
+.sd-header { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; }
+.sd-heading { display:flex; align-items:center; gap:14px; min-width:0; }
+.sd-icon { width:48px; height:48px; border-radius:12px; display:grid; place-items:center; flex:none; background:var(--wi-primary-soft); color:var(--wi-primary); border:1px solid var(--wi-primary-border); }
+.sd-icon svg { width:26px; height:26px; }
+.sd-actions,.sd-tags { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.sd-badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:650; padding:5px 9px; border-radius:5px; background:var(--wi-surface-elevated); color:var(--wi-text-secondary); white-space:nowrap; }
+.sd-badge--warning { background:var(--wi-warning-soft); color:var(--wi-warning); }
+.sd-badge--ok { background:var(--wi-primary-soft); color:var(--wi-primary); }
+.sd-dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex:none; }
+.sd-directory { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr)); gap:14px; }
+.sd-card { display:grid; gap:14px; padding:19px; color:var(--wi-text-primary); background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; min-width:0; }
+a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); box-shadow:var(--wi-shadow-md); }
+.sd-card:focus-visible,.sd a:focus-visible { outline:2px solid var(--wi-primary); outline-offset:3px; }
+.sd-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.sd-card h3 { font-size:19px; letter-spacing:-.025em; }
+.sd-card-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--wi-border-subtle); padding-top:13px; color:var(--wi-primary); font-weight:700; }
+.sd-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.sd-metric { background:var(--wi-surface); border:1px solid var(--wi-border); padding:15px 17px; border-radius:8px; min-width:0; }
+.sd-metric strong { font-size:clamp(22px,2.5vw,30px); letter-spacing:-.04em; font-variant-numeric:tabular-nums; display:block; line-height:1.35; margin:6px 0 2px; }
+.sd-metric strong.sd-state { font-size:clamp(18px,2vw,23px); letter-spacing:-.025em; }
+.sd-metric small { color:var(--wi-text-muted); font-size:11px; }
+.sd-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr); gap:14px; align-items:start; }
+.sd-panel { background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; overflow:hidden; min-width:0; }
+.sd-panel-head { padding:17px 19px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--wi-border); }
+.sd-panel-head h3 { font-size:16px; font-weight:700; }
+.sd-panel-body { padding:18px; }
+.sd-empty { display:grid; place-items:center; text-align:center; padding:28px 14px 32px; min-height:232px; }
+.sd-empty h3 { font-size:18px; margin:12px 0 5px; }
+.sd-empty p { max-width:38ch; color:var(--wi-text-muted); }
+.sd-radar-icon { width:108px; height:108px; color:var(--wi-primary); opacity:.85; }
+.sd-steps { display:grid; gap:0; }
+.sd-step { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; align-items:start; padding:12px 0; }
+.sd-step + .sd-step { border-top:1px solid var(--wi-border-subtle); }
+.sd-step .sd-number { width:26px; height:26px; display:grid; place-items:center; border:1px solid var(--wi-border); border-radius:50%; font-weight:700; color:var(--wi-text-muted); }
+.sd-step:first-child .sd-number { color:var(--wi-primary); border-color:var(--wi-primary-border); background:var(--wi-primary-soft); }
+.sd-step strong { display:block; margin-bottom:2px; }
+.sd-step small { color:var(--wi-text-muted); }
+.sd-structures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.sd-structure { padding:10px; border:1px solid var(--wi-border); border-radius:6px; min-width:0; background:var(--wi-surface-alt); }
+.sd-structure svg { width:52px; height:25px; color:var(--wi-primary); display:block; margin-bottom:7px; }
+.sd-structure strong { display:block; font-size:12px; }
+.sd-structure small { color:var(--wi-text-muted); }
+.sd-review-wrap { overflow-x:auto; }
+.sd-review-wrap .wi-table { min-width:650px; }
+.sd-review-wrap .wi-table td { vertical-align:top; }
+.sd-page { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-top:1px solid var(--wi-border); color:var(--wi-text-muted); }
+.sd-history { border-top:1px solid var(--wi-border); }
+.sd-history > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 18px; list-style:none; color:var(--wi-text-primary); }
+.sd-history > summary::-webkit-details-marker { display:none; }
+.sd-history > summary:hover { background:var(--wi-surface-elevated); }
+.sd-history > summary:focus-visible { outline:2px solid var(--wi-primary); outline-offset:-2px; }
+.sd-history > summary strong,.sd-history > summary small { display:block; }
+.sd-history > summary small { color:var(--wi-text-muted); font-size:11px; margin-top:3px; }
+.sd-history-chevron { font-size:23px; line-height:1; transition:transform .15s ease; }
+.sd-history[open] .sd-history-chevron { transform:rotate(90deg); }
+.sd-history-table { border-top:1px solid var(--wi-border); }
+.sd-history-table .wi-table { min-width:580px; }
+.sd-history-page { flex-wrap:wrap; }
+@media(prefers-reduced-motion:reduce) { .sd-history-chevron { transition:none; } }
+.sd-scan-name { font-weight:700; color:var(--wi-text-primary); }
+.sd-confidence { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+.sd-label { font-size:11px; color:var(--wi-text-muted); }
+.sd-micro { font-size:12px; }
+.sd-leg { display:block; padding-top:4px; color:var(--wi-text-secondary); }
+@media(max-width:1150px) { .sd-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .sd-grid { grid-template-columns:1fr; } }
+@media(max-width:560px) { .sd { gap:12px; } .sd-header { align-items:flex-start; } .sd-heading { align-items:flex-start; } .sd-icon { width:40px; height:40px; } .sd-metric { padding:12px; } .sd-panel-head,.sd-panel-body { padding:12px; } .sd-empty { min-height:205px; } .sd-card { padding:15px; } }
+</style>
+<style>.hy-green{color:var(--wi-success,var(--wi-primary))}.hy-red{color:var(--wi-danger)}.hy-footer{display:flex;gap:8px;flex-wrap:wrap}</style>{% endblock %}
+{% block content %}{% timezone "Asia/Kolkata" %}
+<div class="sd">
+  <header class="sd-header">
+    <div class="sd-heading">
+      <div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div>
+      <div><p class="sd-overline">Research &amp; analysis / Strategy desk</p><h2 class="sd-title">V55 Hybrid</h2><p class="sd-muted">NSE equity &middot; V55-first + Risky fallback + Compression breakout</p></div>
+    </div>
+    <div class="sd-actions"><span class="sd-badge sd-badge--warning"><span class="sd-dot"></span>Research only</span><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a><a class="wi-btn wi-btn--ghost" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}">Refresh</a></div>
+  </header>
+  {% if run %}
+  {% include "organization/recommendations/v55_comparison.html" %}
+  <div class="sd-grid">
+    <section class="sd-panel"><header class="sd-panel-head"><div><h3>Replay evidence</h3><p class="sd-label">{{ run.version }} &middot; Stored {{ run.created_at|date:"m/d/y H:i" }} IST</p></div><span class="sd-badge">Offline simulation</span></header>
+      <div class="sd-panel-body"><div class="sd-tags">{% if run.summary.comparison_manifest_checked %}<span class="sd-badge">{{ run.summary.baseline_manifest_sessions }} sessions in baseline calendar; trade dates checked</span>{% else %}<span class="sd-badge">Calendar cross-check not recorded</span>{% endif %}<span class="sd-badge">Stress net {{ run.summary.stress_net|inr:True }} (0.10% slippage / side; {% if run.summary.stress_ledger_verified %}ledger checked{% else %}reported summary, ledger not checked{% endif %})</span><span class="sd-badge">{{ run.summary.pending }} unresolved exits</span>{% for arm,count in counts.items %}<span class="sd-badge">{{ arm }}: {{ count }}</span>{% endfor %}</div><p class="sd-label" style="margin-top:12px">{{ caution }}</p></div>
+      <details class="sd-history" id="hybrid-history"{% if trades.number > 1 %} open{% endif %}>
+        <summary><span><strong>Simulated trade history</strong><small>{{ trades.paginator.count }} stored trades &middot; 10 per page</small></span><span aria-hidden="true" class="sd-history-chevron">&#8250;</span></summary>
+        <div class="sd-review-wrap sd-history-table"><table class="wi-table"><thead><tr><th>Stock / date</th><th>Entry / exit IST</th><th>Strategy arm</th><th>Shares</th><th>Entry / SL / TP</th><th>Net / exit</th></tr></thead><tbody>
+        {% for t in trades %}<tr><td><span class="sd-scan-name">{{ t.ticker }}</span><br><span class="sd-label">{{ t.display_date|date:"m/d/y" }}</span></td><td>{{ t.entry_time }} / {{ t.exit_time }}</td><td>{{ t.arm }}</td><td>{{ t.shares }}</td><td>{{ t.entry|inr }} / {{ t.stop|inr }} / {{ t.target|inr }}</td><td><strong class="{% if t.net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ t.net|inr:True }}</strong><br><span class="sd-label">{{ t.reason }}</span></td></tr>{% empty %}<tr><td colspan="6">No simulated trades.</td></tr>{% endfor %}</tbody></table></div>
+        <div class="sd-page sd-history-page"><span>Page {{ trades.number }} of {{ trades.paginator.num_pages }}</span><div class="sd-actions">{% if trades.has_previous %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.previous_page_number }}#hybrid-history">Previous</a>{% endif %}{% if trades.has_next %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.next_page_number }}#hybrid-history">Next</a>{% endif %}</div></div>
+      </details>
+    </section>
+    <aside class="sd-panel"><header class="sd-panel-head"><h3>Strategy workflow</h3><span class="sd-badge">Frozen rules</span></header>
+      <div class="sd-panel-body"><div class="sd-steps">
+        <div class="sd-step"><span class="sd-number">1</span><div><strong>Original V55</strong><small>First priority during the opening window.</small></div></div>
+        <div class="sd-step"><span class="sd-number">2</span><div><strong>Weighted Risky fallback</strong><small>No original signal; estimated opening turnover at least &#8377;100 crore.</small></div></div>
+        <div class="sd-step"><span class="sd-number">3</span><div><strong>Compression breakout</strong><small>Three consolidated 5-minute candles; &#8377;75 crore estimated opening turnover; target up to 4R.</small></div></div>
+      </div><div class="sd-structures"><div class="sd-structure"><strong>0.5%</strong><small>Risk per trade</small></div><div class="sd-structure"><strong>&#8377;1 lakh</strong><small>Daily entry cap</small></div><div class="sd-structure"><strong>3</strong><small>Max daily entries</small></div><div class="sd-structure"><strong>15:14</strong><small>Compression exit IST</small></div></div><details style="margin-top:14px"><summary class="sd-label">Full rules</summary><ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul></details></div>
+    </aside>
+  </div>
+  {% else %}<section class="sd-panel"><div class="sd-empty"><h3>No published research replay</h3><p>Import the local audited historical report to display results for this tenant.</p></div></section>{% endif %}
+</div>
+{% endtimezone %}{% endblock %}
+

@@ -100,9 +100,40 @@ def summarize(rows, starting_capital=None):
 
 
 def daily_summary(rows):
-    summary=summarize(rows)
-    summary["max_intraday_drawdown"]=summary["max_drawdown"]
-    return {k:summary[k] for k in (
-        "pnl_basis", "total_trades", "wins", "losses", "flats", "win_rate", "gross_pnl", "charges",
-        "net_pnl", "best_trade", "worst_trade", "max_intraday_drawdown", "ce_trades", "pe_trades",
-        "first_entry", "avg_holding_minutes", "entry_turnover", "return_on_entry_notional_pct")}
+    """The daily contract needs totals and drawdown, not full curves or splits.
+
+    Keep the same ordering, Decimal arithmetic and rounding as summarize().
+    Avoid creating monthly/option buckets and per-trade curve objects just to
+    discard them during each validated daily file read.
+    """
+    rows, _ = deduplicate(rows)
+    rows.sort(key=lambda r: (stamp(r["exit_time"]), stamp(r["entry_time"]), r["trade_id"]))
+    net_known = all(r["net_pnl"] is not None for r in rows)
+    charge_known = all(r["charges"] is not None for r in rows)
+    gains = [dec(r["net_pnl"] if net_known else r["gross_pnl"]) for r in rows]
+    wins = sum(x > 0 for x in gains)
+    losses = sum(x < 0 for x in gains)
+    total = sum(gains, ZERO)
+    turnover = sum((dec(r.get("source_entry_price", r["entry_price"])) * r["qty"] for r in rows), ZERO)
+    running = peak = dd = ZERO
+    for pnl in gains:
+        running += pnl
+        peak = max(peak, running)
+        dd = min(dd, running - peak)
+    return dict(
+        pnl_basis="net" if net_known else "gross", total_trades=len(rows),
+        wins=wins, losses=losses, flats=len(rows)-wins-losses,
+        win_rate=money(Decimal(wins)*100/len(rows)) if rows else 0.0,
+        gross_pnl=money(sum((dec(r["gross_pnl"]) for r in rows), ZERO)),
+        charges=money(sum((dec(r["charges"]) for r in rows), ZERO)) if charge_known else None,
+        net_pnl=money(total) if net_known else None,
+        best_trade=money(max(gains)) if gains else None,
+        worst_trade=money(min(gains)) if gains else None,
+        max_intraday_drawdown=money(dd),
+        ce_trades=sum(r["option_type"]=="CE" for r in rows),
+        pe_trades=sum(r["option_type"]=="PE" for r in rows),
+        first_entry=min((r["entry_time"] for r in rows),default=None),
+        avg_holding_minutes=money(sum((dec(r["holding_minutes"]) for r in rows), ZERO)/len(rows)) if rows else None,
+        entry_turnover=money(turnover),
+        return_on_entry_notional_pct=money(total*100/turnover) if turnover else None,
+    )

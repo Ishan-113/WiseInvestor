@@ -6,6 +6,8 @@ WiseInvestor is a **multi-tenant investment advisory and trade-recommendation pl
 
 **Development history:** [Shared documentation by date and contributor](DOCUMENTATION.md).
 
+**Release workflow:** [Builder, independent reviewer, benchmark and approval gate](docs/RELEASE_WORKFLOW.md).
+
 **Pulling onto another machine?** Start with the [local developer handoff](docs/brokers/LOCAL_DEV_HANDOFF.md). It covers one-time per-organization broker setup, fixed localhost ports, callbacks, and offline tests. A Git pull does not migrate your database or copy any broker accounts or credentials.
 
 ---

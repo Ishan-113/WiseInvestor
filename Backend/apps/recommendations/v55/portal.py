@@ -502,8 +502,10 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         from .operations import scan_status
         operations_scan = scan_status(org, today, clock)
         shortlist = operations_scan["shortlist"]
+        from ..hybrid_v55.portal import comparison_context
+        historical = comparison_context(request, org)
         return render(request, "organization/recommendations/v55.html", {
-            **self.get_context_data(), "active_nav": "org_strategies", "state": state,
+            **self.get_context_data(), **historical, "current_model": "original", "active_nav": "org_strategies", "state": state,
             "ready": ready, "local": local, "running": running, "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
             "queue": queue, "preview": preview, "preview_requested": "preview" in request.GET,
             "kite_review_token": kite_review_token,

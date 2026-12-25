@@ -171,6 +171,8 @@ WiseInvestor/
    .\.venv\Scripts\python.exe manage.py test --settings=config.settings.test
    ```
 
+   For a single-startup equivalent of the three checks, run `.\.venv\Scripts\python.exe check_all.py`. Optional test labels narrow only the test stage. Bare `manage.py test` defaults to the isolated test settings unless explicitly overridden; runserver and other management commands retain the development default.
+
 ### Zerodha Instrument Master Sync
 
 - Set the app-wide `ZERODHA_API_KEY` and `ZERODHA_API_SECRET` in `Backend/.env`.

@@ -30,12 +30,16 @@ def local_pilot_request():
 
 
 _VALID_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Start the broad field-name alternative only at the beginning of a token.
+# Otherwise a long non-sensitive token backtracks from every suffix.
+# Check for a marker separately to avoid backtracking repeated markers.
+# Keep the literal alternatives unchanged: e.g. legacy `prefixcode=...`.
 _SENSITIVE_VALUE_RE = re.compile(
     r"""(?ix)
     (?P<prefix>
         [\"']?
         (?:
-            [a-z0-9_.-]*(?:authorization|auth|token|secret|api[_-]?key|credential)[a-z0-9_.-]*
+            (?<![a-z0-9_.-])(?=[a-z0-9_.-]*(?:authorization|auth|token|secret|api[_-]?key|credential))[a-z0-9_.-]+
             |request[_-]?token|state|access[_-]?token|refresh[_-]?token
             |api[_-]?key|api[_-]?secret|code|checksum|password
         )
@@ -83,10 +87,12 @@ def sanitize_sensitive_log_text(message: object, *, secrets=()) -> str:
     sanitized = _SENSITIVE_HEADER_RE.sub(
         lambda match: f"{match.group('prefix')}REDACTED", sanitized
     )
+    # Mask bearer/basic pairs before field replacement can hide the scheme.
+    sanitized = _BEARER_CREDENTIAL_RE.sub("REDACTED", sanitized)
     sanitized = _SENSITIVE_VALUE_RE.sub(
         lambda match: f"{match.group('prefix')}REDACTED", sanitized
     )
-    return _BEARER_CREDENTIAL_RE.sub("REDACTED", sanitized)
+    return sanitized
 
 
 def get_current_request_id() -> str:
