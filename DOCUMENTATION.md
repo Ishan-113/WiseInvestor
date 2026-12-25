@@ -456,3 +456,12 @@ Add the latest date at the top of **Daily log**. Under your own name, write what
 ### 25 December 2026 (IST) - MayankGupta2310: verify allowance and denial tests with in-memory mutations
 - Day 105 source illustrated a guard that blocked legitimate actions because only denial was tested. Added optional free `tools/verify_entry_limit_mutations.py` using isolated test subprocesses: baseline passed, permissive copy failed the expected assertion, over-restrictive copy raised the expected cap-domain exception. 2/2 chosen faults detected; original source hash unchanged and independent review PASS. No production mutations, real DB, broker calls or strategy behavior change. This is bounded test-quality evidence, not universal correctness.
 - Day 104 recommends sufficient context and clarifying material ambiguity; recorded concise scoped acceptance criteria, no whole-chat/credential transfer, no installation, paid subscriptions or external voice API. Day 121 retry verified official telemetry PRs, day 122 progress story retained in marketing playbook; one inaccessible reel explicitly unverified.
+
+### 25 December 2026 (IST) - MayankGupta2310: opt-in comment-to-demo sales experiment
+- Day 101 visual keyword-to-requested-DM funnel reviewed; saved manual no-cost lead-magnet pilot, draft reel and reply, synthetic order-review safety checklist, aggregate qualified enquiry denominators and clear consent boundaries in `docs/CONTENT_EXPERIMENTS.md`. No posting, messaging, account bot, new analytics, paid service or app/runtime integration. Actual automation needs separate approved official access and current messaging policy review.
+
+- Day 91 verified citation to the 2016 cascade prediction study, not Instagram virality proof; added four-week paired, equal-maturity hook/pacing/format experiment using free account-owner aggregate insights and qualified enquiries. No app analytics, tracking or predicted conversion claims.
+
+- Day 90 corroborated bounded harness/agent workflow, scoped permissions, fixture-only actions, checkpointing and independent verification; documented explicit lane tool/stop criteria. No hardware, subscription, additional orchestration service or runtime code.
+
+- Day 89 verified model/context/harness/tools fundamentals and primary architecture sources; existing deterministic product, scoped developer tools, fixture-only validation and human release decisions preserved. No new dependencies or live privileges.
