@@ -289,7 +289,7 @@ def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
                     completed = subprocess.run(cmd, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
                 return {"name": name, "exit_code": completed.returncode, "log": file_record(root, logfile)}
 
-            checks.append(run("gate-unit", [str(python), "-m", "unittest", "discover", "-s", "tools", "-p", "test_release_gate.py"], root))
+            checks.append(run("gate-unit", [str(python), "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"], root))
             with ThreadPoolExecutor(max_workers=2) as executor:
                 back_task = executor.submit(run, "django", [str(python), "check_all.py"], backend)
                 front_task = executor.submit(run, "flutter", [flutter_cmd, "test", "--no-pub", "--reporter", "expanded"], front)
