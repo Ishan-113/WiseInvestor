@@ -11,8 +11,7 @@ import '../account/widgets/broker_connections_section.dart';
 import '../shared/broker_auth_launcher.dart';
 import '../shared/broker_boundary.dart';
 
-/// Paid first-time strategy onboarding requires verified broker authorization.
-/// The same screen allows optional connection or skipping for Free users.
+/// Offers broker setup before a paid strategy questionnaire or Free dashboard.
 class BrokerOnboardingScreen extends StatefulWidget {
   const BrokerOnboardingScreen({
     super.key,
@@ -24,6 +23,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
     this.authLauncher,
     this.organizationContext,
     this.requiredConnection = false,
+    this.onSkipPaid,
     this.onSignOut,
   });
 
@@ -35,6 +35,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
   final BrokerAuthLauncher? authLauncher;
   final OrganizationContextController? organizationContext;
   final bool requiredConnection;
+  final Future<void> Function()? onSkipPaid;
   final Future<void> Function()? onSignOut;
 
   @override
@@ -163,6 +164,25 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
   }
 
   Future<void> _skipOnboarding() async {
+    if (widget.requiredConnection) {
+      if (_finishing || widget.onSkipPaid == null) return;
+      setState(() {
+        _finishing = true;
+        _finishError = null;
+      });
+      try {
+        await widget.onSkipPaid!();
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _finishError = 'Could not save your choice. Try again.',
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _finishing = false);
+      }
+      return;
+    }
     final userEmail =
         widget.authService.session.user?['email']?.toString() ??
         widget.authService.session.user?['username']?.toString() ??
@@ -211,10 +231,10 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                 children: [
                   AppFeedbackBanner(
                     title: widget.requiredConnection
-                        ? 'Connect your broker to continue'
+                        ? 'Connect your broker'
                         : 'Optional Broker Onboarding',
                     message: widget.requiredConnection
-                        ? 'Complete a verified broker connection in your organization. Your strategy questionnaire opens next.'
+                        ? 'Verify a broker to start your strategy questionnaire, or go to your dashboard and connect later.'
                         : 'Choose a supported broker to sync your portfolio, or skip for now to explore your dashboard.',
                     variant: AppFeedbackVariant.info,
                   ),
@@ -225,7 +245,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                       subtitle: 'Choose from available brokers',
                       trailing: AppStatusBadge(
                         label: widget.requiredConnection
-                            ? 'Required'
+                            ? 'Required for trading'
                             : 'Optional',
                         variant: AppStatusVariant.neutral,
                         semanticsLabel: widget.requiredConnection
@@ -239,6 +259,16 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         BrokerConnectionsSection(
                           brokerRepository: _brokerRepository,
                           requiredOnboarding: widget.requiredConnection,
+                          onboardingSkipAction: widget.onSkipPaid == null
+                              ? null
+                              : AppButton(
+                                  text: "I'll do this later",
+                                  variant: AppButtonVariant.outlined,
+                                  onPressed: _finishing
+                                      ? null
+                                      : _skipOnboarding,
+                                  semanticsLabel: 'Skip broker onboarding and go to dashboard',
+                                ),
                           authLauncher: widget.authLauncher,
                           onDashboard: _finishOnboarding,
                           onAccountConnected: (account) {
@@ -272,7 +302,7 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                         AppButton(
                           text: "I'll do this later",
                           variant: AppButtonVariant.outlined,
-                          onPressed: _skipOnboarding,
+                          onPressed: _finishing ? null : _skipOnboarding,
                           semanticsLabel:
                               'Skip broker onboarding and go to dashboard',
                         ),

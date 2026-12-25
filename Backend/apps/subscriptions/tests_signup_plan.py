@@ -85,8 +85,9 @@ class SignupPlanTests(APITestCase):
         from django.utils import timezone
         from datetime import timedelta
         broker=Broker.objects.create(broker_code="FIXTURE-CONNECT",broker_name="Fixture broker")
-        account=UserBrokerAccount.objects.create(user=user,organization=self.other,broker=broker,broker_client_id="FIXTURE",
-            is_connected=True,status=UserBrokerAccount.Status.CONNECTED, token_expiry=timezone.now()+timedelta(hours=1))
+        account=UserBrokerAccount(user=user,organization=self.other,broker=broker,broker_client_id="FIXTURE")
+        account.mark_connected(access_token="fixture-token", refresh_token=None, expires_at=timezone.now()+timedelta(hours=1))
+        account.save()
         self.assertEqual(self.client.post(path,submission,format="json",**headers).status_code,403)
         account.organization=self.org
         account.token_expiry=timezone.now()-timedelta(minutes=1)

@@ -129,9 +129,26 @@ def broker_required(member):
     return not UserBrokerAccount.objects.filter(
         user_id=member.user_id, organization_id=member.organization_id,
         status=UserBrokerAccount.Status.CONNECTED, is_connected=True, broker__is_active=True,
-    ).exclude(broker__broker_code__iexact="MOCK").exclude(broker__connection_mode=Broker.ConnectionMode.DEMO).filter(
+        last_authenticated_at__isnull=False,
+    ).exclude(access_token_encrypted="").exclude(broker__broker_code__iexact="MOCK").exclude(broker__connection_mode=Broker.ConnectionMode.DEMO).filter(
         Q(token_expiry__isnull=True) | Q(token_expiry__gt=timezone.now())
     ).exists()
+
+
+def require_onboarding_broker(user_id, organization_id):
+    if organization_id is None:
+        return
+    member = OrganizationMembership.objects.filter(
+        user_id=user_id, organization_id=organization_id, is_active=True,
+        signup_plan__in=("SILVER", "GOLD", "PLATINUM"),
+    ).first()
+    if member and broker_required(member):
+        from common.exceptions import PermissionDeniedError
+
+        raise PermissionDeniedError(
+            message="Verify a broker in this workspace before placing orders.",
+            code="BROKER_VERIFICATION_REQUIRED",
+        )
 
 
 def response(data):

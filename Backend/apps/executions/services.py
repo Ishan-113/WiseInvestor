@@ -154,6 +154,11 @@ def initiate_execution(
     ):
         raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
 
+    if execution_mode != TradeExecution.ExecutionMode.MANUAL:
+        from apps.recommendations.preferences import require_onboarding_broker
+
+        require_onboarding_broker(user.pk, getattr(organization, "pk", None) or recommendation.organization_id)
+
     def find_replay():
         from apps.analytics.services import _execution_org_q
 
@@ -767,8 +772,11 @@ def process_assisted_execution_orders(
 
             try:
                 from .kite_replay import ReplayAdapter
+                from apps.recommendations.preferences import require_onboarding_broker
+
                 # Recheck at dispatch, not only when a queued request was created.
                 require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+                require_onboarding_broker(execution.user_id, next((scope for scope in scope_ids if scope), None))
                 if type(adapter) is not ReplayAdapter:
                     from .entry_limits import dispatch_check
                     dispatch_check(execution)

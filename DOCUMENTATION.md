@@ -64,6 +64,14 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 - Provider coverage uses test credentials and mocked transport for broker sign-in, account sync, order submission, checkout creation, payment capture, and reconciliation. No live orders, payments, deployments, or merges. [Draft PR #1](https://github.com/Ishan-113/WiseInvestor/pull/1)
 - Verification for the latest follow-up: 506 Django tests passed on SQLite, with two PostgreSQL-only tests skipped. The PostgreSQL broker and payment matrix passed all 216 tests, including the execution races. All six browser callback tests passed, and the migration check found no drift. The stale-sync and malformed-reconciliation fixtures failed against the previous commit.
 
+**Deferred broker setup after paid checkout**
+
+- Restored **I'll do this later** beside **Connect Broker** in the paid onboarding screen's Connected Broker Accounts card. The skip endpoint saves the choice for the authenticated investor's workspace. The dashboard opens immediately and stays available after refresh or a fresh sign-in. Free onboarding keeps its existing behavior.
+- The pending strategy questionnaire stays on the same paid membership. When Accounts refreshes a newly connected broker, the dashboard asks the server to verify that connection and then opens the questionnaire. Subscription and payment history are preserved.
+- Assisted and automated order initiation and worker dispatch still require a verified broker during paid onboarding. The broker must be active, authenticated and usable in the same workspace. Demo accounts do not satisfy the requirement. Existing account capability checks, risk controls, and manual records continue to apply.
+- Migration `organizations.0016_broker_onboarding_skipped` adds the membership flag. The change is on the local review branch for [draft PR #1](https://github.com/Ishan-113/WiseInvestor/pull/1), pending approval to push. No live orders, charges, or deployments.
+- Verification passed for 507 Django tests on SQLite with two PostgreSQL-only skips, 194 focused PostgreSQL tests, and 45 focused Flutter tests. The migration check found no drift. Broker and Razorpay calls used mocked transport because sandbox credentials were unavailable.
+
 ### 24 December 2026 (IST)
 
 #### Ishan

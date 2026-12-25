@@ -20,6 +20,7 @@ from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from apps.subscriptions.serializers import (
     DemoSignupPaymentSerializer,
     SignupPlanSerializer,
+    SignupMembershipSerializer,
     SubscribeSerializer,
     SubscriptionPlanSerializer,
     UserSubscriptionSerializer,
@@ -123,7 +124,32 @@ def _require_pending_plan(membership):
 
 def _onboarding_state(membership):
     from apps.recommendations.preferences import pending, broker_required
-    return {"strategy_onboarding_required": pending(membership), "strategy_broker_required": broker_required(membership)}
+    return {
+        "strategy_onboarding_required": pending(membership),
+        "strategy_broker_required": broker_required(membership),
+        "broker_onboarding_skipped": membership.broker_onboarding_skipped,
+    }
+
+
+class SkipBrokerOnboardingView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Subscriptions"], request=SignupMembershipSerializer)
+    @transaction.atomic
+    def post(self, request):
+        serializer = SignupMembershipSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        membership = _signup_membership(request, serializer.validated_data["organization_slug"], lock=True)
+        from apps.recommendations.preferences import pending
+
+        if membership.signup_plan not in PRICES or not pending(membership):
+            raise ConflictError("There is no pending paid broker onboarding for this workspace.")
+        if not membership.broker_onboarding_skipped:
+            membership.broker_onboarding_skipped = True
+            membership.save(update_fields=["broker_onboarding_skipped", "updated_at"])
+        result = success_response(data={"tier": membership.signup_plan, **_onboarding_state(membership)})
+        result["Cache-Control"] = "private, no-store"
+        return result
 
 
 def _receipt(record):

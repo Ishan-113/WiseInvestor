@@ -59,6 +59,7 @@ class OrganizationMembership(models.Model):
 
     # Blank means this membership predates signup plan selection or was invited.
     static_ip_requested_at = models.DateTimeField(null=True, blank=True)
+    broker_onboarding_skipped = models.BooleanField(default=False)
     signup_plan = models.CharField(
         max_length=12, choices=SignupPlan.choices, blank=True, default="",
     )

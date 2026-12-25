@@ -67,6 +67,11 @@ class CheckoutTests(APITestCase):
         self.assertEqual(SubscriptionPaymentRegister.objects.get(pk=row.pk).status, "CAPTURED")
         status = self.client.get(self.url, {"organization_slug":"alpha","tier":"GOLD"})
         self.assertEqual(status.data["data"]["status"], "CAPTURED")
+        skipped = self.client.post(
+            "/api/v1/subscriptions/signup-plan/skip-broker/", {"organization_slug": "alpha"}, format="json",
+        )
+        self.assertEqual(skipped.status_code, 200)
+        self.assertTrue(skipped.data["data"]["broker_onboarding_skipped"])
 
 
     def test_demo_cannot_bypass_hosted_gateway(self):
