@@ -52,6 +52,26 @@ This is the shared development log for **Ishan** and **Mayank**. The [README](RE
 
 ## Daily log
 
+### 25 December 2026 (IST)
+
+#### Shared
+
+**Broker, payment and tenant audit on PR #1**
+
+- The first review commit, `0b68e0e`, aligned order WebSocket authentication with the HTTP API, validated payment callbacks, preserved captured receipts, and left broker submissions without an order ID pending for reconciliation. It also restored refreshes of public information pages in the compiled web preview.
+- The PostgreSQL follow-up, `717b970`, fixed duplicate broker dispatch and same-key execution races, plus a Zerodha catalog authorization query that tried to lock a nullable join. It scoped execution history, broker primary settings, legacy checkout, and premium research to their workspace. Migration `subscriptions.0003_preserve_tenant_plan_ownership` prevents tenant plans from becoming shared plans after workspace deletion.
+- The broker and payment follow-up discards old portfolio results when a broker session changes during a sync. A late rejection cannot invalidate the replacement session. Razorpay reconciliation rejects malformed capture lists and checkout URLs, and the webhook validates the payment entity before applying a capture.
+- Provider coverage uses test credentials and mocked transport for broker sign-in, account sync, order submission, checkout creation, payment capture, and reconciliation. No live orders, payments, deployments, or merges. [Draft PR #1](https://github.com/Ishan-113/WiseInvestor/pull/1)
+- Verification for the latest follow-up: 506 Django tests passed on SQLite, with two PostgreSQL-only tests skipped. The PostgreSQL broker and payment matrix passed all 216 tests, including the execution races. All six browser callback tests passed, and the migration check found no drift. The stale-sync and malformed-reconciliation fixtures failed against the previous commit.
+
+**Deferred broker setup after paid checkout**
+
+- Restored **I'll do this later** beside **Connect Broker** in the paid onboarding screen's Connected Broker Accounts card. The skip endpoint saves the choice for the authenticated investor's workspace. The dashboard opens immediately and stays available after refresh or a fresh sign-in. Free onboarding keeps its existing behavior.
+- The pending strategy questionnaire stays on the same paid membership. When Accounts refreshes a newly connected broker, the dashboard asks the server to verify that connection and then opens the questionnaire. Subscription and payment history are preserved.
+- Assisted and automated order initiation and worker dispatch still require a verified broker during paid onboarding. The broker must be active, authenticated and usable in the same workspace. Demo accounts do not satisfy the requirement. Existing account capability checks, risk controls, and manual records continue to apply.
+- Migration `organizations.0016_broker_onboarding_skipped` adds the membership flag. The change is on the local review branch for [draft PR #1](https://github.com/Ishan-113/WiseInvestor/pull/1), pending approval to push. No live orders, charges, or deployments.
+- Verification passed for 507 Django tests on SQLite with two PostgreSQL-only skips, 194 focused PostgreSQL tests, and 45 focused Flutter tests. The migration check found no drift. Broker and Razorpay calls used mocked transport because sandbox credentials were unavailable.
+
 ### 24 December 2026 (IST)
 
 #### Ishan

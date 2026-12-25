@@ -51,8 +51,11 @@ class SubscribeSerializer(serializers.Serializer):
     gateway = serializers.CharField(max_length=32, default="MOCK_PAY", required=False)
 
 
-class SignupPlanSerializer(serializers.Serializer):
+class SignupMembershipSerializer(serializers.Serializer):
     organization_slug = serializers.SlugField(max_length=80)
+
+
+class SignupPlanSerializer(SignupMembershipSerializer):
     tier = serializers.ChoiceField(choices=[
         OrganizationMembership.SignupPlan.FREE,
         OrganizationMembership.SignupPlan.SILVER,

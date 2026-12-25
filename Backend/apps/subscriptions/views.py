@@ -3,12 +3,14 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.services import resolve_auth_organization
+from apps.organizations.context import resolve_organization_scope
 from apps.organizations.ip_allocation import clear_static_ip_request
 from apps.organizations.models import OrganizationMembership, OrganizationEgressAssignment
 from apps.payments.models import SubscriptionPaymentRegister
@@ -18,6 +20,7 @@ from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from apps.subscriptions.serializers import (
     DemoSignupPaymentSerializer,
     SignupPlanSerializer,
+    SignupMembershipSerializer,
     SubscribeSerializer,
     SubscriptionPlanSerializer,
     UserSubscriptionSerializer,
@@ -36,7 +39,10 @@ class SubscriptionPlanListView(APIView):
         responses={200: SubscriptionPlanSerializer(many=True)},
     )
     def get(self, request):
-        plans = SubscriptionPlan.objects.filter(is_active=True)
+        org, _ = resolve_organization_scope(request)
+        plans = SubscriptionPlan.objects.filter(
+            Q(organization__isnull=True) | Q(organization=org), is_active=True,
+        )
         return success_response(data=SubscriptionPlanSerializer(plans, many=True).data)
 
 
@@ -49,7 +55,12 @@ class MySubscriptionsView(APIView):
         responses={200: UserSubscriptionSerializer(many=True)},
     )
     def get(self, request):
-        subs = UserSubscription.objects.filter(user=request.user).select_related(
+        org, _ = resolve_organization_scope(request)
+        subs = UserSubscription.objects.filter(
+            Q(subscription_plan__organization__isnull=True)
+            | Q(subscription_plan__organization=org),
+            user=request.user,
+        ).select_related(
             "subscription_plan"
         )
         return success_response(data=UserSubscriptionSerializer(subs, many=True).data)
@@ -67,11 +78,13 @@ class SubscribeView(APIView):
         serializer = SubscribeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        org, _ = resolve_organization_scope(request)
 
         res = services.create_subscription_checkout(
             user=request.user,
             plan_code=data["plan_code"],
             gateway_code=data.get("gateway", "MOCK_PAY"),
+            organization=org,
         )
         return success_response(
             data={
@@ -111,7 +124,32 @@ def _require_pending_plan(membership):
 
 def _onboarding_state(membership):
     from apps.recommendations.preferences import pending, broker_required
-    return {"strategy_onboarding_required": pending(membership), "strategy_broker_required": broker_required(membership)}
+    return {
+        "strategy_onboarding_required": pending(membership),
+        "strategy_broker_required": broker_required(membership),
+        "broker_onboarding_skipped": membership.broker_onboarding_skipped,
+    }
+
+
+class SkipBrokerOnboardingView(APIView):
+    permission_classes = [IsVerifiedUser]
+
+    @extend_schema(tags=["Subscriptions"], request=SignupMembershipSerializer)
+    @transaction.atomic
+    def post(self, request):
+        serializer = SignupMembershipSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        membership = _signup_membership(request, serializer.validated_data["organization_slug"], lock=True)
+        from apps.recommendations.preferences import pending
+
+        if membership.signup_plan not in PRICES or not pending(membership):
+            raise ConflictError("There is no pending paid broker onboarding for this workspace.")
+        if not membership.broker_onboarding_skipped:
+            membership.broker_onboarding_skipped = True
+            membership.save(update_fields=["broker_onboarding_skipped", "updated_at"])
+        result = success_response(data={"tier": membership.signup_plan, **_onboarding_state(membership)})
+        result["Cache-Control"] = "private, no-store"
+        return result
 
 
 def _receipt(record):

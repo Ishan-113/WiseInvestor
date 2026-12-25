@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/organizations/organization_context_controller.dart';
 import '../screens/broker_onboarding_screen.dart';
 import 'broker_boundary.dart';
@@ -47,7 +48,8 @@ class BrokerOnboardingGate extends StatelessWidget {
             paidTier &&
             membership?['strategy_onboarding_required'] == true &&
             membership?['strategy_broker_required'] == true;
-        if (requiredBroker ||
+        if ((requiredBroker &&
+                membership?['broker_onboarding_skipped'] != true) ||
             (!paidTier && authService.session.needsOnboarding)) {
           final slug = membership?['organization_slug'];
           final generation = authService.sessionGeneration;
@@ -58,6 +60,34 @@ class BrokerOnboardingGate extends StatelessWidget {
             brokerRepository: brokerRepository,
             organizationContext: organizationContext,
             requiredConnection: requiredBroker,
+            onSkipPaid: requiredBroker && slug is String
+                ? () async {
+                    final result = await apiClient?.post(
+                      '/subscriptions/signup-plan/skip-broker/',
+                      body: {'organization_slug': slug},
+                    );
+                    if (result is! Map ||
+                        result['broker_onboarding_skipped'] != true ||
+                        result['tier'] != membership?['signup_plan_tier'] ||
+                        !authService.isAuthenticated ||
+                        authService.sessionGeneration != generation ||
+                        activeSignupMembership(
+                              authService,
+                              organizationContext,
+                            )?['organization_slug'] !=
+                            slug) {
+                      throw const ApiException(
+                        message: 'Could not save your choice. Try again.',
+                      );
+                    }
+                    applySignupTier(
+                      authService,
+                      slug,
+                      result['tier'] as String,
+                      Map<String, dynamic>.from(result),
+                    );
+                  }
+                : null,
             onSignOut: onSignOut,
             onOnboardingFinished: () {
               if (requiredBroker) {

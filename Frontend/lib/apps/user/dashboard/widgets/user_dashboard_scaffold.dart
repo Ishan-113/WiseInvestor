@@ -213,6 +213,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
   Object? _loadError;
   bool _isInitialLoading = false;
   bool _isRefreshing = false;
+  bool _checkingOnboardingBroker = false;
   bool _demoNoticeDismissed = false;
   String _selectedNavId = _navDashboard;
   UserDisplayProfile? _localProfileDraft;
@@ -327,6 +328,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _ownsBrokerRepository = true;
     }
 
+    _brokerRepository.addListener(_resumeDeferredStrategyOnboarding);
     _portfolioRepository =
         widget.portfolioRepository ??
         (client != null
@@ -345,6 +347,60 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
                 authService: widget.authService,
               )
             : null);
+  }
+
+  Future<void> _resumeDeferredStrategyOnboarding() async {
+    final auth = widget.authService;
+    final client = widget.apiClient;
+    final org = widget.organizationContext?.selectedOrganization;
+    if (!mounted ||
+        _checkingOnboardingBroker ||
+        auth == null ||
+        client == null ||
+        org == null ||
+        !_brokerRepository.accounts.any(
+          (account) =>
+              account.canSync &&
+              !account.isSimulated &&
+              account.organizationId == org.id,
+        )) {
+      return;
+    }
+    final membership = activeSignupMembership(auth, widget.organizationContext);
+    if (membership?['organization_slug'] != org.slug ||
+        membership?['broker_onboarding_skipped'] != true ||
+        membership?['strategy_onboarding_required'] != true ||
+        membership?['strategy_broker_required'] != true) {
+      return;
+    }
+    final generation = auth.sessionGeneration;
+    _checkingOnboardingBroker = true;
+    try {
+      final state = await client.get(
+        '/recommendations/strategy-preferences/',
+        headers: {'X-Organization-ID': org.id.toString()},
+      );
+      if (!mounted ||
+          auth.sessionGeneration != generation ||
+          widget.organizationContext?.selectedOrganization?.id != org.id ||
+          state is! Map ||
+          state['broker_required'] != false) {
+        return;
+      }
+      applySignupTier(
+        auth,
+        org.slug,
+        membership!['signup_plan_tier'] as String,
+        {
+          'strategy_onboarding_required': true,
+          'strategy_broker_required': false,
+        },
+      );
+    } catch (_) {
+      // Leave the dashboard available if verification fails.
+    } finally {
+      _checkingOnboardingBroker = false;
+    }
   }
 
   String _decisionUserKey() {
@@ -397,6 +453,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     if (_ownsNotificationRepository) {
       _notificationRepository.dispose();
     }
+    _brokerRepository.removeListener(_resumeDeferredStrategyOnboarding);
     if (_ownsBrokerRepository) {
       _brokerRepository.dispose();
     }

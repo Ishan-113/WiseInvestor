@@ -12,8 +12,17 @@ from common.exceptions import WiseInvestorError
 
 
 def valid_checkout_url(url):
-    parsed = urlsplit(url)
-    return parsed.scheme == "https" and parsed.hostname in {"rzp.io", "razorpay.com", "pay.razorpay.com"} and not parsed.username and not parsed.password and parsed.port in (None, 443)
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname in {"rzp.io", "razorpay.com", "pay.razorpay.com"}
+            and not parsed.username and not parsed.password and parsed.port in (None, 443)
+        )
+    except ValueError:
+        return False
 
 
 def create_payment_link(record):

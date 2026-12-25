@@ -3,8 +3,8 @@ from urllib.parse import parse_qs
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
-from rest_framework_simplejwt.exceptions import TokenError
-from rest_framework_simplejwt.tokens import AccessToken
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
 
 @database_sync_to_async
@@ -12,9 +12,10 @@ def _authenticate_ws_token(token_str: str) -> int | None:
     if not token_str:
         return None
     try:
-        token = AccessToken(token_str)
-        return int(token["user_id"])
-    except (TokenError, KeyError, ValueError):
+        authentication = JWTAuthentication()
+        token = authentication.get_validated_token(token_str)
+        return authentication.get_user(token).pk
+    except AuthenticationFailed:
         return None
 
 

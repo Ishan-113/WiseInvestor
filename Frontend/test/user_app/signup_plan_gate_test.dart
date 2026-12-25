@@ -10,6 +10,7 @@ import 'package:wise_investor/apps/user/screens/broker_onboarding_screen.dart';
 import 'package:wise_investor/apps/user/screens/user_home_screen.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
 import 'package:wise_investor/core/network/api_client.dart';
+import 'package:wise_investor/shared/components/components.dart';
 
 import '../support/fake_auth_service.dart';
 
@@ -25,7 +26,7 @@ void main() {
   });
 
   testWidgets(
-    'paid checkout resumes verified broker and server questionnaire before dashboard',
+    'paid checkout can skip to dashboard and resume the questionnaire after broker verification',
     (tester) async {
       final profile = FakeAuthService.authenticatedSession().copyWith(
         needsOnboarding: true,
@@ -103,6 +104,41 @@ void main() {
                   'demo': true,
                   'status': 'DEMO_COMPLETED',
                 },
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith(
+            '/subscriptions/signup-plan/skip-broker/',
+          )) {
+            expect(request.method, 'POST');
+            expect(jsonDecode(request.body), {'organization_slug': 'rmb'});
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'tier': 'GOLD',
+                  'strategy_onboarding_required': true,
+                  'strategy_broker_required': true,
+                  'broker_onboarding_skipped': true,
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/brokers/accounts/') &&
+              brokerConnected) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': [
+                  {
+                    'id': '91',
+                    'organization_id': 7,
+                    'broker_code': 'ZERODHA',
+                    'status': 'CONNECTED',
+                  },
+                ],
               }),
               200,
             );
@@ -223,7 +259,7 @@ void main() {
       expect(find.text('Choose your subscription'), findsNothing);
       expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
       expect(find.text('Find your strategy'), findsNothing);
-      expect(find.text("I'll do this later"), findsNothing);
+      expect(find.text("I'll do this later"), findsOneWidget);
       final verify = find.text('Check connection and continue');
       await tester.ensureVisible(verify);
       await tester.tap(verify);
@@ -234,9 +270,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      final skip = find.descendant(
+        of: find.byType(AppEmptyState),
+        matching: find.text("I'll do this later"),
+      );
+      await tester.ensureVisible(skip);
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      expect(find.byType(UserHomeScreen), findsOneWidget);
+      expect(find.text('Find your strategy'), findsNothing);
       brokerConnected = true;
-      await tester.ensureVisible(verify);
-      await tester.tap(verify);
+      await tester.tap(find.byTooltip('Refresh dashboard data'));
       await tester.pumpAndSettle();
       expect(find.text('Find your strategy'), findsOneWidget);
       expect(find.byType(BrokerOnboardingScreen), findsNothing);
@@ -343,7 +387,7 @@ void main() {
     },
   );
 
-  for (final state in ['broker', 'questionnaire', 'completed']) {
+  for (final state in ['broker', 'skipped', 'questionnaire', 'completed']) {
     testWidgets(
       'paid session resumes at $state from backend membership flags',
       (tester) async {
@@ -362,7 +406,9 @@ void main() {
                   'signup_plan_required': false,
                   'signup_plan_tier': 'PLATINUM',
                   'strategy_onboarding_required': state != 'completed',
-                  'strategy_broker_required': state == 'broker',
+                  'strategy_broker_required':
+                      state == 'broker' || state == 'skipped',
+                  'broker_onboarding_skipped': state == 'skipped',
                   'strategy_onboarding_completed': state == 'completed',
                 },
               ],
@@ -370,6 +416,7 @@ void main() {
           ),
         );
         var questionnaireReads = 0;
+        var connectedLater = false;
         final api = ApiClient(
           config: _config,
           authService: auth,
@@ -378,6 +425,17 @@ void main() {
             if (request.url.path.endsWith('/organizations/')) {
               data = [
                 {'id': 7, 'name': 'RMB', 'slug': 'rmb', 'code': 'RMB'},
+              ];
+            } else if (request.url.path.endsWith('/brokers/accounts/') &&
+                connectedLater) {
+              data = [
+                {
+                  'id': '91',
+                  'organization_id': 7,
+                  'broker_code': 'ZERODHA',
+                  'status': 'CONNECTED',
+                  'supports_orders': false,
+                },
               ];
             } else if (request.url.path.endsWith(
               '/recommendations/strategy-preferences/',
@@ -437,11 +495,21 @@ void main() {
         );
         expect(
           find.byType(UserHomeScreen),
-          state == 'completed' ? findsOneWidget : findsNothing,
+          state == 'completed' || state == 'skipped'
+              ? findsOneWidget
+              : findsNothing,
         );
         expect(questionnaireReads, state == 'questionnaire' ? 1 : 0);
         if (state == 'broker')
-          expect(find.text("I'll do this later"), findsNothing);
+          expect(find.text("I'll do this later"), findsOneWidget);
+        if (state == 'skipped') {
+          connectedLater = true;
+          final refresh = find.byTooltip('Refresh dashboard data');
+          await tester.tap(refresh);
+          await tester.pumpAndSettle();
+          expect(find.text('Find your strategy'), findsOneWidget);
+          expect(find.text('Choose your subscription'), findsNothing);
+        }
       },
     );
   }

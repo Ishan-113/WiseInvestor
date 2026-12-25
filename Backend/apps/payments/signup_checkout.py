@@ -94,6 +94,10 @@ def apply_provider_event(body, mode, event_id):
         if body.get("account_id") != settings.RAZORPAY_ACCOUNT_ID:
             raise ValueError
         kind = body["event"]
+        if not isinstance(kind, str) or not kind:
+            raise ValueError
+        if kind not in ("payment_link.paid", "payment_link.cancelled", "payment_link.expired"):
+            return
         link = body["payload"]["payment_link"]["entity"]
         link_id = link["id"]
         reference = link["reference_id"]
@@ -101,8 +105,6 @@ def apply_provider_event(body, mode, event_id):
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ValidationError("Invalid gateway event.") from None
-    if kind not in ("payment_link.paid", "payment_link.cancelled", "payment_link.expired"):
-        return
     with transaction.atomic():
         initial = Register.objects.filter(provider_link_id=link_id, gateway=mode).first()
         if not initial:
@@ -116,7 +118,10 @@ def apply_provider_event(body, mode, event_id):
         if reference != row.reference.hex or link.get("currency") != row.currency or link.get("amount") != expected:
             raise ValidationError("Payment link does not match the registered checkout.")
         if kind == "payment_link.paid":
-            payment = (body["payload"].get("payment") or {}).get("entity") or {}
+            payment_envelope = body["payload"].get("payment")
+            if not isinstance(payment_envelope, dict):
+                raise ValidationError("Invalid payment entity.")
+            payment = payment_envelope.get("entity")
             if not isinstance(payment, dict):
                 raise ValidationError("Invalid payment entity.")
             pid = payment.get("id")
@@ -165,7 +170,10 @@ def reconcile_checkout(record, link_id):
     if state not in ("created", "paid", "cancelled", "expired"):
         raise ValidationError("Payment link requires manual reconciliation.")
     if state == "paid":
-        captures = [p for p in (link.get("payments") or []) if p.get("status") == "captured"]
+        payments = link.get("payments")
+        if not isinstance(payments, list) or any(not isinstance(payment, dict) for payment in payments):
+            raise ValidationError("Invalid provider capture list.")
+        captures = [payment for payment in payments if payment.get("status") == "captured"]
         if len(captures) != 1 or captures[0].get("amount") != expected:
             raise ValidationError("Cannot identify a single full capture.")
         payment = razorpay.fetch_payment(captures[0].get("payment_id"))

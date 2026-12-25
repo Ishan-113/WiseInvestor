@@ -149,33 +149,56 @@ def initiate_execution(
         raise ValidationError(message="After Market Orders require assisted execution.", code="INVALID_ORDER_SESSION")
     idem_key = (idempotency_key or "").strip() or generate_idempotency_key()
 
-    existing = (
-        TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
-        .select_related("user_broker_account", "recommendation")
-        .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
-        .first()
-    )
-    if existing is not None:
-        if existing.recommendation_snapshot.get("order_session", "REGULAR") != order_session:
-            raise IdempotencyConflictError(message="This request key already belongs to a different order session.")
-        if organization is not None:
-            existing_org_id = (
-                existing.user_broker_account.organization_id
-                if existing.user_broker_account_id is not None
-                else existing.recommendation.organization_id
+    if (organization is not None or standalone_only) and recommendation.organization_id not in (
+        None, getattr(organization, "pk", None),
+    ):
+        raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
+
+    if execution_mode != TradeExecution.ExecutionMode.MANUAL:
+        from apps.recommendations.preferences import require_onboarding_broker
+
+        require_onboarding_broker(user.pk, getattr(organization, "pk", None) or recommendation.organization_id)
+
+    def find_replay():
+        from apps.analytics.services import _execution_org_q
+
+        executions = TradeExecution.objects.filter(user=user, idempotency_key=idem_key)
+        existing = (
+            executions.select_related("user_broker_account", "recommendation")
+            .prefetch_related("legs__instrument__exchange", "legs__broker_orders")
+            .first()
+        )
+        if existing is None:
+            return None
+        if (organization is not None or standalone_only) and not executions.filter(
+            _execution_org_q(
+                organization=organization,
+                include_unscoped=include_unscoped,
+                standalone_only=standalone_only,
             )
-            if (
-                existing_org_id is not None and existing_org_id != organization.id
-            ) or (existing_org_id is None and not include_unscoped):
-                raise IdempotencyConflictError(
-                    message="Idempotency key already used in another organization.",
-                    code="IDEMPOTENCY_PARAMETER_MISMATCH",
-                )
-        if existing.recommendation_id != recommendation.id or existing.total_lots != lots:
+        ).exists():
+            raise IdempotencyConflictError(
+                message="Idempotency key already used in another organization.",
+                code="IDEMPOTENCY_PARAMETER_MISMATCH",
+            )
+        if (
+            existing.recommendation_id != recommendation.id
+            or existing.total_lots != lots
+            or existing.execution_mode != execution_mode
+            or existing.recommendation_snapshot.get("order_session", "REGULAR") != order_session
+            or (
+                execution_mode != TradeExecution.ExecutionMode.MANUAL
+                and existing.user_broker_account_id != user_broker_account_id
+            )
+        ):
             raise IdempotencyConflictError(
                 message="Idempotency key already used for a different execution request.",
                 code="IDEMPOTENCY_PARAMETER_MISMATCH",
             )
+        return existing
+
+    existing = find_replay()
+    if existing is not None:
         return existing, False
 
     from apps.organizations.risk_controls import require_entries_enabled
@@ -219,7 +242,9 @@ def initiate_execution(
             if recommendation.visibility == Recommendation.Visibility.PLAN
             else None
         )
-        ensure_user_entitlement(user, required_plan_code=required_plan)
+        ensure_user_entitlement(
+            user, required_plan_code=required_plan, organization_id=recommendation.organization_id,
+        )
 
     if execution_mode == TradeExecution.ExecutionMode.AUTOMATED:
         if not settings.FEATURE_FLAGS.get("AUTOMATED_EXECUTION_ENABLED", False):
@@ -470,9 +495,14 @@ def initiate_execution(
     from apps.executions.tasks import submit_execution_orders_task
 
     with transaction.atomic():
-        if v55_entry:
+        if idempotency_key or v55_entry:
             from django.contrib.auth import get_user_model
-            get_user_model().objects.select_for_update().get(pk=user.pk)
+
+            get_user_model().objects.select_for_update(no_key=True).get(pk=user.pk)
+            existing = find_replay()
+            if existing is not None:
+                return existing, False
+        if v55_entry:
             if TradeExecution.objects.filter(user=user, recommendation=recommendation).exists():
                 raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
                                       code="V55_ALREADY_SUBMITTED")
@@ -676,12 +706,18 @@ def process_assisted_execution_orders(
             continue
 
         if guarded:
-            # Persist a claim before dispatch so a timeout or worker restart cannot send twice.
-            if not TradeExecutionLeg.objects.filter(
-                id=exec_leg.id, execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
-                broker_orders__isnull=True,
-            ).exclude(remarks=_HOSTED_SUBMISSION_STARTED).update(remarks=_HOSTED_SUBMISSION_STARTED):
-                continue
+            # Lock before checking the claim and existing orders so concurrent workers
+            # see the committed outcome before deciding whether they may dispatch.
+            with transaction.atomic():
+                current = TradeExecutionLeg.objects.select_for_update().get(pk=exec_leg.pk)
+                if (
+                    current.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING
+                    or current.remarks == _HOSTED_SUBMISSION_STARTED
+                    or current.broker_orders.exists()
+                ):
+                    continue
+                current.remarks = _HOSTED_SUBMISSION_STARTED
+                current.save(update_fields=["remarks"])
 
         acknowledged = False
         try:
@@ -736,8 +772,11 @@ def process_assisted_execution_orders(
 
             try:
                 from .kite_replay import ReplayAdapter
+                from apps.recommendations.preferences import require_onboarding_broker
+
                 # Recheck at dispatch, not only when a queued request was created.
                 require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+                require_onboarding_broker(execution.user_id, next((scope for scope in scope_ids if scope), None))
                 if type(adapter) is not ReplayAdapter:
                     from .entry_limits import dispatch_check
                     dispatch_check(execution)
@@ -753,7 +792,7 @@ def process_assisted_execution_orders(
                     raise BrokerOrderSubmissionUnknown() from None
                 raise
             acknowledged = guarded
-            if (after_market or dhan or v55_entry) and not resp.broker_order_id:
+            if guarded and not resp.broker_order_id:
                 raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,

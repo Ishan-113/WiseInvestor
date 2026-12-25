@@ -198,13 +198,19 @@ class ZerodhaInstrumentSyncTests(TestCase):
                 "access_token": "private_access_token",
                 "user_id": "AB1234",
             },
-        ):
+        ) as exchange_token:
             callback = client.get(
+                reverse("brokers:broker-callback-relay"),
+                {"state": state, "request_token": "short_lived_request_token"},
+            )
+            replay = client.get(
                 reverse("brokers:broker-callback-relay"),
                 {"state": state, "request_token": "short_lived_request_token"},
             )
 
         self.assertEqual(callback.status_code, 200)
+        self.assertEqual(replay.status_code, 400)
+        exchange_token.assert_called_once()
         self.assertNotContains(callback, "private_access_token")
         self.assertNotContains(callback, "short_lived_request_token")
         sync_state = ZerodhaInstrumentSync.objects.get(pk=1)

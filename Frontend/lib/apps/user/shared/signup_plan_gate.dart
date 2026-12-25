@@ -97,6 +97,8 @@ class StrategyOnboardingGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final membership = activeSignupMembership(authService, organizationContext);
     if (membership?['strategy_onboarding_required'] != true ||
+        (membership?['broker_onboarding_skipped'] == true &&
+            membership?['strategy_broker_required'] == true) ||
         apiClient == null)
       return builder(context);
     final slug = membership!['organization_slug'] as String;
@@ -323,6 +325,9 @@ void applySignupTier(
                     response['strategy_onboarding_required'] == true,
                 'strategy_broker_required':
                     response['strategy_broker_required'] == true,
+                if (response.containsKey('broker_onboarding_skipped'))
+                  'broker_onboarding_skipped':
+                      response['broker_onboarding_skipped'] == true,
               }
             else
               membership,

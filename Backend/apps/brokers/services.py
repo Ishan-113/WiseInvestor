@@ -753,14 +753,23 @@ def _resolve_callback_broker(payload: dict[str, Any]) -> Broker:
     return broker
 
 
+@transaction.atomic
 def mark_account_session_expired(
     account: UserBrokerAccount,
     *,
     reason: str = "Broker session expired. Reconnect to continue.",
     code: str = "BROKER_SESSION_EXPIRED",
-) -> None:
+    sync_failed: bool = False,
+) -> bool:
     """Transition an account to RECONNECT_REQUIRED and expire active sessions."""
+    current = UserBrokerAccount.objects.select_for_update().filter(pk=account.pk).first()
+    if current is None or not current.matches_connected_session(account):
+        return False
     account.mark_reconnect_required(reason=reason, code=code)
+    sync_fields = []
+    if sync_failed:
+        account.mark_sync_failure(reason="Broker session expired (reconnection required).")
+        sync_fields = ["last_sync_status", "last_sync_error"]
     account.save(
         update_fields=[
             "status",
@@ -768,6 +777,7 @@ def mark_account_session_expired(
             "last_error",
             "last_error_code",
             "updated_at",
+            *sync_fields,
         ]
     )
     BrokerAuthSession.objects.filter(
@@ -784,6 +794,25 @@ def mark_account_session_expired(
             "reason": code,
         },
     )
+    return True
+
+
+@transaction.atomic
+def record_broker_sync_failure(account, reason, *, ip_address=None) -> bool:
+    current = UserBrokerAccount.objects.select_for_update().filter(pk=account.pk).first()
+    if current is None or not current.matches_connected_session(account):
+        return False
+    current.mark_sync_failure(reason=reason)
+    current.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
+    _log_event(
+        event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
+        user=current.user,
+        account=current,
+        organization=current.organization,
+        detail={"broker_code": current.broker.broker_code},
+        ip_address=ip_address,
+    )
+    return True
 
 
 def complete_broker_callback(
@@ -1890,10 +1919,10 @@ def disconnect_broker_account(
                 )
                 .exclude(id=account.id)
             )
-            if effective_org is not None:
+            if effective_org is not None or standalone_only:
                 replacement_qs = replacement_qs.filter(
                     _organization_scope_q(
-                        effective_org, include_unscoped=include_unscoped
+                        effective_org, include_unscoped=include_unscoped, standalone_only=standalone_only,
                     )
                 )
             replacement = replacement_qs.order_by(
@@ -2006,13 +2035,16 @@ def sync_broker_account(
         holdings = adapter.get_holdings()
         positions_breakdown = adapter.get_positions_breakdown()
     except BrokerSessionExpiredError as exc:
-        mark_account_session_expired(
+        if not mark_account_session_expired(
             account,
             reason="Broker session expired or was revoked. Reconnect to continue.",
             code="BROKER_SESSION_EXPIRED",
-        )
-        account.mark_sync_failure(reason="Broker session expired (reconnection required).")
-        account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
+            sync_failed=True,
+        ):
+            raise ValidationError(
+                message="Broker session changed while syncing. Retry using the current session.",
+                code="BROKER_SESSION_CHANGED",
+            ) from exc
         _log_event(
             event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
             user=user,
@@ -2030,16 +2062,11 @@ def sync_broker_account(
         ) from exc
     except Exception as exc:  # noqa: BLE001 - provider errors are normalized
         reason = f"Broker sync failed ({type(exc).__name__})."
-        account.mark_sync_failure(reason=reason)
-        account.save(update_fields=["last_sync_status", "last_sync_error", "updated_at"])
-        _log_event(
-            event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
-            user=user,
-            account=account,
-            organization=account.organization,
-            detail={"broker_code": account.broker.broker_code},
-            ip_address=ip_address,
-        )
+        if not record_broker_sync_failure(account, reason, ip_address=ip_address):
+            raise ValidationError(
+                message="Broker session changed while syncing. Retry using the current session.",
+                code="BROKER_SESSION_CHANGED",
+            ) from exc
         if isinstance(exc, BrokerIntegrationError):
             raise
         raise BrokerIntegrationError(
@@ -2154,18 +2181,18 @@ def update_broker_account_settings(
                 clear_qs = UserBrokerAccount.objects.filter(
                     user=user, is_primary=True
                 ).exclude(id=account.id)
-                if effective_org is not None:
+                if effective_org is not None or standalone_only:
                     clear_qs = clear_qs.filter(
                         _organization_scope_q(
-                            effective_org, include_unscoped=include_unscoped
+                            effective_org, include_unscoped=include_unscoped, standalone_only=standalone_only,
                         )
                     )
                 clear_qs.update(is_primary=False)
             account.is_primary = bool(is_primary)
             changed["is_primary"] = account.is_primary
-            account.save()
+            account.save(update_fields=[*changed, "updated_at"])
     else:
-        account.save()
+        account.save(update_fields=[*changed, "updated_at"])
 
     _log_event(
         event_type=BrokerConnectionEvent.EventType.SETTINGS_UPDATED,

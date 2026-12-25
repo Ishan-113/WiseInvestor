@@ -150,7 +150,7 @@ def _claim_authorization_state(state: str):
     state_hash = hashlib.sha256(state.encode("utf-8")).hexdigest()
     with transaction.atomic():
         sync_state = (
-            ZerodhaInstrumentSync.objects.select_for_update()
+            ZerodhaInstrumentSync.objects.select_for_update(of=("self",))
             .filter(pk=SYNC_STATE_ID)
             .select_related("pending_started_by")
             .first()

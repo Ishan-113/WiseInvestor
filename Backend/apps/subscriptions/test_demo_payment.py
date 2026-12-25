@@ -11,6 +11,7 @@ from apps.organizations.models import Organization, OrganizationEgressAssignment
 class DemoSubscriptionTests(APITestCase):
     select_url = "/api/v1/subscriptions/signup-plan/"
     pay_url = "/api/v1/subscriptions/signup-plan/demo-payment/"
+    skip_url = "/api/v1/subscriptions/signup-plan/skip-broker/"
 
     def setUp(self):
         self.org = Organization.objects.create(name="Alpha", slug="alpha", code="ALPHA")
@@ -48,6 +49,69 @@ class DemoSubscriptionTests(APITestCase):
         self.member.refresh_from_db()
         self.assertEqual(self.member.signup_plan, "GOLD")
         self.assertEqual(OrganizationEgressAssignment.objects.filter(membership=self.member, endpoint=self.ip).count(), 1)
+
+    def test_paid_skip_survives_a_fresh_login_and_does_not_unlock_orders(self):
+        from unittest.mock import patch
+        from django.urls import reverse
+        from apps.accounts.services import issue_tokens_for_user
+        from apps.brokers.models import Broker, UserBrokerAccount
+        from apps.executions.models import TradeExecution
+        from apps.instruments.models import Exchange
+        from apps.recommendations.models import Recommendation
+
+        def skip(slug):
+            return self.client.post(self.skip_url, {"organization_slug": slug}, format="json")
+
+        self.assertEqual(skip(self.org.slug).status_code, 409)
+        self.assertEqual(self.pay().status_code, 200)
+        self.assertEqual(skip(self.other.slug).status_code, 404)
+        self.assertTrue(skip(self.org.slug).data["data"]["broker_onboarding_skipped"])
+        self.assertEqual(skip(self.org.slug).status_code, 200)
+
+        self.client.force_authenticate(user=None)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_tokens_for_user(self.user)['access']}")
+        profile = self.client.get(reverse("accounts:me")).data["data"]
+        [membership] = profile["organizations"]
+        self.assertTrue(membership["broker_onboarding_skipped"])
+        self.assertTrue(membership["strategy_onboarding_required"])
+        self.assertTrue(membership["strategy_broker_required"])
+        self.assertFalse(membership["signup_plan_required"])
+
+        broker = Broker.objects.get(organization=None, broker_code="MOCK")
+        account = UserBrokerAccount.objects.create(
+            organization=self.org, user=self.user, broker=broker,
+            status=UserBrokerAccount.Status.CONNECTED, is_connected=True,
+        )
+        exchange, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "NSE"},
+        )
+        rec = Recommendation.objects.create(
+            organization=self.org, exchange=exchange, created_by=self.user,
+            recommendation_code="LOCAL-SKIPPED", title="Fixture", status=Recommendation.Status.PUBLISHED,
+        )
+        headers = {"HTTP_X_ORGANIZATION_ID": str(self.org.pk)}
+        with patch("apps.executions.tasks.submit_execution_orders_task.delay") as dispatch:
+            result = self.client.post(reverse("recommendations:recommendation-execute", args=[rec.pk]), {
+                "execution_mode": "ASSISTED", "user_broker_account_id": account.pk,
+            }, format="json", **headers)
+        self.assertEqual(result.status_code, 403)
+        self.assertEqual(result.data["error"]["code"], "BROKER_VERIFICATION_REQUIRED")
+        self.assertFalse(TradeExecution.objects.exists())
+        dispatch.assert_not_called()
+
+        live_catalog_broker = Broker.objects.get(organization=None, broker_code="ZERODHA")
+        live_catalog_broker.is_active = True
+        live_catalog_broker.save(update_fields=["is_active"])
+        verified = UserBrokerAccount(
+            organization=self.org, user=self.user, broker=live_catalog_broker,
+        )
+        verified.mark_connected(access_token="fixture-token", refresh_token=None, expires_at=None)
+        verified.save()
+        profile = self.client.get(reverse("accounts:me")).data["data"]
+        [membership] = profile["organizations"]
+        self.assertTrue(membership["strategy_onboarding_required"])
+        self.assertFalse(membership["strategy_broker_required"])
+        self.assertEqual(self.register().objects.count(), 1)
 
     def test_upgrade_preserves_ip_and_previous_receipt_blocks_downgrade(self):
         self.assertEqual(self.pay("GOLD").status_code, 200)

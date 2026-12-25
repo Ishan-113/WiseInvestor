@@ -312,6 +312,47 @@ class BrokerConnectionTests(TestCase):
             ).exists()
         )
 
+    def test_standalone_primary_changes_leave_tenant_accounts_alone(self):
+        standalone = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="STANDALONE",
+            status=UserBrokerAccount.Status.CONNECTED, is_connected=True,
+        )
+        org = Organization.objects.create(name="Tenant", slug="primary-tenant", code="PRIMARY")
+        tenant = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="TENANT",
+            organization=org, is_primary=True, status=UserBrokerAccount.Status.CONNECTED,
+            is_connected=True,
+        )
+        url = reverse("brokers:account-detail", args=[standalone.pk])
+        self.assertEqual(self.client.patch(url, {"is_primary": True}, format="json").status_code, 200)
+        tenant.refresh_from_db()
+        self.assertTrue(tenant.is_primary)
+
+        tenant.is_primary = False
+        tenant.save(update_fields=["is_primary"])
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        tenant.refresh_from_db()
+        self.assertFalse(tenant.is_primary)
+
+    def test_alias_update_preserves_a_newer_broker_session_state(self):
+        from apps.brokers import services
+
+        account = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="ALIAS",
+            status=UserBrokerAccount.Status.CONNECTED, is_connected=True,
+        )
+        newer = UserBrokerAccount.objects.get(pk=account.pk)
+        newer.mark_disconnected()
+        newer.save()
+        with patch.object(services, "get_account_for_user", return_value=account):
+            services.update_broker_account_settings(
+                user=self.user, account_id=account.pk, account_alias="Renamed",
+            )
+        account.refresh_from_db()
+        self.assertEqual(account.account_alias, "Renamed")
+        self.assertEqual(account.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(account.is_connected)
+
     def test_settings_update_and_validation(self):
         account = self._connect()
         url = reverse("brokers:account-detail", args=[account["id"]])
@@ -375,6 +416,44 @@ class BrokerConnectionTests(TestCase):
                 event_type=BrokerConnectionEvent.EventType.SYNC_FAILED,
             ).exists()
         )
+
+    def test_old_sync_results_do_not_change_a_reconnected_account(self):
+        from integrations.brokers.exceptions import BrokerSessionExpiredError
+
+        account_id = self._connect()["id"]
+        routes = (
+            (reverse("brokers:account-sync", args=[account_id]), {}),
+            (reverse("portfolio:portfolio-sync"), {"user_broker_account_id": account_id}),
+        )
+        fetch_funds = MockBrokerAdapter.get_funds
+
+        def reconnect_during_fetch(adapter):
+            current = UserBrokerAccount.objects.get(pk=account_id)
+            current.mark_connected(
+                access_token="replacement-fixture", refresh_token=None, expires_at=None,
+            )
+            current.metadata = {"fixture": "new session"}
+            current.save()
+            if error:
+                raise error("Fixture provider response")
+            return fetch_funds(adapter)
+
+        for url, payload in routes:
+            for error in (None, BrokerSessionExpiredError, RuntimeError):
+                with self.subTest(url=url, provider_error=error), patch.object(
+                    MockBrokerAdapter, "get_funds", autospec=True,
+                    side_effect=reconnect_during_fetch,
+                ):
+                    response = self.client.post(url, payload, format="json")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.data["error"]["code"], "BROKER_SESSION_CHANGED")
+                    current = UserBrokerAccount.objects.get(pk=account_id)
+                    self.assertTrue(current.is_usable)
+                    self.assertEqual(current.metadata, {"fixture": "new session"})
+                    self.assertTrue(BrokerAuthSession.objects.filter(
+                        user_broker_account=current,
+                        authentication_status=BrokerAuthSession.AuthStatus.AUTHENTICATED,
+                    ).exists())
 
     def test_expired_session_requires_reconnect(self):
         account = self._connect()

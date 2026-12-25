@@ -30,10 +30,12 @@ class BrokerConnectionsSection extends StatefulWidget {
     this.onOpenPortfolio,
     this.localWebOrigin,
     this.requiredOnboarding = false,
+    this.onboardingSkipAction,
   });
 
   final BrokerConnectionRepository brokerRepository;
   final BrokerAuthLauncher? authLauncher;
+  final Widget? onboardingSkipAction;
   final ValueChanged<ConnectedBrokerAccount>? onAccountConnected;
   final VoidCallback? onDashboard;
   final VoidCallback? onOpenPortfolio;
@@ -797,6 +799,9 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                         icon: const Icon(Icons.add_link_rounded),
                         onPressed: _showAvailableBrokers,
                       ),
+                    if (accounts.isNotEmpty &&
+                        widget.onboardingSkipAction != null)
+                      widget.onboardingSkipAction!,
                   ],
                 ),
               ),
@@ -807,10 +812,19 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                       description: widget.requiredOnboarding
                           ? 'Connect and authorize a supported broker before completing strategy onboarding.'
                           : 'Connecting a broker is optional. Browse Dashboard and Recommendations, or choose a broker from the list below.',
-                      action: AppButton(
-                        text: 'Connect Broker',
-                        icon: const Icon(Icons.link_rounded),
-                        onPressed: _showAvailableBrokers,
+                      action: Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: AppSpacing.s12,
+                        runSpacing: AppSpacing.s8,
+                        children: [
+                          AppButton(
+                            text: 'Connect Broker',
+                            icon: const Icon(Icons.link_rounded),
+                            onPressed: _showAvailableBrokers,
+                          ),
+                          if (widget.onboardingSkipAction != null)
+                            widget.onboardingSkipAction!,
+                        ],
                       ),
                     )
                   : ListView.separated(
