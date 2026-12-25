@@ -439,3 +439,13 @@ Add the latest date at the top of **Daily log**. Under your own name, write what
 
 ### 25 December 2026 (IST) - MayankGupta2310: release privacy follow-up
 - Verified the staged release contained no database or private journal files. Hardened root ignore rules and release snapshot checks to cover database WAL/SHM/journal sidecars, additional SQLite/DB extensions, root virtual environments, and force-staged private evidence. Example environment templates remain allowed; ignored benchmark artifacts still work as local evidence. Added synthetic fixture regression; no personal data or production runtime touched.
+
+### 25 December 2026 (IST) - MayankGupta2310: evidence-led reel review and daily-cap invariant test
+- Recorded reviewed reel evidence, limitations, accepted and rejected hypotheses in `docs/REEL_RESEARCH_LOG.md`. Content-to-enquiry experiments use synthetic feature evidence only. Existing release checks, isolated parallel workers and sequential source changes cover the useful queue/agent ideas; no additional paid services, infrastructure, public posts or token quota workarounds.
+- Added one bounded exhaustive fixture regression to `Backend/apps/executions/test_entry_limits.py`: independent Decimal specification for 216 three-step request sequences, 648 attempts, 308 accepted and 340 rejected; per-step balance invariants, prior-day and other-user isolation. 3 existing tests (0.074s) to 4 passing tests (10.147s) with greater coverage, no app speed claim. Independent review passed. Six authorized offline historical replay scenarios matched exact keys/metrics; original V55/production behavior unchanged, no live orders. This is bounded serial whole-rupee coverage, not universal proof.
+
+- Additional reel reviews: day 132 reinforces actual follower/enquiry conversion rather than vanity views; day 124 supports scoped task delegation with human oversight and measured costs, not recursive unsupervised managers. Day 133 task decomposition and day 131 resource scheduling already covered by the existing release workflow. No API charges, new infrastructure or runtime change.
+
+- Expanded docs/CONTENT_EXPERIMENTS.md with a post-launch marketing/editing checklist and educational-video-to-enquiry sales funnel, using fixture captures, readable captions, human review and free existing tools. No content was posted, no customer claims, money, credentials or live trading involved.
+
+- Day 123 source verified timestamp-aligned editing workflow; saved an optional local edit-manifest, caption/overlay safety and before/after measurement checklist. Day 137 retry verified research on reliable feedback; linked primary paper. No paid tools, installations, footage transfer or publishing.

@@ -25,3 +25,29 @@ Create a local spreadsheet with: post URL, pair ID, topic, version (control or d
 Primary metric: follows per 1,000 accounts reached (if unavailable, use follows per 1,000 views for **both** versions and label the denominator). Secondary: qualified enquiries, saves/shares per 1,000 reached and completion indicators if supplied. Compare at the same seven-day maturity. Use medians across paired posts and keep actual denominators. Exclude no post merely because it underperformed; record deleted/boosted posts separately. Three pairs are a pilot, not causal proof. If useful expand to at least 12 matched pairs; do not buy views or followers.
 
 No account posting, paid service, private data import, or runtime behavior change followed from this review. No before/after business performance yet; the first measurable outcome requires approved posts and seven-day mature insights.
+
+## Post-launch editing and sales workflow (draft)
+
+Retain the useful marketing techniques from days 132, 133, 145 and 148 in one repeatable production lane. Do not copy the creator's footage, branding or income claims. Test this as our own format rather than promising that a particular hook or cut length wins.
+
+1. Pick one concrete customer problem and verified, demonstrable product capability. Draft a one-sentence hook, short explanatory voice-over, and one clear CTA to the appropriate company/demo/enquiry page once approved and live. Never invent a registration status, return, testimonial or customer result.
+2. Record a short vertical demo with fictional fixture data (no personal email, IP, account number, broker session, ledger, order, secret or private strategy evidence). Show the actual workflow, not a static claim. Prefer a clear before/after engineering example where the benchmark scope is accurate.
+3. Editing checklist: select the strongest original take; cut unnecessary silence; make subtitles legible; use visual zoom/callouts only when they clarify the key action; blur any accidental sensitive fields; create a simple thumbnail; check captions and claims manually. Use already available free editing/screen-recording tools; no paid AI API or new subscription. Use only original/rights-cleared visuals and avoid adding copyrighted music.
+4. One reviewer checks the rendered video, customer-facing claims, permissions and CTA link; a human approver controls posting. Keep publication and outreach separate from software release approval. Do not auto-DM, scrape followers or contact users without authorization.
+5. At seven days, record the manual aggregate insights and qualified enquiries described above. Prefer actual conversion/qualified demand to views alone; compare like-aged posts and report the underlying denominators. Record feedback as a candidate for the next content batch, not an instruction to change product or trading behavior.
+
+For sales after launch, keep a simple funnel: educational video → approved tenant/brand landing page → enquiry/demo request → qualified conversation. Use the existing landing-page/enquiry functionality rather than creating a parallel CRM unless measured workflow gaps justify it. No content is approved or published by this document.
+
+### Optional local timestamp-based editing lane (Day 123)
+
+The creator visibly demonstrated WhisperX word timings, FFmpeg cuts, subtitles and timed overlay/B-roll manifests. Official projects: [WhisperX](https://github.com/m-bain/whisperX) and [FFmpeg](https://ffmpeg.org/). This is a workflow design, not installed tooling, a benchmark or a produced reel. Use tools already available free; manual transcript/SRT is an acceptable fallback. Never upload raw confidential footage to an unapproved service or install model dependencies automatically.
+
+For an approved original demo, keep an edit sidecar (local, not mixed into app/runtime): `source_video`, `source_duration_ms`, `clip_id`, start/end timestamps, exact speech caption, B-roll asset ID + permission status, reason for cut, reviewer decision. A generic schema is enough:
+
+```json
+{"source_video":"fixture-demo.mp4","source_duration_ms":20000,"segments":[{"start_ms":1200,"end_ms":6800,"caption":"Review the order before submitting.","overlay":"original-mock-dashboard.png","asset_rights":"company-created","review":"pending"}]}
+```
+
+- Transcribe original footage and review words, speaker and timestamps; remove only genuine dead space, restarts or accidental private content. Never splice words to invent a testimonial or change the claim. Preserve chronology/context and verify trim bounds (nonnegative, increasing, within duration).
+- Prepare captions in readable, high-contrast short lines with safe margins clear of the face and right/bottom social controls. Inspect on mobile-sized preview. Add only original or licensed B-roll tied to the corresponding spoken interval; never copy creator visuals. No copyrighted track reconstruction; voice-only is a good default unless a permitted original soundtrack is explicitly needed.
+- Render a local preview; check words against actual speech, exact source-frame boundaries, privacy masks, disclosures, CTA link and absence of misleading returns or broker claims. Human approves the final cut/post. Record editing time, correction count, caption mistakes and export defects against a manually edited baseline on the same original clip. Do not claim a speedup until measured on comparable footage.
