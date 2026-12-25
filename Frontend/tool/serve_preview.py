@@ -10,11 +10,12 @@ from urllib.parse import unquote, urlsplit
 # app shell in place of missing scripts, images, API paths, or callback files.
 TENANT_ROUTE = re.compile(r'^/p/[a-zA-Z0-9_-]+/(?:landing|login(?:/otp)?|register(?:/verify)?|password-recovery|information(?:/page/[a-zA-Z0-9_-]+|/faqs|/announcements(?:/detail)?|/risk-disclosure)?)?/?$')
 APP_ROUTES = {'/', '/for-organizations', '/login', '/login/otp', '/register', '/register/verify', '/guest-preview', '/password-recovery', '/information', '/information/page', '/information/faqs', '/information/announcements', '/information/announcements/detail', '/information/risk-disclosure'}
+PUBLIC_INFORMATION_PAGE = re.compile(r'^/information/page/[a-zA-Z0-9_-]+/?$')
 
 class PreviewHandler(SimpleHTTPRequestHandler):
     def send_head(self):
         path = unquote(urlsplit(self.path).path)
-        if path in APP_ROUTES or TENANT_ROUTE.fullmatch(path):
+        if path in APP_ROUTES or TENANT_ROUTE.fullmatch(path) or PUBLIC_INFORMATION_PAGE.fullmatch(path):
             self.path = '/index.html'
         return super().send_head()
 

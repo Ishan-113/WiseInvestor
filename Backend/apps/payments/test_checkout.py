@@ -122,3 +122,13 @@ class CheckoutTests(APITestCase):
             post.assert_not_called()
         self.member.refresh_from_db()
         self.assertEqual(self.member.signup_plan, "GOLD")
+
+    def test_acknowledges_unhandled_provider_event(self):
+        raw = json.dumps({"account_id": "acc_fixture", "event": "payment.authorized"}).encode()
+        signature = hmac.new(b"fixture-signing-key", raw, hashlib.sha256).hexdigest()
+        response = self.client.post(
+            self.webhook, raw, content_type="application/json",
+            HTTP_X_RAZORPAY_SIGNATURE=signature,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(SubscriptionPaymentRegister.objects.exists())

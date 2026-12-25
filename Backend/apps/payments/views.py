@@ -23,9 +23,13 @@ class PaymentWebhookView(APIView):
         except Exception as exc:
             raise ValidationError("Invalid JSON webhook body.") from exc
 
+        if not isinstance(payload, dict):
+            raise ValidationError("Webhook body must be a JSON object.")
         gateway = request.headers.get("X-Payment-Gateway") or payload.get(
             "gateway", "MOCK_PAY"
         )
+        if not isinstance(gateway, str):
+            raise ValidationError("Payment gateway must be a string.")
         signature = request.headers.get("X-Webhook-Signature", "")
 
         event, duplicate = process_payment_webhook(

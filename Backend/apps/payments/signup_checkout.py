@@ -94,6 +94,10 @@ def apply_provider_event(body, mode, event_id):
         if body.get("account_id") != settings.RAZORPAY_ACCOUNT_ID:
             raise ValueError
         kind = body["event"]
+        if not isinstance(kind, str) or not kind:
+            raise ValueError
+        if kind not in ("payment_link.paid", "payment_link.cancelled", "payment_link.expired"):
+            return
         link = body["payload"]["payment_link"]["entity"]
         link_id = link["id"]
         reference = link["reference_id"]
@@ -101,8 +105,6 @@ def apply_provider_event(body, mode, event_id):
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ValidationError("Invalid gateway event.") from None
-    if kind not in ("payment_link.paid", "payment_link.cancelled", "payment_link.expired"):
-        return
     with transaction.atomic():
         initial = Register.objects.filter(provider_link_id=link_id, gateway=mode).first()
         if not initial:

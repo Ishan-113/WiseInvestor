@@ -28,7 +28,8 @@ class PreviewTests(unittest.TestCase):
         with urlopen(self.url + path, timeout=3) as response:
             return response.read().decode(), response.headers
     def test_spa_routes_are_served_with_index(self):
-        for path in ['/', '/p/ainextech/landing', '/p/ainextech/login', '/p/ainextech/information/page/about-us']:
+        for path in ['/', '/p/ainextech/landing', '/p/ainextech/login',
+                     '/p/ainextech/information/page/about-us', '/information/page/about-us']:
             body, headers = self.read(path)
             self.assertEqual(body, 'root app')
             self.assertIn('no-cache', headers['Cache-Control'])

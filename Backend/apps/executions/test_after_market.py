@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase
 
 from apps.executions.serializers import ExecuteRecommendationSerializer
-from integrations.brokers.base import OrderRequest
+from integrations.brokers.base import OrderRequest, OrderResponse
 from integrations.brokers.zerodha import ZerodhaBrokerAdapter
 
 
@@ -80,3 +80,19 @@ class AfterMarketDispatchTests(TestCase):
         self.leg.refresh_from_db()
         self.assertEqual(self.leg.execution_status, "PENDING")
         self.assertIn("check the broker order book", self.leg.remarks)
+
+    def test_regular_order_without_broker_id_requires_reconciliation(self):
+        self.execution.recommendation_snapshot = {}
+        self.execution.save(update_fields=["recommendation_snapshot"])
+        self.leg.leg_snapshot = {"entry_price_max": "100"}
+        self.leg.save(update_fields=["leg_snapshot"])
+        self.adapter.place_order.return_value = OrderResponse("", None, "OPEN", 0, 1, Decimal("0"))
+
+        services.process_assisted_execution_orders(self.execution.pk)
+        services.process_assisted_execution_orders(self.execution.pk)
+
+        self.adapter.place_order.assert_called_once()
+        self.leg.refresh_from_db()
+        self.assertEqual(self.leg.execution_status, "PENDING")
+        self.assertIn("check the broker order book", self.leg.remarks)
+        self.assertFalse(self.leg.broker_orders.exists())

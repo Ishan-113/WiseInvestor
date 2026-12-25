@@ -753,7 +753,7 @@ def process_assisted_execution_orders(
                     raise BrokerOrderSubmissionUnknown() from None
                 raise
             acknowledged = guarded
-            if (after_market or dhan or v55_entry) and not resp.broker_order_id:
+            if guarded and not resp.broker_order_id:
                 raise BrokerOrderSubmissionUnknown()
             broker_order = BrokerOrder.objects.create(
                 trade_execution_leg=exec_leg,

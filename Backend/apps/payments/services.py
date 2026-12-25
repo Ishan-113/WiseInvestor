@@ -66,7 +66,7 @@ def process_payment_webhook(
             payment = (
                 Payment.objects.select_for_update()
                 .select_related("subscription__subscription_plan")
-                .filter(gateway_order_id=gateway_order_id)
+                .filter(gateway_order_id=gateway_order_id, payment_gateway=adapter.gateway_code)
                 .first()
             )
             if payment is None:
@@ -76,7 +76,9 @@ def process_payment_webhook(
                 event.save()
                 return event, False
 
-            if event_type in ("payment.captured", "payment.succeeded"):
+            if payment.payment_status in (Payment.Status.CAPTURED, Payment.Status.REFUNDED):
+                event.processing_status = PaymentWebhookEvent.ProcessingStatus.IGNORED
+            elif event_type in ("payment.captured", "payment.succeeded"):
                 payment.payment_status = Payment.Status.CAPTURED
                 payment.gateway_payment_id = gateway_payment_id
                 payment.payment_date = now
@@ -95,7 +97,8 @@ def process_payment_webhook(
                 payment.gateway_payment_id = gateway_payment_id
                 payment.save()
 
-            event.processing_status = PaymentWebhookEvent.ProcessingStatus.PROCESSED
+            if event.processing_status == PaymentWebhookEvent.ProcessingStatus.RECEIVED:
+                event.processing_status = PaymentWebhookEvent.ProcessingStatus.PROCESSED
             event.processed_at = now
             event.save()
             return event, False
