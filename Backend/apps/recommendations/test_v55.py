@@ -3,7 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from django.test import TestCase, override_settings
+from django.test import TransactionTestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 from apps.organizations import test_researcher_workflow as fixtures
 from .models import PaperCall, PaperFill
@@ -11,7 +11,7 @@ from .v55 import api, paper, portal, rules, settlement
 
 
 @override_settings(DEBUG=True, OTP_USE_DJANGO_CACHE=True, CELERY_TASK_ALWAYS_EAGER=True)
-class PaperTests(TestCase):
+class PaperTests(TransactionTestCase):
     def setUp(self):
         from apps.executions.models import TradeExecution
         from apps.orders.models import BrokerOrder

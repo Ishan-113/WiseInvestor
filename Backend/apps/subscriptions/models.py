@@ -13,7 +13,7 @@ class SubscriptionPlan(models.Model):
     id = models.BigAutoField(primary_key=True)
     organization = models.ForeignKey(
         "organizations.Organization",
-        on_delete=models.SET_NULL,
+        on_delete=models.CASCADE,
         null=True,
         blank=True,
         related_name="subscription_plans",

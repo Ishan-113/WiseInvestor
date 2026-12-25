@@ -2,11 +2,12 @@
 from datetime import datetime, timedelta, timezone
 
 from django.db import transaction
+from django.db.models import Q
 
 from apps.payments.models import Payment
 from apps.subscriptions.models import SubscriptionPlan, UserSubscription
 from common.exceptions import NotFoundError, SubscriptionRequiredError
-from common.permissions import ROLE_ADMIN, ROLE_RESEARCH_ANALYST, user_has_any_role
+from common.permissions import ROLE_RESEARCH_ANALYST, is_platform_super_admin, user_has_any_role
 from common.utilities import generate_reference_code
 from integrations.payments.base import PaymentGatewayFactory
 
@@ -18,28 +19,40 @@ _CYCLE_DAYS = {
 }
 
 
-def user_has_entitlement(user, required_plan_code: str | None = None) -> bool:
+def user_has_entitlement(user, required_plan_code: str | None = None, *, organization_id=None) -> bool:
     """
     Return True if user holds an active, non-expired subscription granting
     premium recommendation access (or matches `required_plan_code`).
     """
-    if user_has_any_role(user, ROLE_ADMIN, ROLE_RESEARCH_ANALYST):
+    if is_platform_super_admin(user):
+        return True
+    if organization_id is None:
+        if user_has_any_role(user, ROLE_RESEARCH_ANALYST):
+            return True
+    elif user.organization_memberships.filter(
+        organization_id=organization_id, organization__is_active=True,
+        is_active=True, role__role_name=ROLE_RESEARCH_ANALYST,
+    ).exists():
         return True
 
     now = datetime.now(timezone.utc)
     qs = UserSubscription.objects.filter(
         user=user,
         status=UserSubscription.Status.ACTIVE,
+        start_date__lte=now,
         end_date__gt=now,
         subscription_plan__recommendation_access=True,
+    ).filter(
+        Q(subscription_plan__organization_id=None)
+        | Q(subscription_plan__organization_id=organization_id)
     )
     if required_plan_code:
         qs = qs.filter(subscription_plan__plan_code=required_plan_code)
     return qs.exists()
 
 
-def ensure_user_entitlement(user, required_plan_code: str | None = None) -> None:
-    if not user_has_entitlement(user, required_plan_code=required_plan_code):
+def ensure_user_entitlement(user, required_plan_code: str | None = None, *, organization_id=None) -> None:
+    if not user_has_entitlement(user, required_plan_code=required_plan_code, organization_id=organization_id):
         raise SubscriptionRequiredError(
             message="An active subscription with required entitlement is needed (BR-011).",
             code="SUBSCRIPTION_REQUIRED",
@@ -47,13 +60,14 @@ def ensure_user_entitlement(user, required_plan_code: str | None = None) -> None
 
 
 def create_subscription_checkout(
-    *, user, plan_code: str, gateway_code: str = "MOCK_PAY"
+    *, user, plan_code: str, gateway_code: str = "MOCK_PAY", organization=None,
 ) -> dict:
     """
     Create a pending `UserSubscription`, a `Payment` record, and initiate a
     checkout order through the payment gateway adapter.
     """
     plan = SubscriptionPlan.objects.filter(
+        Q(organization__isnull=True) | Q(organization=organization),
         plan_code__iexact=plan_code.strip(), is_active=True
     ).first()
     if plan is None:

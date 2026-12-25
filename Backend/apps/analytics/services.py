@@ -423,9 +423,7 @@ def _execution_org_q(
     if organization is None:
         if not standalone_only:
             return models.Q()
-        return models.Q(**{acct_org_null: True}) | models.Q(
-            **{acct_null: True, rec_org_null: True}
-        )
+        return models.Q(**{acct_org_null: True, rec_org_null: True})
     if not include_unscoped:
         return models.Q(**{acct_org: organization}) | models.Q(
             **{acct_null: True, rec_org: organization}

@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import Role, User
@@ -11,7 +11,7 @@ from apps.organizations.models import Organization
 from apps.organizations.services import add_or_update_member
 
 
-class LandingCustomizationTests(TestCase):
+class LandingCustomizationTests(TransactionTestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="Alpha", slug="alpha", code="ALPHA",
                                                settings={"private_marker": "do-not-expose"})

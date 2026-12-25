@@ -312,6 +312,47 @@ class BrokerConnectionTests(TestCase):
             ).exists()
         )
 
+    def test_standalone_primary_changes_leave_tenant_accounts_alone(self):
+        standalone = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="STANDALONE",
+            status=UserBrokerAccount.Status.CONNECTED, is_connected=True,
+        )
+        org = Organization.objects.create(name="Tenant", slug="primary-tenant", code="PRIMARY")
+        tenant = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="TENANT",
+            organization=org, is_primary=True, status=UserBrokerAccount.Status.CONNECTED,
+            is_connected=True,
+        )
+        url = reverse("brokers:account-detail", args=[standalone.pk])
+        self.assertEqual(self.client.patch(url, {"is_primary": True}, format="json").status_code, 200)
+        tenant.refresh_from_db()
+        self.assertTrue(tenant.is_primary)
+
+        tenant.is_primary = False
+        tenant.save(update_fields=["is_primary"])
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        tenant.refresh_from_db()
+        self.assertFalse(tenant.is_primary)
+
+    def test_alias_update_preserves_a_newer_broker_session_state(self):
+        from apps.brokers import services
+
+        account = UserBrokerAccount.objects.create(
+            user=self.user, broker=self.mock_broker, broker_client_id="ALIAS",
+            status=UserBrokerAccount.Status.CONNECTED, is_connected=True,
+        )
+        newer = UserBrokerAccount.objects.get(pk=account.pk)
+        newer.mark_disconnected()
+        newer.save()
+        with patch.object(services, "get_account_for_user", return_value=account):
+            services.update_broker_account_settings(
+                user=self.user, account_id=account.pk, account_alias="Renamed",
+            )
+        account.refresh_from_db()
+        self.assertEqual(account.account_alias, "Renamed")
+        self.assertEqual(account.status, UserBrokerAccount.Status.DISCONNECTED)
+        self.assertFalse(account.is_connected)
+
     def test_settings_update_and_validation(self):
         account = self._connect()
         url = reverse("brokers:account-detail", args=[account["id"]])

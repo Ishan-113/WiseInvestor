@@ -76,10 +76,21 @@ class ResearchArticleListView(APIView):
     def get(self, request):
         qs = _get_subscriber_research_queryset(request)
         paginator = StandardPageNumberPagination()
-        page = paginator.paginate_queryset(qs, request, view=self)
-        return paginator.get_paginated_response(
-            ResearchArticleSerializer(page, many=True).data
-        )
+        page = paginator.paginate_queryset(qs.prefetch_related("attachments"), request, view=self)
+        articles = ResearchArticleSerializer(page, many=True).data
+        entitlements = {}
+        for article, data in zip(page, articles, strict=True):
+            if article.visibility != ResearchArticle.Visibility.PREMIUM:
+                continue
+            organization_id = article.organization_id
+            if organization_id not in entitlements:
+                entitlements[organization_id] = user_has_entitlement(
+                    request.user, organization_id=organization_id,
+                )
+            if not entitlements[organization_id]:
+                data["body"] = ""
+                data["attachments"] = []
+        return paginator.get_paginated_response(articles)
 
 
 class ResearchArticleDetailView(APIView):
@@ -95,7 +106,9 @@ class ResearchArticleDetailView(APIView):
         )
         if article is None:
             raise NotFoundError("Research article not found.", code="ARTICLE_NOT_FOUND")
-        if article.visibility == ResearchArticle.Visibility.PREMIUM and not user_has_entitlement(request.user):
+        if article.visibility == ResearchArticle.Visibility.PREMIUM and not user_has_entitlement(
+            request.user, organization_id=article.organization_id,
+        ):
             raise SubscriptionRequiredError(
                 message="Premium subscription required for this research article.",
                 code="PREMIUM_SUBSCRIPTION_REQUIRED",

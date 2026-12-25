@@ -1033,6 +1033,40 @@ class WiseInvestorPlatformTests(TestCase):
         )
         self.assertEqual(revoked_exec.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_execution_history_keeps_tenant_manual_entries_in_the_workspace(self):
+        from apps.organizations.models import Organization, OrganizationMembership
+
+        org = Organization.objects.create(name="History", slug="history", code="HISTORY")
+        membership = OrganizationMembership.objects.create(
+            user=self.user_a, organization=org,
+            role=Role.objects.get(role_name=Role.RoleName.ORG_MEMBER),
+        )
+        tenant_rec = Recommendation.objects.create(
+            recommendation_code="REC-HISTORY-TENANT", title="Tenant recommendation",
+            organization=org, exchange=self.nse, created_by=self.analyst,
+            status=Recommendation.Status.PUBLISHED,
+        )
+        global_rec = Recommendation.objects.create(
+            recommendation_code="REC-HISTORY-GLOBAL", title="Standalone recommendation",
+            exchange=self.nse, created_by=self.analyst, status=Recommendation.Status.PUBLISHED,
+        )
+        tenant_execution = TradeExecution.objects.create(
+            user=self.user_a, recommendation=tenant_rec, execution_mode="MANUAL",
+            execution_code="EXE-HISTORY-TENANT", idempotency_key="history-tenant",
+        )
+        global_execution = TradeExecution.objects.create(
+            user=self.user_a, recommendation=global_rec, execution_mode="MANUAL",
+            execution_code="EXE-HISTORY-GLOBAL", idempotency_key="history-global",
+        )
+        self.client.force_authenticate(self.user_a)
+        url = reverse("executions:execution-list")
+        scoped = self.client.get(url, HTTP_X_ORGANIZATION_ID=str(org.pk))
+        self.assertEqual([row["id"] for row in scoped.data["results"]], [tenant_execution.pk])
+
+        membership.delete()
+        standalone = self.client.get(url)
+        self.assertEqual([row["id"] for row in standalone.data["results"]], [global_execution.pk])
+
     def test_equity_recommendation_ignores_lots_and_normalizes_units(self):
         eq_inst = Instrument.objects.create(
             exchange=self.nse,

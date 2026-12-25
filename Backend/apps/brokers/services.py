@@ -1890,10 +1890,10 @@ def disconnect_broker_account(
                 )
                 .exclude(id=account.id)
             )
-            if effective_org is not None:
+            if effective_org is not None or standalone_only:
                 replacement_qs = replacement_qs.filter(
                     _organization_scope_q(
-                        effective_org, include_unscoped=include_unscoped
+                        effective_org, include_unscoped=include_unscoped, standalone_only=standalone_only,
                     )
                 )
             replacement = replacement_qs.order_by(
@@ -2154,18 +2154,18 @@ def update_broker_account_settings(
                 clear_qs = UserBrokerAccount.objects.filter(
                     user=user, is_primary=True
                 ).exclude(id=account.id)
-                if effective_org is not None:
+                if effective_org is not None or standalone_only:
                     clear_qs = clear_qs.filter(
                         _organization_scope_q(
-                            effective_org, include_unscoped=include_unscoped
+                            effective_org, include_unscoped=include_unscoped, standalone_only=standalone_only,
                         )
                     )
                 clear_qs.update(is_primary=False)
             account.is_primary = bool(is_primary)
             changed["is_primary"] = account.is_primary
-            account.save()
+            account.save(update_fields=[*changed, "updated_at"])
     else:
-        account.save()
+        account.save(update_fields=[*changed, "updated_at"])
 
     _log_event(
         event_type=BrokerConnectionEvent.EventType.SETTINGS_UPDATED,

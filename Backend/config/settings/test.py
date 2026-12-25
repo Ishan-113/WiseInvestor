@@ -1,8 +1,9 @@
 """
 Isolated test settings for WiseInvestor.
 
-Uses in-memory SQLite, LocMemCache, and eager Celery execution so automated
-tests can run without external PostgreSQL or Redis services.
+Uses in-memory SQLite by default, LocMemCache, and eager Celery execution.
+Set WISEINVESTOR_TEST_POSTGRES_URL to a disposable PostgreSQL instance to
+exercise PostgreSQL row locks and constraints with Django's test database.
 """
 from .base import *  # noqa: F401, F403
 import base64
@@ -23,6 +24,11 @@ DATABASES = {
         "NAME": ":memory:",
     }
 }
+if env("WISEINVESTOR_TEST_POSTGRES_URL", default=""):
+    test_postgres = env.db("WISEINVESTOR_TEST_POSTGRES_URL")
+    if test_postgres["ENGINE"] != "django.db.backends.postgresql":
+        raise ValueError("WISEINVESTOR_TEST_POSTGRES_URL must point to PostgreSQL.")
+    DATABASES["default"] = test_postgres
 
 CACHES = {
     "default": {

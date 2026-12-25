@@ -41,6 +41,7 @@ def _check_rec_access(user, rec: Recommendation) -> bool:
         return True
     return user_has_entitlement(
         user,
+        organization_id=rec.organization_id,
         required_plan_code=(
             rec.required_plan_code
             if rec.visibility == Recommendation.Visibility.PLAN

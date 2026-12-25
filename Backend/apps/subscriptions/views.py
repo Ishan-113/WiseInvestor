@@ -3,12 +3,14 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
 from apps.accounts.services import resolve_auth_organization
+from apps.organizations.context import resolve_organization_scope
 from apps.organizations.ip_allocation import clear_static_ip_request
 from apps.organizations.models import OrganizationMembership, OrganizationEgressAssignment
 from apps.payments.models import SubscriptionPaymentRegister
@@ -36,7 +38,10 @@ class SubscriptionPlanListView(APIView):
         responses={200: SubscriptionPlanSerializer(many=True)},
     )
     def get(self, request):
-        plans = SubscriptionPlan.objects.filter(is_active=True)
+        org, _ = resolve_organization_scope(request)
+        plans = SubscriptionPlan.objects.filter(
+            Q(organization__isnull=True) | Q(organization=org), is_active=True,
+        )
         return success_response(data=SubscriptionPlanSerializer(plans, many=True).data)
 
 
@@ -49,7 +54,12 @@ class MySubscriptionsView(APIView):
         responses={200: UserSubscriptionSerializer(many=True)},
     )
     def get(self, request):
-        subs = UserSubscription.objects.filter(user=request.user).select_related(
+        org, _ = resolve_organization_scope(request)
+        subs = UserSubscription.objects.filter(
+            Q(subscription_plan__organization__isnull=True)
+            | Q(subscription_plan__organization=org),
+            user=request.user,
+        ).select_related(
             "subscription_plan"
         )
         return success_response(data=UserSubscriptionSerializer(subs, many=True).data)
@@ -67,11 +77,13 @@ class SubscribeView(APIView):
         serializer = SubscribeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        org, _ = resolve_organization_scope(request)
 
         res = services.create_subscription_checkout(
             user=request.user,
             plan_code=data["plan_code"],
             gateway_code=data.get("gateway", "MOCK_PAY"),
+            organization=org,
         )
         return success_response(
             data={
