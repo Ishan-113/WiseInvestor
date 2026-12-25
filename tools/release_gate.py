@@ -30,9 +30,13 @@ def paths(raw: bytes) -> set[str]:
 def private_path(name: str) -> bool:
     parts = PurePosixPath(name).parts
     filename = parts[-1].lower() if parts else ""
+    database_suffixes = tuple(
+        extension + sidecar
+        for extension in (".sqlite3", ".sqlite", ".db")
+        for sidecar in ("", "-wal", "-shm", "-journal")
+    )
     return (
-        filename in {"db.sqlite3", "db.sqlite3-wal", "db.sqlite3-shm"}
-        or filename.endswith((".sqlite3", ".sqlite", ".pem", ".p12", ".pfx", ".key"))
+        filename.endswith(database_suffixes + (".pem", ".p12", ".pfx", ".key"))
         or (filename.startswith(".env") and filename not in {".env.example", ".env.sample", ".env.template"})
         or any(p.lower() in {"v55-private", "credentials", "broker-sessions", "journals"} for p in parts)
     )
@@ -59,7 +63,11 @@ def snapshot(root: Path = ROOT) -> dict:
     changed |= paths(git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD", "--"))
     untracked = paths(git(root, "ls-files", "--others", "--exclude-standard", "-z"))
     changed |= untracked
-    blocked = sorted(name for name in changed if private_path(name))
+    blocked = sorted(
+        name for name in changed
+        if private_path(name)
+        or any(part.lower() in {".tmp", ".venv"} for part in PurePosixPath(name).parts)
+    )
     if blocked:
         raise ValueError("Sensitive path(s) in candidate; exclude from handoff: " + ", ".join(blocked))
     digest = hashlib.sha256()

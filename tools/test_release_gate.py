@@ -103,6 +103,21 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Strategy-domain"):
             gate.record_benchmark(self.root,c["fingerprint"],"not-applicable","no evidence",None)
 
+    def test_database_sidecars_and_local_environments_are_rejected(self):
+        for path in ("Backend/demo.sqlite3-wal", "Backend/demo.sqlite-shm", "copy.db-journal", "db.sqlite3-journal", "another.DB", "Backup.SQLITE-WAL"):
+            with self.subTest(path=path):
+                self.assertTrue(gate.private_path(path))
+        for path in (".venv/fixture.txt", "Backend/.venv/fixture.txt", ".tmp/capture.png", "Backend/example.sqlite-wal"):
+            with self.subTest(path=path):
+                self.write(path,"fixture only")
+                self.git("add","-f",path)
+                with self.assertRaisesRegex(ValueError,"Sensitive path"):
+                    gate.snapshot(self.root)
+                self.git("reset","-q","HEAD","--",path)
+                (self.root/path).unlink()
+        self.assertFalse(gate.private_path(".env.example"))
+        self.assertFalse(gate.private_path("docs/benchmark.json"))
+
     def test_failed_review_blocks_and_sensitive_paths_rejected(self):
         c=gate.snapshot(self.root);fp=c["fingerprint"]
         gate.record_review(self.root,fp,"general","reviewer","fail","unresolved finding")
