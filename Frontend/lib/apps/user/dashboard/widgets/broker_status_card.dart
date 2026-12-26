@@ -199,10 +199,12 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
             : (isSimulated ? 'Simulated workspace' : 'Not connected');
 
         final badges = <Widget>[
-          if (hasActiveAccount && !account.supportsOrders && !isSimulated)
-            const AppStatusBadge(
-              label: 'Read-Only',
-              variant: AppStatusVariant.neutral,
+          if (hasActiveAccount && !isSimulated)
+            AppStatusBadge(
+              label: account.orderReadinessLabel,
+              variant: account.isUsableForOrders
+                  ? AppStatusVariant.success
+                  : AppStatusVariant.neutral,
             ),
           AppStatusBadge(label: badgeLabel, variant: badgeVariant),
         ];
@@ -456,7 +458,7 @@ class _BrokerStatusCardState extends State<BrokerStatusCard> {
             ? 'Simulated broker connected'
             : account.supportsOrders
             ? 'Broker connected'
-            : 'Broker connected · Read-only';
+            : 'Broker connected - ${account.orderReadinessLabel}';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -1159,8 +1159,8 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
 
     final capabilities = ApiParsing.asMap(map['capabilities']);
     final supportsOrders = capabilities.isEmpty
-        ? map['supports_orders'] != false
-        : capabilities['orders'] != false;
+        ? map['supports_orders'] == true
+        : capabilities['orders'] == true;
 
     final now = _clock();
     final lastSyncError = ApiParsing.nonEmptyString(map['last_sync_error']);

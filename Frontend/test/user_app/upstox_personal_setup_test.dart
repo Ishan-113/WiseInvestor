@@ -89,7 +89,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Upstox Setup'));
+    await tester.tap(find.text('Connect Upstox'));
     await tester.pumpAndSettle();
     expect(find.text('Personal Upstox setup'), findsOneWidget);
     expect(

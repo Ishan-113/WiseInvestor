@@ -1377,10 +1377,12 @@ class _ConnectedAccountCard extends StatelessWidget {
                             label: 'Primary',
                             variant: AppStatusVariant.info,
                           ),
-                        if (!account.supportsOrders && !isSimulated)
-                          const AppStatusBadge(
-                            label: 'Read-Only',
-                            variant: AppStatusVariant.neutral,
+                        if (!isSimulated)
+                          AppStatusBadge(
+                            label: account.orderReadinessLabel,
+                            variant: account.isUsableForOrders
+                                ? AppStatusVariant.success
+                                : AppStatusVariant.neutral,
                           ),
                         if (isExpiringSoon)
                           const AppStatusBadge(
@@ -1401,6 +1403,15 @@ class _ConnectedAccountCard extends StatelessWidget {
                         color: palette.textSecondary,
                       ),
                     ),
+                    if (!isSimulated && !account.isUsableForOrders) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        account.orderReadinessMessage,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
                     if (account.executionIp.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       PrivacyValue(
@@ -1567,18 +1578,8 @@ class _BrokerProviderRow extends StatelessWidget {
     final hasHostedSetup = _showsHostedBrokerSetup(provider);
     final hasSetupGuide = hasUpstoxGuide || hasHostedSetup;
     final capabilities = <String>[
-      if (provider.supportsOrders)
-        'Orders'
-      else if (provider.isBackendAdapterReady &&
-          (provider.supportsFunds ||
-              provider.supportsHoldings ||
-              provider.supportsPositions))
-        'Read-Only',
-      if (!provider.supportsOrders &&
-          provider.isBackendAdapterReady &&
-          provider.isAvailableForConnection &&
-          const {'ZERODHA', 'DHAN'}.contains(provider.brokerCode))
-        'Orders need verified account',
+      if (provider.isBackendAdapterReady || provider.isSimulated)
+        provider.orderReadinessLabel,
       if (provider.supportsQuotes) 'Quotes',
       if (provider.supportsFunds) 'Funds',
       if (provider.supportsHoldings) 'Holdings',
@@ -1691,7 +1692,7 @@ class _BrokerProviderRow extends StatelessWidget {
 
           final trailing = AppButton(
             text: hasUpstoxGuide
-                ? 'Upstox Setup'
+                ? (adapterAvailable ? 'Connect Upstox' : 'Upstox Setup')
                 : hasHostedSetup
                 ? 'Connect'
                 : adapterAvailable

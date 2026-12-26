@@ -256,7 +256,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Set up Upstox'), findsOneWidget);
       expect(find.text('Setup preview'), findsOneWidget);
-      expect(find.textContaining('paused new Business API onboarding'), findsOneWidget);
+      expect(
+        find.textContaining('paused new Business API onboarding'),
+        findsOneWidget,
+      );
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byKey(const ValueKey('broker-setup-page')), findsOneWidget);
       expect(find.text('Copy Upstox IP'), findsOneWidget);
@@ -1399,12 +1402,15 @@ void main() {
         await tester.pumpAndSettle();
         final chip = find.byKey(const ValueKey('broker-status-chip'));
         expect(chip, findsOneWidget);
-        expect(find.textContaining('Read-only'), findsOneWidget);
+        expect(
+          find.textContaining('Verified account required'),
+          findsOneWidget,
+        );
         expect(find.text('Sync Portfolio'), findsNothing);
         await tester.tap(chip);
         await tester.pumpAndSettle();
         expect(find.text('Connected'), findsOneWidget);
-        expect(find.text('Read-Only'), findsOneWidget);
+        expect(find.text('Verified account required'), findsOneWidget);
         expect(find.text('Sync Portfolio'), findsOneWidget);
         expect(find.text('Open Portfolio'), findsOneWidget);
         expect(find.text('Manage Setup'), findsOneWidget);
@@ -2743,7 +2749,7 @@ void main() {
         await repo.refresh();
         await tester.pumpAndSettle();
         expect(find.text('Active on Backend'), findsOneWidget);
-        expect(find.text('Read-Only'), findsNWidgets(2));
+        expect(find.text('Verified account required'), findsNWidgets(2));
         expect(repo.accounts.single.supportsOrders, isFalse);
         expect(repo.accounts.single.isUsableForOrders, isFalse);
       },
@@ -2995,7 +3001,7 @@ void main() {
         expect(orgHeaders.single, '42');
         expect(find.textContaining('dhan-secret'), findsNothing);
         expect(find.textContaining('Client ID: 1000000001'), findsOneWidget);
-        expect(find.text('Read-Only'), findsWidgets);
+        expect(find.text('Verified account required'), findsWidgets);
 
         // Sync Now works for connected Dhan account
         await tester.ensureVisible(find.text('Sync Now'));

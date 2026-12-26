@@ -7,6 +7,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="WiseInvestor - a data-dense investment workspace for portfolio, recommendations and research.">
   <meta name="theme-color" content="#172522">
+  <meta name="wiseinvestor-api-base" content="">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -26,6 +27,7 @@
       const match = candidate.match(/^\/p\/([a-zA-Z0-9_-]+)(?:\/|$)/);
       const name = match ? match[1].replace(/[-_]+/g, ' ').toUpperCase() : 'WiseInvestor';
       window.wiseInvestorSplashName = name;
+      window.wiseInvestorSplashSlug = match ? match[1] : null;
       document.title = name;
       const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
       if (appleTitle) appleTitle.setAttribute('content', name);
@@ -86,6 +88,16 @@
       box-shadow: 0 16px 40px rgba(2, 8, 23, 0.45);
     }
 
+    .splash-mark[hidden], #splash-logo[hidden] {
+      display: none;
+    }
+
+    #splash-logo {
+      width: 112px;
+      height: 86px;
+      object-fit: contain;
+    }
+
     .splash-title {
       font-size: 24px;
       font-weight: 700;
@@ -134,15 +146,48 @@
 <body>
   <div id="app-splash" role="status" aria-live="polite">
     <div class="splash-card">
-      <div class="splash-mark" aria-hidden="true">
+      <div class="splash-mark" id="splash-mark" aria-hidden="true">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M3 17.5L9 11.5L13 15.5L21 7.5" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
           <path d="M15.5 7.5H21V13" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </div>
+      <img id="splash-logo" alt="" hidden referrerpolicy="no-referrer">
       <h1 class="splash-title" id="splash-title"></h1>
       <script>
-        document.getElementById('splash-title').textContent = window.wiseInvestorSplashName;
+        (() => {
+          const title = document.getElementById('splash-title');
+          const slug = window.wiseInvestorSplashSlug;
+          title.textContent = window.wiseInvestorSplashName;
+          if (!slug) return;
+          // A tenant without a loaded logo must never inherit the platform mark.
+          document.getElementById('splash-mark').hidden = true;
+          const logo = document.getElementById('splash-logo');
+          const configured = document.querySelector('meta[name="wiseinvestor-api-base"]').content.trim();
+          const apiBase = new URL(configured || (['localhost', '127.0.0.1'].includes(location.hostname)
+            ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'), location.origin);
+          const endpoint = new URL(`${apiBase.href.replace(/\/$/, '')}/organizations/`);
+          endpoint.searchParams.set('slug', slug);
+          // Use the same uncached public tenant branding record as the landing page.
+          return fetch(endpoint, {credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer'})
+            .then(response => response.ok ? response.json() : null)
+            .then(payload => {
+              const org = Array.isArray(payload?.data) && payload.data.find(item => item.slug === slug);
+              if (!org) return;
+              if (org.name) {
+                title.textContent = org.name;
+                document.title = org.name;
+                document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', org.name);
+              }
+              if (!org.logo_url) return;
+              const source = new URL(org.logo_url, apiBase);
+              if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) return;
+              logo.onload = () => { logo.hidden = false; };
+              logo.onerror = () => { logo.hidden = true; logo.removeAttribute('src'); };
+              logo.src = source.href;
+            })
+            .catch(() => { /* Keep the tenant name while branding is unavailable. */ });
+        })();
       </script>
       <p class="splash-subtitle">Preparing your investment workspace</p>
       <div class="splash-progress" aria-hidden="true"></div>

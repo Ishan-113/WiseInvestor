@@ -196,6 +196,9 @@ class BrokerProviderInfo {
   final String availabilityNote;
   final bool isSimulated;
 
+  String get orderReadinessLabel =>
+      supportsOrders ? 'Orders supported' : _pendingOrderLabel(brokerCode);
+
   bool get isCredentialsMode =>
       connectionMode.trim().toUpperCase() == 'CREDENTIALS';
 
@@ -472,6 +475,33 @@ class ConnectedBrokerAccount {
 
   bool get isUsableForOrders => status.isUsableForOrders && supportsOrders;
 
+  String get orderReadinessLabel {
+    if (status == BrokerAccountStatus.reconnectRequired)
+      return 'Reconnect to trade';
+    if (status != BrokerAccountStatus.connected) return 'Connect to trade';
+    if (isUsableForOrders) return 'Order review available';
+    return _pendingOrderLabel(brokerCode);
+  }
+
+  String get orderReadinessMessage {
+    if (status != BrokerAccountStatus.connected) return status.description;
+    if (isUsableForOrders)
+      return 'You can review and personally confirm an order.';
+    return switch (brokerCode.trim().toUpperCase()) {
+      'ZERODHA' || 'DHAN' =>
+        executionIp.isEmpty
+            ? 'Assign and register a static IP, then verify the account trading route.'
+            : 'Your assigned IP needs a verified account trading route.',
+      'SHOONYA' || 'ANGELONE' || 'ANGEL_ONE' => 'Broker trading authorization and an approved, verified order route are required.',
+      'GROWW' || 'ALICEBLUE' => 'Portfolio connected; the executable order integration is not enabled yet.',
+      'UPSTOX' =>
+        personalUpstox
+            ? 'The personal pilot supports portfolio access only; hosted trading requires approval.'
+            : 'Approved hosted trading authorization and a verified order route are required.',
+      _ => 'The backend has not confirmed order eligibility for this account.',
+    };
+  }
+
   bool get canSync => status == BrokerAccountStatus.connected;
 
   bool get needsReconnect =>
@@ -574,6 +604,16 @@ class ConnectedBrokerAccount {
     );
   }
 }
+
+String _pendingOrderLabel(String brokerCode) => switch (brokerCode
+    .trim()
+    .toUpperCase()) {
+  'ZERODHA' || 'DHAN' => 'Verified account required',
+  'SHOONYA' || 'ANGELONE' || 'ANGEL_ONE' => 'Trading authorization required',
+  'GROWW' || 'ALICEBLUE' => 'Order integration pending',
+  'UPSTOX' => 'Hosted approval required',
+  _ => 'Trading unavailable',
+};
 
 /// Shared broker connection repository abstraction for Account Management
 /// and Trade account selection.
