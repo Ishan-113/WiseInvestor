@@ -11,6 +11,7 @@ from ..models import PaperFill
 from .schema import IST, dec, money
 from .storage import LOCK, folder, write_day, write_backtest, rebuild, read_days, _rebuild_from_validated_days
 from .summary import summarize
+from . import matched_report
 
 STRATEGY = "v55_long"
 ARCHIVE = Path(__file__).resolve().parent.parent/"v55"/"v55_sma9_backtest.json"
@@ -189,11 +190,17 @@ def export_all(day):
     return completed
 
 
-def comparison(org_id,user_id,wallet,start=None,end=None):
+def comparison(org_id,user_id,wallet,start=None,end=None,*,matched=False):
     """Read persisted files, independently reconcile current DB rows to JSON."""
     sources={}
+    if matched:
+        corrected = matched_report.backtest_section(root(),start,end)
+        if corrected is not None:
+            sources["backtest"] = corrected
     for mode,base,capital in (("backtest",archive_base(),100000),
             ("forward",forward_base(org_id,user_id,wallet),wallet)):
+        if mode in sources:
+            continue
         docs=read_days(base,STRATEGY,mode,start,end)
         rows=[r for doc in docs for r in doc["trades"]]
         summary=summarize(rows,capital)
@@ -215,5 +222,9 @@ def comparison(org_id,user_id,wallet,start=None,end=None):
     saved={r["trade_id"]:r for doc in sources["forward"]["days"] for r in doc["trades"]}
     mismatches=sorted({(by_id.get(i) or saved[i])["entry_time"][:10] for i in set(by_id)|set(saved) if by_id.get(i)!=saved.get(i)})
     sources["forward"]["checks"]=dict(db_trades=len(db),json_trades=len(saved),mismatched_days=mismatches,**coverage(org_id,sources["forward"]["days"],start,end,{r["entry_time"][:10] for r in db}))
-    sources["backtest"]["checks"]=dict(coverage="Trade dates only; unclassified archive days are not treated as no-trade days.")
+    if "checks" not in sources["backtest"]:
+        sources["backtest"].update(
+            checks=dict(coverage="Trade dates only; unclassified archive days are not treated as no-trade days."),
+            report_version=matched_report.LEGACY_VERSION, cost_model=matched_report.LEGACY_COST_MODEL,
+            reference_capital=100000)
     return dict(strategy=STRATEGY,wallet=wallet,from_date=start,to_date=end,**sources)

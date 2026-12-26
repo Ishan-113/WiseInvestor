@@ -1,12 +1,12 @@
 {% extends "base/admin_base.html" %}
-{% block title %}Kite Connect - WiseInvestor{% endblock %}
+{% block title %}Kite session oversight - WiseInvestor{% endblock %}
 {% block content %}
 <section class="wi-glass-card">
   <div class="wi-section-head">
-    <h2 class="wi-section-title">Kite Connect</h2>
+    <h2 class="wi-section-title">Kite session oversight</h2>
     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:dashboard' %}">Back to Dashboard</a>
   </div>
-  <p class="wi-text-muted">The platform's Kite app supports one local login at a time. Connecting another organization replaces the current login for analyst quotes and V55 paper trading. It does not change investor broker accounts or send live orders.</p>
+  <p class="wi-text-muted">Research Analysts should connect Kite from their own organization workspace each day. Super Admin can review session ownership and recover a managed session if needed. The platform supports one local login at a time; switching organizations replaces the current quote and paper-scanner login, not investors' broker accounts.</p>
   {% if not setup_available %}
     <p class="wi-alert wi-alert--warning">Kite setup requires the configured instrument app and local development access.</p>
   {% endif %}
@@ -18,13 +18,13 @@
           <td>{{ org.name }}</td>
           <td>{% if session_source == "scoped" %}Organization login saved{% elif session_source == "shared" %}Shared local session{% else %}Not connected{% endif %}</td>
           <td>{% if setup_available %}
-            <form method="post">
+            <details><summary>Admin recovery</summary><form method="post">
               {% csrf_token %}
               <input type="hidden" name="organization" value="{{ org.slug }}">
               <button class="wi-btn wi-btn--primary wi-btn--sm" type="submit">
                 {% if session_source == "scoped" %}Reconnect Kite{% else %}Connect Kite{% endif %}
               </button>
-            </form>
+            </form></details>
           {% else %}&mdash;{% endif %}</td>
         </tr>
       {% empty %}<tr><td colspan="3">No active organizations.</td></tr>{% endfor %}

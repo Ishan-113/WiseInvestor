@@ -1,5 +1,7 @@
 import '../network/api_client.dart';
 import 'organization_model.dart';
+import 'splash_organization.dart'
+    if (dart.library.js_interop) 'splash_organization_web.dart';
 
 class OrganizationApiService {
   const OrganizationApiService({required this.apiClient});
@@ -7,9 +9,15 @@ class OrganizationApiService {
   final ApiClient apiClient;
 
   Future<OrganizationSummary?> fetchBySlug(String slug) async {
+    final query = {'slug': slug};
+    final initial = takeSplashOrganization(
+      apiClient.buildUri('/organizations/', queryParameters: query),
+    );
+    if (initial != null && initial.slug == slug) return initial;
+
     final raw = await apiClient.get(
       '/organizations/',
-      queryParameters: {'slug': slug},
+      queryParameters: query,
       includeAuth: false,
       allowAuthRetry: false,
     );

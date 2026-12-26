@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../information/widgets/tenant_policy_links.dart';
 
 /// Free onboarding and explicit, simulated paid-tier checkout.
 class SubscriptionScreen extends StatefulWidget {
@@ -11,6 +12,7 @@ class SubscriptionScreen extends StatefulWidget {
     super.key,
     this.embedded = false,
     this.organizationName,
+    this.organizationSlug,
     this.selectedTier,
     this.onSelectTier,
     this.onCheckout,
@@ -20,6 +22,7 @@ class SubscriptionScreen extends StatefulWidget {
 
   final bool embedded;
   final String? organizationName;
+  final String? organizationSlug;
   final String? selectedTier;
 
   static String? tierLabel(String? tier) => switch (tier) {
@@ -67,12 +70,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               child: widget.onCheckout == null
                   ? DemoPaymentScreen(
                       organizationName: widget.organizationName,
+                      organizationSlug: widget.organizationSlug,
                       tier: tier,
                       amount: SubscriptionScreen.demoPrices[code]!,
                       onConfirm: () => widget.onSelectTier!(code),
                     )
                   : HostedPaymentScreen(
                       organizationName: widget.organizationName,
+                      organizationSlug: widget.organizationSlug,
                       tier: code,
                       amount: SubscriptionScreen.demoPrices[code]!,
                       load: (create) => widget.onCheckout!(code, create),
@@ -396,9 +401,11 @@ class DemoPaymentScreen extends StatefulWidget {
     required this.amount,
     required this.onConfirm,
     this.organizationName,
+    this.organizationSlug,
   });
 
   final String? organizationName;
+  final String? organizationSlug;
 
   final String tier;
   final int amount;
@@ -474,6 +481,10 @@ class _DemoPaymentScreenState extends State<DemoPaymentScreen> {
                     'Test checkout. Continue to the demo payment gateway to choose a payment method. No real charge.',
                   ),
                   const SizedBox(height: AppSpacing.s16),
+                  TenantPolicyLinks(
+                    organizationSlug: widget.organizationSlug,
+                    includeRefund: true,
+                  ),
                   AppButton(
                     text: 'Demo payment',
                     onPressed: _opening ? null : _openGateway,
@@ -732,8 +743,10 @@ class HostedPaymentScreen extends StatefulWidget {
     required this.load,
     required this.onDemo,
     this.organizationName,
+    this.organizationSlug,
   });
   final String? organizationName;
+  final String? organizationSlug;
   final String tier;
   final int amount;
   final Future<Map<String, dynamic>> Function(bool create) load;
@@ -881,6 +894,10 @@ class _HostedPaymentScreenState extends State<HostedPaymentScreen> {
                       ),
                     ),
                   const SizedBox(height: AppSpacing.s16),
+                  TenantPolicyLinks(
+                    organizationSlug: widget.organizationSlug,
+                    includeRefund: true,
+                  ),
                   if (enabled && !pending && status != 'CAPTURED')
                     AppButton(
                       text: 'Create secure checkout',

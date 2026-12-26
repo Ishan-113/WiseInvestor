@@ -2,7 +2,7 @@
 from django.db import transaction
 from django.db.models import Count, Q
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
@@ -21,6 +21,7 @@ from apps.organizations.serializers import (
     OrganizationUpdateSerializer,
     PublicOrganizationSerializer,
 )
+from common import api_schema as schema
 from common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import (
@@ -388,6 +389,7 @@ class AdminOrganizationMemberDetailView(APIView):
     @extend_schema(
         tags=["Admin - Organizations"],
         summary="Remove user from organization",
+        responses={200: schema.success("MemberRemoval")},
     )
     def delete(self, request, org_id: int, user_id: int):
         org = _get_org_and_authorize(request.user, org_id, allowed_roles=(ROLE_ADMIN,))
@@ -479,7 +481,8 @@ class SetDefaultOrganizationView(APIView):
     @extend_schema(
         tags=["Organizations"],
         summary="Set default active organization",
-        responses={200: OrganizationMembershipSerializer},
+        responses={200: schema.success("SetDefaultOrganization", OrganizationMembershipSerializer())},
+        request=None,
     )
     def post(self, request, org_id: int):
         org = Organization.objects.filter(id=org_id, is_active=True).first()
@@ -491,6 +494,11 @@ class SetDefaultOrganizationView(APIView):
             message=f"Default organization set to {org.name}.",
         )
 
+
+
+MEMBER_IP = schema.success("MemberExecutionIp",
+    status=serializers.CharField(),
+    ip=serializers.CharField(allow_null=True))
 
 
 class MemberExecutionIPView(APIView):
@@ -507,9 +515,16 @@ class MemberExecutionIPView(APIView):
             memberships = memberships.select_for_update()
         return memberships.first()
 
+    @extend_schema(
+        responses={200: MEMBER_IP},
+    )
     def get(self, request):
         return success_response(data=static_ip_status(self._member(request)))
 
+    @extend_schema(
+        request=None,
+        responses={200: MEMBER_IP},
+    )
     @transaction.atomic
     def post(self, request):
         return success_response(data=static_ip_status(

@@ -2,19 +2,12 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F401, F403
-from .base import ENCRYPTION_MASTER_KEY, SECRET_KEY, env
+from .base import ENCRYPTION_FALLBACK_KEYS, ENCRYPTION_MASTER_KEY, SECRET_KEY, env
+from .production_validation import validate_production_secrets
 
 DEBUG = False
 
-if not SECRET_KEY or SECRET_KEY.startswith("insecure-"):
-    raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY must be set to a secure random value in production."
-    )
-
-if not ENCRYPTION_MASTER_KEY:
-    raise ImproperlyConfigured(
-        "ENCRYPTION_MASTER_KEY must be configured in production."
-    )
+validate_production_secrets(SECRET_KEY, ENCRYPTION_MASTER_KEY, ENCRYPTION_FALLBACK_KEYS)
 
 if not ALLOWED_HOSTS:  # noqa: F405
     raise ImproperlyConfigured(

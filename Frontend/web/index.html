@@ -168,12 +168,47 @@
             ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'), location.origin);
           const endpoint = new URL(`${apiBase.href.replace(/\/$/, '')}/organizations/`);
           endpoint.searchParams.set('slug', slug);
-          // Use the same uncached public tenant branding record as the landing page.
+          // Flutter may consume this document's completed public read once.
+          const page = location.href;
+          const started = performance.now();
+          let ready = null;
+          let consumed = false;
+          let navigated = false;
+          const fresh = () => !navigated && location.href === page &&
+            performance.now() - started <= 15000;
+          const discard = () => {
+            if (navigated) return;
+            navigated = true;
+            ready = null;
+            logo.hidden = true;
+            if (document.title === title.textContent) document.title = '';
+            title.textContent = '';
+            document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', '');
+          };
+          for (const event of ['pagehide', 'hashchange', 'popstate']) {
+            window.addEventListener(event, discard, {once: true});
+          }
+          window.navigation?.addEventListener('navigate', event => {
+            if (event.destination.url !== page) discard();
+          });
+          window.wiseInvestorTakeSplashOrganization = url => {
+            const value = ready;
+            ready = null;
+            consumed = true;
+            if (url !== endpoint.href || !fresh()) {
+              discard();
+              return null;
+            }
+            return value;
+          };
           return fetch(endpoint, {credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer'})
-            .then(response => response.ok ? response.json() : null)
+            .then(response => response.ok && !response.redirected ? response.json() : null)
             .then(payload => {
-              const org = Array.isArray(payload?.data) && payload.data.find(item => item.slug === slug);
-              if (!org) return;
+              const org = payload?.success === true && Array.isArray(payload.data) &&
+                payload.data.find(item => item?.slug === slug);
+              if (!org || consumed || !fresh() || !Number.isSafeInteger(org.id) ||
+                  org.id <= 0 || typeof org.name !== 'string' || !org.name.trim()) return;
+              ready = JSON.stringify(org);
               if (org.name) {
                 title.textContent = org.name;
                 document.title = org.name;
@@ -182,7 +217,7 @@
               if (!org.logo_url) return;
               const source = new URL(org.logo_url, apiBase);
               if (!['http:', 'https:'].includes(source.protocol) || source.username || source.password) return;
-              logo.onload = () => { logo.hidden = false; };
+              logo.onload = () => { if (fresh()) logo.hidden = false; };
               logo.onerror = () => { logo.hidden = true; logo.removeAttribute('src'); };
               logo.src = source.href;
             })

@@ -223,7 +223,7 @@ void main() {
       expect(find.text('Choose your subscription'), findsNothing);
       expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
       expect(find.text('Find your strategy'), findsNothing);
-      expect(find.text("I'll do this later"), findsNothing);
+      expect(find.text("I'll do this later"), findsOneWidget);
       final verify = find.text('Check connection and continue');
       await tester.ensureVisible(verify);
       await tester.tap(verify);
@@ -441,7 +441,7 @@ void main() {
         );
         expect(questionnaireReads, state == 'questionnaire' ? 1 : 0);
         if (state == 'broker')
-          expect(find.text("I'll do this later"), findsNothing);
+          expect(find.text("I'll do this later"), findsOneWidget);
       },
     );
   }

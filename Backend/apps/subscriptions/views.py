@@ -3,8 +3,8 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.db import transaction
-from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
@@ -23,6 +23,7 @@ from apps.subscriptions.serializers import (
     SubscriptionPlanSerializer,
     UserSubscriptionSerializer,
 )
+from common import api_schema as schema
 from common.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
@@ -65,6 +66,9 @@ class SubscribeView(APIView):
         tags=["Subscriptions"],
         summary="Create subscription checkout order",
         request=SubscribeSerializer,
+        responses={201: schema.success("SubscriptionCheckout",
+            subscription=UserSubscriptionSerializer(),
+            checkout=serializers.DictField(allow_null=True))},
     )
     def post(self, request):
         serializer = SubscribeSerializer(data=request.data)
@@ -137,7 +141,13 @@ class SignupPlanView(APIView):
     """Free is the default choice. Paid tiers require separate checkout."""
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Subscriptions"], request=SignupPlanSerializer)
+    @extend_schema(
+        tags=["Subscriptions"], request=SignupPlanSerializer,
+        responses={200: schema.success("SignupPlan",
+            tier=serializers.CharField(),
+            strategy_onboarding_required=serializers.BooleanField(),
+            strategy_broker_required=serializers.BooleanField())},
+    )
     @transaction.atomic
     def post(self, request):
         serializer = SignupPlanSerializer(data=request.data)
@@ -170,7 +180,21 @@ class DemoSignupPaymentView(APIView):
     """Local-only, explicit simulated payment; no real payment adapter or charge."""
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Subscriptions"], request=DemoSignupPaymentSerializer)
+    @extend_schema(
+        tags=["Subscriptions"], request=DemoSignupPaymentSerializer,
+        responses={200: schema.success("DemoPayment",
+            tier=serializers.CharField(),
+            amount=serializers.CharField(),
+            currency=serializers.CharField(),
+            status=serializers.CharField(),
+            reference=serializers.CharField(),
+            created_at=serializers.DateTimeField(),
+            demo=serializers.BooleanField(),
+            gateway=serializers.CharField(),
+            paid_at=serializers.CharField(allow_null=True),
+            strategy_onboarding_required=serializers.BooleanField(),
+            strategy_broker_required=serializers.BooleanField())},
+    )
     @transaction.atomic
     def post(self, request):
         mode = getattr(settings, "SETTINGS_MODULE", "")
@@ -212,6 +236,19 @@ class DemoSignupPaymentView(APIView):
 class MySignupPaymentsView(APIView):
     permission_classes = [IsVerifiedUser]
 
+    @extend_schema(
+        responses={200: schema.success("SignupPayments", inline_serializer(name="SignupReceipt", fields={
+            "tier": serializers.CharField(),
+            "amount": serializers.CharField(),
+            "currency": serializers.CharField(),
+            "status": serializers.CharField(),
+            "reference": serializers.CharField(),
+            "created_at": serializers.DateTimeField(),
+            "demo": serializers.BooleanField(),
+            "gateway": serializers.CharField(),
+            "paid_at": serializers.CharField(allow_null=True),
+        }, many=True))},
+    )
     def get(self, request):
         membership = _signup_membership(request, request.query_params.get("organization_slug"))
         records = SubscriptionPaymentRegister.objects.filter(membership=membership)
@@ -220,10 +257,36 @@ class MySignupPaymentsView(APIView):
         return response
 
 
+class CheckoutRequestSerializer(SignupPlanSerializer):
+    tier = serializers.ChoiceField(choices=list(PRICES))
+    check = serializers.BooleanField(required=False)
+
+
+CHECKOUT = schema.success("SignupCheckout",
+    mode=serializers.CharField(),
+    current_tier=serializers.CharField(required=False),
+    prices=serializers.DictField(required=False),
+    checkout_url=serializers.CharField(required=False),
+    tier=serializers.CharField(required=False),
+    amount=serializers.CharField(required=False),
+    currency=serializers.CharField(required=False),
+    status=serializers.CharField(required=False),
+    reference=serializers.CharField(required=False),
+    created_at=serializers.DateTimeField(required=False),
+    demo=serializers.BooleanField(required=False),
+    gateway=serializers.CharField(required=False),
+    paid_at=serializers.CharField(allow_null=True, required=False),
+    strategy_onboarding_required=serializers.BooleanField(required=False),
+    strategy_broker_required=serializers.BooleanField(required=False))
+
+
 class SignupCheckoutView(APIView):
     """Authenticated checkout status and creation. Browser input never marks it paid."""
     permission_classes = [IsVerifiedUser]
 
+    @extend_schema(
+        responses={200: CHECKOUT},
+    )
     def get(self, request):
         membership = _signup_membership(request, request.query_params.get("organization_slug"))
         tier = request.query_params.get("tier")
@@ -238,6 +301,10 @@ class SignupCheckoutView(APIView):
         response["Cache-Control"] = "private, no-store"
         return response
 
+    @extend_schema(
+        request=CheckoutRequestSerializer,
+        responses={200: CHECKOUT},
+    )
     def post(self, request):
         serializer = SignupPlanSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

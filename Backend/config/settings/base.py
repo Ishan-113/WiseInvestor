@@ -112,6 +112,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "common.portal_login_throttle.PortalLoginThrottleMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -138,6 +139,12 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # ------------------------------------------------------------------------------
+# Native HTML login POST protection (DRF throttles do not cover these routes).
+PORTAL_LOGIN_ATTEMPTS = env.int("PORTAL_LOGIN_ATTEMPTS", default=10)
+PORTAL_LOGIN_WINDOW_SECONDS = env.int("PORTAL_LOGIN_WINDOW_SECONDS", default=60)
+# Opt-in only for verified direct clients; do not interpret arbitrary X-Forwarded-For.
+PORTAL_LOGIN_DIRECT_PEER_ATTEMPTS = env.int("PORTAL_LOGIN_DIRECT_PEER_ATTEMPTS", default=0)
+
 # Database (SQLite by default for local ease; PostgreSQL via DATABASE_URL or DB_ENGINE=postgresql)
 # ------------------------------------------------------------------------------
 DB_ENGINE = env("DB_ENGINE", default="sqlite3").lower()
@@ -319,6 +326,13 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
+    "ENUM_NAME_OVERRIDES": {
+        "PaidTierEnum": ["SILVER", "GOLD", "PLATINUM"],
+        "RecommendationStatusEnum": "apps.recommendations.models.Recommendation.Status",
+        "RecommendationVisibilityEnum": "apps.recommendations.models.Recommendation.Visibility",
+        "ArticleStatusEnum": "apps.research.models.ResearchArticle.Status",
+        "ArticleVisibilityEnum": "apps.research.models.ResearchArticle.Visibility",
+    },
     "TITLE": "WiseInvestor API",
     "DESCRIPTION": (
         "Multi-broker stock trading recommendation, execution, and portfolio analytics platform."

@@ -615,7 +615,7 @@ class _Metrics extends StatelessWidget {
         flats = (s['flats'] as num? ?? 0).toInt();
     final range = days.isEmpty
         ? 'No closed trades'
-        : '${days.first['date']} – ${days.last['date']}';
+        : "${data['first_date'] ?? days.first['date']} - ${data['last_date'] ?? days.last['date']}";
     final metrics = <String, String>{
       'Trades': '${s['total_trades']}',
       'Win rate': '${_n(s['win_rate'])}%',
@@ -662,6 +662,11 @@ class _Metrics extends StatelessWidget {
                   color: colors.onSurfaceVariant,
                 ),
               ),
+              if (data['cost_model'] is String)
+                Text(
+                  data['cost_model'] as String,
+                  style: theme.textTheme.bodySmall,
+                ),
               const SizedBox(height: 12),
               Text(
                 ready ? _money(pnl, signed: true) : 'Not available',

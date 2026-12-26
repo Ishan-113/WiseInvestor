@@ -5,6 +5,7 @@ import '../../../../core/organizations/organization_context_controller.dart';
 import '../../../../core/organizations/organization_model.dart';
 import '../../../../shared/authentication/authentication.dart';
 import '../../navigation/user_routes.dart';
+import '../../information/widgets/tenant_policy_links.dart';
 
 class UserRegistrationScreen extends StatefulWidget {
   const UserRegistrationScreen({
@@ -55,6 +56,14 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
       icon: Icons.person_add_outlined,
       showBackButton: true,
       child: AuthRegistrationForm(
+        policyContent: widget.lockedOrganization != null || orgContext == null
+            ? TenantPolicyLinks(organizationSlug: widget.lockedOrganization?.slug)
+            : ListenableBuilder(
+                listenable: orgContext,
+                builder: (_, _) => TenantPolicyLinks(
+                  organizationSlug: orgContext.selectedSlug,
+                ),
+              ),
         headerContent: widget.lockedOrganization != null || orgContext == null
             ? null
             : OrganizationSelectorField(

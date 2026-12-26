@@ -1,4 +1,5 @@
 """Public enquiry intake and platform-private follow-up."""
+from drf_spectacular.utils import extend_schema
 from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest
@@ -13,6 +14,7 @@ from rest_framework.views import APIView
 from apps.audit.services import log_admin_action
 from apps.organizations.models import OrganizationEnquiry
 from apps.organizations.portal_utils import SuperAdminRequiredMixin, paginate_queryset
+from common import api_schema as schema
 from common.utilities import get_client_ip, success_response
 
 
@@ -39,6 +41,11 @@ class PublicEnquiryView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [EnquiryThrottle]
 
+    @extend_schema(
+        request=EnquirySerializer,
+        responses={201: schema.success("PublicEnquiry",
+            received=serializers.BooleanField())},
+    )
     def post(self, request):
         serializer = EnquirySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

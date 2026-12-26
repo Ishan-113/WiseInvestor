@@ -96,7 +96,6 @@ def analyze(snapshot, now, *, analysis_only=False):
 def _analyze(data, now, *, analysis_only=False):
     now=now.astimezone(IST)
     observed=stamp(data["observed_at"])
-    expiry=datetime.strptime(data["expiry"],"%Y-%m-%d").date()
     result={"eligible":False,"factors":[],"view":"unknown","confidence":0}
     def reject(reason):
         return dict(result, reason=reason)
@@ -107,21 +106,53 @@ def _analyze(data, now, *, analysis_only=False):
     if (observed.time()>=ENTRY_END or now.time()>=ENTRY_END) and not analysis_only:
         return reject("Outside entry window")
     result["analysis_only"]=bool(analysis_only or observed.time()>=ENTRY_END)
+    try:
+        expiry=datetime.strptime(data["expiry"],"%Y-%m-%d").date()
+        if expiry.isoformat()!=data["expiry"]:
+            raise ValueError
+    except (KeyError,TypeError,ValueError):
+        return reject("Contract expiry required in YYYY-MM-DD format")
     if expiry<=observed.date():
         return reject("Expired or expiry-day contract")
+    monthly_expiry=data.get("monthly_expiry")
+    try:
+        monthly=datetime.strptime(monthly_expiry,"%Y-%m-%d").date()
+        if monthly.isoformat()!=monthly_expiry:
+            raise ValueError
+    except (TypeError,ValueError):
+        return reject("Monthly expiry required in YYYY-MM-DD format")
+    if monthly<=expiry:
+        return reject("Distinct later monthly expiry required")
     spot=number(data["spot"],positive=True)
     lot=data["lot_size"]
     if type(lot) is not int or not 1<=lot<=100000:
         return reject("Verified contract lot size required")
     daily=[number(x,positive=True) for x in data["daily_closes"]]
     daily=daily+[spot]
-    bars=data["intraday_closes"]
-    cl=[number(x["close"],positive=True) for x in bars]
-    times=[stamp(x["completed_at"]) for x in bars]
-    if any(t>observed or t.date()!=observed.date() for t in times) or times!=sorted(set(times)):
-        return reject("Intraday candles not completed or out of sequence")
-    if len(cl)<6:
+    bars=data.get("intraday_closes")
+    if not isinstance(bars,list) or not bars:
+        return reject("Missing intraday candles")
+    if len(bars)<6:
         return reject("Waiting for six completed five-minute candles")
+    try:
+        times=[stamp(x["completed_at"]) for x in bars]
+    except (KeyError,TypeError,ValueError,OverflowError):
+        return reject("Missing or invalid intraday completion timestamp")
+    # The first complete bar of the 09:15 IST session closes at 09:20.
+    if any(t.date()!=observed.date() or t.time()<time(9,20) for t in times):
+        return reject("Intraday close outside the current trading session")
+    if any(t>observed for t in times):
+        return reject("Intraday candle not yet completed")
+    if any(t.minute%5 or t.second or t.microsecond for t in times):
+        return reject("Intraday close is not on a five-minute boundary")
+    if any(b-a!=timedelta(minutes=5) for a,b in zip(times,times[1:])):
+        return reject("Gap or duplicate in five-minute candles")
+    if observed-times[-1]>=timedelta(minutes=5):
+        return reject("Latest completed five-minute candle missing")
+    try:
+        cl=[number(x["close"],positive=True) for x in bars]
+    except (KeyError,TypeError,ValueError,OverflowError):
+        return reject("Missing or invalid intraday closing price")
     opening=number(data["intraday_open"],positive=True)
     path=sum(abs(b-a) for a,b in zip([opening]+cl,cl+[spot]))
     net=(spot/opening-1)*100
@@ -162,9 +193,6 @@ def _analyze(data, now, *, analysis_only=False):
         return reject("ATM bid/ask is stale, missing or illiquid")
     iv=mean(grid[atm][t]["iv"] for t in ("CE","PE"))
     term=number(data["monthly_atm_iv"],positive=True)
-    monthly_expiry=data.get("monthly_expiry")
-    if monthly_expiry is not None and datetime.strptime(monthly_expiry,"%Y-%m-%d").date()<=expiry:
-        return reject("Distinct later monthly expiry required")
     move=sum(grid[atm][t]["ask"] for t in ("CE","PE"))/spot
     ce=sum(q["CE"]["oi"] for q in grid.values())
     pe=sum(q["PE"]["oi"] for q in grid.values())

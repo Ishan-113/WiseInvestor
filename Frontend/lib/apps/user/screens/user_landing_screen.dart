@@ -89,6 +89,7 @@ class UserLandingScreen extends StatelessWidget {
                                         width: 32,
                                         height: 32,
                                         fit: BoxFit.contain,
+                                        excludeFromSemantics: true,
                                         errorBuilder: (_, _, _) =>
                                             const SizedBox.shrink(),
                                       )
@@ -214,14 +215,14 @@ class UserLandingScreen extends StatelessWidget {
                                     Icons.science_outlined,
                                     organization?.landingText(
                                           'strategies_title',
-                                          'Live strategies',
+                                          'Strategy signals',
                                         ) ??
-                                        'Live strategies',
+                                        'Strategy signals',
                                     organization?.landingText(
                                           'strategies_text',
-                                          'Review eligible live signals and explore simulated strategies.',
+                                          'Review available published signals and explore simulated strategies.',
                                         ) ??
-                                        'Review eligible live signals and explore simulated strategies.',
+                                        'Review available published signals and explore simulated strategies.',
                                   ),
                                   (
                                     Icons.rate_review_outlined,
@@ -345,6 +346,12 @@ class LandingFooter extends StatelessWidget {
         [
           ('Privacy policy', UserRoutes.informationPage, 'privacy-policy'),
           (
+            'Cookie & browser storage policy',
+            UserRoutes.informationPage,
+            'cookie-policy',
+          ),
+          ('Investor Charter', UserRoutes.informationPage, 'investor-charter'),
+          (
             'Terms & conditions',
             UserRoutes.informationPage,
             'terms-and-conditions',
@@ -410,6 +417,7 @@ class LandingFooter extends StatelessWidget {
                                       width: 28,
                                       height: 28,
                                       fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
                                       errorBuilder: (_, _, _) =>
                                           const SizedBox.shrink(),
                                     )
@@ -442,9 +450,9 @@ class LandingFooter extends StatelessWidget {
                                             'footer_text',
                                             organization!.description.isNotEmpty
                                                 ? organization!.description
-                                                : 'A workspace for your portfolio, analyst research, and live strategy signals.',
+                                                : 'A workspace for your portfolio, analyst research, and published strategy signals.',
                                           ) ??
-                                          'A workspace for your portfolio, analyst research, and live strategy signals.',
+                                          'A workspace for your portfolio, analyst research, and published strategy signals.',
                                 style: const TextStyle(
                                   color: _muted,
                                   height: 1.5,
@@ -613,7 +621,7 @@ class _Intro extends StatelessWidget {
               ? organization!.welcomeMessage
               : organization?.description.isNotEmpty == true
               ? organization!.description
-              : 'See your portfolio, read analyst recommendations, and review live strategy signals in one workspace.',
+              : 'See your portfolio, read analyst recommendations, and review published strategy signals in one workspace.',
           style: TextStyle(color: _muted, fontSize: 17, height: 1.5),
         ),
         const SizedBox(height: 24),

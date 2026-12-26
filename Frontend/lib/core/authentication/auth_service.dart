@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/api_exception.dart';
 import '../storage/secure_storage_service.dart';
+import '../storage/session_lock.dart'
+    if (dart.library.js_interop) '../storage/session_lock_web.dart';
 import 'auth_api_service.dart';
 import 'auth_session.dart';
 
@@ -20,7 +22,8 @@ class AuthService extends ChangeNotifier {
 
   final SecureStorageService _secureStorage;
   final String? tenantScope;
-  Future<void> _storageMutations = Future<void>.value();
+  (String?, String?) _ownedPair = (null, null);
+  String? _loginId;
   Timer? _expiryTimer;
   AuthApiService? _authApiService;
   AuthSession _session = const AuthSession.unauthenticated();
@@ -51,6 +54,9 @@ class AuthService extends ChangeNotifier {
   void updateSession(AuthSession nextSession) {
     _generation++;
     _session = nextSession;
+    if (_ownedPair.$2 != nextSession.refreshToken)
+      _loginId = _tokenId(nextSession.refreshToken);
+    _ownedPair = (nextSession.accessToken, nextSession.refreshToken);
     _scheduleExpiry();
     _isRestoringSession = false;
     _restoreErrorMessage = null;
@@ -69,10 +75,12 @@ class AuthService extends ChangeNotifier {
   static const Duration _startupValidationTimeout = Duration(seconds: 6);
   static const String _unreachableRestoreMessage =
       'Unable to reach WiseInvestor server to verify your saved session. Check that the backend is running, then retry or sign in again.';
+  static const String _storageRestoreMessage =
+      'Unable to read your saved session securely. Retry before choosing Sign In Again.';
 
   // The server signs and enforces this claim. Reading it locally is only for
   // UI expiry and preventing a pointless refresh after the deadline.
-  static DateTime? sessionDeadline(String? token) {
+  static Object? _claim(String? token, String key) {
     if (token == null) return null;
     try {
       final pieces = token.split('.');
@@ -80,14 +88,21 @@ class AuthService extends ChangeNotifier {
       final decoded = jsonDecode(
         utf8.decode(base64Url.decode(base64Url.normalize(pieces[1]))),
       );
-      final stamp = decoded is Map ? decoded['session_expires_at'] : null;
-      return stamp is int
-          ? DateTime.fromMillisecondsSinceEpoch(stamp * 1000, isUtc: true)
-          : null;
+      return decoded is Map ? decoded[key] : null;
     } catch (_) {
       return null;
     }
   }
+
+  static DateTime? sessionDeadline(String? token) {
+    final stamp = _claim(token, 'session_expires_at');
+    return stamp is int && stamp.abs() <= 8640000000000
+        ? DateTime.fromMillisecondsSinceEpoch(stamp * 1000, isUtc: true)
+        : null;
+  }
+
+  // Track the original refresh JTI across rotations for local logout only.
+  static String? _tokenId(String? token) => _stringToken(_claim(token, 'jti'));
 
   static bool _expired(String? token) {
     final deadline = sessionDeadline(token);
@@ -107,15 +122,38 @@ class AuthService extends ChangeNotifier {
     );
   }
 
-  // Serialize mutations so a previously-started async token write cannot
-  // bring back credentials after an intentional logout.
-  Future<void> _mutateStorage(Future<void> Function() mutation) {
-    final future = _storageMutations.then((_) => mutation());
-    _storageMutations = future.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace __) {},
+  Future<(String?, String?)> _readPair() async => (
+    await _secureStorage.getAccessToken(),
+    await _secureStorage.getRefreshToken(),
+  );
+
+  Future<void> _savePair(
+    String access,
+    String refresh, {
+    String? loginId,
+  }) async {
+    await _secureStorage.saveTokens(
+      accessToken: access,
+      refreshToken: refresh,
+      loginId: loginId,
     );
-    return future;
+    _loginId = loginId ?? _tokenId(refresh);
+    _ownedPair = (access, refresh);
+  }
+
+  Future<void> _acceptRestoredProfile(
+    int generation,
+    Map<String, dynamic> profile,
+  ) async {
+    await withSessionLock(() async {
+      final stored = await _readPair();
+      if (generation != _generation) return;
+      if (stored != _ownedPair) {
+        _forgetSession();
+        return;
+      }
+      _applyProfile(profile);
+    });
   }
 
   String? _scopeFor(String? requested) {
@@ -149,9 +187,29 @@ class AuthService extends ChangeNotifier {
     final generation = ++_generation;
     _isRestoringSession = true;
     _restoreErrorMessage = null;
+    _expiryTimer?.cancel();
+    // Do not present old account data or flash a login form during storage IO.
+    _session = const AuthSession(status: AuthStatus.restoring);
+    notifyListeners();
     try {
-      final access = await _secureStorage.getAccessToken();
-      final refresh = await _secureStorage.getRefreshToken();
+      String? access, refresh;
+      try {
+        await withSessionLock(() async {
+          final pair = await _readPair();
+          final loginId = await _secureStorage.getLoginId();
+          if (generation != _generation) return;
+          _loginId = loginId ?? _tokenId(pair.$2);
+          _ownedPair = pair;
+          (access, refresh) = pair;
+        });
+      } catch (_) {
+        // A transient storage read error proves nothing about token validity.
+        // Keep the saved credentials for an explicit, server-validated retry.
+        if (generation == _generation) {
+          _markRestoreTransientFailure(_storageRestoreMessage);
+        }
+        return;
+      }
       if (generation != _generation) return;
       if (_empty(access) || _empty(refresh) || _expired(refresh)) {
         await _clearForGeneration(generation);
@@ -185,7 +243,7 @@ class AuthService extends ChangeNotifier {
           .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
         if (_profileBelongsToScope(profile)) {
-          _applyProfile(profile);
+          await _acceptRestoredProfile(generation, profile);
         } else {
           await _clearForGeneration(generation);
         }
@@ -223,7 +281,7 @@ class AuthService extends ChangeNotifier {
           .timeout(_startupValidationTimeout);
       if (generation == _generation && profile.isNotEmpty) {
         if (_profileBelongsToScope(profile)) {
-          _applyProfile(profile);
+          await _acceptRestoredProfile(generation, profile);
         } else {
           await _clearForGeneration(generation);
         }
@@ -244,9 +302,11 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  void _markRestoreTransientFailure() {
+  void _markRestoreTransientFailure([
+    String message = _unreachableRestoreMessage,
+  ]) {
     _isRestoringSession = false;
-    _restoreErrorMessage = _unreachableRestoreMessage;
+    _restoreErrorMessage = message;
     notifyListeners();
   }
 
@@ -412,8 +472,7 @@ class AuthService extends ChangeNotifier {
   Future<bool> _refreshToken() async {
     final generation = _generation;
     try {
-      final refresh =
-          _session.refreshToken ?? await _secureStorage.getRefreshToken();
+      final refresh = _session.refreshToken;
       if (_empty(refresh) || _expired(refresh)) {
         await _clearForGeneration(generation);
         return false;
@@ -434,12 +493,14 @@ class AuthService extends ChangeNotifier {
         await _clearForGeneration(generation);
         return false;
       }
-      await _mutateStorage(() async {
+      await withSessionLock(() async {
+        final stored = await _readPair();
         if (generation != _generation) return;
-        await _secureStorage.saveTokens(
-          accessToken: access!,
-          refreshToken: effectiveRefresh,
-        );
+        if (stored != _ownedPair) {
+          _forgetSession();
+          return;
+        }
+        await _savePair(access!, effectiveRefresh, loginId: _loginId);
       });
       if (generation != _generation) return false;
       _session = _session.copyWith(
@@ -462,31 +523,48 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    final refresh = _session.refreshToken;
-    // Build the blacklisting request while the current access token is present.
-    final request = !_empty(refresh) && _authApiService != null
-        ? _api.logout(refreshToken: refresh!)
-        : Future<void>.value();
-    // Clear in-memory state immediately; queued clear runs after any old write.
-    final clearing = clearSession();
+    var pair = (_session.accessToken, _session.refreshToken);
+    _forgetSession();
     try {
-      await request;
+      await withSessionLock(() async {
+        final stored = await _readPair();
+        if (stored == _ownedPair ||
+            (_loginId != null &&
+                await _secureStorage.getLoginId() == _loginId)) {
+          pair = stored;
+          await _secureStorage.clearTokens();
+        }
+        _ownedPair = (null, null);
+        _loginId = null;
+      });
+    } catch (_) {
+      // Still attempt server logout if local secure storage is unavailable.
+    }
+    if (_empty(pair.$2) || _authApiService == null) return;
+    try {
+      await _api.logout(refreshToken: pair.$2!, accessToken: pair.$1);
     } catch (_) {
       // Local logout remains effective when the endpoint is unavailable.
     }
-    await clearing;
   }
 
-  Future<void> clearSession() async {
+  void _forgetSession() {
     ++_generation;
     _expiryTimer?.cancel();
     _isRestoringSession = false;
     _restoreErrorMessage = null;
     _session = const AuthSession.unauthenticated();
-    final clearing = _mutateStorage(_secureStorage.clearTokens);
     notifyListeners();
+  }
+
+  Future<void> clearSession() async {
+    _forgetSession();
     try {
-      await clearing;
+      await withSessionLock(() async {
+        if (await _readPair() == _ownedPair) await _secureStorage.clearTokens();
+        _ownedPair = (null, null);
+        _loginId = null;
+      });
     } catch (_) {
       // In-memory logout remains effective when platform storage is unavailable.
     }
@@ -528,12 +606,9 @@ class AuthService extends ChangeNotifier {
         'Authentication did not establish a current session for this organization.',
       );
     }
-    await _mutateStorage(() async {
+    await withSessionLock(() async {
       if (generation != _generation) return;
-      await _secureStorage.saveTokens(
-        accessToken: access!,
-        refreshToken: refresh!,
-      );
+      await _savePair(access!, refresh!);
     });
     if (generation != _generation) return;
     final roles = _roles(responseData?['user']);

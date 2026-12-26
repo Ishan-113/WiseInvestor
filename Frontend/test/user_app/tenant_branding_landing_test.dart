@@ -34,6 +34,8 @@ void main() {
       expect(find.text('Alpha welcome headline'), findsOneWidget);
       expect(find.text('Custom introductory text'), findsOneWidget);
       expect(find.text('Alpha features'), findsOneWidget);
+      expect(find.text('Alpha strategies'), findsOneWidget);
+      expect(find.text('Strategy signals'), findsNothing);
       expect(find.text('Custom strategy details'), findsOneWidget);
       expect(find.text('Alpha custom footer'), findsOneWidget);
       expect(find.text('WiseInvestor'), findsNothing);
@@ -60,9 +62,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Alpha welcome headline'), findsNothing);
+      expect(find.text('Alpha strategies'), findsNothing);
+      expect(find.text('Custom strategy details'), findsNothing);
       expect(find.text('RMB'), findsWidgets);
       expect(find.text('Inside your workspace'), findsOneWidget);
-      expect(find.text('Live strategies'), findsOneWidget);
+      expect(find.text('Strategy signals'), findsOneWidget);
       expect(find.byIcon(Icons.insights_rounded), findsNothing);
       final betaButton = tester
           .widget<FilledButton>(
@@ -75,6 +79,60 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final width in [360.0, 1280.0]) {
+    testWidgets('legal footer routes stay in the tenant at width $width', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const links = {
+        'Cookie & browser storage policy': 'cookie-policy',
+        'Investor Charter': 'investor-charter',
+      };
+      for (final slug in ['alpha', 'beta']) {
+        final organization = OrganizationSummary(
+          id: slug == 'alpha' ? 1 : 2,
+          name: '$slug Advisory',
+          slug: slug,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(slug),
+            home: UserLandingScreen(organization: organization),
+            routes: {
+              for (final page in links.values)
+                '/p/$slug/information/page/$page': (context) {
+                  final arguments =
+                      ModalRoute.of(context)!.settings.arguments
+                          as Map<String, dynamic>;
+                  expect(arguments['platform'], isFalse);
+                  expect(arguments['slug'], page);
+                  return Scaffold(
+                    body: Text('/p/$slug/information/page/$page'),
+                  );
+                },
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final entry in links.entries) {
+          final link = find.text(entry.key);
+          expect(link, findsOneWidget);
+          await tester.ensureVisible(link);
+          await tester.tap(link);
+          await tester.pumpAndSettle();
+          final destination = find.text(
+            '/p/$slug/information/page/${entry.value}',
+          );
+          expect(destination, findsOneWidget);
+          Navigator.of(tester.element(destination)).pop();
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   test('tenant theme is readable and keeps financial status colors fixed', () {
     expect(AppColors.parseBrand('invalid'), AppColors.brandTeal);

@@ -102,7 +102,7 @@ class Data:
         chain=list(csv.DictReader(io.StringIO(self.get("instruments/NFO"))))
         self.contracts=[r for r in chain if r["name"]==SYMBOL and r["instrument_type"] in ("CE","PE") and r["expiry"] and datetime.fromisoformat(r["expiry"]).date()>DATE]
         if not self.contracts:raise RuntimeError("No verified NIFTY option contracts")
-        self.near,self.monthly=select_expiries({r["expiry"] for r in self.contracts},DATE)
+        self.near,self.monthly=select_expiries({r["expiry"] for r in self.contracts}, DATE, contracts=self.contracts)
         self.near_rows=[r for r in self.contracts if r["expiry"]==self.near]
         self.month_rows=[r for r in self.contracts if r["expiry"]==self.monthly]
         lots={int(r["lot_size"]) for r in self.near_rows}

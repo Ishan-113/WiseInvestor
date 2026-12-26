@@ -24,6 +24,32 @@ class HybridEngineTests(SimpleTestCase):
         x["vol"]=100000
         self.assertIsNone(engine.compression_entry(x)[0])
 
+    def test_compression_entry_prefix_parity(self):
+        x=fixture();x["vol"]=7000000
+        for j in range(15,30):x["bars"][j]=[109.2,109.5,109,109.3,1000]
+        for j in range(30,35):x["bars"][j]=[109.4,110.6,109.2,110.5,1000]
+        x["bars"][35]=[110.5,110.6,110.2,110.4,1000]
+        full,_=engine.compression_entry(x)
+        prior=dict(x,bars={i:b for i,b in x["bars"].items() if i<35})
+        self.assertIsNone(engine.compression_entry(prior)[0])
+        prefix=dict(x,bars={i:b for i,b in x["bars"].items() if i<=35})
+        observed,_=engine.compression_entry(prefix)
+        for field in ("i","e","stop","t","arm","confirmation_strength"):
+            self.assertEqual(full[field],observed[field])
+        self.assertEqual(observed["exit"][2],"pending")
+
+    def test_weighted_entry_prefix_parity(self):
+        from .weighted_risky import engine as weighted
+        x=fixture()
+        full,_=weighted.prepare([x],DAY,DAY)
+        prior=dict(x,bars={i:b for i,b in x["bars"].items() if i<25})
+        self.assertFalse(weighted.prepare([prior],DAY,DAY)[0])
+        prefix=dict(x,bars={i:b for i,b in x["bars"].items() if i<=25})
+        observed,_=weighted.prepare([prefix],DAY,DAY)
+        for field in ("i","e","stop","t","qualified","score","components"):
+            self.assertEqual(full[DAY][0][field],observed[DAY][0][field])
+        self.assertEqual(observed[DAY][0]["exit"][2],"pending")
+
     def test_priority_and_no_outcome_based_routing(self):
         v=dict(s="ORIGINAL",i=20);w=dict(s="WEIGHTED",i=30,c=1000,vol=1000000)
         late=dict(s="COMPRESSION",i=35);early=dict(s="COMPRESSION",i=25)
@@ -81,7 +107,31 @@ class HybridAccessTests(TestCase):
         c.force_login(self.foreign);self.assertNotEqual(c.get(url).status_code,200)
 
 
-    def test_matched_panels_have_identical_metrics_and_no_curve(self):
+    def test_forward_readiness_actions_require_market_calendar(self):
+        import datetime as dt
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from .v55 import paper
+        from .v55.scheduler import trading_day
+        self.assertFalse(trading_day(date(2026,12,26),automatic=True))
+        self.assertTrue(trading_day(date(2026,12,28),automatic=True))
+        c=Client(HTTP_HOST="localhost");c.force_login(self.analyst)
+        url=reverse("org_portal:hybrid_v55",kwargs={"organization_slug":self.org.slug})
+        clock=dt.datetime(2026,12,26,9,20,tzinfo=paper.IST)
+        with TemporaryDirectory() as tmp, patch("apps.recommendations.hybrid_v55.forward.root",return_value=Path(tmp)), patch.object(paper,"now",return_value=clock), patch("apps.recommendations.v55.portal.start_scan") as start, patch.object(paper,"connect") as connect:
+            response=c.get(url)
+            self.assertContains(response,"Forward validation pending")
+            self.assertContains(response,"Start scan (paper)")
+            self.assertContains(response,"Historical trade counts are not forward scan counts.")
+            result=c.post(url,{"action":"run_paper","capital":20000},follow=True)
+            self.assertContains(result,"NSE is closed or its calendar is unverified.")
+            self.assertEqual(c.post(url,{"action":"start"}).status_code,403)
+            start.assert_not_called();connect.assert_not_called()
+        self.assertEqual(StrategyScan.objects.count(),0)
+        self.assertEqual(StrategyDefinition.objects.filter(code="v55-hybrid").count(),0)
+
+    def test_matched_panels_have_only_own_metrics_and_no_curve(self):
         from django.template.loader import render_to_string
         from apps.organizations.templatetags.indian_currency import inr
         run=HybridResearchRun.objects.get(organization=self.org)
@@ -89,11 +139,13 @@ class HybridAccessTests(TestCase):
         run.summary=dict(net=203750.22,trades=739,days=578,win_rate=41.27,dd=19744.36,fees=33148.93,wins=305,losses=434,years={"2022":200},original_v55=original)
         run.save(update_fields=["summary"])
         c=Client(HTTP_HOST="localhost");c.force_login(self.analyst)
-        for url in (f"/o/{self.org.slug}/workspace/v55/", f"/o/{self.org.slug}/workspace/strategies/v55-hybrid/"):
+        for url,own,other in (
+                (f"/o/{self.org.slug}/workspace/v55/",182034.75,203750.22),
+                (f"/o/{self.org.slug}/workspace/strategies/v55-hybrid/",203750.22,182034.75)):
             response=c.get(url)
-            self.assertContains(response,inr(182034.75,True))
-            self.assertContains(response,inr(203750.22,True))
-            self.assertContains(response,inr(21715.47,True))
+            self.assertContains(response,inr(own,True))
+            self.assertNotContains(response,inr(other,True))
+            self.assertNotContains(response,inr(21715.47,True))
             self.assertContains(response,"Year-wise net P&amp;L")
             self.assertNotContains(response,"Historical simulated equity curve")
             self.assertNotContains(response,"hy-chart")

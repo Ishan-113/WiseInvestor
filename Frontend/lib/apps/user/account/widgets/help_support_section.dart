@@ -18,21 +18,19 @@ class HelpSupportSection extends StatelessWidget {
     return AppCard(
       header: const AppSectionHeader(
         title: 'Help & Support',
-        subtitle:
-            'Guidance on WiseInvestor research recommendations & broker execution',
+        subtitle: 'Guidance on WiseInvestor research recommendations & broker execution',
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const AppInfoRow(
             label: 'Platform Model',
-            value:
-                'Researcher-published recommendations • User-confirmed execution',
+            value: 'Researcher-published recommendations • User-confirmed execution',
           ),
           const AppDivider(),
           const AppInfoRow(
             label: 'Broker Linking',
-            value: 'Optional — connect or reconnect Zerodha Kite in Connected Brokers',
+            value: 'Explore the dashboard first, then connect a supported broker in Connected Brokers. Broker capabilities vary; verified connection is required for first-time paid strategy setup.',
           ),
           const AppDivider(),
           const AppInfoRow(

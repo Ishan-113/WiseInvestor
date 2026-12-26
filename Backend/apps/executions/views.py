@@ -7,6 +7,7 @@ from apps.executions import services
 from apps.executions.models import TradeExecution
 from apps.executions.serializers import TradeExecutionSerializer
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsVerifiedUser, is_platform_super_admin
@@ -77,7 +78,8 @@ class TradeExecutionReconcileView(APIView):
     @extend_schema(
         tags=["Executions"],
         summary="Reconcile execution batch with broker order & trade books",
-        responses={200: TradeExecutionSerializer},
+        responses={200: schema.success("TradeExecutionReconcile", TradeExecutionSerializer())},
+        request=None,
     )
     def post(self, request, execution_id: int):
         execution = _scoped_executions_qs(request).filter(id=execution_id).first()

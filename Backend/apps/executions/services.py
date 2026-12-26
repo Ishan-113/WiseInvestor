@@ -7,15 +7,14 @@ Implements:
 - Subscription entitlement verification for PREMIUM/PLAN recommendations (BR-011)
 - Lot size & tick size validation (BR-005)
 - Execution-time immutable snapshots (BR-006)
-- Feature-flag gating of AUTOMATED mode
+- Reject AUTOMATED mode before reservation
 - Independent per-leg order submission supporting partial fills & isolated failures (BR-008)
 - Broker order-book & trade-book reconciliation
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import logging
 import re
-import uuid
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
@@ -111,6 +110,12 @@ def _recompute_execution_status(execution: TradeExecution) -> str:
         or TradeExecutionLeg.LegExecutionStatus.PARTIAL in statuses
     ):
         new_status = TradeExecution.ExecutionStatus.PARTIAL
+    elif (statuses == {TradeExecutionLeg.LegExecutionStatus.PENDING}
+          and TradeExecution.objects.filter(pk=execution.pk,
+              recommendation_snapshot__entry_budget__dispatch_state="UNCLAIMED").exists()
+          and not BrokerOrder.objects.filter(trade_execution_leg__trade_execution=execution).exists()):
+        # Reading an empty order book does not constitute submission.
+        new_status = TradeExecution.ExecutionStatus.PENDING
     elif TradeExecutionLeg.LegExecutionStatus.PENDING in statuses:
         new_status = TradeExecution.ExecutionStatus.SUBMITTED
     else:
@@ -173,7 +178,9 @@ def initiate_execution(
                     message="Idempotency key already used in another organization.",
                     code="IDEMPOTENCY_PARAMETER_MISMATCH",
                 )
-        if existing.recommendation_id != recommendation.id or existing.total_lots != lots:
+        if (existing.recommendation_id != recommendation.id or existing.total_lots != lots
+                or existing.execution_mode != execution_mode
+                or existing.user_broker_account_id != user_broker_account_id):
             raise IdempotencyConflictError(
                 message="Idempotency key already used for a different execution request.",
                 code="IDEMPOTENCY_PARAMETER_MISMATCH",
@@ -229,20 +236,13 @@ def initiate_execution(
                                 organization_id=recommendation.organization_id)
 
     if execution_mode == TradeExecution.ExecutionMode.AUTOMATED:
-        if not settings.FEATURE_FLAGS.get("AUTOMATED_EXECUTION_ENABLED", False):
-            raise FeatureDisabledError(
-                message=(
-                    "Automated execution is currently disabled pending regulatory and "
-                    "broker compliance approvals."
-                ),
-                code="AUTOMATED_EXECUTION_DISABLED",
-            )
+        raise FeatureDisabledError(
+            message="Automated execution is disabled. Investor confirmation is required.",
+            code="AUTOMATED_EXECUTION_DISABLED",
+        )
 
     broker_account = None
-    if execution_mode in {
-        TradeExecution.ExecutionMode.ASSISTED,
-        TradeExecution.ExecutionMode.AUTOMATED,
-    }:
+    if execution_mode == TradeExecution.ExecutionMode.ASSISTED:
         if not user_broker_account_id:
             raise ValidationError(
                 message="`user_broker_account_id` is required for broker-assisted execution.",
@@ -369,6 +369,12 @@ def initiate_execution(
         raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
                               code="DHAN_SINGLE_LEG_REQUIRED")
     snapshot = serialize_recommendation_snapshot(recommendation)
+    if broker_account is not None:
+        snapshot["broker_credential_version"] = broker_account.credential_version
+        snapshot["broker_account_id"] = broker_account.pk
+        snapshot["broker_id"] = broker_account.broker_id
+        snapshot["broker_org_id"] = broker_account.organization_id
+        snapshot["recommendation_org_id"] = recommendation.organization_id
     if organization is not None:
         snapshot["risk_scope_organization_id"] = organization.pk
     if after_market:
@@ -480,7 +486,8 @@ def initiate_execution(
             if existing is not None:
                 return existing, False
         if v55_entry:
-            if TradeExecution.objects.filter(user=user, recommendation=recommendation).exists():
+            prior = TradeExecution.objects.filter(user=user, recommendation=recommendation)
+            if any(not _released_before_dispatch(item) for item in prior):
                 raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
                                       code="V55_ALREADY_SUBMITTED")
             if not v55_review.review_is_current(recommendation, user, v55_review.paper.now()):
@@ -502,7 +509,7 @@ def initiate_execution(
         if live_entry:
             org_id = getattr(broker_account,"organization_id",None) or recommendation.organization_id
             amount=bounded_value(recommendation,prepared_legs,org_id)
-            snapshot["entry_budget"]=reserve(user.pk,amount)
+            snapshot["entry_budget"] = {**reserve(user.pk, amount), "dispatch_state": "UNCLAIMED"}
         execution = TradeExecution.objects.create(
             execution_code=generate_reference_code("EXE"),
             user=user,
@@ -563,11 +570,16 @@ def initiate_execution(
         else:
             exec_id = execution.id
             sim_copy = dict(simulation_modes)
-            transaction.on_commit(
-                lambda: submit_execution_orders_task.delay(
-                    exec_id, simulation_modes=sim_copy
-                )
-            )
+            def publish():
+                try:
+                    submit_execution_orders_task.delay(exec_id, simulation_modes=sim_copy)
+                except Exception:
+                    # The queue may have accepted the message. Fence every leg or retain the full reservation.
+                    if not live_entry or not cancel_undispatched(exec_id):
+                        raise
+                    logger.warning("Execution %s cancelled before dispatch after queue failure", exec_id)
+
+            transaction.on_commit(publish)
 
     execution.refresh_from_db()
     return execution, True
@@ -615,6 +627,84 @@ def _broker_order_mapping(account, instrument):
     return mapping
 
 
+def _released_before_dispatch(execution):
+    return (execution.execution_status == TradeExecution.ExecutionStatus.CANCELLED
+            and execution.recommendation_snapshot.get("entry_budget", {}).get("dispatch_state") == "RELEASED")
+
+
+@transaction.atomic
+def cancel_undispatched(execution_id):
+    """Cancel a whole never-claimed live batch. Old or uncertain records stay charged."""
+    from .entry_limits import LEDGER_QUANTUM, day_at, positive
+    from .models import DailyEntryBudget
+
+    # Same lock order as reconciliation and worker claims. No I/O under these locks.
+    legs = list(TradeExecutionLeg.objects.select_for_update().filter(
+        trade_execution_id=execution_id).order_by("pk"))
+    execution = TradeExecution.objects.select_for_update().get(pk=execution_id)
+    if not isinstance(execution.recommendation_snapshot, dict):
+        return False
+    mark = execution.recommendation_snapshot.get("entry_budget")
+    if (not isinstance(mark, dict) or mark.get("claimed_legs") or
+            execution.execution_mode != TradeExecution.ExecutionMode.ASSISTED or
+            execution.execution_status != TradeExecution.ExecutionStatus.PENDING or
+            mark.get("dispatch_state") != "UNCLAIMED" or not legs or len(legs) != execution.total_legs):
+        return False
+    if any(leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING or
+           leg.remarks or leg.executed_at or leg.filled_quantity or leg.average_fill_price or
+           leg.transaction_type != "BUY" or leg.order_type != "LIMIT" or
+           not leg.requested_quantity or not positive(leg.limit_price) for leg in legs):
+        return False
+    if BrokerOrder.objects.filter(trade_execution_leg__trade_execution_id=execution_id).exists():
+        return False
+    amount = positive(mark.get("amount"))
+    if not amount or amount != sum(leg.limit_price * leg.requested_quantity for leg in legs):
+        return False
+    try:
+        day = date.fromisoformat(mark["day"])
+    except (KeyError, ValueError, TypeError):
+        return False
+    if day != day_at(execution.initiated_at):
+        return False
+    budget = DailyEntryBudget.objects.select_for_update().filter(user_id=execution.user_id, day=day).first()
+    if not budget or budget.committed < amount:
+        return False
+    message = "Cancelled before broker dispatch. Review again and confirm a new request."
+    budget.committed = (budget.committed - amount).quantize(LEDGER_QUANTUM)
+    budget.save(update_fields=["committed", "updated_at"])
+    execution.legs.update(execution_status=TradeExecutionLeg.LegExecutionStatus.CANCELLED, remarks=message)
+    mark["dispatch_state"] = "RELEASED"
+    execution.execution_status = TradeExecution.ExecutionStatus.CANCELLED
+    execution.remarks = message
+    execution.completed_at = django_timezone.now()
+    execution.save(update_fields=["recommendation_snapshot", "execution_status", "remarks", "completed_at"])
+    return True
+
+
+def _update_unclaimed_leg(leg_id, *, remarks, status):
+    # Re-read under the same row lock for both outcomes. Never hold it over broker I/O.
+    with transaction.atomic():
+        pending = TradeExecutionLeg.objects.filter(
+            pk=leg_id, execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
+        ).exclude(remarks=_HOSTED_SUBMISSION_STARTED)
+        leg = pending.select_for_update().order_by("pk").first()
+        if leg is None or leg.broker_orders.exists():
+            return False
+        batch = TradeExecution.objects.select_for_update().get(pk=leg.trade_execution_id)
+        mark = batch.recommendation_snapshot.get("entry_budget") or {}
+        if "dispatch_state" in mark:
+            claimed = mark.get("claimed_legs", [])
+            if mark["dispatch_state"] not in {"UNCLAIMED", "CLAIMED"} or leg_id in claimed:
+                return False
+            if mark["dispatch_state"] == "CLAIMED" and not claimed:
+                return False
+            if remarks == _HOSTED_SUBMISSION_STARTED:
+                # Persist the claim independently of mutable display text before any broker I/O.
+                mark.update(dispatch_state="CLAIMED", claimed_legs=[*claimed, leg_id])
+                batch.save(update_fields=["recommendation_snapshot"])
+        return bool(pending.update(remarks=remarks, execution_status=status))
+
+
 def process_assisted_execution_orders(
     execution_id: int, simulation_modes: dict | None = None
 ) -> dict:
@@ -638,6 +728,8 @@ def process_assisted_execution_orders(
     if execution is None or execution.user_broker_account is None:
         return {"processed": False, "reason": "Execution or broker account missing"}
 
+    if execution.execution_mode != TradeExecution.ExecutionMode.ASSISTED:
+        return {"processed": False, "reason": "An assisted execution is required"}
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     hosted = account.broker.broker_code in HOSTED_ADAPTERS
@@ -646,24 +738,18 @@ def process_assisted_execution_orders(
     from apps.recommendations.v55 import review as v55_review
     v55_entry = str(execution.recommendation_snapshot.get("recommendation_code", "")).startswith(v55_review.PREFIX)
     from .entry_limits import is_live_account
-    guarded = hosted or dhan or after_market or v55_entry or is_live_account(account)
+    guarded = hosted or dhan or after_market or v55_entry or is_live_account(account) or "entry_budget" in execution.recommendation_snapshot
     amo_allowed = not after_market or (
         account.broker.broker_code == "ZERODHA" and route_is_enforced()
         and getattr(settings, "ZERODHA_AMO_ENABLED", False)
     )
     if not amo_allowed or not account_capabilities(account)["orders"]:
-        now = datetime.now(timezone.utc)
         for exec_leg in execution.legs.all():
-            if (
-                exec_leg.execution_status == TradeExecutionLeg.LegExecutionStatus.PENDING
-                and (not guarded or exec_leg.remarks != _HOSTED_SUBMISSION_STARTED)
-                and (not guarded or not exec_leg.broker_orders.exists())
-            ):
-                exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FAILED
-                exec_leg.remarks = (
-                    f"{account.broker.broker_name} is read-only; order execution disabled."
-                )
-                exec_leg.save(update_fields=["execution_status", "remarks"])
+            _update_unclaimed_leg(
+                exec_leg.pk,
+                status=TradeExecutionLeg.LegExecutionStatus.FAILED,
+                remarks=f"{account.broker.broker_name} is read-only; order execution disabled.",
+            )
         _recompute_execution_status(execution)
         raise BrokerOperationNotSupportedError(
             message=(
@@ -680,17 +766,15 @@ def process_assisted_execution_orders(
         if exec_leg.execution_status != TradeExecutionLeg.LegExecutionStatus.PENDING:
             continue
 
-        # Idempotency guard against duplicate Celery execution
-        if BrokerOrder.objects.filter(trade_execution_leg=exec_leg).exists():
-            continue
-
         if guarded:
-            # Persist a claim before dispatch so a timeout or worker restart cannot send twice.
-            if not TradeExecutionLeg.objects.filter(
-                id=exec_leg.id, execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
-                broker_orders__isnull=True,
-            ).exclude(remarks=_HOSTED_SUBMISSION_STARTED).update(remarks=_HOSTED_SUBMISSION_STARTED):
+            if not _update_unclaimed_leg(
+                exec_leg.pk,
+                status=TradeExecutionLeg.LegExecutionStatus.PENDING,
+                remarks=_HOSTED_SUBMISSION_STARTED,
+            ):
                 continue
+        elif BrokerOrder.objects.filter(trade_execution_leg=exec_leg).exists():
+            continue
 
         acknowledged = False
         try:
@@ -749,6 +833,30 @@ def process_assisted_execution_orders(
             if type(adapter) is not ReplayAdapter:
                 from .entry_limits import dispatch_check
                 dispatch_check(execution)
+                if guarded:
+                    current = Recommendation.objects.get(pk=execution.recommendation_id)
+                    saved = execution.recommendation_snapshot
+                    if (current.status not in {Recommendation.Status.PUBLISHED, Recommendation.Status.ACTIVE}
+                            or current.version != saved.get("version")
+                            or current.organization_id != saved.get("recommendation_org_id")):
+                        raise ValidationError(message="Recommendation changed. Review again.",
+                                              code="RECOMMENDATION_NOT_EXECUTABLE")
+                    fresh_account = UserBrokerAccount.objects.filter(
+                        pk=account.pk, user_id=execution.user_id, broker_id=saved.get("broker_id"),
+                        organization_id=saved.get("broker_org_id"), is_connected=True,
+                        credential_version=saved.get("broker_credential_version"),
+                    ).first()
+                    if (not fresh_account or not fresh_account.is_usable
+                            or account.pk != saved.get("broker_account_id")
+                            or account.credential_version != fresh_account.credential_version):
+                        raise ValidationError(message="Broker connection changed. Review again.",
+                                              code="BROKER_ACCOUNT_CHANGED")
+                    if current.visibility in {Recommendation.Visibility.PREMIUM, Recommendation.Visibility.PLAN}:
+                        ensure_user_entitlement(
+                            execution.user,
+                            required_plan_code=current.required_plan_code if current.visibility == Recommendation.Visibility.PLAN else None,
+                            organization_id=current.organization_id,
+                        )
             try:
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)
@@ -818,16 +926,7 @@ def process_assisted_execution_orders(
                                 "charges": tr.charges,
                             },
                         )
-                else:
-                    BrokerOrderFill.objects.get_or_create(
-                        broker_order=broker_order,
-                        broker_trade_id=f"FILL-{uuid.uuid4().hex[:10].upper()}",
-                        defaults={
-                            "fill_quantity": resp.filled_quantity,
-                            "fill_price": resp.average_price,
-                            "exchange_timestamp": now,
-                        },
-                    )
+                # A cumulative quantity is not a trade ID. Reconciliation imports broker fills later.
 
             if resp.order_status == BrokerOrder.OrderStatus.COMPLETE:
                 exec_leg.execution_status = TradeExecutionLeg.LegExecutionStatus.FILLED
@@ -847,7 +946,14 @@ def process_assisted_execution_orders(
                 exec_leg.remarks = ""
             exec_leg.filled_quantity = resp.filled_quantity
             exec_leg.average_fill_price = resp.average_price
-            exec_leg.save()
+            # Reconciliation can win while the adapter reads the trade book.
+            if not TradeExecutionLeg.objects.filter(
+                pk=exec_leg.pk, execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING,
+                filled_quantity__lte=resp.filled_quantity,
+            ).update(execution_status=exec_leg.execution_status, remarks=exec_leg.remarks,
+                     executed_at=exec_leg.executed_at, filled_quantity=exec_leg.filled_quantity,
+                     average_fill_price=exec_leg.average_fill_price):
+                exec_leg.refresh_from_db()
 
             leg_results.append(
                 {
@@ -940,8 +1046,8 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
 
     now = datetime.now(timezone.utc)
     with transaction.atomic():
-        for exec_leg in execution.legs.prefetch_related("broker_orders"):
-            for order in exec_leg.broker_orders.all():
+        for exec_leg in execution.legs.select_for_update().order_by("pk"):
+            for order in exec_leg.broker_orders.select_for_update().order_by("pk"):
                 ob_entry = order_book.get(order.broker_order_id)
                 if ob_entry is None:
                     continue
@@ -949,12 +1055,22 @@ def reconcile_execution(*, execution: TradeExecution) -> TradeExecution:
                 if after_market and market_status in {"AMO REQ RECEIVED", "AMO REQUEST RECEIVED"}:
                     market_status = BrokerOrder.OrderStatus.PENDING
                 prev_status = order.order_status
-                if market_status != prev_status or ob_entry.filled_quantity != order.filled_quantity:
+                terminal = {BrokerOrder.OrderStatus.COMPLETE, BrokerOrder.OrderStatus.CANCELLED,
+                            BrokerOrder.OrderStatus.REJECTED}
+                preserve_status = (
+                    (prev_status in terminal and market_status != BrokerOrder.OrderStatus.COMPLETE)
+                    or (prev_status == BrokerOrder.OrderStatus.PARTIAL and market_status in {"OPEN", "PENDING"})
+                )
+                if preserve_status:
+                    market_status = prev_status
+                if (ob_entry.filled_quantity >= order.filled_quantity
+                        and (market_status != prev_status or ob_entry.filled_quantity > order.filled_quantity)):
                     order.order_status = market_status
                     order.filled_quantity = ob_entry.filled_quantity
-                    order.pending_quantity = ob_entry.pending_quantity
+                    order.pending_quantity = 0 if market_status in terminal else ob_entry.pending_quantity
                     order.average_price = ob_entry.average_price
-                    order.rejection_reason = ob_entry.rejection_reason
+                    if not preserve_status:
+                        order.rejection_reason = ob_entry.rejection_reason
                     order.save()
                     BrokerOrderEvent.objects.create(
                         broker_order=order,

@@ -36,7 +36,7 @@ class HostedExecutionTests(TestCase):
         )
         rec = Recommendation.objects.create(
             title="Mock test", recommendation_code="REC-MOCK-ORDER", underlying_symbol="TEST",
-            exchange=exchange, created_by=user,
+            exchange=exchange, status=Recommendation.Status.PUBLISHED, created_by=user,
         )
         rec_leg = RecommendationLeg.objects.create(
             recommendation=rec, instrument=self.instrument, leg_number=1,
@@ -45,6 +45,8 @@ class HostedExecutionTests(TestCase):
         self.execution = TradeExecution.objects.create(
             user=user, recommendation=rec, user_broker_account=account,
             execution_code="EXE-HOSTED-MOCK", idempotency_key="fake-idempotency-key",
+            recommendation_snapshot={"version": rec.version, "broker_id": broker.pk,
+                                     "broker_account_id": account.pk, "broker_credential_version": account.credential_version},
         )
         self.leg = TradeExecutionLeg.objects.create(
             trade_execution=self.execution, recommendation_leg=rec_leg, instrument=self.instrument,
@@ -102,6 +104,8 @@ class HostedExecutionTests(TestCase):
         broker.save(update_fields=["is_active", "supports_orders"])
         account = self.execution.user_broker_account
         account.broker = broker
+        self.execution.recommendation_snapshot["broker_id"] = broker.pk
+        self.execution.save(update_fields=["recommendation_snapshot"])
         account.metadata = {"profile": {"account_id": "TEST-ACCOUNT"}}
         account.save(update_fields=["broker", "metadata"])
         self.enterContext(override_settings(SHOONYA_APPROVED_ORDER_ACCOUNT_IDS=str(account.id)))

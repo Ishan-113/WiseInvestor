@@ -254,7 +254,11 @@ def isolated_environments(folder: Path, inherited=None) -> tuple[dict, dict]:
     return backend_env, tool_env
 
 
-def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
+def run_checks(root: Path, expected: str, flutter: str | None, *,
+               serial: bool = False, flutter_concurrency: int | None = None) -> bool:
+    if flutter_concurrency is not None and (type(flutter_concurrency) is not int or flutter_concurrency < 1):
+        raise ValueError("Flutter test concurrency must be a positive integer")
+    execution = {"serial": serial, "flutter_concurrency": flutter_concurrency}
     candidate = current(root, expected)
     with evidence_lock(root, expected, "checks"):
         candidate = current(root, expected)
@@ -265,7 +269,8 @@ def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
         folder.mkdir(parents=True)
         with evidence_lock(root, expected, "state"):
             state = read_state(root, candidate)
-            state["regression"] = {"verdict": "running", "attempt": attempt, "at": timestamp()}
+            state["regression"] = {"verdict": "running", "attempt": attempt,
+                                   "execution": execution, "at": timestamp()}
             save_state(root, state)
         checks = []
         artifacts = []
@@ -290,10 +295,18 @@ def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
                 return {"name": name, "exit_code": completed.returncode, "log": file_record(root, logfile)}
 
             checks.append(run("gate-unit", [str(python), "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"], root))
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                back_task = executor.submit(run, "django", [str(python), "check_all.py", "--offline"], backend)
-                front_task = executor.submit(run, "flutter", [flutter_cmd, "test", "--no-pub", "--reporter", "expanded"], front)
-                checks.extend((back_task.result(), front_task.result()))
+            django_test = [str(python), "check_all.py", "--offline"]
+            flutter_test = [flutter_cmd, "test", "--no-pub", "--reporter", "expanded"]
+            if flutter_concurrency is not None:
+                flutter_test.extend(("--concurrency", str(flutter_concurrency)))
+            if serial:
+                checks.append(run("django", django_test, backend))
+                checks.append(run("flutter", flutter_test, front))
+            else:
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    back_task = executor.submit(run, "django", django_test, backend)
+                    front_task = executor.submit(run, "flutter", flutter_test, front)
+                    checks.extend((back_task.result(), front_task.result()))
             if all(c["exit_code"] == 0 for c in checks):
                 checks.append(run("web-build", [flutter_cmd, "build", "web", "--release", "--no-pub", "--no-web-resources-cdn",
                                                "--no-wasm-dry-run", "-t", "lib/user_main.dart", "--output", str(folder / "web-build")], front))
@@ -309,8 +322,18 @@ def run_checks(root: Path, expected: str, flutter: str | None) -> bool:
                 state = read_state(root, candidate)
                 state["regression"] = {"verdict": "pass" if passed else "fail", "attempt": attempt,
                                        "snapshot_stable": stable, "checks": checks,
-                                       "build_artifacts": artifacts, "at": timestamp()}
+                                       "build_artifacts": artifacts, "execution": execution, "at": timestamp()}
                 save_state(root, state)
+
+
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
 
 
 def main() -> int:
@@ -332,6 +355,10 @@ def main() -> int:
     checks = sub.add_parser("checks", help="Run isolated Django + Flutter tests and build; no deployment")
     checks.add_argument("--snapshot", required=True)
     checks.add_argument("--flutter")
+    checks.add_argument("--serial", action="store_true",
+                        help="Run full Django and Flutter suites sequentially (lower peak memory)")
+    checks.add_argument("--flutter-concurrency", type=positive_int,
+                        help="Set the number of concurrent Flutter test suites; no tests are skipped")
     args = parser.parse_args()
     try:
         if args.command == "snapshot":
@@ -345,7 +372,8 @@ def main() -> int:
         elif args.command == "benchmark":
             record_benchmark(ROOT, args.snapshot, args.verdict, args.note, args.artifact)
         elif args.command == "checks":
-            return 0 if run_checks(ROOT, args.snapshot, args.flutter) else 2
+            return 0 if run_checks(ROOT, args.snapshot, args.flutter, serial=args.serial,
+                                   flutter_concurrency=args.flutter_concurrency) else 2
         return 0
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Release gate blocked: {exc}", file=sys.stderr)

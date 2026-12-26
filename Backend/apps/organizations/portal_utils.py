@@ -148,6 +148,13 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
         "icon": '<path d="M3 18L9 12l4 4 8-10M15 6h6v6"/>',
     },
     {
+        "nav_key": "org_analyst_kite",
+        "label": "Kite Connect",
+        "url_name": "org_portal:analyst_kite_sessions",
+        "permissions": ("recommendations.add_recommendation",),
+        "icon": '<path d="m14 4 6 6-8 8-6-6zM10 16l-6 4"/>',
+    },
+    {
         "nav_key": "org_strategy_desk",
         "label": "Strategy assignments",
         "url_name": "org_portal:strategy_desk",
@@ -295,6 +302,11 @@ def build_org_nav_items(
             continue
         if entry["nav_key"] == "org_strategies" and (
             membership is None or membership.role.role_name != Role.RoleName.RESEARCH_ANALYST
+        ):
+            continue
+        if entry["nav_key"] == "org_analyst_kite" and (
+            is_platform_super_admin(user)
+            or membership is None or membership.role.role_name != Role.RoleName.RESEARCH_ANALYST
         ):
             continue
         if entry["nav_key"] == "org_strategy_desk" and (
@@ -1457,7 +1469,16 @@ def get_org_member_workspace_cards(
             actor_id__in=user_ids,
         )
         .select_related("actor", "organization")
+        # The formatter reads after_data but never raw before_data / IP data.
+        # Streaming also avoids hydrating the whole audit history before the
+        # first latest-per-member row can be consumed.
+        .only(
+            "actor_id", "actor__first_name", "actor__last_name", "actor__email",
+            "organization_id", "organization__name", "action", "entity_type",
+            "entity_id", "after_data", "created_at",
+        )
         .order_by("-created_at")
+        .iterator(chunk_size=256)
     ):
         if log.actor_id not in latest_log_by_user:
             latest_log_by_user[log.actor_id] = format_org_activity_log(log)

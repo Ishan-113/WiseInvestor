@@ -1,8 +1,11 @@
+import argparse
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import release_gate as gate
 
@@ -82,6 +85,75 @@ class ReleaseGateTests(unittest.TestCase):
             gate.run_checks(self.root,fp,"fixture-flutter")
         self.assertEqual(gate.read_state(self.root,c)["regression"]["verdict"],"fail")
         self.assertIn("regression",gate.status(self.root,c)["outstanding"])
+
+    def prepare_fake_check_tools(self):
+        self.write(".gitignore", ".tmp/\n.venv/\n")
+        self.write("Backend/.venv/Scripts/python.exe" if os.name == "nt" else "Backend/.venv/bin/python",
+                   "fixture launcher, never executed")
+        self.write("Frontend/lib/example.dart", "void main() {}\n")
+        return gate.snapshot(self.root)
+
+    def simulate_check_subprocesses(self):
+        real_run = subprocess.run
+        commands = []
+
+        def fake_run(cmd, **kwargs):
+            if cmd[0] == "git":
+                return real_run(cmd, **kwargs)
+            commands.append(cmd)
+            kwargs["stdout"].write("fixture passed\n")
+            if cmd[:3] == ["fixture-flutter", "build", "web"]:
+                output = Path(cmd[cmd.index("--output") + 1])
+                output.mkdir(parents=True)
+                for name in ("index.html", "main.dart.js"):
+                    (output / name).write_text("fixture build", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0)
+        return commands, patch.object(gate.subprocess, "run", side_effect=fake_run)
+
+    def test_serial_checks_keep_full_suite_build_and_record_options(self):
+        candidate = self.prepare_fake_check_tools()
+        commands, fake_run = self.simulate_check_subprocesses()
+        with fake_run, patch.object(gate, "ThreadPoolExecutor", side_effect=AssertionError("parallel launch")):
+            self.assertTrue(gate.run_checks(self.root, candidate["fingerprint"], "fixture-flutter",
+                                            serial=True, flutter_concurrency=1))
+        self.assertEqual(len(commands), 4)
+        self.assertEqual(commands[0][1:], ["-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"])
+        self.assertEqual(commands[1][1:], ["check_all.py", "--offline"])
+        self.assertEqual(commands[2], ["fixture-flutter", "test", "--no-pub", "--reporter", "expanded",
+                                       "--concurrency", "1"])
+        self.assertEqual(commands[3][:3], ["fixture-flutter", "build", "web"])
+        entry = gate.read_state(self.root, candidate)["regression"]
+        self.assertTrue(gate.regression_valid(self.root, entry))
+        self.assertEqual(entry["execution"], {"serial": True, "flutter_concurrency": 1})
+
+    def test_default_mode_preserves_parallel_scheduling_and_flutter_defaults(self):
+        candidate = self.prepare_fake_check_tools()
+        commands, fake_run = self.simulate_check_subprocesses()
+        with fake_run, patch.object(gate, "ThreadPoolExecutor", wraps=gate.ThreadPoolExecutor) as executor:
+            self.assertTrue(gate.run_checks(self.root, candidate["fingerprint"], "fixture-flutter"))
+        executor.assert_called_once_with(max_workers=2)
+        self.assertEqual(len(commands), 4)
+        self.assertIn(["fixture-flutter", "test", "--no-pub", "--reporter", "expanded"], commands)
+        self.assertEqual(commands[-1][:3], ["fixture-flutter", "build", "web"])
+        entry = gate.read_state(self.root, candidate)["regression"]
+        self.assertEqual(entry["execution"], {"serial": False, "flutter_concurrency": None})
+        self.assertTrue(gate.regression_valid(self.root, entry))
+
+    def test_positive_concurrency_validation_and_failed_attempt_evidence(self):
+        candidate = gate.snapshot(self.root)
+        for value in ("0", "-1", "not-a-number"):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                gate.positive_int(value)
+        self.assertEqual(gate.positive_int("1"), 1)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            gate.run_checks(self.root, candidate["fingerprint"], "fixture-flutter", flutter_concurrency=0)
+        self.assertIsNone(gate.read_state(self.root, candidate)["regression"])
+        with self.assertRaisesRegex(ValueError, "virtual environment missing"):
+            gate.run_checks(self.root, candidate["fingerprint"], "fixture-flutter", serial=True, flutter_concurrency=1)
+        entry = gate.read_state(self.root, candidate)["regression"]
+        self.assertEqual(entry["execution"], {"serial": True, "flutter_concurrency": 1})
+        self.assertEqual(entry["verdict"], "fail")
+        self.assertFalse(gate.regression_valid(self.root, entry))
 
     def test_workflow_and_ignore_edits_require_general_review(self):
         self.write("docs/RELEASE_WORKFLOW.md","new workflow")

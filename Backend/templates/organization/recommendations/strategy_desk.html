@@ -101,8 +101,8 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
     {% endif %}
     {% if show_hybrid_research %}
     <a class="sd-card" href="{% url 'org_portal:hybrid_v55' organization_slug=organization.slug %}">
-      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--warning">Research only</span></div>
-      <div><h3>V55 Hybrid</h3><p class="sd-muted">V55 first, Weighted Risky fallback and compression breakout.</p></div><div class="sd-card-foot"><span>View backtest and rules</span><span aria-hidden="true">&rarr;</span></div>
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--warning">Paper scan &middot; Validation pending</span></div>
+      <div><h3>V55 Hybrid</h3><p class="sd-muted">V55 first, Weighted Risky fallback and compression breakout.</p></div><div class="sd-card-foot"><span>View readiness, backtest and rules</span><span aria-hidden="true">&rarr;</span></div>
     </a>
     {% endif %}
     {% for s in strategies %}

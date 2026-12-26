@@ -19,12 +19,12 @@ urlpatterns = [
     path("watchlists/", WatchlistListCreateView.as_view(), name="watchlist-list"),
     path(
         "watchlists/<int:watchlist_id>/instruments/",
-        WatchlistInstrumentView.as_view(),
+        WatchlistInstrumentView.as_view(http_method_names=["post", "options"]),
         name="watchlist-add-instrument",
     ),
     path(
         "watchlists/<int:watchlist_id>/instruments/<int:instrument_id>/",
-        WatchlistInstrumentView.as_view(),
+        WatchlistInstrumentView.as_view(http_method_names=["delete", "options"]),
         name="watchlist-remove-instrument",
     ),
     path("alerts/", PriceAlertListCreateView.as_view(), name="price-alert-list"),

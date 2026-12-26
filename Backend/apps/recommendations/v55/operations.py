@@ -2,6 +2,8 @@
 
 Neither this API nor the export worker fetches broker data or places orders.
 """
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers
 import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -16,6 +18,7 @@ from apps.marketdata.local_kite_quotes import active_local_kite_session
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.portal_utils import user_has_any_perm
+from common import api_schema as schema
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 from apps.subscriptions.strategy_access import HasStrategyPlan
@@ -253,6 +256,14 @@ def get_operations(org, user, day, clock):
 class V55Operations(APIView):
     permission_classes = [IsVerifiedUser, HasStrategyPlan]
 
+    @extend_schema(
+        responses={200: schema.success("V55Operations",
+            scanner=serializers.DictField(),
+            signals=serializers.ListField(child=serializers.DictField()),
+            lifecycle=serializers.DictField(),
+            readiness=serializers.DictField(),
+            report_saved=serializers.BooleanField())},
+    )
     def get(self, request):
         org = resolve_request_organization(request, required=True)
         membership = OrganizationMembership.objects.select_related("role").filter(

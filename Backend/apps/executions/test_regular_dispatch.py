@@ -64,6 +64,210 @@ class RegularDispatchTests(TestCase):
         self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
         self.adapter.place_order.assert_called_once()
 
+    def test_read_only_worker_cannot_erase_a_concurrent_submission_claim(self):
+        execution, _ = self.start("stale-read")
+        leg = execution.legs.get()
+
+        def disabled_after_prefetch(account):
+            # Another worker has claimed the leg but has no broker acknowledgement yet.
+            execution.legs.filter(pk=leg.pk).update(remarks=services._HOSTED_SUBMISSION_STARTED)
+            return {"orders": False}
+
+        with patch.object(services, "account_capabilities", side_effect=disabled_after_prefetch):
+            with self.assertRaises(services.BrokerOperationNotSupportedError):
+                services.process_assisted_execution_orders(execution.pk)
+        leg.refresh_from_db()
+        self.assertEqual(leg.execution_status, "PENDING")
+        self.assertEqual(leg.remarks, services._HOSTED_SUBMISSION_STARTED)
+        services.process_assisted_execution_orders(execution.pk)
+        self.adapter.place_order.assert_not_called()
+        with self.assertRaises(ValidationError) as error:
+            self.start("replacement")
+        self.assertEqual(error.exception.code, "BROKER_SUBMISSION_UNCONFIRMED")
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+
+    def test_read_only_worker_preserves_a_pending_acknowledged_order(self):
+        execution, _ = self.start("acknowledged")
+        leg = execution.legs.get()
+        BrokerOrder.objects.create(
+            trade_execution_leg=leg, user_broker_account=self.account,
+            broker_order_id="fixture-accepted", trading_symbol="TEST", transaction_type="BUY",
+            quantity=1, pending_quantity=1,
+        )
+        with patch.object(services, "account_capabilities", return_value={"orders": False}):
+            with self.assertRaises(services.BrokerOperationNotSupportedError):
+                services.process_assisted_execution_orders(execution.pk)
+        leg.refresh_from_db()
+        self.assertEqual(leg.execution_status, "PENDING")
+        self.assertEqual(leg.broker_orders.get().broker_order_id, "fixture-accepted")
+        self.adapter.place_order.assert_not_called()
+
+    def test_read_only_worker_still_fails_an_unclaimed_leg(self):
+        execution, _ = self.start("disabled")
+        with patch.object(services, "account_capabilities", return_value={"orders": False}):
+            with self.assertRaises(services.BrokerOperationNotSupportedError):
+                services.process_assisted_execution_orders(execution.pk)
+        self.assertEqual(execution.legs.get().execution_status, "FAILED")
+        self.adapter.place_order.assert_not_called()
+
+    def test_queued_entry_rejects_changed_recommendation_and_credentials(self):
+        for field in ("status", "version", "credential_version"):
+            with self.subTest(field=field):
+                rec = self.recommendation("REC-" + field)
+                execution, _ = self.start(field, rec)
+                if field == "credential_version":
+                    UserBrokerAccount.objects.filter(pk=self.account.pk).update(credential_version=99)
+                else:
+                    Recommendation.objects.filter(pk=rec.pk).update(**{field: "CANCELLED" if field == "status" else 99})
+                services.process_assisted_execution_orders(execution.pk)
+                self.adapter.place_order.assert_not_called()
+                self.assertEqual(execution.legs.get().execution_status, "FAILED")
+
+    def test_delayed_trade_book_and_older_order_book_do_not_duplicate_or_undo_fill(self):
+        from integrations.brokers.base import TradeBookEntry
+        execution, _ = self.start("delayed-fill")
+        accepted = OrderResponse(
+            broker_order_id="test-1", exchange_order_id=None, order_status="COMPLETE",
+            filled_quantity=1, pending_quantity=0, average_price=Decimal("100"),
+        )
+        self.adapter.place_order.return_value = accepted
+        self.adapter.get_trade_book.return_value = []
+        services.process_assisted_execution_orders(execution.pk)
+        self.adapter.get_order_book.return_value = [accepted]
+        self.adapter.get_trade_book.return_value = [
+            TradeBookEntry("test-1", "real-fixture-id", "TEST", "BUY", 1, Decimal("100"), timezone.now())
+        ]
+        for _ in range(2):
+            services.reconcile_execution(execution=execution)
+        order = execution.legs.get().broker_orders.get()
+        with self.subTest(case="duplicates"):
+            self.assertEqual(list(order.fills.values_list("broker_trade_id", flat=True)), ["real-fixture-id"])
+        self.adapter.get_order_book.return_value = [OrderResponse(
+            broker_order_id="test-1", exchange_order_id=None, order_status="OPEN",
+            filled_quantity=0, pending_quantity=1, average_price=Decimal(0),
+        )]
+        services.reconcile_execution(execution=execution)
+        order.refresh_from_db()
+        self.assertEqual((order.order_status, order.filled_quantity), ("COMPLETE", 1))
+        self.assertEqual(execution.legs.get().filled_quantity, 1)
+        self.adapter.place_order.assert_called_once()
+
+    def test_same_key_cannot_replay_another_account_or_mode(self):
+        from common.exceptions import IdempotencyConflictError
+        self.start("bound")
+        for account, mode in ((self.account.pk + 1, "ASSISTED"), (self.account.pk, "MANUAL")):
+            with self.subTest(mode=mode), self.assertRaises(IdempotencyConflictError):
+                services.initiate_execution(user=self.user, recommendation=self.rec,
+                    user_broker_account_id=account, execution_mode=mode, idempotency_key="bound")
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+
+    def test_worker_rejects_non_assisted_tasks_and_missing_review_identity(self):
+        for mode in ("MANUAL", "AUTOMATED", "ASSISTED"):
+            with self.subTest(mode=mode):
+                self.adapter.reset_mock()
+                execution, _ = self.start(mode, self.recommendation("REC-" + mode))
+                execution.execution_mode = mode
+                if mode == "ASSISTED":
+                    execution.recommendation_snapshot.pop("broker_credential_version")
+                execution.save()
+                services.process_assisted_execution_orders(execution.pk)
+                self.adapter.place_order.assert_not_called()
+
+    def test_later_fills_do_not_reopen_terminal_or_regress_partial_status(self):
+        for previous, reported in (("CANCELLED", "PARTIAL"), ("PARTIAL", "OPEN")):
+            with self.subTest(previous=previous):
+                rec = self.recommendation("REC-" + previous)
+                rec.legs.update(recommended_quantity=3)
+                execution, _ = self.start(previous, rec)
+                order = BrokerOrder.objects.create(
+                    trade_execution_leg=execution.legs.get(), user_broker_account=self.account,
+                    broker_order_id="test-" + previous, trading_symbol="TEST", transaction_type="BUY",
+                    quantity=3, filled_quantity=1, order_status=previous,
+                )
+                self.adapter.get_order_book.return_value = [OrderResponse(
+                    broker_order_id=order.broker_order_id, exchange_order_id=None, order_status=reported,
+                    filled_quantity=2, pending_quantity=1, average_price=Decimal("99"),
+                )]
+                self.adapter.get_trade_book.return_value = []
+                services.reconcile_execution(execution=execution)
+                order.refresh_from_db()
+                self.assertEqual((order.order_status, order.filled_quantity), (previous, 2))
+                self.assertEqual(execution.legs.get().filled_quantity, 2)
+
+    def test_reconcile_during_trade_book_read_wins_over_dispatch_response(self):
+        self.rec.legs.update(recommended_quantity=2)
+        execution, _ = self.start("interleave")
+        self.adapter.place_order.return_value = OrderResponse(
+            broker_order_id="test-interleave", exchange_order_id=None, order_status="PARTIAL",
+            filled_quantity=1, pending_quantity=1, average_price=Decimal("99"),
+        )
+        self.adapter.get_order_book.return_value = [OrderResponse(
+            broker_order_id="test-interleave", exchange_order_id=None, order_status="COMPLETE",
+            filled_quantity=2, pending_quantity=0, average_price=Decimal("100"),
+        )]
+        def reconcile_first():
+            self.adapter.get_trade_book.side_effect = None
+            self.adapter.get_trade_book.return_value = []
+            services.reconcile_execution(execution=execution)
+            return []
+        self.adapter.get_trade_book.side_effect = reconcile_first
+        services.process_assisted_execution_orders(execution.pk)
+        leg = execution.legs.get()
+        self.assertEqual((leg.execution_status, leg.filled_quantity), ("FILLED", 2))
+
+    def test_automated_never_reserves_even_if_flag_enabled(self):
+        with self.captureOnCommitCallbacks() as callbacks, self.settings(FEATURE_FLAGS={"AUTOMATED_EXECUTION_ENABLED": True}), self.assertRaises(services.FeatureDisabledError):
+            services.initiate_execution(user=self.user, recommendation=self.rec,
+                user_broker_account_id=self.account.pk, idempotency_key="disabled", execution_mode="AUTOMATED")
+        self.assertFalse(TradeExecution.objects.exists())
+        self.assertFalse(DailyEntryBudget.objects.exists())
+        self.assertFalse(callbacks)
+
+    def test_cancel_acknowledgement_requires_book_confirmation(self):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+        execution, _ = self.start("cancel-open")
+        order = BrokerOrder.objects.create(
+            trade_execution_leg=execution.legs.get(), user_broker_account=self.account,
+            broker_order_id="cancel-open", trading_symbol="TEST", transaction_type="BUY",
+            quantity=1, pending_quantity=1, order_status="OPEN",
+        )
+        self.adapter.cancel_order.return_value = OrderResponse("cancel-open", None, "CANCELLED", 0, 0, Decimal("0"))
+        self.adapter.get_trade_book.return_value = []
+        api = APIClient()
+        api.force_authenticate(self.user)
+        for book in ([], [OrderResponse("cancel-open", None, "OPEN", 0, 1, Decimal("0"))], BrokerIntegrationError(code="BROKER_TIMEOUT")):
+            with self.subTest(book=book), patch("apps.orders.views.account_capabilities", return_value={"orders": True}):
+                self.adapter.get_order_book.side_effect = [book]
+                response = api.post(reverse("orders:order-cancel", kwargs={"order_id": order.pk}), {}, format="json")
+                self.assertEqual(response.status_code == 200, isinstance(book, list))
+                order.refresh_from_db()
+                self.assertEqual((order.order_status, order.pending_quantity), ("OPEN", 1))
+
+    def test_cancellation_response_cannot_overwrite_a_completed_fill(self):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+        execution, _ = self.start("cancel-race")
+        order = BrokerOrder.objects.create(
+            trade_execution_leg=execution.legs.get(), user_broker_account=self.account,
+            broker_order_id="cancel-race", trading_symbol="TEST", transaction_type="BUY",
+            quantity=1, pending_quantity=1, order_status="OPEN",
+        )
+        def cancel_after_fill(_):
+            BrokerOrder.objects.filter(pk=order.pk).update(
+                order_status="COMPLETE", filled_quantity=1, pending_quantity=0, average_price=100)
+            return OrderResponse("cancel-race", None, "CANCELLED", 0, 0, Decimal("0"))
+        self.adapter.cancel_order.side_effect = cancel_after_fill
+        self.adapter.get_order_book.return_value = []
+        self.adapter.get_trade_book.return_value = []
+        api = APIClient()
+        api.force_authenticate(self.user)
+        with patch("apps.orders.views.account_capabilities", return_value={"orders": True}):
+            response = api.post(reverse("orders:order-cancel", kwargs={"order_id": order.pk}), {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        order.refresh_from_db()
+        self.assertEqual((order.order_status, order.filled_quantity), ("COMPLETE", 1))
+
     def test_timeout_blocks_task_redelivery_and_fresh_key(self):
         execution, _ = self.start("initial-key")
         self.adapter.place_order.side_effect = BrokerIntegrationError(code="BROKER_TIMEOUT")
@@ -110,6 +314,106 @@ class RegularDispatchTests(TestCase):
         self.assertEqual(retry.legs.get().broker_orders.get().broker_order_id, "fixture-confirmed-order")
         self.assertEqual(self.adapter.place_order.call_count, 2)
         self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("200"))
+
+    def test_outage_fences_late_delivery_and_requires_new_confirmation(self):
+        from apps.executions.tasks import submit_execution_orders_task
+        self.start("unrelated", self.recommendation("UNRELATED"))
+        with patch.object(submit_execution_orders_task, "delay", side_effect=OSError("queue offline")) as send:
+            with self.captureOnCommitCallbacks(execute=True):
+                execution, _ = self.start("outage")
+            replay, created = self.start("outage")
+            self.assertFalse(created)
+            self.assertEqual(replay.pk, execution.pk)
+            self.assertEqual(replay.execution_status, "CANCELLED")
+            self.assertEqual(replay.legs.get().execution_status, "CANCELLED")
+            self.assertFalse(services.cancel_undispatched(execution.pk))
+            services.process_assisted_execution_orders(execution.pk)
+            send.assert_called_once()
+            self.adapter.place_order.assert_not_called()
+            self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+        replacement, created = self.start("fresh-confirmation")
+        self.assertTrue(created)
+        self.assertNotEqual(replacement.pk, replay.pk)
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("200"))
+
+    def test_no_release_without_durable_pristine_batch(self):
+        for case in ("legacy", "amount", "claim", "fill", "order", "missing-leg"):
+            with self.subTest(case=case):
+                execution, _ = self.start(case, self.recommendation("REC-" + case))
+                before = DailyEntryBudget.objects.get(user=self.user).committed
+                if case == "legacy":
+                    execution.recommendation_snapshot["entry_budget"].pop("dispatch_state", None)
+                if case == "amount":
+                    execution.recommendation_snapshot["entry_budget"]["amount"] = "1"
+                if case == "claim":
+                    execution.legs.update(remarks=services._HOSTED_SUBMISSION_STARTED)
+                if case == "fill":
+                    execution.legs.update(filled_quantity=1)
+                if case == "order":
+                    BrokerOrder.objects.create(trade_execution_leg=execution.legs.get(),
+                        user_broker_account=self.account, broker_order_id="orphan-order",
+                        trading_symbol="TEST", transaction_type="BUY", quantity=1, pending_quantity=1)
+                if case == "missing-leg":
+                    execution.total_legs = 2
+                execution.save()
+                self.assertFalse(services.cancel_undispatched(execution.pk))
+                self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, before)
+                self.assertEqual(execution.legs.get().execution_status, "PENDING")
+
+    def test_claim_survives_worker_crash_even_without_order_or_message(self):
+        execution, _ = self.start("interrupted")
+        self.adapter.place_order.side_effect = SystemExit("synthetic worker loss")
+        with self.assertRaises(SystemExit):
+            services.process_assisted_execution_orders(execution.pk)
+        execution.refresh_from_db()
+        self.assertEqual(execution.recommendation_snapshot["entry_budget"]["dispatch_state"], "CLAIMED")
+        self.assertFalse(execution.legs.get().broker_orders.exists())
+        # A display message is not the durable claim.
+        execution.legs.update(remarks="")
+        self.assertFalse(services.cancel_undispatched(execution.pk))
+        services.process_assisted_execution_orders(execution.pk)
+        self.adapter.place_order.assert_called_once()
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+
+    def test_wrong_day_cannot_release_another_days_reservation(self):
+        from .entry_limits import day_at, reserve
+        execution, _ = self.start("wrong-day")
+        other = day_at(execution.initiated_at) - timedelta(days=1)
+        reserve(self.user.pk, Decimal("250"), day=other)
+        execution.recommendation_snapshot["entry_budget"]["day"] = other.isoformat()
+        execution.save(update_fields=["recommendation_snapshot"])
+        self.assertFalse(services.cancel_undispatched(execution.pk))
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user, day=other).committed, Decimal("250"))
+
+    def test_recovery_rolls_back_the_whole_batch_if_persistence_fails(self):
+        execution, _ = self.start("atomic-release")
+        with patch.object(TradeExecution, "save", side_effect=RuntimeError("interruption")):
+            with self.assertRaises(RuntimeError):
+                services.cancel_undispatched(execution.pk)
+        self.assertEqual(execution.legs.get().execution_status, "PENDING")
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+        self.assertTrue(services.cancel_undispatched(execution.pk))
+
+    def test_interrupted_publish_operator_recovery_is_scoped_and_idempotent(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        execution, _ = self.start("interrupted")
+        self.adapter.get_order_book.return_value = []
+        self.adapter.get_trade_book.return_value = []
+        services.reconcile_execution(execution=execution)
+        execution.refresh_from_db()
+        self.assertEqual(execution.execution_status, "PENDING")
+        args = ["cancel_undispatched", execution.execution_code]
+        with self.assertRaises(CommandError):
+            call_command(*args, user_id=self.user.pk + 1, apply=True)
+        call_command(*args, user_id=self.user.pk)
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("100"))
+        call_command(*args, user_id=self.user.pk, apply=True)
+        with self.assertRaises(CommandError):
+            call_command(*args, user_id=self.user.pk, apply=True)
+        self.assertEqual(DailyEntryBudget.objects.get(user=self.user).committed, Decimal("0"))
+        services.process_assisted_execution_orders(execution.pk)
+        self.adapter.place_order.assert_not_called()
 
     def test_pending_queued_request_allows_same_key_but_blocks_fresh_key(self):
         execution, _ = self.start("initial-key")

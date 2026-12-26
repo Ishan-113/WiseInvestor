@@ -12,7 +12,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_post_parameters
 from rest_framework.exceptions import Throttled
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
@@ -34,6 +34,7 @@ from apps.organizations.context import (
     resolve_organization_scope,
     resolve_request_organization,
 )
+from common import api_schema as schema
 from common.exceptions import BrokerIntegrationError, PermissionDeniedError, ValidationError
 from common.permissions import IsAdminRole, IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
@@ -103,6 +104,17 @@ class BrokerListView(APIView):
         return response
 
 
+BROKER_CONNECTION = schema.success("BrokerConnection",
+    broker_id=serializers.IntegerField(),
+    broker_code=serializers.CharField(),
+    broker_name=serializers.CharField(),
+    connection_mode=serializers.CharField(),
+    adapter_ready=serializers.BooleanField(),
+    state=serializers.CharField(),
+    authorization_url=serializers.CharField(allow_null=True),
+    expires_in_seconds=serializers.IntegerField())
+
+
 class BrokerConnectView(APIView):
     """Initiate a broker connection flow."""
 
@@ -112,6 +124,7 @@ class BrokerConnectView(APIView):
         tags=["Brokers"],
         summary="Initiate broker connection",
         request=BrokerConnectSerializer,
+        responses={200: BROKER_CONNECTION},
     )
     def post(self, request):
         organization, include_unscoped = resolve_organization_scope(request)
@@ -208,6 +221,15 @@ class ZerodhaSetupView(APIView):
     @extend_schema(
         tags=["Brokers"],
         summary="Get Zerodha setup status and trusted callback URL",
+        responses={200: schema.success("ZerodhaSetup",
+            broker=BrokerSerializer(allow_null=True),
+            accounts=UserBrokerAccountSerializer(many=True),
+            selected_account=UserBrokerAccountSerializer(allow_null=True),
+            callback_url=serializers.CharField(),
+            callback_url_configured=serializers.BooleanField(),
+            callback_url_error=serializers.CharField(allow_null=True),
+            developer_portal_url=serializers.CharField(),
+            docs_url=serializers.CharField())},
     )
     def get(self, request):
         organization, include_unscoped = resolve_organization_scope(request)
@@ -252,6 +274,12 @@ class ZerodhaSetupView(APIView):
                 ),
             }
         )
+
+
+ZERODHA_SAVED = schema.success("ZerodhaCredentialsSaved",
+    account=UserBrokerAccountSerializer(),
+    callback_url=serializers.CharField(),
+    credentials_preserved=serializers.BooleanField())
 
 
 class ZerodhaCredentialsView(APIView):
@@ -304,6 +332,7 @@ class ZerodhaCredentialsView(APIView):
         tags=["Brokers"],
         summary="Save per-user Zerodha Kite Connect credentials",
         request=ZerodhaCredentialsSerializer,
+        responses={200: ZERODHA_SAVED},
     )
     def post(self, request, account_id: int | None = None):
         return self._save(request, account_id=account_id)
@@ -312,6 +341,7 @@ class ZerodhaCredentialsView(APIView):
         tags=["Brokers"],
         summary="Replace per-user Zerodha Kite Connect credentials",
         request=ZerodhaCredentialsSerializer,
+        responses={200: ZERODHA_SAVED},
     )
     def put(self, request, account_id: int | None = None):
         return self._save(request, account_id=account_id)
@@ -320,6 +350,7 @@ class ZerodhaCredentialsView(APIView):
         tags=["Brokers"],
         summary="Partially replace per-user Zerodha Kite Connect credentials",
         request=ZerodhaCredentialsSerializer,
+        responses={200: ZERODHA_SAVED},
     )
     def patch(self, request, account_id: int | None = None):
         return self._save(request, account_id=account_id)
@@ -383,6 +414,10 @@ class HostedBrokerCallbackView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        operation_id="brokers_hosted_callback",
+        responses={303: None, (400, "text/plain"): str},
+    )
     def get(self, request, provider):
         code = provider.upper()
         adapter = HOSTED_ADAPTERS.get(code)
@@ -767,6 +802,7 @@ class UserBrokerAccountDetailView(APIView):
                 "remove", str, description="Set to 1 to remove a disconnected broker link."
             ),
         ],
+        responses={200: schema.success("BrokerDisconnect", UserBrokerAccountSerializer())},
     )
     def delete(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
@@ -795,7 +831,19 @@ class UserBrokerAccountSyncView(APIView):
 
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Brokers"], summary="Sync broker account snapshot")
+    @extend_schema(
+        tags=["Brokers"], summary="Sync broker account snapshot",
+        request=None,
+        responses={200: schema.success("BrokerSync",
+            account_id=serializers.IntegerField(),
+            broker_code=serializers.CharField(),
+            broker_name=serializers.CharField(),
+            read_only=serializers.BooleanField(),
+            funds=serializers.DictField(),
+            holdings_count=serializers.IntegerField(),
+            positions_count=serializers.IntegerField(),
+            synced_at=serializers.DateTimeField())},
+    )
     def post(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
         result = services.sync_broker_account(
@@ -817,7 +865,11 @@ class UserBrokerAccountReconnectView(APIView):
 
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Brokers"], summary="Reconnect broker account")
+    @extend_schema(
+        tags=["Brokers"], summary="Reconnect broker account",
+        request=None,
+        responses={200: BROKER_CONNECTION},
+    )
     def post(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
         account = services.get_account_for_user(
@@ -875,7 +927,11 @@ class UpstoxRegisteredIpView(APIView):
 
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Brokers"], summary="Check the registered Upstox static IP")
+    @extend_schema(
+        tags=["Brokers"], summary="Check the registered Upstox static IP",
+        responses={200: schema.success("RegisteredIp",
+            result=serializers.CharField())},
+    )
     def get(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
         account = services.get_account_for_user(
@@ -912,7 +968,17 @@ class UserBrokerAccountFundsView(APIView):
 
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Brokers"], summary="Fetch broker account funds")
+    @extend_schema(
+        tags=["Brokers"], summary="Fetch broker account funds",
+        responses={200: schema.success("AccountFunds",
+            account_id=serializers.IntegerField(),
+            broker_code=serializers.CharField(),
+            available_cash=serializers.CharField(),
+            utilized_margin=serializers.CharField(),
+            total_balance=serializers.CharField(),
+            collateral=serializers.CharField(),
+            currency=serializers.CharField())},
+    )
     def get(self, request, account_id: int):
         org, include_unscoped = resolve_organization_scope(request)
         account = services.get_account_for_user(
@@ -986,7 +1052,10 @@ class AdminBrokerListCreateView(APIView):
 
     permission_classes = [IsAdminRole]
 
-    @extend_schema(tags=["Admin - Brokers"], summary="List all brokers (Admin)")
+    @extend_schema(
+        tags=["Admin - Brokers"], summary="List all brokers (Admin)",
+        responses={200: schema.success("BrokerCatalog", BrokerSerializer(many=True))},
+    )
     def get(self, request):
         qs = Broker.objects.select_related("organization").all()
         org = getattr(request, "organization", None)

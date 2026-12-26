@@ -22,36 +22,87 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
   final DateTime Function() _clock;
   final int? organizationId;
   final int? Function()? organizationIdProvider;
-  final Map<String, BrokerAccountPortfolioSnapshot> _cache =
-      <String, BrokerAccountPortfolioSnapshot>{};
+  final _cache = <String, BrokerAccountPortfolioSnapshot>{};
+  final _latest = <String, Object>{};
+  int _revision = 0;
+  (int?, int, int)? _cacheScope;
 
-  int? get activeOrganizationId =>
-      organizationIdProvider?.call() ?? organizationId;
+  int? get activeOrganizationId => organizationIdProvider == null
+      ? organizationId
+      : organizationIdProvider!();
 
-  Map<String, String>? get _organizationHeaders {
-    final orgId = activeOrganizationId;
-    return orgId == null
-        ? null
-        : <String, String>{'X-Organization-ID': '$orgId'};
+  (int?, int, int) get _scope => (
+    activeOrganizationId,
+    _apiClient.authService.sessionGeneration,
+    _revision,
+  );
+
+  void invalidateScope() {
+    _revision++;
+    _latest.clear();
+    _cache.clear();
   }
 
-  String _cacheKey(String accountId) =>
-      '${activeOrganizationId ?? 'none'}:$accountId';
+  void _checkScope((int?, int, int) scope, ConnectedBrokerAccount account) {
+    if (scope != _scope ||
+        (account.organizationId != null &&
+            account.organizationId != scope.$1)) {
+      throw const ApiException(
+        message: 'Portfolio session changed. Reload your accounts.',
+        code: 'PORTFOLIO_SCOPE_CHANGED',
+      );
+    }
+  }
 
   @override
   BrokerAccountPortfolioSnapshot? getSnapshotForAccount(
     ConnectedBrokerAccount account,
   ) {
-    return _cache[_cacheKey(account.id)];
+    if (_cacheScope != _scope) return null;
+    final snapshot = _cache[account.id];
+    final cached = snapshot?.account;
+    if (cached == null ||
+        cached.organizationId != account.organizationId ||
+        cached.brokerCode != account.brokerCode ||
+        cached.brokerClientId != account.brokerClientId ||
+        cached.isSimulated != account.isSimulated ||
+        cached.credentialVersion != account.credentialVersion ||
+        cached.lastAuthenticatedAt != account.lastAuthenticatedAt)
+      return null;
+    return snapshot;
+  }
+
+  Map<String, String>? _headers(int? orgId) =>
+      orgId == null ? null : {'X-Organization-ID': '$orgId'};
+
+  Future<BrokerAccountPortfolioSnapshot> syncPortfolioForAccount(
+    ConnectedBrokerAccount account,
+  ) async {
+    final scope = _scope;
+    _checkScope(scope, account);
+    await _apiClient.post(
+      'portfolio/sync/',
+      retryStillValid: () => scope == _scope,
+      body: {'user_broker_account_id': int.tryParse(account.id) ?? account.id},
+      headers: _headers(scope.$1),
+    );
+    _checkScope(scope, account);
+    // No async gap between validation and the public fetch capturing its scope.
+    final snapshot = await fetchPortfolioForAccount(account);
+    _checkScope(scope, account);
+    return snapshot;
   }
 
   @override
   Future<BrokerAccountPortfolioSnapshot> fetchPortfolioForAccount(
     ConnectedBrokerAccount account,
   ) async {
+    final scope = _scope;
+    _checkScope(scope, account);
+    final operation = Object();
+    _latest[account.id] = operation;
+    final headers = _headers(scope.$1);
     final accountQuery = <String, String>{'user_broker_account': account.id};
-    final headers = _organizationHeaders;
-
     final holdingsFuture = _apiClient.get(
       'portfolio/holdings/',
       queryParameters: accountQuery,
@@ -62,7 +113,7 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
       queryParameters: accountQuery,
       headers: headers,
     );
-    final fundsFuture = _fetchFundsSafely(account.id);
+    final fundsFuture = _fetchFundsSafely(account.id, headers);
 
     final results = await Future.wait<dynamic>(<Future<dynamic>>[
       holdingsFuture,
@@ -111,30 +162,27 @@ class ApiBrokerPortfolioRepository implements BrokerPortfolioRepository {
       errorMessage: fundsResult.errorMessage,
     );
 
-    _cache[_cacheKey(account.id)] = snapshot;
+    _checkScope(scope, account);
+    if (_latest[account.id] != operation) {
+      throw const ApiException(
+        message: 'A newer portfolio request started.',
+        code: 'PORTFOLIO_SUPERSEDED',
+      );
+    }
+    if (_cacheScope != scope) _cache.clear();
+    _cacheScope = scope;
+    _cache[account.id] = snapshot;
     return snapshot;
   }
 
-  /// Triggers explicit backend portfolio sync (`POST portfolio/sync/`) and
-  /// reloads the snapshot for [account].
-  Future<BrokerAccountPortfolioSnapshot> syncPortfolioForAccount(
-    ConnectedBrokerAccount account,
+  Future<_FundsFetchResult> _fetchFundsSafely(
+    String accountId,
+    Map<String, String>? headers,
   ) async {
-    await _apiClient.post(
-      'portfolio/sync/',
-      body: <String, dynamic>{
-        'user_broker_account_id': int.tryParse(account.id) ?? account.id,
-      },
-      headers: _organizationHeaders,
-    );
-    return fetchPortfolioForAccount(account);
-  }
-
-  Future<_FundsFetchResult> _fetchFundsSafely(String accountId) async {
     try {
       final raw = await _apiClient.get(
         'brokers/accounts/$accountId/funds/',
-        headers: _organizationHeaders,
+        headers: headers,
       );
       final map = ApiParsing.asMap(raw);
       final availableCash = ApiParsing.toDouble(map['available_cash']);

@@ -76,10 +76,10 @@
 <div class="v55-actions"><span class="pill">NO AUTO-ORDERS</span>{% if organization.slug %}<a class="nav-action" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Researcher Workspace</a><a class="nav-action" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; All strategies</a>{% endif %}
 {% if running %}<a class="action" href="?">Refresh signals</a>{% elif not state.complete and not preview_requested and before_opening_close %}
 <form method="post">{% csrf_token %}<button name="action" value="run" {% if not ready %}disabled{% endif %}>Start scan now</button></form>{% endif %}</div></header>
-{% if run %}{% include "organization/recommendations/v55_comparison.html" %}{% endif %}
+{% include "organization/recommendations/v55_comparison.html" %}
 <section class="desk-status" aria-labelledby="v55-status-title"><div class="status-tile"><span class="overline">Session status</span>
 <h2 id="v55-status-title">{% if failed %}Session interrupted{% elif state.complete %}Session complete{% elif scan_late %}Opening scan delayed{% elif running %}Monitoring NSE{% elif not ready %}Kite session unavailable{% else %}Kite connected{% endif %}</h2>
-<p>{% if failed %}Check the local worker and journal before restarting.{% elif scan_late %}No opening report arrived before 09:40 IST. No new live review is eligible; any later result is historical only.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}Ask Super Admin to connect Kite for this organization before 09:30 IST.{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
+<p>{% if failed %}Check the local worker and journal before restarting.{% elif scan_late %}No opening report arrived before 09:40 IST. No new live review is eligible; any later result is historical only.{% elif state.asof %}Updated {{ state.asof }}{% elif not ready %}{% if membership.role.role_name == "RESEARCH_ANALYST" and not is_org_admin %}Open <a href="{% url 'org_portal:analyst_kite_sessions' organization_slug=organization.slug %}">Kite Connect</a> to refresh this organization's session before 09:30 IST.{% else %}Ask the authorized Research Analyst to connect Kite before 09:30 IST.{% endif %}{% elif not running %}Keep the local server running. The weekday scan starts automatically from 09:15 IST with an organization login.{% endif %}</p>
 
 </div>
 <div class="status-tile"><span class="overline">Stocks scanned</span><strong class="metric-value">{% if report %}{% for label,count in report.counts.items %}{% if label == "Scanned" %}{{ count }}{% endif %}{% endfor %}{% else %}&mdash;{% endif %}</strong><small>NSE universe</small></div>
@@ -206,26 +206,23 @@
     {% include "organization/recommendations/v55_scanner.html" %}
   </div>
   <aside class="desk-stack" aria-label="Backtest, scanner and replay">
-{% if not run %}
-<section aria-labelledby="v55-backtest-title">
-  <h2 id="v55-backtest-title">Historical backtest &middot; legacy reference</h2>
-  <small>Original V55 &middot; 3 Jan 2022 to 13 Nov 2026</small>
-  <dl class="backtest-metrics">
-    <div><dt>Net after modeled costs</dt><dd class="pnl-positive">{{ 204875|inr:True }}</dd></div>
-    <div><dt>Max drawdown</dt><dd>{{ 19183|inr }}</dd></div>
-    <div><dt>Closed trades</dt><dd>690</dd></div>
-    <div><dt>Win rate</dt><dd>41.3%</dd></div>
-  </dl>
-  <div class="outcome-bar" aria-label="285 wins and 405 losses, 690 historical simulated trades"><span class="win"></span><span class="loss"></span></div>
-  <div class="outcome-key"><span class="win-key"><i></i>285 wins</span><span class="loss-key"><i></i>405 losses</span></div>
-  <small>Historical simulation, not live performance. Different cost and allocation assumptions; not comparable with Hybrid. Kite did not reproduce this result.</small>
+{% if not matched_current and wallet == "100000" and scope == "archive" %}
+<section aria-label="Legacy historical reference">
+  <h2>Legacy archive reference</h2>
   <details id="v55-backtest-details">
-    <summary>What was tested</summary>
-    <p>Original 15-minute 9 SMA exit, &#8377;1,00,000 starting capital with compounding, and a modeled cost of 0.20% of entry value per trade. Drawdown uses realized equity at day-end.</p>
-    <p>285 wins, 405 losses across 520 traded sessions. The historical stock list has survivorship bias, and the test was not forward-validated.</p>
+    <summary>Earlier 690-trade result &middot; different cost and allocation assumptions</summary>
+    <small>Original V55 &middot; 3 Jan 2022 to 13 Nov 2026 &middot; &#8377;1,00,000 reference capital. Version: v55-legacy-flat-20bp.</small>
+    <dl class="backtest-metrics">
+      <div><dt>Net after modeled costs</dt><dd class="pnl-positive">{{ 204875.13|inr:True }}</dd></div>
+      <div><dt>Max drawdown</dt><dd>{{ 19183.45|inr }}</dd></div>
+      <div><dt>Closed trades</dt><dd>690</dd></div>
+      <div><dt>Win rate</dt><dd>41.3%</dd></div>
+    </dl>
+    <p>285 wins, 405 losses across 520 traded sessions. Modeled flat 0.20% of entry notional, previous allocation rules; not the current-tariff report.</p>
+    <small>Historical simulation, not live performance. Survivorship bias, no independent forward validation; Kite did not reproduce this result.</small>
   </details>
 </section>
-{% else %}<section><h2>Legacy archive</h2><details id="v55-backtest-details"><summary>Earlier 690-trade result (different assumptions)</summary><p>Net {{ 204875|inr:True }} with 0.20% modeled entry cost and previous allocation rules. Use the matched comparison above for strategy evaluation.</p></details></section>{% endif %}
+{% endif %}
 <section aria-labelledby="v55-replay-title">
 <span class="pill">SIMULATION ONLY</span>
 <h2 id="v55-replay-title">V55 replay · ₹20,000 virtual budget</h2>

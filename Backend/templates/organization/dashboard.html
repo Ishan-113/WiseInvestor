@@ -207,7 +207,11 @@
           </p>
         </div>
       </div>
-      {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity for "|add:organization.name|add:"." %}
+      {% if can_view_recent_activity %}
+          {% include "components/recent_activity_feed.html" with activities=formatted_recent_logs empty_message="No recent activity for "|add:organization.name|add:"." %}
+      {% else %}
+        <div class="wi-empty">Organization activity is restricted to authorized staff.</div>
+      {% endif %}
     </section>
   {% endif %}
   {% if show_researcher_workspace %}

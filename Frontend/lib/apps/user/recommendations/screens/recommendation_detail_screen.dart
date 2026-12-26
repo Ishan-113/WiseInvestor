@@ -62,7 +62,7 @@ class _RecommendationDetailScreenState
   String? _accountError;
 
   bool _isReconcilingFailedAttempt = false;
-  bool _verifiedPriorFailure = false;
+  (OrderRepository, String)? _verifiedPriorFailure;
 
   bool _isPlacingAll = false;
   bool _isSizingV55 = false;
@@ -96,7 +96,7 @@ class _RecommendationDetailScreenState
     }
     if (widget.recommendation.id != oldWidget.recommendation.id) {
       _recommendation = widget.recommendation;
-      _verifiedPriorFailure = false;
+      _verifiedPriorFailure = null;
       _isPlacingAll = false;
       _executionError = null;
       _executionResult = null;
@@ -223,6 +223,13 @@ class _RecommendationDetailScreenState
     }
   }
 
+  bool _requiresVerification(SuggestionExecutionStatusCheck check) =>
+      check.requiresFailureVerification &&
+      _verifiedPriorFailure != (
+        widget.orderRepository,
+        check.failedExecutions.first.id,
+      );
+
   Future<void> _verifyFailedAttempt(
     List<SimulatedStrategyExecution> failedExecutions,
   ) async {
@@ -231,11 +238,15 @@ class _RecommendationDetailScreenState
 
     setState(() => _isReconcilingFailedAttempt = true);
     try {
-      await orderRepo.reconcileExecution(failedExecutions.first.id);
+      final checked = await orderRepo.reconcileExecution(failedExecutions.first.id);
       if (!mounted) return;
       setState(() {
         _isReconcilingFailedAttempt = false;
-        _verifiedPriorFailure = true;
+        _verifiedPriorFailure = widget.orderRepository == orderRepo &&
+            checked?.id == failedExecutions.first.id &&
+            checked?.status == StrategyExecutionStatus.failed
+            ? (orderRepo, failedExecutions.first.id)
+            : null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -575,7 +586,13 @@ class _RecommendationDetailScreenState
     );
     if (confirmed != true || !mounted) return;
     // Never attach a new recommendation version or account to an old review.
-    if (!identical(_recommendation, reviewed) ||
+    final current = SuggestionExecutionStatusCheck.evaluate(
+      recommendationId: reviewed.id,
+      executions: orderRepo.strategyExecutions,
+    );
+    if (current.hasBlockingExecution ||
+        _requiresVerification(current) ||
+        !identical(_recommendation, reviewed) ||
         widget.orderRepository != orderRepo ||
         _selectedAccountId != selectedAccount.id ||
         _idempotencyKey != reviewedIdempotencyKey ||
@@ -746,6 +763,7 @@ class _RecommendationDetailScreenState
                 const <SimulatedStrategyExecution>[],
           );
 
+          final requiresVerification = _requiresVerification(executionCheck);
           final selectionState = _computeSelectionState();
           final selectedAccount = selectionState.selectedAccount;
           final eligibleBroker =
@@ -1331,8 +1349,7 @@ class _RecommendationDetailScreenState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (executionCheck.requiresFailureVerification &&
-                                !_verifiedPriorFailure) ...[
+                            if (requiresVerification) ...[
                               AppFeedbackBanner(
                                 title: 'Prior Execution Failed / Rejected',
                                 message:
@@ -1418,9 +1435,7 @@ class _RecommendationDetailScreenState
                                       widget.orderRepository != null &&
                                       eligibleBroker &&
                                       hasEligibleLegs &&
-                                      (!executionCheck
-                                              .requiresFailureVerification ||
-                                          _verifiedPriorFailure),
+                                      !requiresVerification,
                                   onPressed: eligibleBroker
                                       ? () => _handlePlaceAllTap(
                                           now,

@@ -25,6 +25,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
     this.organizationContext,
     this.requiredConnection = false,
     this.onSignOut,
+    this.onDeferPaid,
   });
 
   final AuthService authService;
@@ -36,6 +37,7 @@ class BrokerOnboardingScreen extends StatefulWidget {
   final OrganizationContextController? organizationContext;
   final bool requiredConnection;
   final Future<void> Function()? onSignOut;
+  final Future<void> Function()? onDeferPaid;
 
   @override
   State<BrokerOnboardingScreen> createState() => _BrokerOnboardingScreenState();
@@ -163,6 +165,10 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
   }
 
   Future<void> _skipOnboarding() async {
+    if (widget.requiredConnection) {
+      await widget.onDeferPaid?.call();
+      return;
+    }
     final userEmail =
         widget.authService.session.user?['email']?.toString() ??
         widget.authService.session.user?['username']?.toString() ??
@@ -211,10 +217,10 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                 children: [
                   AppFeedbackBanner(
                     title: widget.requiredConnection
-                        ? 'Connect your broker to continue'
+                        ? 'Connect your broker or continue later'
                         : 'Optional Broker Onboarding',
                     message: widget.requiredConnection
-                        ? 'Complete a verified broker connection in your organization. Your strategy questionnaire opens next.'
+                        ? 'Explore your dashboard now, or verify a broker in your organization to unlock the strategy questionnaire. You can connect later in Account & Settings.'
                         : 'Choose a supported broker to sync your portfolio, or skip for now to explore your dashboard.',
                     variant: AppFeedbackVariant.info,
                   ),
@@ -225,11 +231,11 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                       subtitle: 'Choose from available brokers',
                       trailing: AppStatusBadge(
                         label: widget.requiredConnection
-                            ? 'Required'
+                            ? 'Required for strategy'
                             : 'Optional',
                         variant: AppStatusVariant.neutral,
                         semanticsLabel: widget.requiredConnection
-                            ? 'Broker connection status: Required'
+                            ? 'Broker connection status: Required for strategy'
                             : 'Broker connection status: Optional',
                       ),
                     ),
@@ -268,7 +274,8 @@ class _BrokerOnboardingScreenState extends State<BrokerOnboardingScreen> {
                     spacing: AppSpacing.s16,
                     runSpacing: 12,
                     children: [
-                      if (!widget.requiredConnection)
+                      if (!widget.requiredConnection ||
+                          widget.onDeferPaid != null)
                         AppButton(
                           text: "I'll do this later",
                           variant: AppButtonVariant.outlined,

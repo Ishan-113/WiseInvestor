@@ -3,9 +3,11 @@ import csv
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import io
+from zipfile import ZipFile
+
+from django.conf import settings
 
 from django.db import transaction
-import openpyxl
 
 from apps.instruments.models import Exchange, Instrument
 from apps.recommendations.models import (
@@ -364,24 +366,122 @@ def _parse_decimal(val, default=None) -> Decimal | None:
     return value
 
 
+# These limits are deployment-overridable Django settings. The ordinary upload
+# importer is not intended for archival-scale ingestion.
+def _import_limit(name, default):
+    return getattr(settings, f"HISTORICAL_IMPORT_MAX_{name}", default)
+
+
+def _import_too_large():
+    return ValidationError(
+        "Historical import exceeds the file, workbook or table limits.",
+        code="IMPORT_LIMIT_EXCEEDED",
+    )
+
+
+def _invalid_import():
+    return ValidationError(
+        "Upload a valid UTF-8 CSV or XLSX workbook.",
+        code="INVALID_IMPORT_FILE",
+    )
+
+
+def _bounded_import_bytes(uploaded_file, max_bytes):
+    # Do not rely on the declared multipart size or a caller-provided size.
+    if getattr(uploaded_file, "size", 0) > max_bytes:
+        raise _import_too_large()
+    buffer = bytearray()
+    while True:
+        chunk = uploaded_file.read(min(64 * 1024, max_bytes + 1 - len(buffer)))
+        if not chunk:
+            return bytes(buffer)
+        buffer.extend(chunk)
+        if len(buffer) > max_bytes:
+            raise _import_too_large()
+
+
 def _read_tabular_rows(uploaded_file) -> list[dict]:
     filename = (getattr(uploaded_file, "name", "") or "").lower()
-    raw_bytes = uploaded_file.read()
-    if filename.endswith(".xlsx"):
-        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
-        headers = [str(h).strip() if h is not None else "" for h in next(rows_iter)]
-        rows = []
-        for row_vals in rows_iter:
-            if not any(row_vals):
-                continue
-            rows.append(dict(zip(headers, row_vals)))
-        return rows
+    if not filename.endswith((".csv", ".xlsx")):
+        raise ValidationError(
+            "Historical imports require a .csv or .xlsx file.",
+            code="UNSUPPORTED_IMPORT_FILE",
+        )
+    max_rows = _import_limit("ROWS", 20_000)
+    max_columns = _import_limit("COLUMNS", 128)
+    max_cells = _import_limit("CELLS", 500_000)
 
-    text = raw_bytes.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text))
-    return [dict(row) for row in reader]
+    def check_row(index, values, total_cells):
+        if index > max_rows or len(values) > max_columns or total_cells > max_cells:
+            raise _import_too_large()
+
+    # The parser may raise several different exceptions for damaged data or
+    # malformed workbook XML. Convert parser errors only, not import writes.
+    try:
+        raw_bytes = _bounded_import_bytes(uploaded_file, _import_limit("BYTES", 8 * 1024 * 1024))
+        if filename.endswith(".xlsx"):
+            # Check ZIP expansion and member count before openpyxl parses XML.
+            with ZipFile(io.BytesIO(raw_bytes)) as archive:
+                members = archive.infolist()
+                if (len(members) > _import_limit("ZIP_ENTRIES", 256)
+                        or sum(member.file_size for member in members)
+                        > _import_limit("ZIP_BYTES", 64 * 1024 * 1024)):
+                    raise _import_too_large()
+                if any(member.flag_bits & 1 for member in members):
+                    raise _invalid_import()
+
+            # Excel support remains lazy; never evaluate formulas, preserve
+            # existing cached-value/blank-row semantics and close on errors.
+            import openpyxl
+
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+            try:
+                ws = wb.active
+                if ((ws.max_column or 0) > max_columns
+                        or (ws.max_row or 0) > max_rows + 1):
+                    raise _import_too_large()
+                rows_iter = ws.iter_rows(values_only=True)
+                header = next(rows_iter, ())
+                if not header:
+                    return []
+                total_cells = len(header)
+                check_row(0, header, total_cells)
+                headers = [str(h).strip() if h is not None else "" for h in header]
+                rows = []
+                for index, row_vals in enumerate(rows_iter, 1):
+                    total_cells += len(row_vals)
+                    check_row(index, row_vals, total_cells)
+                    if not any(row_vals):
+                        continue
+                    rows.append(dict(zip(headers, row_vals)))
+                return rows
+            finally:
+                wb.close()
+
+        text = raw_bytes.decode("utf-8-sig")
+        if "\x00" in text:
+            raise _invalid_import()
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        header = reader.fieldnames or []
+        total_cells = len(header)
+        check_row(0, header, total_cells)
+        rows = []
+        for index, row in enumerate(reader, 1):
+            # DictReader collects surplus fields under None. Count and bound
+            # those fields rather than silently truncating an over-wide row.
+            width = len(header) + len(row.get(None, ()))
+            total_cells += width
+            if index > max_rows or width > max_columns or total_cells > max_cells:
+                raise _import_too_large()
+            rows.append(dict(row))
+        return rows
+    except ValidationError:
+        raise
+    except (MemoryError, RecursionError):
+        # Resource exhaustion should not be disguised as a successful import.
+        raise _import_too_large() from None
+    except Exception:
+        raise _invalid_import() from None
 
 
 def bulk_import_historical_recommendations(*, uploaded_file, actor, organization=None) -> dict:

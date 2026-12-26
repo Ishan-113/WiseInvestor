@@ -1,4 +1,5 @@
 """Local Dhan personal API app consent; no broker credentials in redirects."""
+from drf_spectacular.utils import extend_schema, inline_serializer, PolymorphicProxySerializer
 import json
 import re
 import secrets
@@ -19,6 +20,7 @@ from rest_framework.views import APIView
 from apps.brokers import services
 from apps.brokers.serializers import UserBrokerAccountSerializer
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import BrokerIntegrationError, PermissionDeniedError, ValidationError
 from common.permissions import IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
@@ -82,6 +84,16 @@ def fingerprint(request, org, broker, data):
 class DhanConsentView(APIView):
     permission_classes = [IsVerifiedUser]
 
+    @extend_schema(
+        request=schema.staged_request(DhanConsentCredentials, DhanConsentFinish),
+        responses={200: PolymorphicProxySerializer(component_name="DhanStageResponse",
+            serializers=[schema.success("DhanStartResult", inline_serializer(name="DhanStart", fields={
+            "attempt_id": serializers.CharField(),
+            "login_url": serializers.CharField(),
+        })),
+                         schema.success("DhanConnected", UserBrokerAccountSerializer())], resource_type_field_name=None)},
+        description="Start with credentials. Finish with the same credentials plus attempt_id and token_id.",
+    )
     @sensitive_variables()
     def post(self, request, stage):
         if (not settings.DEBUG or settings.SETTINGS_MODULE != "config.settings.dev"

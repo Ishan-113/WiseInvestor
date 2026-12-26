@@ -1,4 +1,6 @@
 """Authenticated risk-control surfaces. Mutations are explicit POSTs only."""
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest
@@ -7,6 +9,7 @@ from django.views import View
 from django.utils.cache import patch_cache_control
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
+from common import api_schema as schema
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 from .context import resolve_request_organization
@@ -28,13 +31,32 @@ def _action(data):
     return action == "pause", data.get("reason")
 
 
+PERSONAL_RISK = schema.success("PersonalRisk",
+    self_paused=serializers.BooleanField(),
+    platform_paused=serializers.BooleanField(),
+    organization_paused=serializers.BooleanField(),
+    admin_paused=serializers.BooleanField(),
+    v55_paused=serializers.BooleanField())
+
+
 class PersonalRiskControlView(APIView):
     permission_classes = [IsVerifiedUser]
 
+    @extend_schema(
+        responses={200: PERSONAL_RISK},
+    )
     def get(self, request):
         organization=resolve_request_organization(request, required=False)
         return _no_store(success_response(data=state_for(request.user, organization)))
 
+    @extend_schema(
+        request=inline_serializer(name="RiskControlChange", fields={
+            "action": serializers.CharField(),
+            "confirmation": serializers.CharField(),
+            "reason": serializers.CharField(required=False),
+        }),
+        responses={200: PERSONAL_RISK},
+    )
     def post(self, request):
         if set(request.data) - {"action","confirmation","reason"}:
             raise ValidationError("Only your own entry pause can be changed here.")

@@ -28,8 +28,10 @@ void main() {
       expect(find.text('Demo data'), findsNothing);
       expect(find.text('ILLUSTRATIVE BALANCE'), findsOneWidget);
       expect(find.textContaining('not actual performance'), findsOneWidget);
-      expect(find.text('Live strategies'), findsOneWidget);
+      expect(find.text('Strategy signals'), findsOneWidget);
       expect(find.text('Paper strategies'), findsNothing);
+      expect(find.text('Cookie & browser storage policy'), findsOneWidget);
+      expect(find.text('Investor Charter'), findsOneWidget);
       expect(find.text('Explore as guest'), findsNothing);
       expect(find.text('Guest dashboard'), findsNothing);
       for (final heading in [

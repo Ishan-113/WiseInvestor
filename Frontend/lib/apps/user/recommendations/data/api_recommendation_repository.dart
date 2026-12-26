@@ -25,6 +25,8 @@ class ApiRecommendationRepository extends ChangeNotifier
 
   final int? Function()? organizationIdProvider;
   int? get organizationId => organizationIdProvider?.call();
+  Object get strategyReadScope =>
+      (_apiClient.authService.sessionGeneration, organizationId);
   Map<String, String> get _organizationHeaders => {
     if (organizationId != null) 'X-Organization-ID': organizationId.toString(),
   };
@@ -54,6 +56,22 @@ class ApiRecommendationRepository extends ChangeNotifier
         ),
       );
 
+  Future<Map<String, dynamic>> hybridHistory(
+    String kind, {
+    int page = 1,
+    String search = '',
+  }) async => ApiParsing.asMap(
+    await _apiClient.get(
+      'recommendations/hybrid-history/',
+      queryParameters: {
+        'kind': kind,
+        'page': '$page',
+        if (search.isNotEmpty) 'search': search,
+      },
+      headers: _organizationHeaders,
+    ),
+  );
+
   Future<List<Map<String, dynamic>>> paperCalls() async =>
       ApiParsing.extractList(
         await _apiClient.get(
@@ -74,6 +92,7 @@ class ApiRecommendationRepository extends ChangeNotifier
     await _apiClient.get(
       "recommendations/v55-ledger/",
       queryParameters: {"kind": kind},
+      headers: _organizationHeaders,
     ),
   );
 
@@ -89,6 +108,7 @@ class ApiRecommendationRepository extends ChangeNotifier
         'page': '$page',
         if (search.isNotEmpty) 'search': search,
       },
+      headers: _organizationHeaders,
     ),
   );
 
@@ -97,6 +117,7 @@ class ApiRecommendationRepository extends ChangeNotifier
         await _apiClient.get(
           'recommendations/v55-operations/',
           queryParameters: {if (date != null) 'date': date},
+          headers: _organizationHeaders,
         ),
       );
 
@@ -115,6 +136,7 @@ class ApiRecommendationRepository extends ChangeNotifier
         if (from.isNotEmpty) 'from': from,
         if (to.isNotEmpty) 'to': to,
       },
+      headers: _organizationHeaders,
     ),
   );
 
@@ -133,6 +155,7 @@ class ApiRecommendationRepository extends ChangeNotifier
         if (from.isNotEmpty) 'from': from,
         if (to.isNotEmpty) 'to': to,
       },
+      headers: _organizationHeaders,
     ),
   );
 

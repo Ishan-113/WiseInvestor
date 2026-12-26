@@ -33,6 +33,8 @@ EXPECTED_PAGE_TITLES = [
     "Terms & Conditions",
     "Refund & Cancellation Policy",
     "Privacy Policy",
+    "Cookie & Browser Storage Policy",
+    "Investor Charter",
     "Disclaimer",
     "Grievance Redressal",
     "Help & Support",
@@ -175,7 +177,14 @@ class OrganizationInformationManagementTests(TestCase):
         client.force_login(self.superadmin)
         index = client.get("/superadmin/information/")
         self.assertEqual(index.status_code, 200)
-        self.assertEqual(len(index.context["page_entries"]), 11)
+        self.assertEqual(
+            [entry["title"] for entry in index.context["page_entries"]],
+            [title for title in EXPECTED_PAGE_TITLES if title != "Customer Reviews"],
+        )
+        for entry in index.context["page_entries"]:
+            if entry["slug"] in ("cookie-policy", "investor-charter"):
+                self.assertEqual(entry["status_label"], "Not created")
+                self.assertIsNone(entry["current_version"])
         for entry in index.context["page_entries"] + index.context["resource_entries"]:
             self.assertEqual(client.get(entry.get("editor_url", entry.get("url"))).status_code, 200)
         url = "/superadmin/information/pages/about-us/"
@@ -214,7 +223,7 @@ class OrganizationInformationManagementTests(TestCase):
         self.assertEqual(client.post(editor + "archive/").status_code, 302)
         self.assertEqual(public.get(url, {"organization_slug": self.org_alpha.slug}).status_code, 404)
 
-    def test_single_sidebar_item_and_exact_15_entry_index_layout(self):
+    def test_single_sidebar_item_and_exact_information_index_layout(self):
         client = self._login_portal(self.alpha_admin, self.org_alpha)
         index_url = reverse(
             "org_portal:information",
@@ -227,7 +236,7 @@ class OrganizationInformationManagementTests(TestCase):
         # Exactly ONE Information link in the portal sidebar
         self.assertEqual(html.count(f'href="{index_url}"'), 1)
 
-        # Exact 12 Information Pages in exact order
+        # Exact 14 Information Pages in exact order
         page_entries = res.context["page_entries"]
         self.assertEqual([entry["title"] for entry in page_entries], EXPECTED_PAGE_TITLES)
 
@@ -244,7 +253,7 @@ class OrganizationInformationManagementTests(TestCase):
         ]
         self.assertEqual(positions, sorted(positions))
 
-        # Every single one of the 15 entries opens cleanly (200 OK)
+        # Every single one of the 17 entries opens cleanly (200 OK)
         for entry in page_entries:
             with self.subTest(page=entry["slug"]):
                 page_res = client.get(entry["editor_url"])
@@ -254,7 +263,7 @@ class OrganizationInformationManagementTests(TestCase):
                 resource_res = client.get(entry["url"])
                 self.assertEqual(resource_res.status_code, 200)
 
-    def test_all_12_information_pages_support_draft_versioning_publish_and_archive(self):
+    def test_all_information_pages_support_draft_versioning_publish_and_archive(self):
         client = self._login_portal(self.alpha_admin, self.org_alpha)
         page_entries = client.get(
             reverse(

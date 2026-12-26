@@ -53,7 +53,7 @@ from apps.organizations.workbench_views import (
 
 app_name = "org_portal"
 
-from apps.recommendations.v55.portal import PaperDesk
+from apps.recommendations.v55.portal import AnalystKiteSessionView, PaperDesk
 
 from apps.recommendations.options_radar.portal import StrategyDesk
 from apps.recommendations.hybrid_v55.portal import HybridResearchDesk
@@ -78,6 +78,7 @@ urlpatterns = [
         name="analyst_profile",
     ),
     path("workspace/v55/", PaperDesk.as_view(), name="v55"),
+    path("workspace/kite-connect/", AnalystKiteSessionView.as_view(), name="analyst_kite_sessions"),
     path("workspace/", ResearcherWorkspaceView.as_view(), name="researcher_workspace"),
     path("dashboard/", OrganizationDashboardView.as_view(), name="dashboard"),
     *information_urlpatterns(),

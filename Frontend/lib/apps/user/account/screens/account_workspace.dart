@@ -87,18 +87,93 @@ class AccountWorkspace extends StatelessWidget {
             apiClient: apiClient!,
             organizationIdProvider: () => strategyOrganization.id,
           );
+    Future<Map<String, dynamic>> loadStrategyPreferences() async {
+      final auth = authService;
+      final generation = auth?.sessionGeneration;
+      final accountId = auth?.session.user?['id'];
+      final response = await strategyRepo!.strategyPreferences();
+      if (auth == null ||
+          !auth.isAuthenticated ||
+          accountId == null ||
+          auth.sessionGeneration != generation ||
+          auth.session.user?['id'] != accountId ||
+          organizationContext?.selectedOrganization?.id !=
+              strategyOrganization?.id ||
+          organizationContext?.selectedSlug != strategyOrganization?.slug) {
+        return response;
+      }
+      final membership = activeSignupMembership(auth, organizationContext);
+      if (membership?['organization_id'] != strategyOrganization?.id ||
+          membership?['organization_slug'] != strategyOrganization?.slug ||
+          membership?['strategy_onboarding_required'] != true ||
+          response['broker_required'] != false ||
+          (response['completed'] != true && response['completed'] != false)) {
+        return response;
+      }
+      final completed = response['completed'] == true;
+      if (!completed && membership?['strategy_broker_required'] != true) {
+        return response;
+      }
+      // Only a fresh same-tenant API response, never a local linked-account
+      // status, may resume first-time onboarding or reconcile completion.
+      final session = auth.session;
+      final profile = session.user!;
+      auth.updateSession(
+        session.copyWith(
+          user: {
+            ...profile,
+            'organizations': [
+              for (final row in profile['organizations'] as List)
+                if (row is Map<String, dynamic> &&
+                    row['organization_id'] == strategyOrganization?.id &&
+                    row['organization_slug'] == strategyOrganization?.slug)
+                  {
+                    ...row,
+                    'strategy_broker_required': false,
+                    if (completed) 'strategy_onboarding_required': false,
+                    if (completed) 'strategy_onboarding_completed': true,
+                  }
+                else
+                  row,
+            ],
+          },
+        ),
+      );
+      return response;
+    }
+
     final strategyPreferences =
         strategyRepo == null ||
             selectedSignupTier == "FREE" ||
             strategyOrganization == null
         ? null
-        : StrategyPreferencesPicker(
-            key: ValueKey(strategyOrganization.id),
-            immersive: false,
-            organizationName: strategyOrganization.name,
-            load: strategyRepo.strategyPreferences,
-            save: strategyRepo.saveStrategyPreferences,
-            onSaved: () {},
+        : ListenableBuilder(
+            listenable: brokerRepository,
+            builder: (context, _) {
+              // Re-read the server's broker requirement after connection changes;
+              // a local linked account never unlocks strategy access by itself.
+              final connectionIds =
+                  brokerRepository.accounts
+                      .where(
+                        (account) =>
+                            !account.isSimulated &&
+                            account.status == BrokerAccountStatus.connected,
+                      )
+                      .map((account) => account.id)
+                      .toList()
+                    ..sort();
+              final accountId = authService?.session.user?['id'];
+              return StrategyPreferencesPicker(
+                key: ValueKey(
+                  '$accountId:${strategyOrganization.id}:${connectionIds.join(",")}',
+                ),
+                immersive: false,
+                organizationName: strategyOrganization.name,
+                load: loadStrategyPreferences,
+                save: strategyRepo.saveStrategyPreferences,
+                onSaved: () {},
+              );
+            },
           );
 
     final preferencesSection = PreferencesSection(
@@ -133,6 +208,7 @@ class AccountWorkspace extends StatelessWidget {
                     builder: (_, _) {
                       final tier = authService!.session.signupPlanTierFor(slug);
                       return SubscriptionScreen(
+                        organizationSlug: slug,
                         organizationName:
                             organizationContext?.selectedOrganization?.name,
                         selectedTier: tier,

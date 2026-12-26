@@ -11,19 +11,22 @@ class StrategyCard extends StatelessWidget {
     required this.signals,
     this.backtest,
     this.evidenceOverride,
+    this.onExpansionChanged,
   });
 
   final String title, subtitle;
   final Widget signals;
   final StrategyBacktest? backtest;
   final Widget? evidenceOverride;
+  final ValueChanged<bool>? onExpansionChanged;
 
   @override
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
     child: ExpansionTile(
-      key: PageStorageKey<String>('strategy:$title'),
-      initiallyExpanded: true,
+      key: ValueKey<String>('strategy:$title'),
+      initiallyExpanded: false,
+      onExpansionChanged: onExpansionChanged,
       maintainState: true,
       title: Text(title, style: Theme.of(context).textTheme.titleLarge),
       subtitle: Text(subtitle),
@@ -70,12 +73,14 @@ class StrategyBacktest extends StatelessWidget {
     required this.details,
     this.chart,
     this.ledger,
+    this.methodologyNote,
   });
 
   final String variant, period, winRate, trades, drawdown;
   final num net;
 
   final Widget? chart, ledger;
+  final String? methodologyNote;
   final Widget details;
 
   @override
@@ -222,7 +227,8 @@ class StrategyBacktest extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'In-sample only; Kite did not reproduce the result.',
+                  methodologyNote ??
+                      'In-sample only; Kite did not reproduce the result.',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -247,11 +253,15 @@ class BacktestBreakdown extends StatelessWidget {
     required this.startingCapital,
     required this.modeledCost,
     this.kiteComparison,
+    this.costLabel,
+    this.reportVersion,
+    this.caveat,
   });
 
   final int wins, losses, tradedSessions, archiveSessions;
   final String startingCapital, modeledCost;
   final Map? kiteComparison;
+  final String? costLabel, reportVersion, caveat;
 
   @override
   Widget build(BuildContext context) {
@@ -334,7 +344,10 @@ class BacktestBreakdown extends StatelessWidget {
                         startingCapital,
                         'Starting equity \u00b7 compounded',
                       ),
-                      measure(modeledCost, 'Cost per trade \u00b7 entry value'),
+                      measure(
+                        modeledCost,
+                        costLabel ?? 'Cost per trade \u00b7 entry value',
+                      ),
                       measure(
                         '$tradedSessions / $archiveSessions',
                         'Traded / archive sessions',
@@ -352,9 +365,13 @@ class BacktestBreakdown extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          'Survivorship bias \u00b7 not forward-tested \u00b7 modeled costs; realized drawdown.',
+          caveat ?? 'Survivorship bias \u00b7 not forward-tested \u00b7 modeled costs; realized drawdown.',
           style: theme.textTheme.bodySmall,
         ),
+        if (reportVersion != null) ...[
+          const SizedBox(height: 4),
+          Text("Report: $reportVersion", style: theme.textTheme.bodySmall),
+        ],
         if (kiteComparison != null) ...[
           const SizedBox(height: 8),
           ExpansionTile(

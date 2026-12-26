@@ -16,7 +16,9 @@ def performance_pdf(result, mode):
     title = "WiseInvestor | V55 Long | " + ("Historical backtest" if mode == "backtest" else "Your forward simulation")
     heading = [
         title,
-        "Simulated performance, not live returns. INR. Reference capital: " + str(result["wallet"]),
+        "Simulated performance, not live returns. INR. Reference capital: " + str(
+            source.get("reference_capital", 100000) if mode == "backtest" else result["wallet"]),
+        *([f"Report: {source['report_version']}", source["cost_model"]] if mode == "backtest" and source.get("report_version") else []),
         f"Dates: {format_date(result['from_date'])} to {format_date(result['to_date'])} (blank = all)",
         f"Trades {summary['total_trades']} | Wins {summary['wins']} | Losses {summary['losses']} | Flats {summary.get('flats', 0)}",
         f"Gross {summary['gross_pnl']} | Net {summary['net_pnl']} | Max drawdown {summary['max_drawdown']}",

@@ -13,6 +13,7 @@ class PreflightFailureTests(SimpleTestCase):
         leg.execution_status = TradeExecutionLeg.LegExecutionStatus.PENDING
         leg.leg_number = 1
         execution = MagicMock()
+        execution.execution_mode = "ASSISTED"
         # This fixture exercises a simulated preflight failure, not live dispatch.
         execution.user_broker_account.broker.broker_code = "MOCK"
         execution.user_broker_account.broker.connection_mode = "DEMO"

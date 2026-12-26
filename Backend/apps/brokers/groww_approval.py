@@ -1,4 +1,5 @@
 """Groww local API-key approval and independent assigned IP diagnostics."""
+from drf_spectacular.utils import extend_schema, inline_serializer, PolymorphicProxySerializer
 from datetime import datetime
 from hashlib import sha256
 from ipaddress import ip_address
@@ -18,6 +19,7 @@ from apps.brokers import services
 from apps.brokers.models import UserBrokerAccount
 from apps.brokers.serializers import UserBrokerAccountSerializer
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import BrokerIntegrationError, PermissionDeniedError, ValidationError
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
@@ -99,6 +101,16 @@ def check_api_ip(user, organization):
 class GrowwApprovalView(APIView):
     permission_classes = [IsVerifiedUser]
 
+    @extend_schema(
+        request=GrowwApprovalCredentials,
+        responses={200: PolymorphicProxySerializer(component_name="GrowwStageResponse",
+            serializers=[schema.success("GrowwStartResult", inline_serializer(name="GrowwIp", fields={
+            "state": serializers.CharField(),
+            "assigned_ip": serializers.CharField(required=False),
+        })),
+                         schema.success("GrowwConnected", UserBrokerAccountSerializer())], resource_type_field_name=None)},
+        description="The ip stage checks the assigned address without credentials. The connect stage returns the linked account.",
+    )
     @sensitive_variables()
     def post(self, request, stage):
         if (not settings.DEBUG or settings.SETTINGS_MODULE != "config.settings.dev"

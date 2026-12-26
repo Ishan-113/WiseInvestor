@@ -10,6 +10,7 @@ from apps.audit.services import log_admin_action
 from apps.organizations.context import resolve_organization_scope
 from apps.research.models import ResearchArticle, ResearchAttachment
 from apps.subscriptions.services import user_has_entitlement
+from common import api_schema as schema
 from common.exceptions import NotFoundError, SubscriptionRequiredError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser
@@ -92,7 +93,11 @@ def _research_access(request, article):
 class ResearchArticleListView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Research"], summary="List published research articles")
+    @extend_schema(
+        tags=["Research"], summary="List published research articles",
+        operation_id="research_list",
+        responses={200: schema.page(ResearchArticleSerializer)},
+    )
     def get(self, request):
         qs = _get_subscriber_research_queryset(request).prefetch_related("attachments")
         paginator = StandardPageNumberPagination()
@@ -104,10 +109,16 @@ class ResearchArticleListView(APIView):
         )
 
 
+ARTICLE = schema.success("ResearchArticle", ResearchArticleSerializer())
+
+
 class ResearchArticleDetailView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Research"], summary="Read research article")
+    @extend_schema(
+        tags=["Research"], summary="Read research article",
+        responses={200: ARTICLE},
+    )
     def get(self, request, article_id: int):
         article = (
             _get_subscriber_research_queryset(request)
@@ -146,7 +157,10 @@ class AdminResearchArticleCreateView(APIView):
             ResearchArticleSerializer(page, many=True).data
         )
 
-    @extend_schema(tags=["Admin - Research"], summary="Create research article", request=ResearchArticleSerializer)
+    @extend_schema(
+        tags=["Admin - Research"], summary="Create research article", request=ResearchArticleSerializer,
+        responses={201: ARTICLE},
+    )
     def post(self, request):
         serializer = ResearchArticleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

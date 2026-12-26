@@ -3,6 +3,8 @@
 A match is a product access screen, not a guarantee of investment suitability.
 Only V55 has an approved matching rule; new strategies fail closed until reviewed.
 """
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -10,6 +12,7 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.views import APIView
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
+from common import api_schema as schema
 from common.permissions import IsVerifiedUser
 from apps.subscriptions.strategy_access import HasStrategyPlan
 from common.utilities import success_response
@@ -125,19 +128,39 @@ def broker_required(member):
     """Only incomplete first-time onboarding requires a usable same-tenant broker."""
     if not pending(member):
         return False
-    from apps.brokers.models import Broker, UserBrokerAccount
-    return not UserBrokerAccount.objects.filter(
+    return not usable_broker_accounts(
         user_id=member.user_id, organization_id=member.organization_id,
+    ).exists()
+
+
+def usable_broker_accounts(*, user_id, organization_id):
+    """Exact same-user, same-tenant live-connection predicate for onboarding."""
+    from apps.brokers.models import Broker, UserBrokerAccount
+
+    return UserBrokerAccount.objects.filter(
+        user_id=user_id, organization_id=organization_id,
         status=UserBrokerAccount.Status.CONNECTED, is_connected=True, broker__is_active=True,
     ).exclude(broker__broker_code__iexact="MOCK").exclude(broker__connection_mode=Broker.ConnectionMode.DEMO).filter(
         Q(token_expiry__isnull=True) | Q(token_expiry__gt=timezone.now())
-    ).exists()
+    )
 
 
 def response(data):
     result=success_response(data=data)
     result["Cache-Control"]="private, no-store"
     return result
+
+
+STRATEGY_PREFERENCES = schema.success("StrategyPreferences",
+    questions=serializers.ListField(child=serializers.DictField()),
+    questionnaire_version=serializers.IntegerField(),
+    selected=serializers.ListField(child=serializers.CharField()),
+    selected_name=serializers.CharField(allow_null=True),
+    completed=serializers.BooleanField(),
+    max_selections=serializers.IntegerField(),
+    legacy_access=serializers.BooleanField(),
+    broker_required=serializers.BooleanField(),
+    match=serializers.DictField(required=False))
 
 
 class StrategyPreferences(APIView):
@@ -151,9 +174,22 @@ class StrategyPreferences(APIView):
             raise PermissionDenied("Complete your organization and plan setup first.")
         return member
 
+    @extend_schema(
+        responses={200: STRATEGY_PREFERENCES},
+    )
     def get(self, request):
         return response(state(self.member(request)))
 
+    @extend_schema(
+        request=inline_serializer(name="StrategyAnswers", fields={
+            "action": serializers.CharField(),
+            "questionnaire_version": serializers.IntegerField(),
+            "answers": serializers.DictField(),
+            "selected_codes": serializers.ListField(child=serializers.CharField(), required=False),
+            "match_code": serializers.CharField(allow_null=True, required=False),
+        }),
+        responses={200: STRATEGY_PREFERENCES},
+    )
     @transaction.atomic
     def post(self, request):
         member = OrganizationMembership.objects.select_for_update().get(pk=self.member(request).pk)

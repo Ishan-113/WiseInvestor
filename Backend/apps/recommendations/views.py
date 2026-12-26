@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.views import APIView
@@ -27,6 +27,7 @@ from apps.recommendations.serializers import (
 )
 from apps.subscriptions.services import user_has_entitlement
 from apps.subscriptions.strategy_access import restricted_strategy_memberships
+from common import api_schema as schema
 from common.exceptions import NotFoundError, SubscriptionRequiredError, ValidationError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser, get_user_roles, is_platform_super_admin
@@ -464,6 +465,12 @@ class AdminHistoricalBulkImportView(APIView):
     @extend_schema(
         tags=["Admin - Recommendations"],
         summary="Bulk import historical recommendations from CSV or XLSX",
+        request=inline_serializer(name="HistoricalFile", fields={
+            "file": serializers.FileField(),
+        }),
+        responses={201: schema.success("HistoricalImport",
+            imported_count=serializers.IntegerField(),
+            recommendation_codes=serializers.ListField(child=serializers.CharField()))},
     )
     def post(self, request):
         uploaded_file = request.FILES.get("file")

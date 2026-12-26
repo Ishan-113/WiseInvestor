@@ -30,6 +30,9 @@ CACHES = {
     }
 }
 
+# Targeted test-only isolation of portal throttle counters between test cases.
+TEST_RUNNER = "common.test_runner.PortalCacheIsolatedRunner"
+
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels.layers.InMemoryChannelLayer",

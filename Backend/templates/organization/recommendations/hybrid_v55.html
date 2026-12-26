@@ -74,7 +74,7 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
 @media(max-width:1150px) { .sd-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .sd-grid { grid-template-columns:1fr; } }
 @media(max-width:560px) { .sd { gap:12px; } .sd-header { align-items:flex-start; } .sd-heading { align-items:flex-start; } .sd-icon { width:40px; height:40px; } .sd-metric { padding:12px; } .sd-panel-head,.sd-panel-body { padding:12px; } .sd-empty { min-height:205px; } .sd-card { padding:15px; } }
 </style>
-<style>.hy-green{color:var(--wi-success,var(--wi-primary))}.hy-red{color:var(--wi-danger)}.hy-footer{display:flex;gap:8px;flex-wrap:wrap}</style>{% endblock %}
+<style>.hy-green{color:var(--wi-success,var(--wi-primary))}.hy-red{color:var(--wi-danger)}.hy-footer{display:flex;gap:8px;flex-wrap:wrap}.sd-replay-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}.sd-replay-item{min-width:0;display:grid;gap:4px;border:1px solid var(--wi-border);border-radius:8px;padding:12px;background:var(--wi-surface-alt)}.sd-replay-item span,.sd-replay-item small{color:var(--wi-text-muted);font-size:11px}.sd-replay-item strong{font-size:19px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.sd-replay-arms{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.sd-replay-arms span{padding:6px 10px;border:1px solid var(--wi-border);border-radius:6px;font-size:12px;color:var(--wi-text-secondary)}</style>{% endblock %}
 {% block content %}{% timezone "Asia/Kolkata" %}
 <div class="sd">
   <header class="sd-header">
@@ -82,13 +82,53 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
       <div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div>
       <div><p class="sd-overline">Research &amp; analysis / Strategy desk</p><h2 class="sd-title">V55 Hybrid</h2><p class="sd-muted">NSE equity &middot; V55-first + Risky fallback + Compression breakout</p></div>
     </div>
-    <div class="sd-actions"><span class="sd-badge sd-badge--warning"><span class="sd-dot"></span>Research only</span><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a><a class="wi-btn wi-btn--ghost" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}">Refresh</a></div>
+    <div class="sd-actions"><span class="sd-badge sd-badge--warning"><span class="sd-dot"></span>Paper scan &middot; Forward validation pending</span><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a><a class="wi-btn wi-btn--ghost" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}">Refresh</a></div>
   </header>
-  {% if run %}
+  <section class="sd-panel" aria-labelledby="hybrid-forward-title">
+    <header class="sd-panel-head"><div><h3 id="hybrid-forward-title">Hybrid paper scan</h3><p class="sd-label" id="hybrid-forward-status">{{ forward_state.status|title }} &middot; {{ forward_state.reason }}</p></div>
+    {% if forward_controls %}<div class="sd-actions">
+      {% if forward_state.status == 'running' or forward_state.status == 'stopping' %}<form method="post">{% csrf_token %}<button class="wi-btn wi-btn--ghost" type="submit" name="action" value="stop_paper">Stop scan</button></form>
+      {% elif forward_state.status == 'not_started' or forward_state.retryable %}<form method="post" class="sd-actions">{% csrf_token %}<label for="hybrid-capital">Paper capital</label><select id="hybrid-capital" class="wi-input" name="capital"><option value="20000">₹20,000</option><option value="100000" selected>₹1,00,000</option></select><button class="wi-btn wi-btn--primary" type="submit" name="action" value="run_paper">Start scan (paper)</button></form>{% endif %}
+    </div>{% endif %}</header>
+    <div class="sd-panel-body" id="hybrid-forward-blockers">
+      <p>Start checks the current scoped Kite feed and complete opening universe. Forward entry observations require exact frozen snapshot inputs. Until verified, the scan reports a blocker rather than inventing a trade.</p>
+      {% if forward_state.updated_at %}<p class="sd-label">Attempt {{ forward_state.attempt }} &middot; Last status: {{ forward_state.updated_at }} IST</p>{% endif %}
+      <p class="sd-label">Theoretical entry projections only; not actual fills, P&amp;L or customer signals. Historical trade counts are not forward scan counts. Start before 09:40 IST on a verified trading day; original scanner traffic has priority. No orders will be sent.</p>
+    </div>
+  </section>
+  <div class="sd-grid">
+    <section class="sd-panel"><header class="sd-panel-head"><div><h3>Today's shortlisted stocks</h3><p class="sd-label">Hybrid opening readiness &middot; not qualified Hybrid signals</p></div><span class="sd-badge">{{ forward_shortlist.paginator.count }} opening checks</span></header>
+      <div class="sd-panel-body" id="hybrid-opening-list">
+        {% if forward_shortlist.object_list %}<div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Symbol</th><th>Completed opening outcome</th></tr></thead><tbody>{% for row in forward_shortlist %}<tr><td>{{ row.symbol }}</td><td>{{ row.outcome }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="sd-muted">No completed opening screening outcomes recorded today. Lack of data is not a no-signal result.</p>{% endif %}
+      </div>
+      {% if forward_shortlist.paginator.num_pages > 1 %}<div class="sd-page"><span>Page {{ forward_shortlist.number }} of {{ forward_shortlist.paginator.num_pages }}</span><div class="sd-actions">{% if forward_shortlist.has_previous %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;forward_page={{ forward_shortlist.previous_page_number }}#hybrid-opening-list">Previous</a>{% endif %}{% if forward_shortlist.has_next %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;forward_page={{ forward_shortlist.next_page_number }}#hybrid-opening-list">Next</a>{% endif %}</div></div>{% endif %}
+    </section>
+    <section class="sd-panel"><header class="sd-panel-head"><h3>Scanner Report</h3><span class="sd-badge">{{ forward_state.status|title }}</span></header><div class="sd-panel-body"><p>{{ forward_state.reason }}</p>
+      {% if forward_state.counts %}<div class="sd-replay-grid">{% for name,value in forward_state.counts.items %}<div class="sd-replay-item"><span>{{ name|title }}</span><strong>{{ value }}</strong></div>{% endfor %}</div>{% else %}<p class="sd-muted">No recorded scan coverage or counters yet.</p>{% endif %}
+      {% if forward_arm_counts %}<div class="sd-replay-arms" aria-label="Projected Hybrid arm counts">{% for arm,count in forward_arm_counts.items %}<span>{{ arm }}: {{ count }}</span>{% endfor %}</div>{% endif %}<p class="sd-label">Coverage belongs to this Hybrid journal only. Original V55 scanner counters are separate.</p>
+    </div></section>
+  </div>
+  <section class="sd-panel"><header class="sd-panel-head"><div><h3>Analyst review queue</h3><p class="sd-label">Theoretical paper projections only; publication disabled</p></div><span class="sd-badge">{{ forward_state.entries|length }} projections</span></header><div class="sd-panel-body">
+      {% if forward_state.entries %}<div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Symbol / arm</th><th>Projected entry / SL / TP</th><th>Shares</th><th>Observed</th></tr></thead><tbody>{% for t in forward_state.entries %}<tr><td>{{ t.ticker }} / {{ t.arm }}</td><td>{{ t.entry|inr }} / {{ t.stop|inr }} / {{ t.target|inr }}</td><td>{{ t.shares }}</td><td>{{ t.observed_at }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="sd-muted">No qualified paper entry observations recorded.</p>{% endif %}
+      <p class="sd-label">Opening shortlist is not an actionable Hybrid candidate. These projections are not broker fills and cannot be published to investors.</p>
+  </div></section>
+  <div class="sd-grid">
+    <section class="sd-panel"><header class="sd-panel-head"><h3>Published today</h3><span class="sd-badge sd-badge--warning">Unavailable</span></header><div class="sd-panel-body"><p>No Hybrid customer signals are published by this paper workflow. Publication and live execution remain disabled.</p></div></section>
+    <section class="sd-panel"><header class="sd-panel-head"><h3>₹20k virtual budget replay</h3><span class="sd-badge">Not computed</span></header><div class="sd-panel-body"><p>No verified complete Hybrid session ledger for today's ₹20,000 replay. Projected entries do not establish realized P&amp;L.</p><form method="get" class="sd-actions" style="margin-top:12px"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="wallet" value="20000"><label for="hybrid-archived-day">Historical session</label><input id="hybrid-archived-day" type="date" name="replay_day" value="{{ replay_day }}"{% if run %} min="{{ run.start|date:'Y-m-d' }}" max="{{ run.end|date:'Y-m-d' }}"{% endif %} required class="wi-input"><button class="wi-btn wi-btn--ghost" type="submit">View archived ₹20k day</button></form>{% if archived_replay %}<p class="sd-label">Verified historical simulation &middot; {{ archived_replay.day|date:"m/d/y" }} &middot; ₹20k reference starting capital</p><p><strong>{{ archived_replay.net|inr:True }}</strong> net on this archived date ({{ archived_replay.trades|length }} trades)</p><ul>{% for trade in archived_replay.trades %}<li>{{ trade.ticker }} {{ trade.arm }} &middot; {{ trade.net|inr:True }}</li>{% endfor %}</ul>{% elif replay_day %}<p class="sd-label">No verified ₹20k historical replay rows for the selected session; no net inferred.</p>{% endif %}</div></section>
+  </div>
   {% include "organization/recommendations/v55_comparison.html" %}
+  {% if run %}
   <div class="sd-grid">
     <section class="sd-panel"><header class="sd-panel-head"><div><h3>Replay evidence</h3><p class="sd-label">{{ run.version }} &middot; Stored {{ run.created_at|date:"m/d/y H:i" }} IST</p></div><span class="sd-badge">Offline simulation</span></header>
-      <div class="sd-panel-body"><div class="sd-tags">{% if run.summary.comparison_manifest_checked %}<span class="sd-badge">{{ run.summary.baseline_manifest_sessions }} sessions in baseline calendar; trade dates checked</span>{% else %}<span class="sd-badge">Calendar cross-check not recorded</span>{% endif %}<span class="sd-badge">Stress net {{ run.summary.stress_net|inr:True }} (0.10% slippage / side; {% if run.summary.stress_ledger_verified %}ledger checked{% else %}reported summary, ledger not checked{% endif %})</span><span class="sd-badge">{{ run.summary.pending }} unresolved exits</span>{% for arm,count in counts.items %}<span class="sd-badge">{{ arm }}: {{ count }}</span>{% endfor %}</div><p class="sd-label" style="margin-top:12px">{{ caution }}</p></div>
+      <div class="sd-panel-body">
+        <div class="sd-replay-grid">
+          <div class="sd-replay-item"><span>Stress net</span><strong class="{% if run.summary.stress_net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ run.summary.stress_net|inr:True }}</strong><small>0.10% slippage per side &middot; {% if run.summary.stress_ledger_verified %}ledger checked{% else %}reported only{% endif %}</small></div>
+          <div class="sd-replay-item"><span>Unresolved exits</span><strong>{{ run.summary.pending }}</strong><small>Simulated positions</small></div>
+          <div class="sd-replay-item"><span>Calendar check</span><strong>{% if run.summary.comparison_manifest_checked %}{{ run.summary.baseline_manifest_sessions }}{% else %}Not recorded{% endif %}</strong><small>{% if run.summary.comparison_manifest_checked %}Baseline sessions; traded dates checked{% else %}Coverage not established{% endif %}</small></div>
+        </div>
+        <div class="sd-replay-arms" aria-label="Simulated strategy arm counts">{% for arm,count in counts.items %}<span><strong>{{ count }}</strong> {{ arm }}</span>{% endfor %}</div>
+        <p class="sd-label" style="margin-top:12px">{{ caution }}</p>
+      </div>
       <details class="sd-history" id="hybrid-history"{% if trades.number > 1 %} open{% endif %}>
         <summary><span><strong>Simulated trade history</strong><small>{{ trades.paginator.count }} stored trades &middot; 10 per page</small></span><span aria-hidden="true" class="sd-history-chevron">&#8250;</span></summary>
         <div class="sd-review-wrap sd-history-table"><table class="wi-table"><thead><tr><th>Stock / date</th><th>Entry / exit IST</th><th>Strategy arm</th><th>Shares</th><th>Entry / SL / TP</th><th>Net / exit</th></tr></thead><tbody>
@@ -104,7 +144,7 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
       </div><div class="sd-structures"><div class="sd-structure"><strong>0.5%</strong><small>Risk per trade</small></div><div class="sd-structure"><strong>&#8377;1 lakh</strong><small>Daily entry cap</small></div><div class="sd-structure"><strong>3</strong><small>Max daily entries</small></div><div class="sd-structure"><strong>15:14</strong><small>Compression exit IST</small></div></div><details style="margin-top:14px"><summary class="sd-label">Full rules</summary><ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul></details></div>
     </aside>
   </div>
-  {% else %}<section class="sd-panel"><div class="sd-empty"><h3>No published research replay</h3><p>Import the local audited historical report to display results for this tenant.</p></div></section>{% endif %}
+  {% else %}<section class="sd-panel"><div class="sd-empty"><h3>No published research replay</h3><p>No validated result for this source and reference capital. The existing strategy and data are unchanged.</p></div></section>{% endif %}
 </div>
 {% endtimezone %}{% endblock %}
 

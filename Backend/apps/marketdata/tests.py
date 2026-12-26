@@ -59,6 +59,61 @@ class WatchlistInstrumentRemovalTests(APITestCase):
             args=[self.watchlist.id, self.instrument.id],
         )
 
+    def test_watchlist_methods_are_specific_to_collection_or_item(self):
+        self.client.force_authenticate(self.user)
+        url = reverse("marketdata:watchlist-add-instrument", args=[self.watchlist.id])
+        with self.subTest("collection"):
+            self.assertEqual(self.client.delete(url).status_code, 405)
+        with self.subTest("item"):
+            self.assertEqual(self.client.post(self.url, {}).status_code, 405)
+        self.assertTrue(WatchlistInstrument.objects.filter(pk=self.selected_item.pk).exists())
+        self.assertEqual(self.client.delete(self.url).status_code, 200)
+        self.assertEqual(self.client.post(url, {"instrument": self.instrument.id}).status_code, 201)
+
+    def test_invalid_or_foreign_addition_cannot_mutate_watchlist(self):
+        self.client.force_authenticate(self.user)
+        url = reverse("marketdata:watchlist-add-instrument", args=[self.watchlist.id])
+        for payload in ({}, {"instrument": "invalid"}, {"instrument": -1}):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.client.post(url, payload).status_code, 400)
+        self.client.force_authenticate(self.other_user)
+        self.assertEqual(self.client.post(url, {"instrument": self.instrument.pk}).status_code, 404)
+        self.assertEqual(self.watchlist.items.count(), 2)
+
+    def test_watchlist_instruments_follow_active_workspace(self):
+        from apps.accounts.models import Role
+        from apps.organizations.models import Organization, OrganizationMembership
+
+        self.client.force_authenticate(self.user)
+        url = reverse("marketdata:watchlist-add-instrument", args=[self.watchlist.id])
+        role, _ = Role.objects.get_or_create(role_name=Role.RoleName.ORG_MEMBER)
+        orgs = []
+        for code in ("WLA", "WLB"):
+            org = Organization.objects.create(code=code, name=code, slug=code.lower())
+            OrganizationMembership.objects.create(user=self.user, organization=org, role=role)
+            orgs.append(org)
+        instrument = Instrument.objects.create(
+            organization=orgs[0], exchange=self.exchange, trading_symbol="WLA", underlying_symbol="WLA",
+        )
+        payload = {"instrument": instrument.pk}
+        self.assertEqual(self.client.post(url, payload, HTTP_X_ORGANIZATION_ID=orgs[0].pk).status_code, 201)
+        item_url = reverse("marketdata:watchlist-remove-instrument", args=[self.watchlist.pk, instrument.pk])
+        other = {"HTTP_X_ORGANIZATION_ID": orgs[1].pk}
+        with self.subTest("ambiguous organization"):
+            self.assertEqual(self.client.post(url, payload).status_code, 400)
+        with self.subTest("cross-organization addition"):
+            self.assertEqual(self.client.post(url, payload, **other).status_code, 400)
+        with self.subTest("cross-organization listing"):
+            result = self.client.get(reverse("marketdata:watchlist-list"), **other)
+            self.assertEqual(result.status_code, 200)
+            self.assertCountEqual(
+                [item["instrument"] for item in result.data["data"][0]["items"]],
+                [self.instrument.pk, self.other_instrument.pk],
+            )
+        with self.subTest("cross-organization removal"):
+            self.assertEqual(self.client.delete(item_url, **other).status_code, 404)
+        self.assertEqual(self.client.delete(item_url, HTTP_X_ORGANIZATION_ID=orgs[0].pk).status_code, 200)
+
     def test_removes_only_selected_watchlist_association(self):
         self.client.force_authenticate(self.user)
 

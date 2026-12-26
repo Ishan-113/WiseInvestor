@@ -30,6 +30,11 @@ class _SpyOrderRepository extends OrderRepository {
   final List<SimulatedStrategyExecution> _executions;
   SimulatedStrategyExecution? nextExecutionResult;
   final List<String> reconciledExecutionIds = <String>[];
+  void replaceFailure(SimulatedStrategyExecution execution) {
+    _executions[0] = execution;
+    notifyListeners();
+  }
+
   int executeCalls = 0;
   (int?, String?)? queuedAmo;
 
@@ -584,16 +589,14 @@ void main() {
         );
         addTearDown(brokerRepo.dispose);
 
-        final orderRepo = _SpyOrderRepository(
-          executions: <SimulatedStrategyExecution>[
-            SimulatedStrategyExecution(
-              id: 'EXE-FAIL-603',
-              executionCode: 'EXE-FAIL-603',
+        SimulatedStrategyExecution attempt(String id, [StrategyExecutionStatus status = StrategyExecutionStatus.failed]) => SimulatedStrategyExecution(
+              id: id,
+              executionCode: id,
               strategyName: suggestion.title,
               description: 'Prior failed attempt',
               underlyingSymbol: 'NIFTY',
               expiryDate: suggestion.expiryDate ?? '2026-12-31',
-              status: StrategyExecutionStatus.failed,
+              status: status,
               legs: const <StrategyOrderLegRecord>[],
               netPremiumAmount: 7500,
               isNetDebit: true,
@@ -608,9 +611,8 @@ void main() {
               initiatedAt: DateTime(2026, 12, 1, 9, 40),
               recommendationId: 603,
               brokerAccountId: '101',
-            ),
-          ],
-        );
+            );
+        final orderRepo = _SpyOrderRepository(executions: [attempt('EXE-FAIL-603')]);
         addTearDown(orderRepo.dispose);
 
         await tester.pumpWidget(
@@ -642,6 +644,35 @@ void main() {
         expect(orderRepo.reconciledExecutionIds, <String>['EXE-FAIL-603']);
         expect(find.text('Prior Execution Failed / Rejected'), findsNothing);
         expect(tester.widget<AppButton>(placeAllBtnFinder).enabled, isTrue);
+        Future<void> confirmReview({SimulatedStrategyExecution? intervening}) async {
+          await tester.ensureVisible(placeAllBtnFinder);
+          await tester.pumpAndSettle();
+          await tester.tap(placeAllBtnFinder);
+          await tester.pumpAndSettle();
+          final confirm = find.text('Confirm & Place All');
+          expect(confirm, findsOneWidget);
+          if (intervening != null) orderRepo.replaceFailure(intervening);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(confirm);
+          await tester.tap(confirm);
+          await tester.pumpAndSettle();
+        }
+
+        await confirmReview(intervening: attempt('EXE-FAIL-NEW'));
+        expect(orderRepo.executeCalls, 0);
+        expect(verifyBtnFinder, findsOneWidget);
+        expect(tester.widget<AppButton>(placeAllBtnFinder).enabled, isFalse);
+        await tester.ensureVisible(verifyBtnFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(verifyBtnFinder);
+        await tester.pumpAndSettle();
+        expect(orderRepo.reconciledExecutionIds.last, 'EXE-FAIL-NEW');
+        await confirmReview(intervening: attempt('EXE-PENDING', StrategyExecutionStatus.pending));
+        expect(orderRepo.executeCalls, 0);
+        orderRepo.replaceFailure(attempt('EXE-FAIL-NEW'));
+        await tester.pumpAndSettle();
+        await confirmReview();
+        expect(orderRepo.executeCalls, 1);
         expect(tester.takeException(), isNull);
       },
     );

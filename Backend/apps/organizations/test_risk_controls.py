@@ -104,6 +104,7 @@ class RiskControlTests(TestCase):
         leg.execution_status=TradeExecutionLeg.LegExecutionStatus.PENDING
         leg.leg_number=1
         execution=MagicMock()
+        execution.execution_mode="ASSISTED"
         execution.user_id=self.user.pk
         execution.user=self.user
         execution.recommendation.organization_id=self.org.pk

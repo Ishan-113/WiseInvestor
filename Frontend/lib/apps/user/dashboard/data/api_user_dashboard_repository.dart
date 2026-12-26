@@ -22,6 +22,8 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
   final int? Function()? organizationIdProvider;
   UserDashboardSnapshot? _lastSnapshot;
   int? _lastSnapshotOrganizationId;
+  int? _lastGeneration;
+  int _request = 0;
 
   int? get activeOrganizationId =>
       organizationIdProvider?.call() ?? organizationId;
@@ -35,7 +37,8 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
 
   @override
   UserDashboardSnapshot? getInitialSnapshot() {
-    if (_lastSnapshotOrganizationId != activeOrganizationId) {
+    if (_lastGeneration != _apiClient.authService.sessionGeneration ||
+        _lastSnapshotOrganizationId != activeOrganizationId) {
       return null;
     }
     return _lastSnapshot;
@@ -43,7 +46,13 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
 
   @override
   Future<UserDashboardSnapshot> fetchDashboard() async {
+    final request = ++_request;
+    final generation = _apiClient.authService.sessionGeneration;
     final orgId = activeOrganizationId;
+    bool current() =>
+        request == _request &&
+        generation == _apiClient.authService.sessionGeneration &&
+        orgId == activeOrganizationId;
     final headers = _organizationHeaders;
     String? primaryError;
     Map<String, dynamic> portfolioMap = const <String, dynamic>{};
@@ -81,11 +90,16 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       }(),
       () async {
         try {
-          orderRows = ApiParsing.extractList(await _apiClient.get('orders/'));
+          orderRows = ApiParsing.extractList(
+            await _apiClient.get('orders/', headers: headers),
+          );
         } catch (_) {}
       }(),
       () async {
-        availableFunds = await _fetchTotalAvailableFunds(headers: headers);
+        availableFunds = await _fetchTotalAvailableFunds(
+          headers: headers,
+          current: current,
+        );
       }(),
     ]);
 
@@ -143,18 +157,22 @@ class ApiUserDashboardRepository implements UserDashboardRepository {
       isDemo: false,
       errorMessage: primaryError,
     );
+    if (!current()) throw StateError('Dashboard scope changed.');
+    _lastGeneration = generation;
     _lastSnapshotOrganizationId = orgId;
     _lastSnapshot = snapshot;
     return snapshot;
   }
 
   Future<double?> _fetchTotalAvailableFunds({
+    required bool Function() current,
     Map<String, String>? headers,
   }) async {
     try {
       final accounts = ApiParsing.extractList(
         await _apiClient.get('brokers/accounts/', headers: headers),
       );
+      if (!current()) return null;
       final connected = accounts
           .where((a) => a['is_connected'] == true)
           .toList(growable: false);

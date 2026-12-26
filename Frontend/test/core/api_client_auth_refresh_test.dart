@@ -115,6 +115,32 @@ void main() {
   }
 
   group('ApiClient centralized access-token refresh', () {
+    test('scope lost during token rotation prevents mutation replay', () async {
+      var valid = true;
+      var submissions = 0;
+      final h = buildHarness((request) async {
+        if (request.url.path.endsWith('/auth/token/refresh/')) {
+          valid = false;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'access': 'rotated', 'refresh': 'next'},
+            }),
+            200,
+          );
+        }
+        submissions++;
+        return errorEnvelope(401, 'TOKEN_NOT_VALID', 'Expired');
+      });
+      await expectLater(
+        h.apiClient.post('orders/21/cancel/', retryStillValid: () => valid),
+        throwsA(isA<ApiException>()),
+      );
+      expect(valid, isFalse);
+      expect(submissions, 1);
+      expect(h.authService.accessToken, 'rotated');
+    });
+
     test('refreshes expired access token once, retries protected request, and preserves rotated pair', () async {
       var portfolioCalls = 0;
       var refreshCalls = 0;

@@ -62,6 +62,7 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
   }
 
   bool loading = true, editing = false, saving = false, failed = false;
+  bool get _brokerRequired => data?['broker_required'] == true;
 
   @override
   void initState() {
@@ -98,7 +99,7 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
   }
 
   Future<void> submit({required bool confirm}) async {
-    if (saving || answers.length != questions.length) return;
+    if (_brokerRequired || saving || answers.length != questions.length) return;
     setState(() {
       saving = true;
       failed = false;
@@ -158,6 +159,7 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
       : const Duration(milliseconds: 240);
 
   Future<void> _openFlow() async {
+    if (_brokerRequired) return;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -182,6 +184,29 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
     }
   }
 
+  Widget _brokerSetupRequired(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Strategy setup pending',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Connect and authorize a supported broker in Connected Brokers before starting your strategy questionnaire.',
+          ),
+          TextButton(
+            onPressed: () => fetch(),
+            child: const Text('Check broker status'),
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget _embedded(BuildContext context) {
     final theme = Theme.of(context);
     if (loading) return const LinearProgressIndicator();
@@ -191,6 +216,7 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
         child: const Text('Retry strategy onboarding'),
       );
     }
+    if (_brokerRequired) return _brokerSetupRequired(context);
     final complete = data!['completed'] == true;
     return Card(
       child: Padding(
@@ -310,7 +336,9 @@ class _StrategyPreferencesPickerState extends State<StrategyPreferencesPicker> {
           ),
         );
         final ready = !loading && data != null && questions.isNotEmpty;
-        final content = !ready
+        final content = _brokerRequired && !loading
+            ? _brokerSetupRequired(context)
+            : !ready
             ? loading
                   ? const Padding(
                       padding: EdgeInsets.all(60),

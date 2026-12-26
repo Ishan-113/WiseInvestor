@@ -29,7 +29,9 @@ from apps.marketdata.local_kite_quotes import (
 )
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.risk_controls import blocked_scopes
-from apps.organizations.portal_utils import SuperAdminRequiredMixin, is_valid_superadmin_user, user_has_any_perm
+from apps.organizations.portal_utils import (
+    SuperAdminRequiredMixin, is_platform_super_admin, is_valid_superadmin_user, user_has_any_perm,
+)
 from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from ..models import PaperCall
 from . import paper, rules, settlement
@@ -461,7 +463,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             messages.success(request, "Draft saved for review. No order was sent.")
             return redirect("org_portal:recommendation_detail", organization_slug=org.slug, rec_id=draft.pk)
         if request.POST.get("action") == "connect":
-            return HttpResponseForbidden("Kite connection is managed in Super Admin.")
+            return HttpResponseForbidden("Use Kite Connect in the Research Analyst workspace.")
         if request.method == "POST" and ("preview" in request.GET or "mode" in request.POST
                                          or request.POST.get("action", "") not in ("", "run")):
             return HttpResponseForbidden("Review only. The account holder must submit each live order personally.")
@@ -548,6 +550,76 @@ def local_kite_setup_allowed(request):
     )
 
 
+def _analyst_kite_membership(user, org):
+    """Confirm the existing active analyst permission for this organization."""
+    if (not user.is_authenticated or not user.is_active or not user.is_verified
+            or is_platform_super_admin(user) or not org.is_active):
+        return None
+    membership = OrganizationMembership.objects.select_related("organization", "role").filter(
+        organization=org, organization__is_active=True, user=user, user__is_active=True,
+        user__is_verified=True, is_active=True, role__role_name=Role.RoleName.RESEARCH_ANALYST,
+    ).first()
+    if membership and user_has_any_perm(
+        user, ("recommendations.add_recommendation",), membership=membership,
+    ):
+        return membership
+    return None
+
+
+def _analyst_session_status(org):
+    active = active_local_kite_session()
+    if not active:
+        return "none"
+    # A legacy shared session or another organization's scoped login may only be
+    # switched by the existing platform-admin recovery control.
+    return "scoped" if active[2] == org.pk else "managed"
+
+
+@method_decorator(never_cache, name="dispatch")
+class AnalystKiteSessionView(_ResearcherWorkspaceBaseView):
+    allowed_org_roles = (Role.RoleName.RESEARCH_ANALYST,)
+    required_permissions = ("recommendations.add_recommendation",)
+
+    def get(self, request, organization_slug):
+        if not _analyst_kite_membership(request.user, self.organization):
+            return HttpResponseForbidden("An active organization Research Analyst is required.")
+        available = local_kite_setup_allowed(request)
+        status = _analyst_session_status(self.organization) if available else "unavailable"
+        return render(request, "organization/recommendations/analyst_kite_sessions.html", {
+            **self.get_context_data(), "active_nav": "org_analyst_kite",
+            "page_title": "Kite Connect", "setup_available": available,
+            "session_status": status,
+            "monitoring_active": available and paper_monitoring_active(),
+        })
+
+    def post(self, request, organization_slug):
+        org = self.organization
+        membership = _analyst_kite_membership(request.user, org)
+        if not membership:
+            return HttpResponseForbidden("An active organization Research Analyst is required.")
+        if set(request.POST) - {"csrfmiddlewaretoken"}:
+            return HttpResponseBadRequest("Choose your organization by opening its Kite Connect page.")
+        page = reverse("org_portal:analyst_kite_sessions", kwargs={"organization_slug": org.slug})
+        if not local_kite_setup_allowed(request):
+            messages.error(request, "Local Kite setup is unavailable. Check with your administrator.")
+            return redirect(page)
+        with _kite_transition:
+            if paper_monitoring_active():
+                messages.error(request, "Wait for local paper monitoring to finish before reconnecting Kite.")
+                return redirect(page)
+            if _analyst_session_status(org) == "managed":
+                messages.error(request, "The local Kite app already has a managed session. Ask Super Admin to release or recover it.")
+                return redirect(page)
+            nonce = "v55-" + secrets.token_urlsafe(32)
+            # Immutable membership and organization IDs bind this attempt to the
+            # authorized workspace, even if its slug or membership changes.
+            request.session["analyst_v55_login"] = [
+                nonce, time.time(), str(request.user.pk), org.pk, membership.pk,
+            ]
+        with requests.Session() as session:
+            return redirect(kite_client(session).build_login_url(state=nonce))
+
+
 @method_decorator(never_cache, name="dispatch")
 class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
     """Admin-only local authorization for one organization's quote/paper feed."""
@@ -558,7 +630,7 @@ class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
         active = active_local_kite_session() if available else None
         return render(request, "superadmin/kite_sessions.html", {
             "active_nav": "kite_sessions",
-            "page_title": "Kite Connect",
+            "page_title": "Kite session oversight",
             "setup_available": available,
             "rows": [
                 (org, "shared" if active and active[2] is None else
@@ -583,24 +655,41 @@ class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
 
 @never_cache
 def kite_return(request):
-    pending = request.session.get("admin_v55_login")
-    if not is_valid_superadmin_user(request.user):
-        return HttpResponseForbidden("Super Admin permission is required.")
-    if (not pending or not local_kite_setup_allowed(request)
+    admin = is_valid_superadmin_user(request.user)
+    session_key = "admin_v55_login" if admin else "analyst_v55_login"
+    pending = request.session.get(session_key)
+    if not admin and (not request.user.is_authenticated or not pending):
+        return HttpResponseForbidden("An authorized Kite sign-in is required.")
+    if (not pending or len(pending) != (4 if admin else 5)
+            or not local_kite_setup_allowed(request)
             or str(request.user.pk) != pending[2]
             or not 0 <= time.time() - pending[1] <= 600
             or not secrets.compare_digest(request.GET.get("state", "").encode(), pending[0].encode())):
-        return HttpResponseBadRequest("Invalid or expired Kite sign-in. Return to Super Admin and reconnect.")
-    del request.session["admin_v55_login"]
-    org = get_object_or_404(Organization, slug=pending[3], is_active=True)
+        return HttpResponseBadRequest("Invalid or expired Kite sign-in. Return to Kite Connect and reconnect.")
+    del request.session[session_key]
+    if admin:
+        org = get_object_or_404(Organization, slug=pending[3], is_active=True)
+        page = reverse("superadmin:kite_sessions")
+    else:
+        org = get_object_or_404(Organization, pk=pending[3], is_active=True)
+        membership = _analyst_kite_membership(request.user, org)
+        if not membership or membership.pk != pending[4]:
+            return HttpResponseForbidden("An active organization Research Analyst is required.")
+        page = reverse("org_portal:analyst_kite_sessions", kwargs={"organization_slug": org.slug})
     token = request.GET.get("request_token", "").strip()
     if (not token or request.GET.get("status", "success") != "success"
             or request.GET.get("error") or request.GET.get("action") == "cancel"):
         messages.warning(request, "Kite sign-in cancelled.")
     else:
         with _kite_transition:
+            if not admin:
+                membership = _analyst_kite_membership(request.user, org)
+                if not membership or membership.pk != pending[4]:
+                    return HttpResponseForbidden("An active organization Research Analyst is required.")
             if paper_monitoring_active():
                 messages.error(request, "Paper monitoring is already running. Wait for it to finish before reconnecting Kite.")
+            elif not admin and _analyst_session_status(org) == "managed":
+                messages.error(request, "The local Kite app already has a managed session. Ask Super Admin to recover it.")
             else:
                 try:
                     with requests.Session() as session:
@@ -608,10 +697,14 @@ def kite_return(request):
                     access_token = result.get("access_token")
                     if not isinstance(access_token, str) or not access_token.strip():
                         raise ValueError("Missing access token")
+                    if not admin:
+                        membership = _analyst_kite_membership(request.user, org)
+                        if not membership or membership.pk != pending[4]:
+                            return HttpResponseForbidden("An active organization Research Analyst is required.")
                     save_local_kite_session(access_token, org_id=org.pk)
                     messages.success(request, "Kite connected for this organization's analyst quotes and V55 paper trading.")
                 except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
                     messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
-    response = redirect("superadmin:kite_sessions")
+    response = redirect(page)
     response["Referrer-Policy"] = "no-referrer"
     return response

@@ -210,6 +210,7 @@ class ApiClient {
     Map<String, String>? headers,
     bool includeAuth = true,
     bool allowAuthRetry = true,
+    bool Function()? retryStillValid,
     Duration? requestTimeout,
   }) async {
     return _sendRequest(
@@ -220,6 +221,7 @@ class ApiClient {
       headers: headers,
       includeAuth: includeAuth,
       allowAuthRetry: allowAuthRetry,
+      retryStillValid: retryStillValid,
       requestTimeout: requestTimeout,
     );
   }
@@ -290,6 +292,7 @@ class ApiClient {
     bool includeAuth = true,
     bool allowAuthRetry = true,
     bool isRetryAfterRefresh = false,
+    bool Function()? retryStillValid,
     bool reuseInFlight = true,
     Duration? requestTimeout,
   }) async {
@@ -382,7 +385,7 @@ class ApiClient {
         sentAccessToken: sentAccessToken,
         error: error,
       )) {
-        if (authService.sessionGeneration != requestGeneration) {
+        if (authService.sessionGeneration != requestGeneration || retryStillValid?.call() == false) {
           rethrow;
         }
 
@@ -400,6 +403,7 @@ class ApiClient {
         }
 
         if (refreshed &&
+            retryStillValid?.call() != false &&
             authService.sessionGeneration == requestGeneration &&
             authService.accessToken != null &&
             authService.accessToken!.isNotEmpty) {

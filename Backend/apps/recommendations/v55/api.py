@@ -1,3 +1,5 @@
+from drf_spectacular.utils import extend_schema, inline_serializer, PolymorphicProxySerializer
+from rest_framework import serializers
 from decimal import Decimal
 from django.db import transaction
 from django.contrib.auth import get_user_model
@@ -6,6 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
+from common import api_schema as schema
 from common.permissions import IsVerifiedUser
 from apps.organizations.risk_controls import blocked_scopes, require_entries_enabled
 from common.utilities import success_response
@@ -53,6 +56,20 @@ class PaperFeed(APIView):
     permission_classes = [IsVerifiedUser, HasStrategyPlan]
     throttle_scope = "order_execute"
 
+    @extend_schema(
+        responses={200: PolymorphicProxySerializer(
+            component_name="PaperFeedResponse",
+            serializers=[
+                schema.success("PaperCalls", inline_serializer(name="PaperCallRow", many=True, fields={
+                    "id": serializers.IntegerField(), "symbol": serializers.CharField(),
+                    "wallets": serializers.ListField(child=serializers.DictField()),
+                    "window_open": serializers.BooleanField(), "active": serializers.BooleanField(),
+                })),
+                schema.success("PaperAlerts", positions=serializers.ListField(child=serializers.DictField()),
+                               unavailable=serializers.BooleanField()),
+            ], resource_type_field_name=None,
+        )},
+    )
     def get(self, request):
         if request.query_params.get("view") == "exit-alerts":
             from .alerts import scan
@@ -98,6 +115,20 @@ class PaperFeed(APIView):
                 target=str(call.target), note=call.note, active=not default["fill"] and active))
         return success_response(data=rows)
 
+    @extend_schema(
+        request={"application/json": {"type": "object", "required": ["id"], "properties": {
+            "id": {"type": "integer"}, "wallet": {"oneOf": [
+                {"type": "integer"}, {"type": "string", "enum": ["all"]},
+            ]},
+        }}},
+        responses={200: schema.success("PaperFillResult",
+            paper=serializers.BooleanField(),
+            wallet=serializers.IntegerField(required=False),
+            quantity=serializers.IntegerField(required=False),
+            price=serializers.CharField(required=False),
+            fills=serializers.ListField(child=serializers.DictField(), required=False),
+            skipped=serializers.ListField(child=serializers.IntegerField(), required=False))},
+    )
     @transaction.atomic
     def post(self, request):
         if not isinstance(request.data, dict):

@@ -54,6 +54,19 @@ class BrokerPortfolioWorkspace extends StatefulWidget {
       _BrokerPortfolioWorkspaceState();
 }
 
+// Account identity excludes mutable display labels. The in-flight read key adds
+// credential/sync metadata so a real reconnection or sync can supersede a read.
+typedef _PortfolioAccountIdentity = (
+  String,
+  int?,
+  String,
+  String,
+  bool,
+  int,
+  DateTime,
+);
+typedef _PortfolioReadIdentity = (_PortfolioAccountIdentity, DateTime);
+
 class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
   late PortfolioSectionTab _activeTab;
   String? _selectedAccountId;
@@ -63,6 +76,32 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
   BrokerAccountPortfolioSnapshot? _snapshot;
   bool _isLoading = false;
   String? _errorMessage;
+  _PortfolioAccountIdentity? _selectedIdentity;
+  _PortfolioReadIdentity? _pendingRead;
+  int _requestGeneration = 0;
+
+  _PortfolioAccountIdentity? _accountIdentity(
+    ConnectedBrokerAccount? account,
+  ) => account == null
+      ? null
+      : (
+          account.id,
+          account.organizationId,
+          account.brokerCode,
+          account.brokerClientId,
+          account.isSimulated,
+          account.credentialVersion,
+          account.lastAuthenticatedAt,
+        );
+
+  _PortfolioReadIdentity _readIdentity(ConnectedBrokerAccount account) =>
+      (_accountIdentity(account)!, account.lastSyncAt);
+
+  void _invalidatePendingRead() {
+    _requestGeneration++;
+    _pendingRead = null;
+    _isLoading = false;
+  }
 
   @override
   void initState() {
@@ -75,11 +114,16 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
   @override
   void didUpdateWidget(covariant BrokerPortfolioWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.brokerRepository != oldWidget.brokerRepository) {
+    final brokerChanged = widget.brokerRepository != oldWidget.brokerRepository;
+    if (brokerChanged) {
       oldWidget.brokerRepository.removeListener(_onBrokerRepositoryChanged);
       widget.brokerRepository.addListener(_onBrokerRepositoryChanged);
-      _syncSelectionAndLoad(notifyState: false);
-    } else if (widget.portfolioRepository != oldWidget.portfolioRepository) {
+    }
+    if (brokerChanged ||
+        widget.portfolioRepository != oldWidget.portfolioRepository) {
+      _invalidatePendingRead();
+      _snapshot = null;
+      _errorMessage = null;
       _syncSelectionAndLoad(notifyState: false);
     }
     if (widget.initialTab != oldWidget.initialTab) {
@@ -108,7 +152,6 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
 
   void _syncSelectionAndLoad({required bool notifyState}) {
     final next = _computeSelectionState();
-    final previousId = _selectedAccountId;
     _selectedAccountId = next.selectedAccountId;
     _hasExplicitSelection = next.hasExplicitSelection;
     if (next.selectionClearedNotice) {
@@ -118,11 +161,14 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
     }
 
     final account = next.selectedAccount;
-    if (account == null) {
+    final identity = _accountIdentity(account);
+    if (identity != _selectedIdentity || account == null) {
+      _invalidatePendingRead();
       _snapshot = null;
-      _isLoading = false;
       _errorMessage = null;
-    } else if (account.id != previousId || _snapshot == null) {
+    }
+    _selectedIdentity = identity;
+    if (account != null && _snapshot == null) {
       _loadForAccount(account, notifyLoading: notifyState);
     }
 
@@ -135,8 +181,14 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
     ConnectedBrokerAccount account, {
     bool notifyLoading = true,
   }) {
+    // Broker repository refreshes emit notifications at both start and finish.
+    // They must not issue another holdings/positions/funds fan-out for the same
+    // pending read. Explicit user refresh/sync bypasses this helper.
+    if (_pendingRead == _readIdentity(account)) return;
     final immediate = widget.portfolioRepository.getSnapshotForAccount(account);
-    if (immediate != null) {
+    if (immediate != null &&
+        _accountIdentity(immediate.account) == _accountIdentity(account)) {
+      _invalidatePendingRead();
       _snapshot = immediate;
       _isLoading = false;
       _errorMessage = null;
@@ -150,6 +202,18 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
     bool notifyLoading = true,
     bool triggerBackendSync = false,
   }) async {
+    final repo = widget.portfolioRepository;
+    final brokerRepo = widget.brokerRepository;
+    final identity = _accountIdentity(account);
+    final generation = ++_requestGeneration;
+    _pendingRead = _readIdentity(account);
+    bool isCurrent() =>
+        mounted &&
+        generation == _requestGeneration &&
+        identical(repo, widget.portfolioRepository) &&
+        identical(brokerRepo, widget.brokerRepository) &&
+        _accountIdentity(_computeSelectionState().selectedAccount) == identity;
+
     if (notifyLoading && mounted) {
       setState(() {
         _isLoading = true;
@@ -161,19 +225,25 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
     }
 
     try {
-      final repo = widget.portfolioRepository;
       final fetched = triggerBackendSync && repo is ApiBrokerPortfolioRepository
           ? await repo.syncPortfolioForAccount(account)
           : await repo.fetchPortfolioForAccount(account);
-      if (!mounted || _selectedAccountId != account.id) return;
+      if (!isCurrent()) return;
+      if (_accountIdentity(fetched.account) != identity) {
+        throw StateError(
+          'Portfolio response did not match the selected account.',
+        );
+      }
       setState(() {
         _snapshot = fetched;
+        _pendingRead = null;
         _isLoading = false;
         _errorMessage = null;
       });
     } catch (error) {
-      if (!mounted || _selectedAccountId != account.id) return;
+      if (!isCurrent()) return;
       setState(() {
+        _pendingRead = null;
         _isLoading = false;
         _errorMessage = ApiParsing.friendlyError(
           error,
@@ -200,6 +270,7 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
   }
 
   void _handleExplicitSelection(String? accountId) {
+    _invalidatePendingRead();
     setState(() {
       _selectedAccountId = accountId;
       _hasExplicitSelection = accountId != null;
@@ -209,6 +280,7 @@ class _BrokerPortfolioWorkspaceState extends State<BrokerPortfolioWorkspace> {
     });
     final state = _computeSelectionState();
     final selected = state.selectedAccount;
+    _selectedIdentity = _accountIdentity(selected);
     if (selected != null) {
       _loadForAccount(selected, notifyLoading: true);
       setState(() {});
