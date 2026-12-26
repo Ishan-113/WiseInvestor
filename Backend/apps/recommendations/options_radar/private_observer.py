@@ -76,43 +76,67 @@ def dt(s):
     return x.replace(tzinfo=IST) if x.tzinfo is None else x.astimezone(IST)
 
 class Data:
-    def __init__(self):
+    @property
+    def day(self):
+        return getattr(self, "_day", DATE)
+
+    def emit(self, *args, **kwargs):
+        return (getattr(self, "_emit", None) or log)(*args, **kwargs)
+
+    def __init__(self, *, scope=None, day=None, emit=None, guard=None):
+        self.scope = SCOPE if scope is None else scope
+        self._day = DATE if day is None else day
+        self._emit = emit
+        self.guard = (lambda: None) if guard is None else guard
         auth=active_local_kite_session()
-        if not auth or auth[2]!=SCOPE:raise RuntimeError("Scoped Kite market-data session unavailable")
+        if not auth or auth[2]!=self.scope:raise RuntimeError("Scoped Kite market-data session unavailable")
+        self._identity=auth
         self._headers={"X-Kite-Version":"3","Authorization":"token "+auth[0]+":"+auth[1]}
         self._last={}
         self.oi0={}
         self.daily=[]
     def get(self,path,params=None):
+        self.guard()
+        if active_local_kite_session()!=self._identity:
+            raise RuntimeError("Scoped Kite session changed")
         if path not in ("instruments/NSE","instruments/NFO","quote") and not path.startswith("instruments/historical/"):
             raise ValueError("Read-only endpoint whitelist")
         kind=path.split("/")[0]
         def fetch():
+            self.guard()
+            if active_local_kite_session()!=self._identity:
+                raise RuntimeError("Scoped Kite session changed")
             wait=max(0,self._last.get(kind,0)+(1.2 if kind=="quote" else .4)-time.monotonic())
             time.sleep(wait)
+            self.guard()
+            if active_local_kite_session()!=self._identity:
+                raise RuntimeError("Scoped Kite session changed")
             self._last[kind]=time.monotonic()
             return requests.get("https://api.kite.trade/"+path,params=params,headers=self._headers,timeout=15,allow_redirects=False)
         r,retries=retry_read(fetch,allow_retry=lambda: session_open(now()))
-        if retries and r.status_code==200:log("data_recovered",attempts=retries+1)
+        self.guard()
+        if active_local_kite_session()!=self._identity:
+            raise RuntimeError("Scoped Kite session changed")
+        if retries and r.status_code==200:self.emit("data_recovered",attempts=retries+1)
         if r.status_code!=200:raise RuntimeError(f"Kite market-data HTTP {r.status_code}")
         return r.content.decode("utf-8-sig") if path in ("instruments/NSE","instruments/NFO") else r.json()["data"]
     def init(self):
         rows=list(csv.DictReader(io.StringIO(self.get("instruments/NSE"))))
         self.index=next(x for x in rows if x["tradingsymbol"]=="NIFTY 50" and x["exchange"]=="NSE")
         chain=list(csv.DictReader(io.StringIO(self.get("instruments/NFO"))))
-        self.contracts=[r for r in chain if r["name"]==SYMBOL and r["instrument_type"] in ("CE","PE") and r["expiry"] and datetime.fromisoformat(r["expiry"]).date()>DATE]
+        self.contracts=[r for r in chain if r["name"]==SYMBOL and r["instrument_type"] in ("CE","PE") and r["expiry"] and datetime.fromisoformat(r["expiry"]).date()>self.day]
         if not self.contracts:raise RuntimeError("No verified NIFTY option contracts")
-        self.near,self.monthly=select_expiries({r["expiry"] for r in self.contracts}, DATE, contracts=self.contracts)
+        self.near,self.monthly=select_expiries({r["expiry"] for r in self.contracts}, self.day, contracts=self.contracts)
         self.near_rows=[r for r in self.contracts if r["expiry"]==self.near]
         self.month_rows=[r for r in self.contracts if r["expiry"]==self.monthly]
         lots={int(r["lot_size"]) for r in self.near_rows}
         if len(lots)!=1:raise RuntimeError("Inconsistent lot sizes")
         self.lot=lots.pop()
         t=int(self.index["instrument_token"])
-        q=self.get(f"instruments/historical/{t}/day",{"from":str(DATE-timedelta(days=150))+" 00:00:00","to":str(DATE-timedelta(days=1))+" 23:59:59"})["candles"]
-        self.daily=[float(c[4]) for c in q if dt(c[0]).date()<DATE]
+        q=self.get(f"instruments/historical/{t}/day",{"from":str(self.day-timedelta(days=150))+" 00:00:00","to":str(self.day-timedelta(days=1))+" 23:59:59"})["candles"]
+        self.daily=[float(c[4]) for c in q if dt(c[0]).date()<self.day]
         if len(self.daily)<50:raise RuntimeError("Insufficient completed daily candles")
-        log("initialized",contracts=len(self.near_rows),daily_bars=len(self.daily),scope_confirmed=True,near_expiry=self.near,monthly_expiry=self.monthly)
+        self.emit("initialized",contracts=len(self.near_rows),daily_bars=len(self.daily),scope_confirmed=True,near_expiry=self.near,monthly_expiry=self.monthly)
     def quoted(self,contracts):
         keys=["NFO:"+x["tradingsymbol"] for x in contracts]
         data={}
@@ -120,7 +144,7 @@ class Data:
             data.update(self.get("quote",[("i",k) for k in keys[i:i+300]]))
         return data
     def snapshot(self):
-        history=self.get(f"instruments/historical/{int(self.index['instrument_token'])}/5minute",{"from":str(DATE)+" 09:15:00","to":now().strftime("%Y-%m-%d %H:%M:%S")})["candles"]
+        history=self.get(f"instruments/historical/{int(self.index['instrument_token'])}/5minute",{"from":str(self.day)+" 09:15:00","to":now().strftime("%Y-%m-%d %H:%M:%S")})["candles"]
         spotq=self.get("quote",{"i":"NSE:NIFTY 50"}).get("NSE:NIFTY 50")
         if not spotq:raise RuntimeError("Missing underlying quote")
         spot=float(spotq["last_price"])
@@ -134,7 +158,7 @@ class Data:
         bars=[]
         for c in history:
             completed=dt(c[0])+timedelta(minutes=5)
-            if completed<=obs and dt(c[0]).date()==DATE:
+            if completed<=obs and dt(c[0]).date()==self.day:
                 bars.append({"close":float(c[4]),"completed_at":completed.isoformat()})
         if len(bars)<6:raise RuntimeError("Insufficient completed intraday candles")
         def monthly_values(quote_set, clock):
@@ -159,7 +183,7 @@ class Data:
             ivs,issues=monthly_values(fresh,obs)
             if len(ivs)!=2:
                 raise RuntimeError("Monthly ATM IV unavailable: "+(", ".join(sorted(set(issues))) or "missing paired contract"))
-            log("monthly_iv_recovered",attempts=2)
+            self.emit("monthly_iv_recovered",attempts=2)
         # A monthly retry advances the snapshot clock. Validate ALL near OI at
         # this final clock before it can seed a baseline or influence direction.
         grid={}
@@ -188,7 +212,7 @@ class Data:
         near_gap=sum(abs(k-spot)<=spot*.02 for k in missing)
         coverage=len(observed)/len(expected) if expected else 0
         if missing:
-            log("chain_coverage",paired_observed=len(observed),paired_expected=len(expected),missing_near_atm=near_gap,unpaired_master=len(listed)-len(expected))
+            self.emit("chain_coverage",paired_observed=len(observed),paired_expected=len(expected),missing_near_atm=near_gap,unpaired_master=len(listed)-len(expected))
         if coverage<.95 or near_gap:
             raise RuntimeError(f"Incomplete chain ({len(observed)}/{len(expected)} pairs; {near_gap} near-ATM gaps); no signal")
         return dict(symbol=SYMBOL,observed_at=obs.isoformat(),expiry=self.near,spot=spot,lot_size=self.lot,

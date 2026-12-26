@@ -12,6 +12,8 @@ V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
 V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
 # 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.
 V55_NSE_CALENDAR_YEARS = env.list("V55_NSE_CALENDAR_YEARS", default=[])
+# Explicit broker/provider permission for tenant customer-facing signals.
+RADAR_APPROVED_LIVE_ORGANIZATIONS = env.list("RADAR_APPROVED_LIVE_ORGANIZATIONS", default=[])
 V55_NSE_EXTRA_HOLIDAYS = env.list("V55_NSE_EXTRA_HOLIDAYS", default=[])
 # No account can route orders until its assigned proxy is verified and enrolled.
 ZERODHA_LOCAL_DATABASE_EGRESS = True

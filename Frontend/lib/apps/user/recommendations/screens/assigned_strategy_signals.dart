@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api_recommendation_repository.dart';
 import 'hybrid_history_card.dart';
+import 'strategy_card.dart';
 
 /// Tenant-scoped catalog metadata and a distinct, read-only published feed.
 /// Metadata alone never grants assignment, execution or analyst-report access.
@@ -166,11 +167,7 @@ class _AssignedStrategySignalsState extends State<AssignedStrategySignals> {
     List<Map> published(Map row) {
       final code = row['code'];
       final definition = assigned[code];
-      if (widget.showDetails ||
-          row['available'] != true ||
-          definition == null ||
-          code == 'v55-long' ||
-          code == 'v55-hybrid')
+      if (row['available'] != true || definition == null || code == 'v55-long')
         return const [];
       return signals.where((signal) {
         final expiry = DateTime.tryParse(signal['expires_at'].toString());
@@ -198,6 +195,11 @@ class _AssignedStrategySignalsState extends State<AssignedStrategySignals> {
             HybridHistoryCard(
               key: ValueKey(('v55-hybrid-history', _scope)),
               repo: widget.repo,
+              signals: _TodaySignals(
+                strategy: strategy,
+                signals: published(strategy),
+                onRefresh: refresh,
+              ),
             )
           else
             _NamedStrategyCard(
@@ -257,11 +259,10 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
           ),
       ],
     );
-    // A strategy without an actionable feed still uses the same section rhythm
-    // as V55 Long. A published-read-only count is never an executable count.
+    // A read-only feed has the same empty-state structure as Long while
+    // retaining the actual backend readiness rather than claiming execution.
     if (!widget.showDetails && signals.isEmpty) {
       final available = strategy['available'] == true;
-      final hybrid = strategy['code'] == 'v55-hybrid';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -305,16 +306,12 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          available ? 'No published signals' : status,
+                          'No signals yet',
                           style: theme.textTheme.titleMedium,
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          hybrid
-                              ? 'No published signals available. Waiting for a validated forward scanner or approved published feed.'
-                              : available
-                              ? 'Waiting for an approved published feed. Signals are read-only.'
-                              : 'No published signals available for this workspace or selection.',
+                          available ? 'Published signals appear here.' : status,
                           style: theme.textTheme.bodySmall,
                         ),
                       ],
@@ -370,6 +367,12 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
                         const Text(
                           'Current published signals can be viewed on the Signals page.',
                         ),
+                      if (strategy['code'] == 'options-radar')
+                        _TodaySignals(
+                          strategy: strategy,
+                          signals: signals,
+                          onRefresh: widget.onRefresh,
+                        ),
                       const Text(
                         'No investor backtest details published for this strategy.',
                       ),
@@ -424,6 +427,51 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
   }
 }
 
+class _TodaySignals extends StatelessWidget {
+  const _TodaySignals({
+    required this.strategy,
+    required this.signals,
+    required this.onRefresh,
+  });
+  final Map strategy;
+  final List<Map> signals;
+  final VoidCallback onRefresh;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final available = strategy['available'] == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text("Today's signals", style: theme.textTheme.titleMedium),
+            TextButton.icon(
+              onPressed: onRefresh,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh'),
+            ),
+          ],
+        ),
+        if (signals.isEmpty)
+          StrategySignalsEmpty(
+            message: available
+                ? 'Published signals appear here.'
+                : (strategy['status']?.toString() ??
+                      'Live signal feed not configured'),
+          )
+        else ...[
+          for (final signal in signals.take(10)) _SignalCard(signal: signal),
+          if (signals.length > 10)
+            const Text('More signals are available in the Signals tab.'),
+        ],
+      ],
+    );
+  }
+}
+
 class _SignalCard extends StatelessWidget {
   const _SignalCard({required this.signal});
   final Map signal;
@@ -434,6 +482,27 @@ class _SignalCard extends StatelessWidget {
     final expiry = DateTime.tryParse(signal['expires_at'].toString());
     if (expiry == null || !expiry.isAfter(DateTime.now()))
       return const SizedBox.shrink();
+    if (signal['strategy'] == 'v55-hybrid') {
+      // This is a published plan, not a fill or an approved brokerage ticket.
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                signal['symbol'].toString(),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Text(
+                'Entry: ${result['entry'] ?? '-'}   Stop: ${result['stop'] ?? '-'}   Target: ${result['target'] ?? '-'}',
+              ),
+              const Text('Broker order review not available.'),
+            ],
+          ),
+        ),
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),

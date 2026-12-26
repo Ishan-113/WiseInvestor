@@ -85,11 +85,24 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
       </div>
     </div>
     {% if selected %}<div class="sd-actions">
-      <span class="sd-badge {% if selected.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}"><span class="sd-dot"></span>{% if selected.enabled %}Analysis enabled{% elif show_paper %}Publication disabled{% else %}Research only{% endif %}</span>
+      {% if selected.code == "options-radar" %}<span class="sd-badge sd-badge--ok">FNO</span>{% endif %}
       <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a>
       <a class="wi-btn wi-btn--ghost" href="?strategy={{ selected.code|urlencode }}">Refresh</a>
+      {% if radar_live_controls %}
+        <form method="post">{% csrf_token %}
+        {% if radar_live.status == "running" %}<button class="wi-btn wi-btn--ghost" name="action" value="radar_stop">Stop scan</button>
+        {% elif radar_live.status == "not_started" or radar_live.status == "blocked" or radar_live.status == "stopped" %}<button class="wi-btn wi-btn--primary" name="action" value="radar_start">Start scan</button>{% endif %}
+        </form>
+      {% endif %}
     </div>{% endif %}
   </header>
+  {% if radar_live_controls %}
+  <section class="sd-panel"><header class="sd-panel-head"><h3>Live market scanner</h3><span class="sd-badge">{{ radar_live.status|title }}</span></header>
+    <div class="sd-panel-body"><strong>{{ radar_live.scans }} scans</strong> &middot; {{ radar_live.reason }}
+    {% if radar_live_approved and selected.enabled %}<p class="sd-label">Analyst review enabled for fresh candidates.</p>
+    {% else %}<p class="sd-label">Live market observation. Customer publication requires provider approval and strategy enablement.</p>{% endif %}
+    </div></section>
+  {% endif %}
   {% if not selected %}
   <section class="sd-directory" aria-label="Available strategy workspaces">
     {% if can_open_v55 %}
@@ -101,13 +114,13 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
     {% endif %}
     {% if show_hybrid_research %}
     <a class="sd-card" href="{% url 'org_portal:hybrid_v55' organization_slug=organization.slug %}">
-      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--warning">Paper scan &middot; Validation pending</span></div>
-      <div><h3>V55 Hybrid</h3><p class="sd-muted">V55 first, Weighted Risky fallback and compression breakout.</p></div><div class="sd-card-foot"><span>View readiness, backtest and rules</span><span aria-hidden="true">&rarr;</span></div>
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--ok">Equity</span></div>
+      <div><h3>V55 Hybrid</h3><p class="sd-muted">V55 first, Weighted Risky fallback and compression breakout.</p></div><div class="sd-card-foot"><span>Open V55 Hybrid workspace</span><span aria-hidden="true">&rarr;</span></div>
     </a>
     {% endif %}
     {% for s in strategies %}
     <a class="sd-card" href="?strategy={{ s.code|urlencode }}">
-      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div><span class="sd-badge {% if s.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}">{% if s.enabled %}Analysis enabled{% else %}Research only{% endif %}</span></div>
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>{% if s.code == "options-radar" %}<span class="sd-badge sd-badge--ok">FNO</span>{% endif %}</div>
       <div><h3>{{ s.name }}</h3><p class="sd-muted">{{ s.symbols|join:", " }} &middot; {{ s.version }}</p></div>
       <div class="sd-card-foot"><span>Open {{ s.name }}</span><span aria-hidden="true">&rarr;</span></div>
     </a>
@@ -168,7 +181,7 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
         <td>{% if s.result.best %}<strong>{{ s.result.best.name }}</strong><br><span class="sd-micro">Max loss &#8377;{{ s.result.best.max_loss }} / Max profit &#8377;{{ s.result.best.max_profit }}</span>
           <details><summary class="sd-label">View legs</summary>{% for leg in s.result.best.legs %}<span class="sd-leg">{{ leg.side }} {{ leg.strike }} {{ leg.type }}</span>{% endfor %}</details>{% endif %}
           <span class="sd-badge {% if s.status == 'candidate' or s.status == 'published' %}sd-badge--ok{% endif %}">{{ s.status|capfirst }}</span><p class="sd-label">{{ s.result.reason }}</p></td>
-        <td>{% if s.status == "candidate" and s.expires_at > clock %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish research signal</button></form>{% else %}<span class="sd-label">No action</span>{% endif %}</td>
+        <td>{% if s.status == "candidate" and s.expires_at > clock %}{% if selected.code != "options-radar" or radar_live_approved and s.source == "kite-radar-live" and s.result.verified_live %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish signal</button></form>{% else %}<span class="sd-label">Provider approval required</span>{% endif %}{% else %}<span class="sd-label">No action</span>{% endif %}</td>
       </tr>{% endfor %}</tbody></table></div>
       <div class="sd-page"><span>Page {{ scans.number }} of {{ scans.paginator.num_pages }}</span><div class="sd-actions">{% if scans.has_previous %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.previous_page_number }}">Previous</a>{% endif %}{% if scans.has_next %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.next_page_number }}">Next</a>{% endif %}</div></div>
       {% else %}
@@ -181,7 +194,7 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
       {% endif %}
     </section>
     <aside class="sd-panel">
-      <header class="sd-panel-head"><h3>Review workflow</h3><span class="sd-badge">Research only</span></header>
+      <header class="sd-panel-head"><h3>Review workflow</h3></header>
       <div class="sd-panel-body">
         <div class="sd-steps">
           <div class="sd-step"><span class="sd-number">1</span><div><strong>Validate data</strong><small>Fresh option chain, liquidity and verified lot size.</small></div></div>

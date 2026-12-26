@@ -96,6 +96,9 @@ class MatchedReportTests(SimpleTestCase):
         self.assertIn("987.65",b);self.assertNotIn("123.45",b)
         self.assertIn("V55 Long",a);self.assertNotIn("V55 Hybrid",a)
         self.assertIn("V55 Hybrid",b);self.assertNotIn("V55 Long",b)
+        self.assertIn("no customer allocation or daily-turnover cap",a)
+        self.assertIn("no customer allocation or daily-turnover cap",b)
+        self.assertNotIn("1 lakh daily entry cap",a)
 
 
 @override_settings(DEBUG=True,V55_MATCHED_REPORT_LOCAL=True,

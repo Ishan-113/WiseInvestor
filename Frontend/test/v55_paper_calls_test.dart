@@ -278,8 +278,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await openV55(tester);
-      expect(find.text('Fixture tariff + 0.05% slip per side'), findsOneWidget);
       expect(find.text('Modeled charges and slippage'), findsOneWidget);
+      await tester.ensureVisible(find.text('Methodology details'));
+      await tester.tap(find.text('Methodology details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture tariff + 0.05% slip per side'), findsOneWidget);
       expect(find.text('Fixture historical simulation only.'), findsOneWidget);
       expect(find.text('Report: fixture-v2'), findsOneWidget);
       expect(find.text('0.20%'), findsNothing);
@@ -441,6 +444,9 @@ void main() {
       );
       expect(find.text('Test details'), findsNothing);
       await tester.ensureVisible(find.text('Coverage & methodology'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Methodology details'));
+      await tester.tap(find.text('Methodology details'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Retrospective in-sample archive'),

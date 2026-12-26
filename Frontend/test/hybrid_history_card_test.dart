@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wise_investor/apps/user/recommendations/screens/strategy_card.dart';
 import 'package:wise_investor/apps/user/recommendations/data/api_recommendation_repository.dart';
 import 'package:wise_investor/apps/user/recommendations/screens/paper_calls.dart';
 
@@ -87,6 +88,22 @@ class _Repo extends Fake implements ApiRecommendationRepository {
                 'losses': 0,
                 'net': 9,
                 'running_net': 9,
+                'trade_rows': [
+                  {
+                    'date': '2022-01-03',
+                    'ticker': 'DAYFIXTURE',
+                    'arm': 'compression',
+                    'entry_time': '09:35',
+                    'exit_time': '09:55',
+                    'entry': 100,
+                    'shares': 1,
+                    'reason': 'target',
+                    'stop': 95,
+                    'target': 110,
+                    'fees': 1,
+                    'net': 9,
+                  },
+                ],
               },
             ]
           : [
@@ -168,7 +185,13 @@ void main() {
       expect(find.text('Historical backtest'), findsOneWidget);
       expect(find.text('+₹189.00'), findsOneWidget);
       expect(find.text('21 wins'), findsOneWidget);
+      expect(find.text('No signals yet'), findsOneWidget);
+      expect(find.byType(StrategySignalsEmpty), findsOneWidget);
       expect(find.text('Not available for execution'), findsOneWidget);
+      expect(
+        find.text('Historical evidence only. No customer signals or orders.'),
+        findsNothing,
+      );
       expect(find.byKey(const Key('v55-equity-curve')), findsOneWidget);
       expect(find.text('Review & place trade'), findsNothing);
 
@@ -176,7 +199,7 @@ void main() {
       await tester.ensureVisible(find.text('Daily performance'));
       await tester.tap(find.text('Daily performance'));
       await tester.pumpAndSettle();
-      expect(find.text('V55 Hybrid · Daily performance'), findsOneWidget);
+      expect(find.text('Strategy performance — V55 Hybrid'), findsOneWidget);
       expect(
         find.text('Verified Hybrid historical evidence unavailable.'),
         findsOneWidget,
@@ -186,6 +209,20 @@ void main() {
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(find.text('Page 1 of 2'), findsOneWidget);
+      expect(find.text('Historical backtest · full archive'), findsOneWidget);
+      expect(find.text('Equity growth'), findsOneWidget);
+      expect(find.text('Forward performance unavailable'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('01/03/22'),
+        220,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('hybrid-history-scroll')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(find.text('01/03/22'));
+      await tester.pumpAndSettle();
+      expect(find.text('DAYFIXTURE'), findsOneWidget);
       await tester.tap(find.byTooltip('Next Hybrid page'));
       await tester.pumpAndSettle();
       expect(repo.requests, contains('days:2:'));
@@ -197,7 +234,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('V55 Hybrid · Daily trade records'), findsOneWidget);
       expect(find.textContaining('FIXTURE'), findsOneWidget);
-      expect(find.textContaining('Exit price not recorded'), findsOneWidget);
+      expect(find.text('Trade details'), findsOneWidget);
+      await tester.tap(find.text('Trade details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not recorded'), findsOneWidget);
       await tester.tap(find.byTooltip('Next Hybrid page'));
       await tester.pumpAndSettle();
       expect(find.textContaining('NEXT'), findsOneWidget);

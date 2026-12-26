@@ -643,47 +643,7 @@ class _PaperCallsState extends State<PaperCalls> {
       else if (!loaded)
         const Text('Loading strategies...')
       else if (calls.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Theme.of(context).colorScheme.primary.withAlpha(18),
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary.withAlpha(75),
-                  ),
-                ),
-                child: Icon(
-                  Icons.radar,
-                  size: 28,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'No signals yet',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Published signals appear here.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
+        const StrategySignalsEmpty(message: 'Published signals appear here.'),
       for (final c in calls)
         Card(
           child: Padding(

@@ -87,6 +87,8 @@ class HybridInvestorHistoryTests(TestCase):
             self.assertEqual(first["pagination"]["pages"],2)
             self.assertEqual(len(first["rows"]),20)
             self.assertEqual(first["rows"][0]["running_net"],189)
+            self.assertEqual(len(first["rows"][0]["trade_rows"]),first["rows"][0]["trades"])
+            self.assertNotIn("exit_price",first["rows"][0]["trade_rows"][0])
             self.assertEqual(len(next_page["rows"]),1)
             self.assertEqual(next_page["rows"][0]["running_net"],9)
             trade=self.get(self.member,self.org,params={"kind":"trades","search":"FIX00"}).data["data"]

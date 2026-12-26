@@ -5,11 +5,17 @@ import 'strategy_card.dart';
 import 'strategy_format.dart';
 import 'strategy_performance.dart' show performanceDate;
 import 'v55_equity_curve.dart';
+import 'trade_record_card.dart';
 
 /// Historical evidence only. It never grants assignment or execution rights.
 class HybridHistoryCard extends StatefulWidget {
-  const HybridHistoryCard({super.key, required this.repo});
+  const HybridHistoryCard({
+    super.key,
+    required this.repo,
+    required this.signals,
+  });
   final ApiRecommendationRepository repo;
+  final Widget signals;
 
   @override
   State<HybridHistoryCard> createState() => _HybridHistoryCardState();
@@ -60,9 +66,10 @@ class _HybridHistoryCardState extends State<HybridHistoryCard> {
     return h;
   }
 
-  void _open(String kind) => showDialog<void>(
+  void _open(String kind, Map<String, dynamic> summary) => showDialog<void>(
     context: context,
-    builder: (_) => _HybridHistoryDialog(repo: widget.repo, kind: kind),
+    builder: (_) =>
+        _HybridHistoryDialog(repo: widget.repo, kind: kind, summary: summary),
   );
 
   @override
@@ -76,16 +83,7 @@ class _HybridHistoryCardState extends State<HybridHistoryCard> {
         });
       }
     },
-    signals: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text("Today's signals", style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        const Text('Not available for execution'),
-        const SizedBox(height: 4),
-        const Text('Historical evidence only. No customer signals or orders.'),
-      ],
-    ),
+    signals: widget.signals,
     evidenceOverride: FutureBuilder<Map<String, dynamic>>(
       future: archive,
       builder: (context, snap) {
@@ -119,12 +117,12 @@ class _HybridHistoryCardState extends State<HybridHistoryCard> {
             runSpacing: 6,
             children: [
               FilledButton.icon(
-                onPressed: () => _open('days'),
+                onPressed: () => _open('days', h),
                 icon: const Icon(Icons.analytics_outlined),
                 label: const Text('Daily performance'),
               ),
               OutlinedButton.icon(
-                onPressed: () => _open('trades'),
+                onPressed: () => _open('trades', h),
                 icon: const Icon(Icons.history),
                 label: const Text('Daily trade records'),
               ),
@@ -196,7 +194,12 @@ class _HistoryStatus extends StatelessWidget {
 }
 
 class _HybridHistoryDialog extends StatefulWidget {
-  const _HybridHistoryDialog({required this.repo, required this.kind});
+  const _HybridHistoryDialog({
+    required this.repo,
+    required this.kind,
+    required this.summary,
+  });
+  final Map<String, dynamic> summary;
   final ApiRecommendationRepository repo;
   final String kind;
 
@@ -265,7 +268,16 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
               r['date'] is! String ||
               !number(r['net']) ||
               (daily
-                  ? !number(r['running_net']) ||
+                  ? (r['trade_rows'] != null &&
+                            (r['trade_rows'] is! List ||
+                                (r['trade_rows'] as List).any(
+                                  (trade) =>
+                                      trade is! Map ||
+                                      trade['ticker'] is! String ||
+                                      trade['arm'] is! String ||
+                                      !number(trade['net']),
+                                ))) ||
+                        !number(r['running_net']) ||
                         [
                           'trades',
                           'wins',
@@ -299,28 +311,231 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
     });
   }
 
-  Widget _row(Map row) {
-    final net = strategyInr(row['net'], signed: true);
-    return Card(
-      child: ListTile(
-        title: Text(
-          daily
-              ? performanceDate(row['date'])
-              : "${performanceDate(row['date'])} | ${row['ticker']}",
+  Widget _trade(Map row) => TradeRecordCard(
+    heading: '${row['ticker']}',
+    caption: '${performanceDate(row['date'])} · ${row['arm']}',
+    net: row['net'],
+    fields: [
+      ('Entry', "${row['entry_time']} IST @ ${strategyInr(row['entry'])}"),
+      ('Exit', "${row['exit_time']} IST"),
+      ('Quantity', '${row['shares']}'),
+      ('Exit reason', '${row['reason']}'),
+    ],
+    details: [
+      ('Exit price', 'Not recorded'),
+      ('Stop loss', strategyInr(row['stop'])),
+      ('Take profit', strategyInr(row['target'])),
+      ('Fees', strategyInr(row['fees'])),
+    ],
+  );
+
+  Widget _dayFields(Map row) => LayoutBuilder(
+    builder: (context, box) {
+      final theme = Theme.of(context);
+      final pnl = Text(
+        strategyInr(row['net'], signed: true),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: strategyPnlColor(context, row['net']),
         ),
-        subtitle: Text(
-          daily
-              ? "${row['trades']} trades · ${row['wins']} wins / ${row['losses']} losses\nRunning P&L ${strategyInr(row['running_net'], signed: true)}"
-              : "Entry ${row['entry_time']} IST @ ${row['entry']} · Qty ${row['shares']}\nExit ${row['exit_time']} IST · Exit price not recorded · ${row['reason']}\nSL ${row['stop']} · TP ${row['target']} · Fees ${strategyInr(row['fees'])}\n${row['arm']}",
+      );
+      final running = Text(
+        strategyInr(row['running_net'], signed: true),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: strategyPnlColor(context, row['running_net']),
         ),
-        trailing: Text(
-          net,
-          style: TextStyle(
-            color: strategyPnlColor(context, row['net']),
-            fontWeight: FontWeight.w600,
+      );
+      return box.maxWidth >= 610
+          ? Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    performanceDate(row['date']),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                Expanded(child: Text('${row['trades']}')),
+                Expanded(child: Text("${row['wins']} W / ${row['losses']} L")),
+                Expanded(child: pnl),
+                Expanded(child: running),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        performanceDate(row['date']),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    pnl,
+                  ],
+                ),
+                Text(
+                  "${row['trades']} trades · ${row['wins']} W / ${row['losses']} L",
+                  style: theme.textTheme.bodySmall,
+                ),
+                running,
+              ],
+            );
+    },
+  );
+  Widget _row(Map row) => daily
+      ? Card(
+          margin: const EdgeInsets.only(bottom: 6),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+            title: _dayFields(row),
+            children: [
+              for (final trade
+                  in (row['trade_rows'] as List? ?? const []).whereType<Map>())
+                _trade(trade),
+              if ((row['trade_rows'] as List? ?? const []).isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Trade detail unavailable.'),
+                ),
+            ],
+          ),
+        )
+      : _trade(row);
+
+  Widget _overview(BuildContext context) {
+    final h = widget.summary,
+        theme = Theme.of(context),
+        colors = theme.colorScheme;
+    final metrics = [
+      ('Trades', '${h['trades']}'),
+      ('Win rate', "${(h['win_rate'] as num).toStringAsFixed(2)}%"),
+      ('Traded days', '${h['days']}'),
+      ('Max drawdown', strategyInr(h['drawdown'])),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          color: colors.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Historical backtest · full archive',
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  "${h['start']} – ${h['end']}",
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  strategyInr(h['net'], signed: true),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: strategyPnlColor(context, h['net']),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  'Net P&L after modeled costs',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (_, box) {
+                    final cols = box.maxWidth >= 440 ? 4 : 2;
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final m in metrics)
+                          SizedBox(
+                            width: (box.maxWidth - (cols - 1) * 12) / cols,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(m.$1, style: theme.textTheme.labelMedium),
+                                Text(m.$2, style: theme.textTheme.titleMedium),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "${h['wins']} wins · ${h['losses']} losses",
+                  style: theme.textTheme.bodySmall,
+                ),
+                Text(
+                  'Forward performance unavailable',
+                  style: theme.textTheme.labelMedium,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 8),
+        Card(
+          color: colors.surfaceContainerLow,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Equity growth', style: theme.textTheme.titleMedium),
+                const Text('Historical account equity (INR)'),
+                V55EquityCurve(
+                  points: (h['equity_points'] as List)
+                      .map(
+                        (r) => ((r[0] as num).toInt(), (r[1] as num).toInt()),
+                      )
+                      .toList(),
+                  start: h['start'] as String,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text('Daily results', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 6),
+        LayoutBuilder(
+          builder: (_, box) => box.maxWidth >= 650
+              ? Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final label in [
+                        'Date',
+                        'Trades',
+                        'Wins / losses',
+                        'Day P&L',
+                        'Running P&L',
+                      ])
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: theme.textTheme.labelMedium,
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 
@@ -328,7 +543,7 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
   Widget build(BuildContext context) => Dialog(
     insetPadding: const EdgeInsets.all(12),
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 900),
+      constraints: const BoxConstraints(maxWidth: 1160),
       child: SizedBox(
         width: double.infinity,
         height: MediaQuery.sizeOf(context).height * .85,
@@ -342,7 +557,7 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
                   Expanded(
                     child: Text(
                       daily
-                          ? 'V55 Hybrid · Daily performance'
+                          ? 'Strategy performance — V55 Hybrid'
                           : 'V55 Hybrid · Daily trade records',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
@@ -355,14 +570,9 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
                 ],
               ),
               const Text(
-                'Verified local matched replay · ₹1,00,000 reference capital · not live returns.',
+                'Historical simulation · ₹1,00,000 reference · not live returns.',
               ),
-              const SizedBox(height: 4),
-              Text(
-                daily
-                    ? 'Only modeled traded dates are included; missing dates are not zero-trade days.'
-                    : 'The audited ledger does not include exit prices. No broker fills are shown.',
-              ),
+              const SizedBox(height: 8),
               if (!scopeChanged && scope == widget.repo.strategyReadScope) ...[
                 TextField(
                   controller: searchController,
@@ -435,8 +645,11 @@ class _HybridHistoryDialogState extends State<_HybridHistoryDialog> {
                                     child: Text('No modeled records match.'),
                                   )
                                 : ListView.builder(
-                                    itemCount: rows.length,
-                                    itemBuilder: (_, i) => _row(rows[i]),
+                                    key: const Key("hybrid-history-scroll"),
+                                    itemCount: rows.length + (daily ? 1 : 0),
+                                    itemBuilder: (_, i) => daily && i == 0
+                                        ? _overview(context)
+                                        : _row(rows[i - (daily ? 1 : 0)]),
                                   ),
                           ),
                         ],

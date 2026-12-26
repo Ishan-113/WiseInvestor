@@ -143,7 +143,7 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
     {
         "nav_key": "org_strategies",
         "label": "Strategies",
-        "url_name": "org_portal:v55",
+        "url_name": "org_portal:strategy_desk",
         "permissions": ("recommendations.add_recommendation",),
         "icon": '<path d="M3 18L9 12l4 4 8-10M15 6h6v6"/>',
     },

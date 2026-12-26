@@ -18,14 +18,16 @@ from .schema import dec, money
 from .storage import _prepare_day
 from .summary import summarize
 
-VERSION = "v55-matched-current-fees-2026-12-25"
+VERSION = "v55-uncapped-cash-2026-12-27"
 LEGACY_VERSION = "v55-legacy-flat-20bp"
-REPORT_SHA256 = "cb2abaf04ee5aa6ed26d2bcf939715fe4615d99f7d656e0f65762da1684f16b8"
-COST_MODEL = "Current Zerodha intraday tariff + 0.05% adverse slippage per side"
-LIMITATIONS = ("Retrospective prefiltered archive, 1,199 calendar sessions; coverage is not "
-               "a fresh exhaustive market scan. Current tariff applied uniformly to history, "
-               "per-trade STT rounding; not actual historical contract-note charges. "
-               "Kite coverage differs; no independent forward validation or live returns.")
+REPORT_SHA256 = "8aa50ce77f449e78f76a2104148953e0d67d85bc9142797b0e208aab808a7595"
+COST_MODEL = "Cash-backed MIS simulation; Zerodha tariff + 0.05% adverse slippage per side"
+LIMITATIONS = ("Full starting capital and realized P&L compound under 0.5% modeled risk per trade; no customer allocation ceiling. "
+               "No cumulative daily entry turnover cap; margin is conservatively modeled at 100% of entry value. "
+               "Historical instrument-specific MIS eligibility and margins are unavailable; no actual leverage assumed. "
+               "Fully closed trades release reserved margin before later minutes; market impact and partial fills are not modeled. "
+               "Retrospective prefiltered 1,199-session archive; current tariff applied uniformly, per-trade STT rounded. "
+               "Not an exhaustive market scan, verified broker charges, live return, or assurance of future results.")
 LEGACY_COST_MODEL = "Legacy flat 0.20% of entry notional"
 
 

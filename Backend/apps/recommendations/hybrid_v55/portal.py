@@ -106,9 +106,9 @@ class HybridResearchDesk(_ResearcherWorkspaceBaseView):
                         archived_replay=dict(day=selected_day,trades=rows,net=round(fsum(t["net"] for t in rows),2))
             except (ValueError,TypeError,KeyError,OverflowError):pass
         response=render(request,"organization/recommendations/hybrid_v55.html",{
-            **self.get_context_data(),"active_nav":"org_strategy_desk","page_title":"V55 Hybrid",
+            **self.get_context_data(),"active_nav":"org_strategies","page_title":"V55 Hybrid",
             **context,"trades":trades,"current_model":"hybrid",
-            "rules":RULES,"caution":CAUTION,"counts":dict(counts),
+            "rules":(RULES[:-1]+("0.5% modeled risk, whole shares, maximum three entries; no account allocation or cumulative daily turnover cap in this historical simulation.",) if context["matched_current"] else RULES),"caution":CAUTION,"counts":dict(counts),
             "forward_state":forward_state,"forward_shortlist":forward_shortlist,
             "forward_arm_counts":dict(forward_arm_counts),"archived_replay":archived_replay,"replay_day":replay_day,
             "forward_controls":bool(_analyst_kite_membership(request.user,self.organization))})

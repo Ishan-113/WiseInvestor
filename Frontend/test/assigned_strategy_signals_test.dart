@@ -145,10 +145,7 @@ void main() {
       expect(find.text('Not available for execution'), findsNWidgets(2));
       expect(find.text('0 published'), findsNWidgets(3));
       expect(find.text('Refresh feed'), findsNWidgets(3));
-      expect(
-        find.textContaining('Waiting for a validated forward scanner'),
-        findsOneWidget,
-      );
+      expect(find.text('No signals yet'), findsNWidgets(3));
       expect(find.byTooltip('Refresh V55 Hybrid feed'), findsOneWidget);
       expect(find.byTooltip('Refresh Options Radar feed'), findsOneWidget);
       expect(find.text('Review & place trade'), findsNothing);
@@ -189,7 +186,7 @@ void main() {
     final r = _Repo()..stale = true;
     await mount(tester, r);
     expect(find.textContaining('Iron Condor'), findsNothing);
-    expect(find.text('No published signals'), findsOneWidget);
+    expect(find.text('No signals yet'), findsNWidgets(3));
     await tester.pumpWidget(const SizedBox.shrink());
     r.assigned = false;
     r.stale = false;
@@ -201,7 +198,7 @@ void main() {
   });
 
   testWidgets(
-    'strategies catalog dropdowns show independent metadata and never scan details',
+    'strategies catalog dropdowns show independently authorized published signals',
     (tester) async {
       await mount(tester, _Repo(), details: true);
       expect(find.byType(ExpansionTile), findsNWidgets(3));
@@ -215,7 +212,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Options-chain analysis.'), findsOneWidget);
       expect(find.text('V55-first plus compression breakout.'), findsOneWidget);
-      expect(find.textContaining('NIFTY-'), findsNothing);
+      expect(find.textContaining('NIFTY-'), findsOneWidget);
+      expect(find.textContaining('PRIVATE-HYBRID'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

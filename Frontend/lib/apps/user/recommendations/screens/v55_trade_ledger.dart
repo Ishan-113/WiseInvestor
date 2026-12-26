@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:math' as math;
 
 import 'strategy_performance.dart' show performanceDate;
+import 'trade_record_card.dart';
 
 typedef V55LedgerLoader = Future<Map<String, dynamic>> Function(String kind);
 
@@ -133,9 +134,9 @@ class _V55DailyLedgerState extends State<V55DailyLedger> {
               ),
               Text(
                 kind == 'daily'
-                    ? 'Daily scanner records, not broker executions. Missing or incomplete sessions are not zero-trade days.'
+                    ? 'Daily simulation · not broker fills.'
                     : kind == 'forward'
-                    ? 'Your recorded virtual-wallet fills, not actual broker trades.'
+                    ? 'Virtual-wallet fills · simulation.'
                     : 'Only fills synced to your account through WiseInvestor. External/manual exits may be absent.',
               ),
               TextField(
@@ -191,45 +192,87 @@ class _V55DailyLedgerState extends State<V55DailyLedger> {
                         "${row['date'] ?? row['time'] ?? ''} ${row['ticker'] ?? row['symbol'] ?? ''}"
                             .toUpperCase()
                             .contains(search);
+                    final filteredSessions = sessions
+                        .where(
+                          (s) =>
+                              pagination != null ||
+                              search.isEmpty ||
+                              "${s['date']}".contains(search),
+                        )
+                        .toList();
                     final items = <Widget>[
-                      if (kind == 'daily')
-                        ...sessions
-                            .where(
-                              (s) =>
-                                  pagination != null ||
-                                  search.isEmpty ||
-                                  "${s['date']}".contains(search),
-                            )
-                            .map(
-                              (s) => ListTile(
-                                dense: true,
-                                title: Text(
-                                  "${performanceDate(s['date'])} | ${s['status']}",
-                                ),
-                                subtitle: Text(
-                                  "Recorded trades: ${s['trade_count'] ?? 'unknown'} | As of: ${s['asof'] ?? 'unavailable'}",
-                                ),
-                              ),
-                            ),
                       ...rows
                           .where(matches)
                           .map(
-                            (r) => Card(
-                              child: ListTile(
-                                title: Text(
-                                  kind != 'broker'
-                                      ? "${performanceDate(r['date'])} | ${r['ticker']}"
-                                      : "${r['symbol']} | ${r['side']}",
-                                ),
-                                subtitle: Text(
-                                  kind != 'broker'
-                                      ? "Entry ${value(r, 'entry_time')} @ ${value(r, 'entry')} | Qty ${r['shares']} | Wallet ${value(r, 'wallet')}\nExit ${value(r, 'exit_time')} @ ${value(r, 'exit')} | ${r['reason']}\nSL ${value(r, 'stop')} | TP ${value(r, 'target')} | Partial ${value(r, 'partial_qty')} @ ${value(r, 'partial_price')} (${value(r, 'partial_time')})\nNet INR ${value(r, 'net')} | Observed ${value(r, 'observed')}"
-                                      : "${r['time']} (IST) | Qty ${r['quantity']} @ ${r['price']}\nOrder ${r['broker_order_id']} | Fill ${r['broker_trade_id']}\nBrokerage ${r['brokerage']} | Charges ${r['charges']}",
-                                ),
-                                isThreeLine: true,
-                              ),
-                            ),
+                            (r) => kind == 'broker'
+                                ? TradeRecordCard(
+                                    heading: "${r['symbol']} | ${r['side']}",
+                                    caption: "${r['time']} IST · Broker fill",
+                                    fields: [
+                                      ('Quantity', value(r, 'quantity')),
+                                      ('Price', value(r, 'price')),
+                                      ('Brokerage', value(r, 'brokerage')),
+                                      ('Charges', value(r, 'charges')),
+                                    ],
+                                    details: [
+                                      ('Order ID', value(r, 'broker_order_id')),
+                                      ('Fill ID', value(r, 'broker_trade_id')),
+                                    ],
+                                  )
+                                : TradeRecordCard(
+                                    heading: "${r['ticker']}",
+                                    caption:
+                                        "${performanceDate(r['date'])} · Simulation",
+                                    net: r['net'],
+                                    fields: [
+                                      (
+                                        'Entry',
+                                        "${value(r, 'entry_time')} @ ${value(r, 'entry')}",
+                                      ),
+                                      (
+                                        'Exit',
+                                        "${value(r, 'exit_time')} @ ${value(r, 'exit')}",
+                                      ),
+                                      ('Quantity', value(r, 'shares')),
+                                      ('Exit reason', value(r, 'reason')),
+                                    ],
+                                    details: [
+                                      ('Wallet', value(r, 'wallet')),
+                                      ('Stop loss', value(r, 'stop')),
+                                      ('Take profit', value(r, 'target')),
+                                      (
+                                        'Partial',
+                                        "${value(r, 'partial_qty')} @ ${value(r, 'partial_price')} (${value(r, 'partial_time')})",
+                                      ),
+                                      ('Observed', value(r, 'observed')),
+                                    ],
+                                  ),
                           ),
+                      if (kind == 'daily' && filteredSessions.isNotEmpty)
+                        Card(
+                          child: ExpansionTile(
+                            title: Text(
+                              'Session coverage (${filteredSessions.length})',
+                            ),
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.all(8),
+                                child: Text(
+                                  'Missing or incomplete sessions are not zero-trade days.',
+                                ),
+                              ),
+                              for (final session in filteredSessions)
+                                ListTile(
+                                  title: Text(
+                                    "${performanceDate(session['date'])} · ${session['status']}",
+                                  ),
+                                  subtitle: Text(
+                                    "Recorded trades: ${session['trade_count'] ?? 'unknown'} · As of: ${session['asof'] ?? 'unavailable'}",
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                     ];
                     final pages =
                         pagination?['pages'] as int? ??

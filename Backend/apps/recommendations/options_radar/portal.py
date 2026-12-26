@@ -11,6 +11,8 @@ from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from apps.organizations.portal_utils import user_has_any_perm
 from ..strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan, HybridResearchRun
 from .service import publish_scan
+from . import live_scan
+from ..v55.portal import _analyst_kite_membership
 from .paper_report import private_report_allowed, panel_context
 from apps.executions.models import StrategyQuantityLimit
 from apps.audit.models import AdminAuditLog
@@ -49,22 +51,33 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
         ordered_scans=scan_query.select_related("strategy").order_by("-observed_at")
         scans=Paginator(ordered_scans,20).get_page(request.GET.get("page"))
         latest=ordered_scans.first() if selected else None
+        radar_live_controls = bool(selected and selected.code == "options-radar" and private_report_allowed(request) and _analyst_kite_membership(request.user, self.organization))
+        radar_live = live_scan.read_state(self.organization.pk, live_scan.reader.now().date()) if radar_live_controls else None
         fresh_candidates=scan_query.filter(status="candidate",expires_at__gt=clock).count() if selected else 0
         fresh_published=scan_query.filter(status="published",expires_at__gt=clock).count() if selected else 0
         show_hybrid_research=private_report_allowed(request) and HybridResearchRun.objects.filter(
             organization=self.organization,published=True).exists()
         response=render(request,"organization/recommendations/strategy_desk.html",{
-            **self.get_context_data(),"active_nav":"org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
+            **self.get_context_data(),"active_nav":"org_strategies" if can_open_v55 else "org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
             "can_assign":self.is_org_admin and user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership),
             "clock":clock,"selected":selected,"can_open_v55":can_open_v55,
             "page_title":selected.name if selected else "Strategy desk", "latest":latest,
             "show_hybrid_research":show_hybrid_research,
-            "fresh_candidates":fresh_candidates,"fresh_published":fresh_published, "show_paper":show_paper, "quantity_rows":quantity_rows, **paper})
+            "fresh_candidates":fresh_candidates,"fresh_published":fresh_published, "show_paper":show_paper, "quantity_rows":quantity_rows,
+            "radar_live_controls":radar_live_controls,"radar_live":radar_live,"radar_live_approved":live_scan.approved(self.organization), **paper})
         if show_paper or show_hybrid_research:
             response["Cache-Control"]="private, no-store"
         return response
 
     def post(self,request,organization_slug):
+        if request.POST.get("action") in ("radar_start", "radar_stop"):
+            if not private_report_allowed(request) or not _analyst_kite_membership(request.user, self.organization):
+                return HttpResponseForbidden("Local verified analyst required.")
+            get_object_or_404(StrategyDefinition, organization=self.organization, code="options-radar")
+            error = (live_scan.start if request.POST["action"] == "radar_start" else live_scan.stop)(self.organization, request.user)
+            if error:
+                messages.error(request, error)
+            return redirect(request.path + "?strategy=options-radar")
         if request.POST.get("action")=="quantity_limit":
             if not self.is_org_admin or not user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership):
                 return HttpResponseForbidden("Organization admin required.")

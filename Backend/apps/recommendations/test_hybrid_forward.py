@@ -73,10 +73,10 @@ class ForwardWorkflowTests(TestCase):
         response=self.client.get(self.url)
         for title in ("Today's shortlisted stocks","Analyst review queue","Published today","Scanner Report","₹20k virtual budget replay"):
             self.assertContains(response,title)
-        self.assertContains(response,"No completed opening screening outcomes recorded today")
-        self.assertContains(response,"No recorded scan coverage or counters yet")
+        self.assertContains(response,"No opening shortlist recorded yet.")
+        self.assertContains(response,"Scanner decisions appear after the first verified scan.")
         self.assertContains(response,"No verified complete Hybrid session ledger")
-        self.assertContains(response,"No Hybrid customer signals are published")
+        self.assertContains(response,"No published signals. Paper mode does not publish customer signals.")
         rows=[dict(symbol=f"OPENING-{i:02d}",outcome="Opening momentum passed" if i%2 else "Opening momentum rejected") for i in range(12)]
         def source(org,start,progress,guard):
             progress("Frozen history unavailable",shortlist=rows,opening_checked=12,opening_eligible=6)
@@ -87,7 +87,7 @@ class ForwardWorkflowTests(TestCase):
         self.assertContains(response,"OPENING-10");self.assertContains(response,"OPENING-11")
         self.assertNotContains(response,"OPENING-00")
         self.assertContains(response,"Opening momentum rejected");self.assertContains(response,"Opening momentum passed")
-        self.assertContains(response,"No qualified paper entry observations recorded")
+        self.assertContains(response,"No qualified paper entries yet.")
         self.assertContains(response,"12 opening checks")
         self.assertContains(response,"Page 2 of 2")
         self.assertEqual(forward.read_state(self.other.pk,DAY).get("shortlist",[]),[])
@@ -181,7 +181,7 @@ class ForwardWorkflowTests(TestCase):
             yield
         with patch.object(forward,"kite_observations",blocked):
             result=self.client.post(self.url,{"action":"run_paper"},follow=True)
-        self.assertContains(result,"Start scan (paper)")
+        self.assertContains(result,">Start scan</button>")
         p=forward.path(self.org.pk,DAY);old=p.read_text(encoding="utf8")
         def ready(org,start,progress,guard):yield self.observation(25)
         with patch.object(forward,"kite_observations",ready):
@@ -195,7 +195,7 @@ class ForwardWorkflowTests(TestCase):
         p.with_suffix(".lock").touch()
         result=self.client.get(self.url)
         self.assertContains(result,"Previous worker lock retained after server restart")
-        self.assertNotContains(result,"Start scan (paper)")
+        self.assertNotContains(result,">Start scan</button>")
         with patch.object(paper,"connect") as connect:
             self.assertContains(self.client.post(self.url,{"action":"run_paper"},follow=True),"already been launched")
             connect.assert_not_called()
@@ -205,7 +205,7 @@ class ForwardWorkflowTests(TestCase):
         state=forward.read_state(self.org.pk,DAY)
         self.assertEqual(state["status"],"blocked")
         self.assertContains(self.client.get(self.url),"worker journal unconfirmed")
-        self.assertNotContains(self.client.get(self.url),"Start scan (paper)")
+        self.assertNotContains(self.client.get(self.url),">Start scan</button>")
 
     def test_stop_commit_lock_linearizes_observation(self):
         initial_save=forward._save;attempted=Event();done=Event();threads=[];results=[]

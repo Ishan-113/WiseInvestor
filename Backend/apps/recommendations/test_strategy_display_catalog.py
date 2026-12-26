@@ -1,6 +1,6 @@
 """Display catalog is metadata, not assignment or execution authority."""
 from datetime import timedelta, date
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 from apps.accounts.models import User, Role
@@ -46,12 +46,19 @@ class StrategyDisplayCatalogTests(TestCase):
         self.assertEqual(StrategyDefinition.objects.filter(code='v55-hybrid').count(), 0)
         self.assertIn('no-store', response['Cache-Control'])
 
+    @override_settings(RADAR_APPROVED_LIVE_ORGANIZATIONS=['catalog-a'])
     def test_assigned_enabled_options_signals_stay_read_only_and_selected(self):
+        from .options_radar.engine import VERSION
+        self.options.version = VERSION
+        self.options.save(update_fields=['version'])
         StrategyAssignment.objects.create(strategy=self.options, membership=self.member)
         now = timezone.now()
-        StrategyScan.objects.create(strategy=self.options, version='fixture', symbol='SYNTHETIC',
+        StrategyScan.objects.create(strategy=self.options, version=VERSION, symbol='SYNTHETIC',
+            observed_at=now, expires_at=now+timedelta(minutes=1), source='kite-radar-live',
+            result={'best': {'name': 'fixture-only'}, 'verified_live': True, 'confirmed': True}, status='published', published_at=now, published_by=self.user)
+        StrategyScan.objects.create(strategy=self.options, version=VERSION, symbol='OFFLINE',
             observed_at=now, expires_at=now+timedelta(minutes=1), source='fixture',
-            result={'best': {'name': 'fixture-only'}}, status='published', published_at=now, published_by=self.user)
+            result={'verified_live': False, 'confirmed': True}, status='published', published_at=now, published_by=self.user)
         before = self.feed().data['data']
         rows = {row['code']: row for row in before['catalog']}
         self.assertTrue(rows['options-radar']['available'])
@@ -63,6 +70,27 @@ class StrategyDisplayCatalogTests(TestCase):
         self.assertFalse(rows['options-radar']['available'])
         self.assertEqual(after['signals'], [])
         self.assertEqual(after['strategies'], [])
+
+    def test_hybrid_requires_assigned_current_approved_plan_without_execution(self):
+        from .hybrid_v55.engine import VERSION
+        definition = StrategyDefinition.objects.create(organization=self.org, code="v55-hybrid",
+            name="V55 Hybrid", version=VERSION, enabled=True)
+        now = timezone.now()
+        for symbol, source, result in (
+                ("VALID", "kite-hybrid-verified", {"confirmed": True, "entry": 100, "stop": 95, "target": 110}),
+                ("SIMULATION", "fixture", {"confirmed": True, "entry": 100, "stop": 95, "target": 110}),
+                ("INVALID", "kite-hybrid-verified", {"confirmed": True, "entry": 100, "stop": 105, "target": 110})):
+            StrategyScan.objects.create(strategy=definition, version=VERSION, symbol=symbol,
+                observed_at=now, expires_at=now+timedelta(minutes=1), source=source,
+                result=result, status="published", published_at=now, published_by=self.user)
+        self.assertEqual(self.feed().data["data"]["signals"], [])
+        StrategyAssignment.objects.create(strategy=definition, membership=self.member)
+        data = self.feed().data["data"]
+        self.assertTrue(next(r for r in data["catalog"] if r["code"]=="v55-hybrid")["available"])
+        self.assertEqual([r["symbol"] for r in data["signals"]], ["VALID"])
+        self.assertFalse(data["signals"][0]["execution_enabled"])
+        StrategyPreference.objects.create(membership=self.member, codes=["v55-long"], completed=True)
+        self.assertEqual(self.feed().data["data"]["signals"], [])
 
     def test_pending_and_free_are_not_converted_to_access(self):
         StrategyPreference.objects.create(membership=self.member, codes=[], completed=False)

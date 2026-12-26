@@ -61,6 +61,9 @@ void main() {
     );
     await tester.tap(find.text('Daily trade records'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('no_snapshot'), findsNothing);
+    await tester.tap(find.text('Session coverage (1)'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('no_snapshot'), findsOneWidget);
     await tester.tap(find.text('Strategy simulation (daily)'));
     await tester.pumpAndSettle();
