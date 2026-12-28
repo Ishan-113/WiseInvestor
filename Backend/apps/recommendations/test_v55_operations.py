@@ -21,6 +21,28 @@ CLOCK = datetime(2026,12,23,16,0,tzinfo=paper.IST)
 
 
 class ScannerOperationsTests(SimpleTestCase):
+    @override_settings(DEBUG=True, V55_AUTO_SCAN_ENABLED=False, KITE_LOCAL_QUOTE_SESSION_FILE="fixture")
+    def test_manual_session_status_is_independent_of_scheduler(self):
+        org = SimpleNamespace(pk=8)
+        with patch.object(operations, "OrganizationMembership") as members, patch.object(
+            operations, "active_local_kite_session", return_value=("fixture", "fixture", org.pk)
+        ) as session:
+            members.objects.select_related.return_value.filter.return_value = []
+            info = operations.readiness(org, CLOCK)
+            self.assertTrue(info["scoped_session"])
+            self.assertFalse(info["configured"])
+            self.assertFalse(info["market_data_verified"])
+            self.assertNotIn("fixture", json.dumps(info))
+            self.assertFalse(operations.readiness(SimpleNamespace(pk=9), CLOCK)["scoped_session"])
+            with override_settings(V55_AUTO_SCAN_ENABLED=True):
+                self.assertTrue(operations.readiness(org, CLOCK)["configured"])
+            session.return_value = None
+            self.assertFalse(operations.readiness(org, CLOCK)["scoped_session"])
+            session.reset_mock()
+            with override_settings(DEBUG=False):
+                self.assertFalse(operations.readiness(org, CLOCK)["scoped_session"])
+                session.assert_not_called()
+
     def test_missing_is_not_zero_and_legacy_shortlist_matches(self):
         with TemporaryDirectory() as tmp, patch.object(portal,"journal",return_value=Path(tmp)):
             org=SimpleNamespace(pk=1)

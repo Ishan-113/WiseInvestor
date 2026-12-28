@@ -103,8 +103,8 @@ def scan_status(org, day, clock):
 
 
 def readiness(org, clock):
-    local = bool(settings.DEBUG and getattr(settings, "V55_AUTO_SCAN_ENABLED", False)
-                 and getattr(settings, "KITE_LOCAL_QUOTE_SESSION_FILE", None))
+    local = bool(settings.DEBUG and getattr(settings, "KITE_LOCAL_QUOTE_SESSION_FILE", None))
+    auto_configured = local and bool(getattr(settings, "V55_AUTO_SCAN_ENABLED", False))
     # Session tuple never leaves this function. This is a local expiry/scope check,
     # not proof of an authorized or fresh live quote.
     session = active_local_kite_session() if local else None
@@ -121,7 +121,7 @@ def readiness(org, clock):
         next_day += timedelta(days=1)
     else:
         next_day = None
-    return dict(backend=True, configured=local, scheduler_running=bool(scheduler._started),
+    return dict(backend=True, configured=auto_configured, scheduler_running=bool(scheduler._started),
                 scoped_session=scoped, analyst_ready=analyst,
                 next_session=next_day.isoformat() if next_day else None,
                 market_data_verified=False,
