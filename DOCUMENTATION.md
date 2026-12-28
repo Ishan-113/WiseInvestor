@@ -35,6 +35,8 @@ The merged baseline ends at `278123a` on 22 December. Earlier work is shared; in
 - Added an honest user-controlled manual broker portal fallback for connected real accounts without integrated order dispatch: scoped API eligibility requires an active paid membership, a usable account, no platform/org/member/self entry pause, and no direct order capability. The frontend refreshes eligibility before review, never sends an order or credentials to a portal, and users personally verify and submit in their broker. Existing direct flow and risk controls are preserved. Groww offline lost-ack reference lookup fixtures additionally validate exact IDs, state, quantity and complete unique fills; uncertainty never triggers automatic retry. Final regression: 237 Django broker/execution tests passed; seven focused Flutter account/manual-recommendation tests passed, including stale eligibility and entry pause after review. No live dispatch or credentials were used.
 - Verified all 221 broker/execution tests in both the cloud snapshot and local checkout, including 9 new route-reuse regression cases; no real orders.
 
+- Merged Mayank's four latest commits through d385c4a with the broker-review changes in 8be9151 (merge d5ec03c). Full merged-source verification: Django 902 run, 900 passed, 2 skipped; Flutter 521 passed, 30 skipped; no failures or migration drift. Local credentials, database, journals and generated files excluded. No live orders or production deployment.
+
 ### 25-26 December 2026 (IST)
 
 #### Mayank
