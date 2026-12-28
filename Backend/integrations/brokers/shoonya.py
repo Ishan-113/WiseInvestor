@@ -20,7 +20,9 @@ from integrations.brokers.hosted_orders import (
 from integrations.brokers.hosted_portfolio import _invalid, _number, _quantity, _rows, _symbol
 
 
-from integrations.brokers.zerodha_order_egress import shoonya_order_session, shoonya_member_session
+from integrations.brokers.zerodha_order_egress import (
+    shoonya_order_session, shoonya_member_session, shoonya_personal_order_policy,
+)
 
 
 class ShoonyaFeatures(HostedOrders):
@@ -39,18 +41,22 @@ class ShoonyaFeatures(HostedOrders):
         return super().is_configured(configuration) and bool(cls._setting("API_SECRET"))
 
     @classmethod
+    def get_capabilities(cls, configuration=None):
+        caps = super().get_capabilities(configuration)
+        if cls._personal_mode(configuration):
+            return replace(caps, orders=bool(
+                cls.is_configured(configuration)
+                and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
+                and configuration.get("personal_connection_orders_enabled") is True
+            ))
+        return caps
+
+    @classmethod
     def orders_enabled_for(cls, account):
         configuration = account.broker.configuration
         if not cls._personal_mode(configuration):
             return super().orders_enabled_for(account)
-        allowed = bool(
-            cls.is_configured(configuration)
-            and configuration.get("personal_orders_enabled") is True
-            and str(account.id) in cls._approved_accounts()
-            and account.broker.is_active and account.broker.supports_orders and account.is_usable
-        )
-
-        if not allowed:
+        if not shoonya_personal_order_policy(account):
             return False
         try:
             with shoonya_order_session(account):

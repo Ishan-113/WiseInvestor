@@ -12,6 +12,7 @@ import '../../dashboard/utils/inr_formatter.dart';
 import '../../shared/api_parsing.dart';
 import '../../shared/broker_auth_launcher.dart';
 import '../../shared/broker_boundary.dart';
+import '../../shared/manual_broker_portal.dart';
 import '../data/broker_repository.dart';
 import '../screens/zerodha_setup_screen.dart';
 import '../screens/upstox_personal_setup_screen.dart';
@@ -193,6 +194,149 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
         _successMessage =
             'Personal Upstox portfolio connected. Orders are disabled.';
       });
+  }
+
+  bool _manualBrokerAccountAllowed(ConnectedBrokerAccount account) =>
+      !widget.brokerRepository.isSimulatedMode &&
+      !widget.brokerRepository.isLoading &&
+      widget.brokerRepository.errorMessage == null &&
+      !account.isSimulated &&
+      account.status == BrokerAccountStatus.connected &&
+      account.manualOrderReviewAllowed &&
+      !account.isUsableForOrders &&
+      manualBrokerPortalUri(account.brokerCode) != null;
+
+  Future<void> _openManualBrokerPortalReview(
+    ConnectedBrokerAccount account,
+  ) async {
+    final repo = widget.brokerRepository;
+    final original = repo.findById(account.id);
+    if (original == null || !_manualBrokerAccountAllowed(original)) return;
+
+    // Revalidate the tenant-scoped permission before displaying order review.
+    // The actual website launch remains a separate deliberate user gesture.
+    try {
+      await repo.refresh();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not verify manual review access. Refresh and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+
+    bool sameAccount(ConnectedBrokerAccount latest) =>
+        latest.id == original.id &&
+        latest.organizationId == original.organizationId &&
+        latest.brokerCode == original.brokerCode &&
+        latest.brokerClientId == original.brokerClientId;
+
+    final current = repo.findById(account.id);
+    if (current == null ||
+        !sameAccount(current) ||
+        !_manualBrokerAccountAllowed(current)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Manual review access could not be verified. Refresh and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+    final uri = manualBrokerPortalUri(current.brokerCode)!;
+
+    bool stillAllowed() {
+      final latest = repo.findById(account.id);
+      return latest != null &&
+          sameAccount(latest) &&
+          _manualBrokerAccountAllowed(latest);
+    }
+
+    final clientId = current.displayClientId;
+    final maskedId = clientId.length > 4
+        ? '****${clientId.substring(clientId.length - 4)}'
+        : '****';
+    var launchFailed = false;
+    var accessChanged = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Trade on your broker website'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${current.brokerName} • ${current.accountAlias}'),
+                const SizedBox(height: AppSpacing.s8),
+                if (clientId.isNotEmpty) Text('Linked client ID: $maskedId'),
+                const SizedBox(height: AppSpacing.s12),
+                const Text(
+                  'Integrated order placement is not available for this connection. '
+                  'Sign in to the correct trading account and independently review '
+                  'and submit any order on your broker website.',
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                const Text(
+                  'No order details or credentials are sent to the broker. '
+                  'Opening the website does not submit an order or create an execution in WiseInvestor.',
+                ),
+                const SizedBox(height: AppSpacing.s12),
+                SelectableText(uri.toString()),
+                if (accessChanged) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  const Text(
+                    'Manual review is no longer available for this account. Close and refresh.',
+                  ),
+                ],
+                if (launchFailed) ...[
+                  const SizedBox(height: AppSpacing.s8),
+                  const Text(
+                    'Could not open the website. Copy the official link to open it yourself.',
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+            TextButton(
+              onPressed: () async {
+                if (!stillAllowed()) {
+                  setDialogState(() => accessChanged = true);
+                  return;
+                }
+                await Clipboard.setData(ClipboardData(text: uri.toString()));
+              },
+              child: const Text('Copy Link'),
+            ),
+            AppButton(
+              text: 'Open Broker Website',
+              icon: const Icon(Icons.open_in_new_rounded),
+              onPressed: () async {
+                if (!stillAllowed()) {
+                  setDialogState(() => accessChanged = true);
+                  return;
+                }
+                final opened = await openManualBrokerPortal(current.brokerCode);
+                if (!dialogContext.mounted) return;
+                if (!opened) setDialogState(() => launchFailed = true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _checkUpstoxIp(ConnectedBrokerAccount account) async {
@@ -847,6 +991,10 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                                   isReconnect: account.needsReconnect,
                                 )
                               : null,
+                          onManualBrokerPortal:
+                              _manualBrokerAccountAllowed(account)
+                              ? () => _openManualBrokerPortalReview(account)
+                              : null,
                           onCheckUpstoxIp:
                               !isSimulated &&
                                   account.brokerCode == 'UPSTOX' &&
@@ -1210,6 +1358,7 @@ class _ConnectedAccountCard extends StatelessWidget {
     required this.isBusy,
     this.onCompleteSetup,
     this.onCheckUpstoxIp,
+    this.onManualBrokerPortal,
     this.onDisconnect,
     this.onRemove,
     this.onReconnect,
@@ -1230,6 +1379,7 @@ class _ConnectedAccountCard extends StatelessWidget {
   final bool isBusy;
   final VoidCallback? onCompleteSetup;
   final VoidCallback? onCheckUpstoxIp;
+  final VoidCallback? onManualBrokerPortal;
   final VoidCallback? onReconnect;
   final VoidCallback? onRename;
   final VoidCallback? onSync;
@@ -1460,6 +1610,15 @@ class _ConnectedAccountCard extends StatelessWidget {
                   enabled: !isBusy,
                   onPressed: onCompleteSetup,
                 ),
+              if (onManualBrokerPortal != null)
+                AppButton(
+                  text: 'Review & Open Broker',
+                  variant: AppButtonVariant.outlined,
+                  size: AppButtonSize.small,
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  enabled: !isBusy,
+                  onPressed: onManualBrokerPortal,
+                ),
               if (onCheckUpstoxIp != null)
                 AppButton(
                   text: 'Check registered IP',
@@ -1525,7 +1684,9 @@ class _ConnectedAccountCard extends StatelessWidget {
             ],
           );
 
-          if (isCompact || onCheckUpstoxIp != null) {
+          if (isCompact ||
+              onCheckUpstoxIp != null ||
+              onManualBrokerPortal != null) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

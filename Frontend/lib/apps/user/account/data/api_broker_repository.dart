@@ -1202,6 +1202,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       availableMargin: ApiParsing.toNullableDouble(map['available_margin']),
       availableDemoMargin: 0.0,
       supportsOrders: supportsOrders,
+      manualOrderReviewAllowed: map['manual_order_review_allowed'] == true,
       supportsAmo: capabilities['amo'] == true,
       isSimulated: brokerCode.toUpperCase() == 'MOCK',
       isPrimary: map['is_primary'] == true,
