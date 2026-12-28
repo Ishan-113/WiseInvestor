@@ -127,30 +127,32 @@
 <div id="performance">{% include "organization/recommendations/v55_comparison.html" %}</div>
 {% if days %}
 <section class="sd-panel" id="daily-results">
-  <header class="sd-panel-head">
-    <div><h2>Daily performance</h2><p class="sd-label">Simulated net after costs on recorded trade dates. Bars show magnitude relative to this page.</p></div>
-    <span class="sd-badge">{{ days.paginator.count }} traded days</span>
-  </header>
-  {% for day in days %}
-  <details class="sd-day">
-    <summary><span>{{ day.day|date:"d M Y" }}
-      <i aria-hidden="true" class="{% if day.net < 0 %}hy-red{% else %}hy-green{% endif %}" style="width:{{ day.width }}%"></i>
-      {% if day.net == None %}<b>Pending</b>{% else %}<b class="{% if day.net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ day.net|inr:True }}</b>{% endif %}
-    </span></summary>
-    {% for row in day.entries %}
-      <div class="sd-trade">
-        <div><strong>{{ row.ticker }}</strong><small>{{ row.arm }} &middot; {{ row.shares }} shares</small></div>
-        <div>{{ row.entry_time }} &ndash; {{ row.exit_time }} IST<small>Entry {{ row.entry|inr }} &middot; SL {{ row.stop|inr }} &middot; TP {{ row.target|inr }}</small></div>
-        <div>{% if row.reason != "pending" %}{{ row.net|inr:True }}{% endif %}<small>{{ row.reason|capfirst }}</small></div>
-      </div>
+  <details class="sd-detail"{% if days.number > 1 %} open{% endif %}>
+    <summary>Daily performance ({{ days.paginator.count }} traded days)</summary>
+    <div class="sd-panel-body">
+      <p class="sd-label">Simulated net after costs on recorded trade dates. Bars show magnitude relative to this page.</p>
+    </div>
+    {% for day in days %}
+    <details class="sd-day">
+      <summary><span>{{ day.day|date:"d M Y" }}
+        <i aria-hidden="true" class="{% if day.net < 0 %}hy-red{% else %}hy-green{% endif %}" style="width:{{ day.width }}%"></i>
+        {% if day.net == None %}<b>Pending</b>{% else %}<b class="{% if day.net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ day.net|inr:True }}</b>{% endif %}
+      </span></summary>
+      {% for row in day.entries %}
+        <div class="sd-trade">
+          <div><strong>{{ row.ticker }}</strong><small>{{ row.arm }} &middot; {{ row.shares }} shares</small></div>
+          <div>{{ row.entry_time }} &ndash; {{ row.exit_time }} IST<small>Entry {{ row.entry|inr }} &middot; SL {{ row.stop|inr }} &middot; TP {{ row.target|inr }}</small></div>
+          <div>{% if row.reason != "pending" %}{{ row.net|inr:True }}{% endif %}<small>{{ row.reason|capfirst }}</small></div>
+        </div>
+      {% endfor %}
+    </details>
     {% endfor %}
+    {% if days.has_other_pages %}<div class="sd-page">
+      {% if days.has_previous %}<a href="{% querystring days=days.previous_page_number %}#daily-results">Newer days</a>{% endif %}
+      Page {{ days.number }} of {{ days.paginator.num_pages }}
+      {% if days.has_next %}<a href="{% querystring days=days.next_page_number %}#daily-results">Older days</a>{% endif %}
+    </div>{% endif %}
   </details>
-  {% endfor %}
-  {% if days.has_other_pages %}<div class="sd-page">
-    {% if days.has_previous %}<a href="{% querystring days=days.previous_page_number %}#daily-results">Newer days</a>{% endif %}
-    Page {{ days.number }} of {{ days.paginator.num_pages }}
-    {% if days.has_next %}<a href="{% querystring days=days.next_page_number %}#daily-results">Older days</a>{% endif %}
-  </div>{% endif %}
 </section>
 {% endif %}
   {% if run %}<section class="sd-panel"><header class="sd-panel-head"><h3>Historical details</h3><span class="sd-badge">Offline simulation</span></header>

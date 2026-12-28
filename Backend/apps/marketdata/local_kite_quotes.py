@@ -111,7 +111,7 @@ def _session():
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ImproperlyConfigured):
         return None, None, "Unable to read encrypted login"
     return (key, token, scope), expires.astimezone(IST), ("Company login saved" if owner else
-            "Legacy scoped login" if scope is not None else "Legacy importer only")
+            "Connected (org session)" if scope is not None else "Importer session only")
 
 
 def active_local_kite_session() -> tuple[str, str, int | None] | None:
