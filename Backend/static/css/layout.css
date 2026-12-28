@@ -306,3 +306,15 @@
     padding: 8px 14px;
   }
 }
+
+@media (max-width: 640px) {
+  .wi-topbar__left > .wi-badge {
+    max-width: 26vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wi-topbar .wi-dropdown__trigger > span:not(.wi-dropdown__avatar) {
+    display: none;
+  }
+}

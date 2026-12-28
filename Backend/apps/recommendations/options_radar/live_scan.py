@@ -11,7 +11,7 @@ from django.utils import timezone
 from apps.marketdata.local_kite_quotes import active_local_kite_session
 from apps.organizations.risk_controls import blocked_scopes
 from ..strategy_models import StrategyDefinition
-from ..v55.portal import _analyst_kite_membership
+from ..v55.portal import _analyst_kite_membership, _kite_transition
 from ..v55.scheduler import trading_day
 from . import private_observer as reader
 from .engine import CODE, VERSION, IST, analyze, stamp
@@ -51,9 +51,8 @@ def read_state(org_id, day):
 
 
 def save(p, state):
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, allow_nan=False), encoding="utf8")
-    tmp.replace(p)
+    from ..scanner_journal import write_json
+    write_json(p, state, allow_nan=False)
 
 
 def worker(org, user, p, pinned):
@@ -133,6 +132,11 @@ def worker(org, user, p, pinned):
 
 
 def start(org, user):
+    with _kite_transition:
+        return _start(org, user)
+
+
+def _start(org, user):
     clock = reader.now()
     if not settings.DEBUG or not _analyst_kite_membership(user, org):
         return "Local verified analyst access required."
@@ -140,7 +144,7 @@ def start(org, user):
         return "NSE closed or outside the live scan window."
     pinned = active_local_kite_session()
     if not pinned or pinned[2] != org.pk:
-        return "Connect this organization's Kite session."
+        return "Connect market data for this organization through Super Admin."
     if blocked_scopes(user.pk, (org.pk,)):
         return "Trading pause active."
     p = path(org.pk, clock.date())

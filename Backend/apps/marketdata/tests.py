@@ -187,7 +187,18 @@ class UserMarketQuoteTests(APITestCase):
         )
         self.url = reverse("marketdata:quotes")
 
-    def test_uses_exact_local_quote_and_excludes_foreign_instruments(self):
+    def test_investor_without_broker_never_uses_importer_or_company_login(self):
+        from unittest.mock import patch
+
+        with patch("apps.marketdata.views.get_local_kite_quotes") as local:
+            response = self.client.get(self.url, {"instruments": self.instrument.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"], [])
+        local.assert_not_called()
+
+    def test_superadmin_uses_exact_local_quote_and_excludes_foreign_instruments(self):
+        self.client.force_authenticate(User.objects.create_superuser(
+            email="admin-quotes@example.test", password=None))
         from unittest.mock import patch
 
         from apps.organizations.models import Organization

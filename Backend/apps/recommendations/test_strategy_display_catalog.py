@@ -38,6 +38,7 @@ class StrategyDisplayCatalogTests(TestCase):
         self.assertEqual(rows['v55-long']['name'], 'V55 Long')
         self.assertEqual(rows['v55-hybrid']['name'], 'V55 Hybrid')
         self.assertFalse(rows['v55-hybrid']['available'])
+        self.assertEqual(rows['v55-hybrid']['status'], 'Investor publication not enabled; analyst scanner is separate.')
         self.assertFalse(rows['options-radar']['available'])
         self.assertNotIn('RA_ONLY_', str(data))
         self.assertNotIn('Foreign private catalog row', str(data))
@@ -85,6 +86,11 @@ class StrategyDisplayCatalogTests(TestCase):
                 result=result, status="published", published_at=now, published_by=self.user)
         self.assertEqual(self.feed().data["data"]["signals"], [])
         StrategyAssignment.objects.create(strategy=definition, membership=self.member)
+        self.assertEqual(self.feed().data["data"]["signals"], [])
+        from apps.subscriptions.models import SubscriptionPlan, UserSubscription
+        plan=SubscriptionPlan.objects.create(organization=self.org,plan_name="Fixture",plan_code="CATFIX",price=100)
+        UserSubscription.objects.create(user=self.user,subscription_plan=plan,
+            start_date=now-timedelta(days=1),end_date=now+timedelta(days=1),status="ACTIVE")
         data = self.feed().data["data"]
         self.assertTrue(next(r for r in data["catalog"] if r["code"]=="v55-hybrid")["available"])
         self.assertEqual([r["symbol"] for r in data["signals"]], ["VALID"])

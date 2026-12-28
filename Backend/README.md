@@ -140,20 +140,21 @@ WiseInvestor/
 
 ---
 
-## Local Setup & Commands (PowerShell, inside `Backend/`)
+## Local Setup & Commands (PowerShell, from the repository root)
 
-1. **Configure Environment:** Copy `Backend/.env.example` to `Backend/.env` and replace all placeholder values (`DJANGO_SECRET_KEY`, `ENCRYPTION_MASTER_KEY`, database/SMTP values if enabled).
+1. **Configure Environment:** Copy `Backend/.env.example` to `Backend/.env` only if it does not already exist. For a disposable local walkthrough, use `config.settings.dev`, a new SQLite database, `USE_REDIS=False`, `CELERY_TASK_ALWAYS_EAGER=True`, `OTP_USE_DJANGO_CACHE=True`, and explicit `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend` rather than the example's Gmail SMTP placeholders. Generate unique local-only signing and Fernet keys, set `V55_AUTO_SCAN_ENABLED=False`, `FEATURE_AUTOMATED_EXECUTION_ENABLED=False`, `MOCK_BROKER_ENABLED=True` and `PAYMENT_CHECKOUT_MODE=DISABLED`, and leave live broker credentials unset. Use a synthetic recipient and read its OTP privately from the local server console. Configure real SMTP separately only for authorized environments.
 2. **Create/Use Virtual Environment & Install Dependencies:**
    ```powershell
    cd Backend
+   python -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
-3. **Run Migrations & Seed the AiNextech Organization:**
+3. **Run Migrations & Seed the AiNextech Organization:** Verify the effective database is the new disposable local database first; seeding writes data.
    ```powershell
    .\.venv\Scripts\python.exe manage.py migrate
    .\.venv\Scripts\python.exe manage.py seed_sample_organization
    ```
-   The command keeps the `SUPERADMIN` platform organization and defaults to the AiNextech tenant (`--name AiNextech --code 1`). It no longer creates the WiseInvestor demo tenant or a hard-coded demo admin.
+   The command keeps the `SUPERADMIN` platform organization and defaults to the AiNextech tenant (`--name AiNextech --code 1`). It no longer creates the WiseInvestor demo tenant or a hard-coded demo admin. Register and verify a synthetic investor through normal OTP on the new local database before treating the walkthrough as usable.
    Optional helper to attach an existing user to an active non-platform organization:
    ```powershell
    .\.venv\Scripts\python.exe manage.py associate_user_organization --email user@example.com --organization <org-slug> --dry-run
@@ -161,9 +162,9 @@ WiseInvestor/
 4. **Collect Static Assets & Start Server:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py collectstatic --noinput
-   .\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:8000
+   .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
    ```
-   *(For ASGI WebSocket support `/ws/orders/`, run `.\.venv\Scripts\uvicorn.exe config.asgi:application --host 0.0.0.0 --port 8000`.)*
+   *(For ASGI WebSocket support `/ws/orders/`, run `.\.venv\Scripts\uvicorn.exe config.asgi:application --host 127.0.0.1 --port 8000`.)*
 5. **Run Checks & Tests:**
    ```powershell
    .\.venv\Scripts\python.exe manage.py check --settings=config.settings.test

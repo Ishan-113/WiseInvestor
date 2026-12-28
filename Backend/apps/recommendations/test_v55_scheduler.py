@@ -52,7 +52,7 @@ class LocalPaperSchedulerTests(SimpleTestCase):
                 portal.auto_scan()
             start.assert_called_once()
             members.reset_mock()
-            for clock in (mid.replace(hour=8), mid.replace(minute=30), mid.replace(day=26)):
+            for clock in (mid.replace(hour=8), mid.replace(minute=31), mid.replace(day=26)):
                 with patch.object(paper, "now", return_value=clock):
                     portal.auto_scan()
             with patch.object(paper, "now", return_value=mid), patch.object(
@@ -75,13 +75,17 @@ class LocalPaperSchedulerTests(SimpleTestCase):
             self.assertFalse(scheduler_allowed([*args, "--noreload"], {}))
 
     @override_settings(V55_NSE_EXTRA_HOLIDAYS=["2026-12-22"], V55_NSE_CALENDAR_YEARS=["2028"])
-    def test_calendar_accepts_local_extra_closures_and_explicit_future_years(self):
+    def test_verified_rollover_and_extra_closures_only(self):
         from .v55.scheduler import trading_day
 
         self.assertFalse(trading_day(datetime(2026, 12, 22).date(), automatic=True))
-        self.assertFalse(trading_day(datetime(2027, 1, 4).date(), automatic=True))
+        self.assertTrue(trading_day(datetime(2027, 1, 1).date(), automatic=True))
+        self.assertIn(datetime(2026, 12, 31).date(), paper.history_sessions(datetime(2027, 1, 1).date()))
+        for stamp in ("01-26", "03-10", "03-22", "03-26", "04-14", "04-15", "04-19", "05-17", "06-16", "10-29", "10-30"):
+            self.assertFalse(trading_day(datetime.fromisoformat("2027-"+stamp).date(), automatic=True))
         self.assertTrue(trading_day(datetime(2027, 1, 4).date()))
-        self.assertTrue(trading_day(datetime(2028, 1, 4).date(), automatic=True))
+        self.assertFalse(trading_day(datetime(2028, 1, 4).date(), automatic=True))
+        self.assertFalse(trading_day(datetime(2028, 1, 4).date()))
 
     def test_scoped_worker_market_data_cannot_fall_back_to_shared_session(self):
         from apps.marketdata import local_kite_quotes
@@ -92,3 +96,32 @@ class LocalPaperSchedulerTests(SimpleTestCase):
             with self.assertRaisesRegex(ValueError, "Kite session unavailable"):
                 paper.connect(31, require_scoped=True)
             fallback.assert_not_called()
+
+    @override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=("alpha",))
+    def test_manual_opted_in_start_requires_exact_scoped_session(self):
+        org,analyst=SimpleNamespace(pk=31,slug="alpha"),object()
+        clock=datetime(2026,12,22,9,30,tzinfo=paper.IST)
+        with TemporaryDirectory() as tmp, patch.object(portal,"journal",return_value=Path(tmp)), patch.object(paper,"now",return_value=clock), patch.object(portal,"read_local_kite_session",return_value=("key","token")) as legacy, patch.object(portal,"active_local_kite_session",return_value=("key","token",None)) as scoped, patch.object(portal.threading,"Thread") as thread:
+            self.assertIn("scoped",portal.start_scan(org,analyst))
+            legacy.assert_not_called()
+            thread.assert_not_called()
+            scoped.return_value=("key","token",32)
+            self.assertIn("scoped",portal.start_scan(org,analyst))
+            scoped.return_value=("key","token",31)
+            self.assertIsNone(portal.start_scan(org,analyst))
+            self.assertTrue(thread.call_args.kwargs["kwargs"]["require_scoped"])
+
+    def test_capital_market_calendar_coverage_and_settlement_dates(self):
+        from .v55 import scheduler
+
+        for automatic in (False, True):
+            for stamp, expected in (("01-01", True), ("01-02", False), ("01-26", False),
+                                    ("02-19", True), ("04-01", True), ("10-29", False)):
+                day = datetime.fromisoformat("2027-" + stamp).date()
+                self.assertEqual(scheduler.trading_day(day, automatic=automatic), expected, stamp)
+        partial = scheduler._HOLIDAYS - {"2027-10-29"}
+        self.assertEqual(scheduler._verified_years(partial | {"2028-01-26"}), {2026})
+        with patch.object(scheduler, "VERIFIED_YEARS", scheduler._verified_years(partial)):
+            self.assertFalse(scheduler.trading_day(datetime(2027, 1, 1).date()))
+            with self.assertRaisesRegex(ValueError, "Unverified"):
+                paper.history_sessions(datetime(2027, 2, 1).date())

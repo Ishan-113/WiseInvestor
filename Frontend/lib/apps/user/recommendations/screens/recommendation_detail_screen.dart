@@ -339,7 +339,9 @@ class _RecommendationDetailScreenState
         (reviewedLegs.isEmpty ||
             reviewedLegs.any((leg) => entryLimit(leg) == null));
 
-    final isV55 = reviewed.recommendationCode.startsWith('V55-SIGNAL-');
+    final isV55 =
+        reviewed.recommendationCode.startsWith('V55-SIGNAL-') ||
+        reviewed.recommendationCode.startsWith('HYBRID-SIGNAL-');
     Map<String, dynamic>? size;
     if (isV55) {
       if (orderRepo is! ApiOrderRepository || !kiteEquity || missingLimit) {
@@ -407,6 +409,10 @@ class _RecommendationDetailScreenState
                 AppInfoRow(label: 'Eligible legs', value: '$legCount'),
                 const AppDivider(),
                 if (v55Size != null) ...[
+                  const Text(
+                    'Sizing expires after 35 seconds or when the signal closes, whichever comes first. Review again if needed.',
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
                   AppInfoRow(
                     label: 'Kite cash used for sizing',
                     value: InrFormatter.format(

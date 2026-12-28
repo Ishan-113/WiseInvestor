@@ -36,7 +36,7 @@ def scan_status(org, day, clock):
     folder = portal.journal(org)
     base = folder / day.isoformat()
     state = portal.snapshot(folder, day)
-    running = base.with_suffix(".lock").exists()
+    running = portal.worker_active(base.with_suffix(".lock"))
     progress, telemetry = {}, {}
     try:
         raw = json.loads(base.with_suffix(".progress").read_text(encoding="utf-8"))
@@ -46,7 +46,8 @@ def scan_status(org, day, clock):
     except (OSError, ValueError):
         pass
     error = base.with_suffix(".error").exists()
-    status = ("invalid" if state.get("invalid") else "complete" if state.get("complete") is True
+    status = ("invalid" if state.get("invalid") else "blocked" if portal.incomplete_coverage(state)
+              else "complete" if state.get("complete") is True
               else "failed" if error else "running" if running else "incomplete"
               if base.with_suffix(".json").exists() else "interrupted"
               if base.with_suffix(".started").exists() else "not_started")
@@ -89,7 +90,7 @@ def scan_status(org, day, clock):
             earlier = date.fromisoformat(path.stem)
         except ValueError:
             continue
-        if earlier <= day and portal.snapshot(folder, earlier).get("complete") is True:
+        if earlier <= day and (prior := portal.snapshot(folder, earlier)).get("complete") is True and not portal.incomplete_coverage(prior):
             previous = earlier.isoformat()
             break
     # State is from this date only. Missing counts remain null, never zero.
@@ -102,8 +103,8 @@ def scan_status(org, day, clock):
 
 
 def readiness(org, clock):
-    local = bool(settings.DEBUG and getattr(settings, "V55_AUTO_SCAN_ENABLED", False)
-                 and getattr(settings, "KITE_LOCAL_QUOTE_SESSION_FILE", None))
+    local = bool(settings.DEBUG and getattr(settings, "KITE_LOCAL_QUOTE_SESSION_FILE", None))
+    auto_configured = local and bool(getattr(settings, "V55_AUTO_SCAN_ENABLED", False))
     # Session tuple never leaves this function. This is a local expiry/scope check,
     # not proof of an authorized or fresh live quote.
     session = active_local_kite_session() if local else None
@@ -113,14 +114,14 @@ def readiness(org, clock):
         role__role_name=Role.RoleName.RESEARCH_ANALYST, user__is_active=True,
         user__is_verified=True)
     analyst = any(user_has_any_perm(m.user, portal.PaperDesk.required_permissions, membership=m) for m in analysts)
-    next_day = clock.date() if paper.offset(clock) < 15 else clock.date() + timedelta(days=1)
+    next_day = clock.date() if paper.offset(clock) < 16 else clock.date() + timedelta(days=1)
     for _ in range(8):
         if scheduler.trading_day(next_day, automatic=True):
             break
         next_day += timedelta(days=1)
     else:
         next_day = None
-    return dict(backend=True, configured=local, scheduler_running=bool(scheduler._started),
+    return dict(backend=True, configured=auto_configured, scheduler_running=bool(scheduler._started),
                 scoped_session=scoped, analyst_ready=analyst,
                 next_session=next_day.isoformat() if next_day else None,
                 market_data_verified=False,
@@ -283,6 +284,9 @@ class V55Operations(APIView):
         allowed = (membership.role.role_name == Role.RoleName.RESEARCH_ANALYST
                    and user_has_any_perm(request.user, portal.PaperDesk.required_permissions, membership=membership))
         if not allowed:
+            visible = {call.pk for call in PaperCall.objects.filter(organization=org, day=day)
+                       if review.call_visible(call, request.user)}
+            data["signals"] = [row for row in data["signals"] if row["id"] in visible]
             scanner = data["scanner"]
             data["scanner"] = {key: scanner.get(key) for key in
                                ("date", "status", "asof", "last_completed", "running")}

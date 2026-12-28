@@ -193,7 +193,10 @@ class MarketQuotesView(APIView):
         instruments = list(instruments.order_by("id")[:50])
         account = _zerodha_quote_account(request, organization)
         if account is None:
-            quotes = get_local_kite_quotes(request, instruments)
+            # An importer login does not confer investor market-data rights.
+            from apps.organizations.portal_utils import is_valid_superadmin_user
+            quotes = (get_local_kite_quotes(request, instruments)
+                      if organization is None and is_valid_superadmin_user(request.user) else {})
         else:
             payload = [
                 {
