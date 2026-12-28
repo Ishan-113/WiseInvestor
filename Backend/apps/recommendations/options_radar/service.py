@@ -80,8 +80,25 @@ def publish_scan(scan, user, now=None):
             or scan.strategy.version != VERSION or scan.result.get("verified_live") is not True
             or not provider_approved(scan.strategy.organization)):
         raise ValidationError("Live provider publication is not authorized.")
+    if scan.strategy.code == "v55-hybrid":
+        from ..hybrid_v55.publication import current_candidate
+        from apps.organizations.risk_controls import blocked_scopes
+        if blocked_scopes(user.pk,(scan.strategy.organization_id,),v55=True) or not current_candidate(scan,now):
+            raise ValidationError("Hybrid candidate is not a current verified market observation.")
     scan.status="published"
     scan.published_at=now
     scan.published_by=user
     scan.save(update_fields=["status","published_at","published_by"])
+    if scan.strategy.code=="v55-hybrid":
+        from ..hybrid_v55.publication import review_enabled
+        if review_enabled(scan.strategy.organization):
+            from ..hybrid_v55.order_review import prepare_review
+            from common.exceptions import ValidationError as APIValidationError
+            try:
+                # Failure to prepare an optional order review leaves a valid
+                # signal read-only. Savepoint avoids partially created orders.
+                with transaction.atomic():
+                    prepare_review(scan,user,now)
+            except (ValidationError,APIValidationError):
+                pass
     return scan

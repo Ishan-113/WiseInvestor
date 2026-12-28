@@ -149,7 +149,7 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
     },
     {
         "nav_key": "org_analyst_kite",
-        "label": "Kite Connect",
+        "label": "Kite market data",
         "url_name": "org_portal:analyst_kite_sessions",
         "permissions": ("recommendations.add_recommendation",),
         "icon": '<path d="m14 4 6 6-8 8-6-6zM10 16l-6 4"/>',
@@ -157,7 +157,7 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
     {
         "nav_key": "org_strategy_desk",
         "label": "Strategy assignments",
-        "url_name": "org_portal:strategy_desk",
+        "url_name": "org_portal:strategy_assignments",
         "permissions": ("recommendations.add_recommendation", "organizations.change_organizationmembership"),
         "icon": '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h10M12 7v10"/>',
     },
@@ -310,7 +310,7 @@ def build_org_nav_items(
         ):
             continue
         if entry["nav_key"] == "org_strategy_desk" and (
-            membership is None or membership.role.role_name not in (Role.RoleName.RESEARCH_ANALYST, Role.RoleName.ORG_ADMIN, Role.RoleName.ADMIN)
+            membership is None or membership.role.role_name not in (Role.RoleName.ORG_ADMIN, Role.RoleName.ADMIN)
         ):
             continue
         if not user_has_any_perm(user, entry["permissions"], membership=membership):

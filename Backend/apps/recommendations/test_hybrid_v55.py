@@ -132,7 +132,7 @@ class HybridAccessTests(TestCase):
             self.assertContains(response,">Start scan</button>")
             self.assertContains(response,"Historical trade counts are not forward scan counts.")
             html=response.content.decode()
-            self.assertLess(html.index("Historical backtest"),html.index("Today's shortlisted stocks"))
+            self.assertLess(html.index("Today's shortlisted stocks"),html.index("Historical backtest"))
             self.assertContains(response,'<details class="sd-detail"><summary>Scan requirements &amp; evidence</summary>',html=False)
             self.assertContains(response,'<details class="sd-detail"><summary>Replay evidence</summary>',html=False)
             self.assertContains(response,'<details class="sd-detail"><summary>Strategy workflow &amp; rules</summary>',html=False)

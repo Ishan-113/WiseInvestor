@@ -19,10 +19,18 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   bool? v55DetailsAvailable;
   bool useVersionedMetadata = false;
   @override
-  Object get strategyReadScope => 1;
+  Object strategyReadScope = 1;
   int orders = 0;
   Object? selected;
   final row = <String, dynamic>{
+    'observed_at': '2026-12-28T04:02:00Z',
+    'expires_at': DateTime.now()
+        .add(const Duration(minutes: 1))
+        .toIso8601String(),
+    'model_quantity_ceiling': 12,
+    'live_entry': '99.95',
+    'live_stop': '97.95',
+    'live_target': '109.95',
     'symbol': 'DEMO',
     'organization': 'Test',
     'id': 1,
@@ -380,6 +388,14 @@ void main() {
     await tester.ensureVisible(find.text('Review & place trade'));
     await tester.tap(find.text('Review & place trade'));
     expect(reviewed, 42);
+    expect(find.text('09:32:00 IST'), findsOneWidget);
+    expect(find.text('Model limit: 12 shares'), findsOneWidget);
+    expect(find.text('₹99.95'), findsOneWidget);
+    reviewed = null;
+    repo.strategyReadScope = 2;
+    await tester.tap(find.text('Review & place trade'));
+    expect(reviewed, isNull);
+    repo.strategyReadScope = 1;
     expect(
       find.text('Exit plan only - not submitted to Kite.'),
       findsOneWidget,

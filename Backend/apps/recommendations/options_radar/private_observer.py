@@ -10,6 +10,7 @@ import requests
 
 from django.conf import settings
 from apps.marketdata.local_kite_quotes import active_local_kite_session
+from apps.marketdata.kite_read_limits import paced_read, record_read, scope_id, shared_master
 from .observer_policy import session_open, scan_window, entry_window, retry_read, select_expiries, monthly_iv_issue
 from .engine import analyze, IST, stamp
 
@@ -68,9 +69,10 @@ def log(event,**v):
     with LOG.open("a",encoding="utf-8") as f:
         f.write(json.dumps(dict(at=now().isoformat(),event=event,**v),allow_nan=False)+"\n")
 def save(obj):
-    temp=SUMMARY.with_suffix(".tmp")
-    temp.write_text(json.dumps(obj,indent=2,allow_nan=False),encoding="utf-8")
-    temp.replace(SUMMARY)
+    from ..scanner_journal import write_json
+    write_json(SUMMARY, obj, allow_nan=False, indent=2)
+
+
 def dt(s):
     x=datetime.fromisoformat(s)
     return x.replace(tzinfo=IST) if x.tzinfo is None else x.astimezone(IST)
@@ -92,7 +94,7 @@ class Data:
         if not auth or auth[2]!=self.scope:raise RuntimeError("Scoped Kite market-data session unavailable")
         self._identity=auth
         self._headers={"X-Kite-Version":"3","Authorization":"token "+auth[0]+":"+auth[1]}
-        self._last={}
+        self._scope_id=scope_id(self.scope,auth[:2])
         self.oi0={}
         self.daily=[]
     def get(self,path,params=None):
@@ -101,25 +103,29 @@ class Data:
             raise RuntimeError("Scoped Kite session changed")
         if path not in ("instruments/NSE","instruments/NFO","quote") and not path.startswith("instruments/historical/"):
             raise ValueError("Read-only endpoint whitelist")
-        kind=path.split("/")[0]
+        kind="historical" if path.startswith("instruments/historical/") else path.split("/")[0]
+        def guard():
+            self.guard()
+            if active_local_kite_session()!=self._identity:
+                raise RuntimeError("Scoped Kite session changed")
         def fetch():
-            self.guard()
-            if active_local_kite_session()!=self._identity:
-                raise RuntimeError("Scoped Kite session changed")
-            wait=max(0,self._last.get(kind,0)+(1.2 if kind=="quote" else .4)-time.monotonic())
-            time.sleep(wait)
-            self.guard()
-            if active_local_kite_session()!=self._identity:
-                raise RuntimeError("Scoped Kite session changed")
-            self._last[kind]=time.monotonic()
-            return requests.get("https://api.kite.trade/"+path,params=params,headers=self._headers,timeout=15,allow_redirects=False)
-        r,retries=retry_read(fetch,allow_retry=lambda: session_open(now()))
-        self.guard()
-        if active_local_kite_session()!=self._identity:
-            raise RuntimeError("Scoped Kite session changed")
-        if retries and r.status_code==200:self.emit("data_recovered",attempts=retries+1)
-        if r.status_code!=200:raise RuntimeError(f"Kite market-data HTTP {r.status_code}")
-        return r.content.decode("utf-8-sig") if path in ("instruments/NSE","instruments/NFO") else r.json()["data"]
+            with paced_read(kind,guard=guard):
+                return requests.get("https://api.kite.trade/"+path,params=params,headers=self._headers,timeout=15,allow_redirects=False)
+        def load():
+            try:
+                r,retries=retry_read(fetch,allow_retry=lambda: session_open(now()))
+                guard()
+                if retries and r.status_code==200:self.emit("data_recovered",attempts=retries+1)
+                if r.status_code!=200:
+                    record_read(self._scope_id,kind,r.status_code)
+                    raise RuntimeError(f"Kite market-data HTTP {r.status_code}")
+                data=r.content.decode("utf-8-sig") if kind=="instruments" else r.json()["data"]
+            except (requests.RequestException,ValueError,KeyError,TypeError):
+                record_read(self._scope_id,kind,None)
+                raise
+            record_read(self._scope_id,kind,200,data)
+            return data
+        return load() if params else shared_master(self._scope_id,path,guard,load)
     def init(self):
         rows=list(csv.DictReader(io.StringIO(self.get("instruments/NSE"))))
         self.index=next(x for x in rows if x["tradingsymbol"]=="NIFTY 50" and x["exchange"]=="NSE")

@@ -17,7 +17,7 @@ from ..models import PaperCall, PaperFill
 from . import paper, review
 from .settlement import money
 from .wallets import SIZES, balances, size_for
-from .portal import journal, snapshot, fresh, signals
+from .portal import journal, snapshot, fresh, signals, incomplete_coverage, worker_active
 
 
 def feed(request):
@@ -48,8 +48,8 @@ def available(call):
         return False
     folder = journal(call.organization)
     state = snapshot(folder, call.day)
-    return (folder / f"{call.day}.lock").exists() and fresh(state, clock) and any(
-        t["ticker"] == call.symbol and t["reason"] == "pending" and not t.get("duplicate") for t in signals(state))
+    return not incomplete_coverage(state) and worker_active(folder / f"{call.day}.lock") and fresh(state, clock) and any(
+        t["ticker"] == call.symbol and t["reason"] == "pending" and not t.get("duplicate") and not t.get("historical_only") for t in signals(state))
 
 
 class PaperFeed(APIView):
@@ -80,15 +80,18 @@ class PaperFeed(APIView):
         rows = []
         ledgers = {}
         calls = list(feed(request).select_related("organization"))
-        review_ids = dict(review.open_recommendations(calls, paper.now()).values_list("recommendation_code", "pk"))
+        reviews = {rec.recommendation_code: rec for rec in review.open_recommendations(calls, paper.now())}
         for call in calls:
+            rec = reviews.get(review.code_for(call))
+            if not review.call_visible(call, request.user):
+                continue
             if call.organization_id not in ledgers:
                 ledgers[call.organization_id] = balances(request.user, call.organization_id, call.day)
             accounts, fills = ledgers[call.organization_id]
             from ..preferences import v55_selected
             active = v55_selected(request.user, call.organization_id) and available(call) and not blocked_scopes(request.user.pk, (call.organization_id,), v55=True)
             folder = journal(call.organization)
-            stale = not ((folder / f"{call.day}.lock").exists()
+            stale = not (worker_active(folder / f"{call.day}.lock")
                          and fresh(snapshot(folder, call.day), paper.now()))
             wallets = []
             for size, account in accounts.items():
@@ -108,12 +111,24 @@ class PaperFeed(APIView):
                     fill=f"{fill.quantity} @ ₹{fill.price}" if fill else None))
             # Existing clients use the original one-lakh account.
             default = next(w for w in wallets if w["wallet"] == 100000)
+            if not (active and rec and review.review_is_current(rec, request.user, paper.now())):
+                rec = None
+            legs = list(rec.legs.all()[:2]) if rec else []
+            leg = legs[0] if len(legs) == 1 else None
             rows.append(dict(id=call.pk, **default, wallets=wallets, window_open=active,
                 symbol=call.symbol, organization=call.organization.name,
-                live_review_id=review_ids.get(review.code_for(call)) if active else None,
+                observed_at=(rec.entry_start if rec else call.published_at).isoformat(),
+                model_quantity_ceiling=leg.recommended_quantity if leg else None,
+                live_entry=float(leg.entry_price_max) if leg and leg.entry_price_max else None,
+                live_stop=float(leg.stop_loss_price) if leg and leg.stop_loss_price else None,
+                live_target=float(leg.target_price) if leg and leg.target_price else None,
+                expires_at=rec.entry_end.isoformat() if rec else None,
+                live_review_id=rec.pk if rec else None,
                 entry_min=str(call.entry_min), entry_max=str(call.entry_max), stop=str(call.stop),
                 target=str(call.target), note=call.note, active=not default["fill"] and active))
-        return success_response(data=rows)
+        response = success_response(data=rows)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     @extend_schema(
         request={"application/json": {"type": "object", "required": ["id"], "properties": {
@@ -138,7 +153,7 @@ class PaperFeed(APIView):
         get_user_model().objects.select_for_update().get(pk=request.user.pk)
         ident = request.data.get("id")
         call = feed(request).filter(pk=ident).first() if type(ident) is int and 0 < ident < 2**63 else None
-        if not call:
+        if not call or not review.call_visible(call, request.user):
             raise ValidationError("Paper recommendation unavailable.")
         choice = request.data.get("wallet", 100000)
         if choice != "all" and (type(choice) is not int or choice not in SIZES):

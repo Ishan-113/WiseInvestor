@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_DOWN
 
 from django.core import signing
 from django.db.models import Q
+from apps.instruments.models import BrokerInstrument
 
 from apps.brokers.account_capabilities import account_capabilities
 from apps.brokers.models import UserBrokerAccount
@@ -52,16 +53,49 @@ def sized_terms(cash, entry, stop, ceiling):
                 value=str((entry * quantity).quantize(Decimal(".0001"))))
 
 
+def uncommitted_cash(account, cash, *, exclude_execution_id=None):
+    """Kite may not yet reflect orders queued in another investor tab."""
+    from apps.executions.models import TradeExecutionLeg
+    holds = TradeExecutionLeg.objects.filter(
+        trade_execution__user_id=account.user_id,
+        trade_execution__user_broker_account__broker__broker_code="ZERODHA",
+        trade_execution__user_broker_account__broker_client_id=account.broker_client_id,
+        trade_execution__execution_mode__in=("ASSISTED", "AUTOMATED"),
+        transaction_type="BUY", execution_status__in=("PENDING", "PARTIAL"))
+    if exclude_execution_id:
+        holds = holds.exclude(trade_execution_id=exclude_execution_id)
+    for price, quantity in holds.values_list("limit_price", "requested_quantity"):
+        if not price or price <= 0:
+            fail("Reconcile the pending Kite entry before another review.")
+        cash -= price * quantity * (1 + _BUFFER)
+    return cash
+
+
+def verified_mapping(account, instrument):
+    day = paper.now().date()
+    rows = list(BrokerInstrument.objects.filter(
+        broker=account.broker, instrument=instrument, is_active=True, effective_from__lte=day,
+    ).filter(Q(effective_to__isnull=True) | Q(effective_to__gte=day))[:2])
+    if (account.broker.broker_code != "ZERODHA" or not account.organization_id
+            or account.broker.organization_id not in (None, account.organization_id)
+            or instrument.organization_id not in (None, account.organization_id)
+            or instrument.exchange.organization_id not in (None, account.organization_id)
+            or not instrument.is_active or not instrument.exchange.is_active
+            or len(rows) != 1 or rows[0].broker_trading_symbol != instrument.trading_symbol):
+        fail("A unique current Kite mapping for this workspace and symbol is required.")
+    token = rows[0].broker_instrument_token
+    if not token.isascii() or not token.isdecimal() or int(token) <= 0:
+        fail("A valid Kite instrument token is required.")
+    return rows[0]
+
+
 def prepare(rec, user, account_id, scope, include_unscoped):
-    if not rec.recommendation_code.startswith(review.PREFIX) or not review.review_is_current(rec, user, paper.now()):
+    if not review.guarded_code(rec.recommendation_code) or not review.review_is_current(rec, user, paper.now(), for_order=True):
         fail("This V55 signal is no longer available.")
     if not account_id or not scope or rec.organization_id != scope.pk:
         fail("Select Kite in the workspace that published this signal.")
-    permitted = Q(organization=scope)
-    if include_unscoped:
-        permitted |= Q(organization__isnull=True)
     account = UserBrokerAccount.objects.filter(
-        permitted, pk=account_id, user=user, is_connected=True, broker__broker_code="ZERODHA",
+        organization=scope, pk=account_id, user=user, is_connected=True, broker__broker_code="ZERODHA",
     ).select_related("broker").first()
     if not account or not account.is_usable or not account_capabilities(account)["orders"]:
         fail("A working Kite trading account is required.")
@@ -72,18 +106,24 @@ def prepare(rec, user, account_id, scope, include_unscoped):
             or leg.instrument.trading_symbol != rec.underlying_symbol
             or leg.entry_price_max is None or leg.stop_loss_price is None):
         fail("Only one NSE intraday buy can be size-reviewed.")
+    mapping = verified_mapping(account, leg.instrument)
     funds = BrokerAdapterFactory.get_adapter_for_account(account).get_funds()
     from apps.executions.entry_limits import allowance, quantity_ceiling
     daily=allowance(user.pk)
     remaining=Decimal(daily["remaining"])
-    ceiling=min(quantity_ceiling(rec,leg,scope.pk),int(remaining // leg.entry_price_max))
+    cash = equity_cash(funds)
+    available = uncommitted_cash(account, cash)
+    ceiling=min(quantity_ceiling(rec,leg,scope.pk), int(remaining // leg.entry_price_max),
+                int(available // (leg.entry_price_max * (1 + _BUFFER))))
     if ceiling<1:
-        fail("Daily turnover or strategy quantity allowance is exhausted.")
-    result = sized_terms(equity_cash(funds), leg.entry_price_max, leg.stop_loss_price, ceiling)
+        fail("Available cash, daily turnover or strategy quantity allowance is exhausted.")
+    result = sized_terms(cash, leg.entry_price_max, leg.stop_loss_price, ceiling)
     result["daily_turnover_remaining"]=daily["remaining"]
     result["daily_turnover_cap"]=daily["cap"]
     identity = dict(user=user.pk, rec=rec.pk, version=rec.version, org=scope.pk, account=account.pk, leg=leg.pk,
-                    entry=str(leg.entry_price_max), stop=str(leg.stop_loss_price))
+                    entry=str(leg.entry_price_max), stop=str(leg.stop_loss_price),
+                    mapping=[mapping.pk, mapping.broker_instrument_token, mapping.broker_trading_symbol],
+                    credential_version=account.credential_version)
     return identity, result
 
 
@@ -92,7 +132,7 @@ def quote(rec, user, account_id, scope, include_unscoped):
     return {**result, "ticket": signing.dumps({**identity, "quantity": result["quantity"]}, salt=_SALT)}
 
 
-def confirm(ticket, rec, user, account_id, scope, include_unscoped):
+def confirm(ticket, rec, user, account_id, scope, include_unscoped, *, snapshot=None):
     if not ticket:
         fail("Review the account-based share quantity before confirming.")
     try:
@@ -103,4 +143,7 @@ def confirm(ticket, rec, user, account_id, scope, include_unscoped):
     reviewed_quantity = shown.pop("quantity")
     if shown != current or not 1 <= reviewed_quantity <= result["quantity"]:
         fail("The account funds or terms changed. Review the updated quantity.")
+    if snapshot is not None:
+        snapshot["v55_mapping"] = current["mapping"]
+        snapshot["cash"] = Decimal(result["cash"])
     return reviewed_quantity

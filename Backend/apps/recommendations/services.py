@@ -182,6 +182,7 @@ def create_recommendation(
     validated_data: dict,
     legs_data: list[dict],
     organization=None,
+    scanner_generated=False,
 ) -> Recommendation:
     _validate_legs_payload(
         legs_data,
@@ -203,6 +204,9 @@ def create_recommendation(
         )
 
     code = validated_data.get("recommendation_code") or generate_reference_code("REC")
+    from .v55.review import guarded_code
+    if guarded_code(code) and not scanner_generated:
+        raise ValidationError(message="Scanner recommendation namespace is reserved.",code="SCANNER_CODE_RESERVED")
     now = datetime.now(timezone.utc)
 
     with transaction.atomic():
@@ -241,6 +245,13 @@ def update_recommendation(
             code="RECOMMENDATION_IMMUTABLE",
         )
 
+    from .v55.review import HYBRID_PREFIX, automatic_review, guarded_code
+    if recommendation.recommendation_code.startswith(HYBRID_PREFIX) or (recommendation.pk and automatic_review(recommendation)):
+        raise ValidationError(message="Scanner-generated plans cannot be edited.",code="RECOMMENDATION_IMMUTABLE")
+    new_code = validated_data.get("recommendation_code",recommendation.recommendation_code)
+    if new_code != recommendation.recommendation_code and (
+            guarded_code(new_code) or guarded_code(recommendation.recommendation_code)):
+        raise ValidationError(message="Scanner recommendation identity cannot be changed.",code="SCANNER_CODE_RESERVED")
     previous_snapshot = serialize_recommendation_snapshot(recommendation)
 
     with transaction.atomic():
@@ -500,6 +511,9 @@ def bulk_import_historical_recommendations(*, uploaded_file, actor, organization
     grouped: dict[str, list[dict]] = {}
     for idx, row in enumerate(rows, start=2):
         code = str(row.get("recommendation_code") or "").strip()
+        from .v55.review import guarded_code
+        if guarded_code(code):
+            raise ValidationError(message="Scanner recommendation namespace is reserved.",code="SCANNER_CODE_RESERVED")
         if not code:
             raise ValidationError(
                 message=f"Row {idx}: `recommendation_code` is required.",

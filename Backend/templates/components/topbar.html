@@ -28,7 +28,7 @@
     </button>
 
     <div class="wi-dropdown" data-dropdown>
-      <button type="button" class="wi-dropdown__trigger" data-dropdown-trigger>
+      <button type="button" class="wi-dropdown__trigger" aria-label="Account menu for {{ request.user.full_name|default:request.user.email }}" data-dropdown-trigger>
         <span class="wi-dropdown__avatar">{{ request.user.first_name|default:request.user.email|slice:":1"|upper }}</span>
         <span>{{ request.user.full_name|default:request.user.email }}</span>
         {% if portal_mode == "superadmin" %}

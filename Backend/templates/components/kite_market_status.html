@@ -1,0 +1,22 @@
+<div class="wi-status-strip">
+  <div class="wi-status-card wi-status-card--neutral">
+    <span class="wi-status-card__label">Authorization</span>
+    <div>{{ feed.label|default:"Setup unavailable" }}</div>
+  </div>
+  {% if feed.expires %}
+    <div class="wi-status-card wi-status-card--neutral">
+      <span class="wi-status-card__label">Local expiry</span>
+      <div>{{ feed.expires }}</div>
+    </div>
+  {% endif %}
+  <div class="wi-status-card wi-status-card--neutral">
+    <span class="wi-status-card__label">Last successful read</span>
+    <div>{{ feed.last_read|default:"No read observed" }}</div>
+  </div>
+  <div class="wi-status-card wi-status-card--neutral">
+    <span class="wi-status-card__label">Newest quote age</span>
+    <div>{{ feed.quote_age|default:"Unknown" }}</div>
+  </div>
+</div>
+{% if feed.failure %}<p class="wi-alert wi-alert--warning">{{ feed.failure }}</p>{% endif %}
+<p class="wi-text-muted">Read times cover this server process. Refresh to update. Each scanner checks every required symbol and candle separately.</p>

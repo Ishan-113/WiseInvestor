@@ -9,7 +9,6 @@ from django.urls import reverse
 
 from apps.marketdata.local_kite_quotes import read_local_kite_session, save_local_kite_session
 from apps.organizations import test_researcher_workflow as fixtures
-from apps.organizations.models import OrganizationMembership
 from .v55 import portal
 
 
@@ -33,7 +32,10 @@ class AnalystKiteSessionTests(TestCase):
             portal.ZerodhaKiteClient, "exchange_request_token",
             return_value={"access_token": "fixture-local-access"},
         ))
-        self.monitor = self.enterContext(patch.object(portal, "paper_monitoring_active", return_value=False))
+        self.admin = reverse("superadmin:kite_sessions")
+        self.enterContext(override_settings(KITE_MARKET_DATA_ORG_ID=self.org_alpha.pk))
+        self.enterContext(patch("apps.recommendations.hybrid_v55.forward.root", return_value=self.folder / "hybrid"))
+        self.enterContext(patch("apps.recommendations.options_radar.live_scan.root", return_value=self.folder / "radar"))
         self.alpha = self.page_for(self.org_alpha)
         self.beta = self.page_for(self.org_beta)
         self.relay = reverse("brokers:broker-callback-relay")
@@ -46,8 +48,8 @@ class AnalystKiteSessionTests(TestCase):
         client.force_login(user)
         return client
 
-    def start(self, client, page):
-        response = client.post(page)
+    def start(self, client):
+        response = client.post(self.admin, {"organization": self.org_alpha.slug})
         self.assertEqual(response.status_code, 302)
         params = parse_qs(urlsplit(response.url).query)
         self.assertIn("redirect_params", params)
@@ -69,23 +71,30 @@ class AnalystKiteSessionTests(TestCase):
         self.assertIn(self.alpha, [item["url"] for item in page.context["org_nav_items"]])
         workspace = reverse("org_portal:researcher_workspace", kwargs={"organization_slug": self.org_alpha.slug})
         self.assertContains(analyst.get(workspace), self.alpha)
-        state = self.start(analyst, self.alpha)
-        self.assertEqual(analyst.get(self.relay, {
-            "state": state, "status": "cancelled",
-        }).url, self.alpha)
+        self.assertNotContains(page, "Connect Kite")
+        self.assertEqual(analyst.post(self.alpha).status_code, 403)
+        self.assertNotIn("analyst_v55_login", analyst.session)
+        admin = self.client_for(self.super_admin)
+        state = self.start(admin)
+        self.assertEqual(admin.get(self.relay, {"state": state, "status": "cancelled"}).url, self.admin)
         self.exchange.assert_not_called()
         self.assertFalse((self.folder / "session").exists())
-
-        state = self.start(analyst, self.alpha)
-        self.assertRedirects(self.callback(analyst, state), self.alpha)
+        state = self.start(admin)
+        self.assertEqual(self.callback(analyst, state).status_code, 403)
+        self.assertRedirects(self.callback(admin, state), self.admin)
         self.exchange.assert_called_once_with(request_token="fixture-code")
         self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk), ("fixture-key", "fixture-local-access"))
         self.assertIsNone(read_local_kite_session(org_id=self.org_beta.pk))
-        self.assertContains(analyst.get(self.alpha), "Reconnect Kite")
-        self.assertNotContains(analyst.get(self.alpha), "fixture-local-access")
-        self.assertEqual(self.callback(analyst, state).status_code, 403)
+        self.assertIsNone(read_local_kite_session())
+        for user in (self.analyst_a, self.analyst_b):
+            page = self.client_for(user).get(self.alpha)
+            self.assertContains(page, "Company login saved")
+            self.assertContains(page, "06:00 IST")
+            for secret in ("fixture-local-access", "fixture-key", "fixture-secret", "Reconnect Kite"):
+                self.assertNotContains(page, secret)
+        self.assertEqual(self.callback(admin, state).status_code, 400)
         self.assertEqual(self.exchange.call_count, 1)
-        self.start(analyst, self.alpha)   # Ordinary same-organization reconnect allowed.
+        self.assertContains(admin.get(self.admin), "Reconnect Kite")
 
     def test_denied_roles_foreign_organization_and_non_local_requests(self):
         for user in (self.alpha_admin, self.member_user, self.support_user,
@@ -100,63 +109,129 @@ class AnalystKiteSessionTests(TestCase):
         analyst = self.client_for(self.analyst_a)
         self.assertEqual(analyst.get(self.beta).status_code, 403)
         self.assertEqual(analyst.post(self.beta).status_code, 403)
-        self.assertEqual(analyst.post(self.alpha, {"organization": self.org_beta.slug}).status_code, 400)
+        self.assertEqual(analyst.post(self.alpha, {"organization": self.org_beta.slug}).status_code, 403)
         self.assertContains(analyst.get(self.alpha, HTTP_X_FORWARDED_FOR="127.0.0.1"), "Setup unavailable")
-        self.assertRedirects(analyst.post(self.alpha, HTTP_X_FORWARDED_FOR="127.0.0.1"), self.alpha)
-        self.assertRedirects(analyst.post(self.alpha, REMOTE_ADDR="192.0.2.10"), self.alpha)
+        admin = self.client_for(self.super_admin)
+        for extra in ({"HTTP_FORWARDED":"for=127.0.0.1"}, {"REMOTE_ADDR":"192.0.2.10"}):
+            self.assertRedirects(admin.post(self.admin, **extra), self.admin)
         with override_settings(DEBUG=False):
             self.assertContains(analyst.get(self.alpha), "Setup unavailable")
-            self.assertRedirects(analyst.post(self.alpha), self.alpha)
-        self.assertNotIn("analyst_v55_login", analyst.session)
+            self.assertRedirects(admin.post(self.admin), self.admin)
+        self.assertNotIn("admin_v55_login", admin.session)
         self.exchange.assert_not_called()
 
-    def test_revoked_membership_and_different_analyst_cannot_complete(self):
-        analyst = self.client_for(self.analyst_a)
-        other = self.client_for(self.analyst_b)
-        state = self.start(analyst, self.alpha)
-        self.assertEqual(self.callback(other, state).status_code, 403)
-        self.assertEqual(self.callback(analyst, "v55-fixture-wrong").status_code, 400)
-        self.assertEqual(self.callback(analyst, state, HTTP_FORWARDED="for=127.0.0.1").status_code, 400)
-        OrganizationMembership.objects.filter(pk=self.analyst_a_mem.pk).update(is_active=False)
-        self.assertEqual(self.callback(analyst, state).status_code, 403)
-        self.exchange.assert_not_called()
-        self.assertFalse((self.folder / "session").exists())
+    def test_configured_scope_is_rechecked_and_legacy_importer_cannot_replace(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
 
-    def test_monitoring_and_managed_session_cannot_be_replaced_by_analyst(self):
-        analyst = self.client_for(self.analyst_a)
-        state = self.start(analyst, self.alpha)
-        save_local_kite_session("fictional-beta-login", org_id=self.org_beta.pk)
-        page = analyst.get(self.alpha)
-        self.assertContains(page, "Managed session active")
-        self.assertNotContains(page, "fictional-beta-login")
-        self.assertNotContains(page, "Beta Capital")
-        self.assertRedirects(analyst.post(self.alpha), self.alpha)
-        self.assertRedirects(self.callback(analyst, state), self.alpha)
-        self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("fixture-key", "fictional-beta-login"))
-        save_local_kite_session("fictional-shared", org_id=None)
-        self.assertRedirects(analyst.post(self.alpha), self.alpha)
-        self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("fixture-key", "fictional-shared"))
-        save_local_kite_session("fictional-alpha", org_id=self.org_alpha.pk)
-        state = self.start(analyst, self.alpha)
-        self.monitor.return_value = True
-        self.assertContains(analyst.get(self.alpha), "Wait for local paper monitoring")
-        self.assertRedirects(analyst.post(self.alpha), self.alpha)
-        self.assertRedirects(self.callback(analyst, state), self.alpha)
-        self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk), ("fixture-key", "fictional-alpha"))
+        admin = self.client_for(self.super_admin)
+        self.assertEqual(admin.post(self.admin, {"organization":self.org_beta.slug}).status_code, 404)
+        state = self.start(admin)
+        with override_settings(KITE_MARKET_DATA_ORG_ID=self.org_beta.pk):
+            self.assertEqual(self.callback(admin, state).status_code, 400)
+        with override_settings(KITE_MARKET_DATA_ORG_ID=0):
+            self.assertNotContains(admin.get(self.admin), "Connect Kite")
+            self.assertEqual(admin.post(self.admin, {"organization":self.org_alpha.slug}).status_code, 404)
+            save_local_kite_session("legacy", org_id=self.org_alpha.pk)
+        self.assertIsNone(read_local_kite_session(org_id=self.org_alpha.pk))
+        save_local_kite_session("company", org_id=self.org_alpha.pk)
+        with self.assertRaises(ValueError):
+            save_local_kite_session("other", org_id=self.org_beta.pk)
+        with self.assertRaises(CommandError):
+            call_command("import_kite_instruments", local_quotes=True)
+        with override_settings(KITE_MARKET_DATA_ORG_ID=0):
+            self.assertIsNone(read_local_kite_session(org_id=self.org_alpha.pk))
+        page = self.client_for(self.beta_analyst).get(self.beta)
+        self.assertContains(page, "Unavailable for this organization")
+        self.assertNotContains(page, self.org_alpha.name)
+        self.assertNotContains(page, "Company login saved")
         self.exchange.assert_not_called()
+
+    def test_hybrid_and_radar_lock_block_login_and_callback_even_when_owner_unknown(self):
+        import os
+        import json
+
+        admin = self.client_for(self.super_admin)
+        day = str(portal.paper.now().date())
+        for folder, field in (("hybrid","worker_pid"), ("radar","pid")):
+            state = self.start(admin)
+            path = self.folder / folder / str(self.org_alpha.pk) / (day + ".lock")
+            path.parent.mkdir(parents=True)
+            path.touch()
+            self.assertContains(admin.get(self.admin), "Reconnect is locked")
+            self.assertRedirects(admin.post(self.admin, {"organization": self.org_alpha.slug}), self.admin)
+            journal = path.with_suffix(".json")
+            journal.write_text(json.dumps({"day":day, "organization":self.org_alpha.pk, field:os.getpid()}))
+            self.assertRedirects(self.callback(admin, state), self.admin)
+            self.exchange.assert_not_called()
+            with patch.object(portal, "owner_gone", return_value=True):
+                self.assertFalse(portal.paper_monitoring_active())
+            path.unlink()
 
     def test_csrf_and_expired_authorization_rejected(self):
-        analyst = Client(enforce_csrf_checks=True)
-        analyst.force_login(self.analyst_a)
-        analyst.get(self.alpha)
-        self.assertEqual(analyst.post(self.alpha).status_code, 403)
-        self.assertNotIn("analyst_v55_login", analyst.session)
-        valid = analyst.post(self.alpha, HTTP_X_CSRFTOKEN=analyst.cookies["csrftoken"].value)
+        admin = Client(enforce_csrf_checks=True)
+        admin.force_login(self.super_admin)
+        admin.get(self.admin)
+        form = {"organization":self.org_alpha.slug}
+        self.assertEqual(admin.post(self.admin, form).status_code, 403)
+        self.assertNotIn("admin_v55_login", admin.session)
+        valid = admin.post(self.admin, form, HTTP_X_CSRFTOKEN=admin.cookies["csrftoken"].value)
         self.assertEqual(valid.status_code, 302)
-        self.assertIn("analyst_v55_login", analyst.session)
-        normal = self.client_for(self.analyst_a)
+        self.assertIn("admin_v55_login", admin.session)
+        normal = self.client_for(self.super_admin)
         with patch.object(portal.time, "time", return_value=1000):
-            state = self.start(normal, self.alpha)
+            state = self.start(normal)
         with patch.object(portal.time, "time", return_value=1601):
             self.assertEqual(self.callback(normal, state).status_code, 400)
         self.exchange.assert_not_called()
+
+    def test_read_health_has_no_secrets_or_cross_session_metadata(self):
+        from apps.marketdata import local_kite_quotes as local
+        from apps.marketdata.kite_read_limits import scope_id, record_read
+        from django.utils import timezone
+
+        key, token = "fixture-key", "fixture-status"
+        org_id = self.org_alpha.pk
+        save_local_kite_session(token, org_id=org_id)
+        scope = scope_id(org_id, (key, token))
+        record_read(scope, "quote", 200, {"NSE:ABC":{"timestamp":timezone.now().isoformat()}})
+        record_read(scope, "historical", 429)
+        admin = self.client_for(self.super_admin)
+        page = admin.get(self.admin)
+        self.assertContains(page, "HTTP 429")
+        self.assertNotContains(page, "No read observed")
+        self.assertNotContains(page, "Unknown")
+        self.assertNotContains(page, key)
+        self.assertNotContains(page, token)
+        save_local_kite_session("rotated", org_id=org_id)
+        self.assertNotContains(admin.get(self.admin), "HTTP 429")
+        from datetime import timedelta
+        with patch.object(local.timezone, "now", return_value=timezone.now()+timedelta(days=1)):
+            self.assertIsNone(read_local_kite_session(org_id=org_id))
+            self.assertEqual(local.session_status(org_id=org_id)["label"], "Expired")
+
+    def test_nse_mapping_shared_by_authorized_scanners_only(self):
+        from apps.marketdata import kite_read_limits as limits
+        from apps.recommendations.options_radar.private_observer import Data
+        from .v55 import paper
+        from unittest.mock import Mock
+
+        body = b"tradingsymbol,instrument_token,segment,instrument_type\nTEST,1,NSE,EQ\n"
+        org_id = self.org_alpha.pk
+        save_local_kite_session("first", org_id=org_id)
+        with patch.dict(limits._INTERVALS, {"instruments":0}), patch.object(limits, "_masters", {}), patch.object(
+            paper.requests, "get", return_value=Mock(status_code=200, content=body)
+        ) as get:
+            long = paper.connect(org_id)
+            hybrid = paper.connect(org_id, require_scoped=True)
+            radar = Data(scope=org_id)
+            self.assertEqual(long("instruments/NSE"), hybrid("instruments/NSE"))
+            self.assertEqual(radar.get("instruments/NSE"), body.decode())
+            self.assertEqual(get.call_count, 1)
+            save_local_kite_session("second", org_id=org_id)
+            with self.assertRaisesRegex(ValueError, "session changed"):
+                hybrid("instruments/NSE")
+            self.assertEqual(paper.connect(org_id)("instruments/NSE"), body.decode())
+            self.assertEqual(get.call_count, 2)
+            with self.assertRaises(ValueError):
+                paper.connect(self.org_beta.pk)

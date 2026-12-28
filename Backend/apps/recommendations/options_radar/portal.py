@@ -4,6 +4,8 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.http import HttpResponseForbidden
+from django.urls import reverse
+from urllib.parse import urlencode
 from django.core.paginator import Paginator
 from apps.accounts.models import Role
 from apps.organizations.models import OrganizationMembership
@@ -16,6 +18,20 @@ from ..v55.portal import _analyst_kite_membership
 from .paper_report import private_report_allowed, panel_context
 from apps.executions.models import StrategyQuantityLimit
 from apps.audit.models import AdminAuditLog
+
+
+def _hybrid_review_url(slug, page=None):
+    url = reverse("org_portal:hybrid_v55", kwargs={"organization_slug":slug})
+    if page and page.isdecimal():
+        url += "?" + urlencode({"signals_page": page})
+    return url + "#hybrid-publication"
+
+
+def hybrid_publish_ids(scans, clock):
+    from ..hybrid_v55.publication import VERSION, SOURCE, current_candidate
+    candidates = scans.filter(version=VERSION, source=SOURCE, result__confirmed=True,
+                              status="candidate", expires_at__gt=clock).select_related("strategy")
+    return {row.pk for row in candidates if current_candidate(row, clock)}
 
 
 class StrategyDesk(_ResearcherWorkspaceBaseView):
@@ -35,6 +51,8 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
             response["Cache-Control"]="private, no-store"
             return response
         can_open_v55=bool(self.membership and self.membership.role.role_name == Role.RoleName.RESEARCH_ANALYST and user_has_any_perm(request.user,("recommendations.add_recommendation",),membership=self.membership))
+        if can_open_v55 and selected_code=="v55-hybrid" and private_report_allowed(request):
+            return redirect(_hybrid_review_url(organization_slug, request.GET.get("page")))
         limits=dict(StrategyQuantityLimit.objects.filter(organization=self.organization).values_list("strategy_code","max_quantity"))
         cap_choices={"v55-long":"V55 Long","research-recommendation":"Other recommendations"}
         cap_choices.update({s.code:s.name for s in strategies})
@@ -55,15 +73,33 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
         radar_live = live_scan.read_state(self.organization.pk, live_scan.reader.now().date()) if radar_live_controls else None
         fresh_candidates=scan_query.filter(status="candidate",expires_at__gt=clock).count() if selected else 0
         fresh_published=scan_query.filter(status="published",expires_at__gt=clock).count() if selected else 0
-        show_hybrid_research=private_report_allowed(request) and HybridResearchRun.objects.filter(
-            organization=self.organization,published=True).exists()
+        hybrid_configured=False
+        hybrid_automatic=False
+        publish_ids=set()
+        if selected and selected.code=="v55-hybrid":
+            from ..hybrid_v55.publication import VERSION as HY_VERSION, SOURCE as HY_SOURCE, auto_publication_enabled
+            hybrid_configured=bool(selected.enabled and selected.version==HY_VERSION)
+            hybrid_automatic=bool(hybrid_configured and auto_publication_enabled(self.organization))
+            verified=scan_query.filter(version=HY_VERSION,source=HY_SOURCE,result__confirmed=True)
+            publish_ids=hybrid_publish_ids(scan_query,clock) if hybrid_configured else set()
+            fresh_candidates=len(publish_ids)
+            fresh_published=verified.filter(status="published",published_by__isnull=False,published_at__isnull=False,expires_at__gt=clock).count() if hybrid_configured else 0
+
+        show_hybrid_research=private_report_allowed(request) and (
+            (can_open_v55 and any(s.code=="v55-hybrid" for s in strategies)) or
+            (user_has_any_perm(request.user, ("recommendations.view_recommendation","recommendations.add_recommendation"),membership=self.membership)
+             and HybridResearchRun.objects.filter(organization=self.organization,published=True).exists()))
+        # A registered feed belongs to the scanner workspace when local access is permitted.
+        directory_strategies=[s for s in strategies
+            if not (s.code=="v55-hybrid" and show_hybrid_research)
+            and not (s.code=="v55-long" and can_open_v55)]
         response=render(request,"organization/recommendations/strategy_desk.html",{
-            **self.get_context_data(),"active_nav":"org_strategies" if can_open_v55 else "org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
+            **self.get_context_data(),"active_nav":"org_strategies" if can_open_v55 else "org_strategy_desk","strategies":strategies,"directory_strategies":directory_strategies,"scans":scans,"members":page,"rows":rows,
             "can_assign":self.is_org_admin and user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership),
             "clock":clock,"selected":selected,"can_open_v55":can_open_v55,
             "page_title":selected.name if selected else "Strategy desk", "latest":latest,
             "show_hybrid_research":show_hybrid_research,
-            "fresh_candidates":fresh_candidates,"fresh_published":fresh_published, "show_paper":show_paper, "quantity_rows":quantity_rows,
+            "fresh_candidates":fresh_candidates,"fresh_published":fresh_published,"hybrid_configured":hybrid_configured,"hybrid_automatic":hybrid_automatic,"hybrid_publish_ids":publish_ids, "show_paper":show_paper, "quantity_rows":quantity_rows,
             "radar_live_controls":radar_live_controls,"radar_live":radar_live,"radar_live_approved":live_scan.approved(self.organization), **paper})
         if show_paper or show_hybrid_research:
             response["Cache-Control"]="private, no-store"
@@ -116,6 +152,8 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
                 messages.success(request,"Research signal published. No order has been submitted.")
             except ValidationError as exc:
                 messages.error(request,str(exc.message))
+            if scan.strategy.code=="v55-hybrid" and private_report_allowed(request) and _analyst_kite_membership(request.user,self.organization):
+                return redirect(_hybrid_review_url(organization_slug))
         else:
             return HttpResponseForbidden("Unsupported strategy action.")
         return redirect("org_portal:strategy_desk",organization_slug=organization_slug)

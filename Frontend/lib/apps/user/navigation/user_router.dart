@@ -518,8 +518,13 @@ class UserRouter {
     final environmentLabel = config.environment.name;
     return AuthGate(
       authService: authService,
-      builder: (gateContext) =>
-          tenant != null && !sessionBelongsTo(authService, tenant.slug)
+      builder: (gateContext) {
+        // During the OTP pop animation both routes receive the same login.
+        // Only a route still in the stack should start authenticated requests.
+        if (ModalRoute.of(gateContext)?.isActive == false) {
+          return const SizedBox.shrink();
+        }
+        return tenant != null && !sessionBelongsTo(authService, tenant.slug)
           ? Scaffold(
               body: Center(
                 child: Column(
@@ -559,7 +564,8 @@ class UserRouter {
                   ),
                 ),
               ),
-            ),
+            );
+      },
       restoringBuilder: (_) => RestoringSessionScreen(
         appBarTitle: tenant?.name ?? config.appTitle,
         environmentLabel: environmentLabel,

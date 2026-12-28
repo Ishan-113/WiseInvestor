@@ -16,7 +16,7 @@ from apps.subscriptions.strategy_access import HasStrategyPlan
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
 from apps.orders.models import BrokerOrderFill
-from ..models import PaperFill
+from ..models import PaperCall, PaperFill
 from . import paper, portal, review
 from ..performance import matched_report
 from ..performance.v55 import root as performance_root
@@ -45,12 +45,13 @@ def daily_history(org):
         exists = (folder / f"{day}.json").is_file()
         state = portal.snapshot(folder, day)
         status = ("invalid" if state.get("invalid") else
+                  "blocked" if portal.incomplete_coverage(state) else
                   "complete" if exists and state.get("complete") is True else
                   "incomplete" if exists else
                   "failed" if (folder / f"{day}.error").exists() else "no_snapshot")
         sessions.append(dict(date=str(day), status=status, asof=state.get("asof"),
                              trade_count=len(state["trades"]) if exists and not state.get("invalid") else None))
-        if status in ("invalid", "failed", "no_snapshot"):
+        if status in ("invalid", "failed", "no_snapshot", "blocked"):
             continue
         for row in state["trades"]:
             trade = {key: row.get(key) for key in TRADE_FIELDS}
@@ -161,6 +162,15 @@ class V55Ledger(APIView):
             data = (daily_history(org) if kind == "daily" else
                     forward_fills(*scope_args) if kind == "forward" else
                     broker_fills(*scope_args))
+            if kind == "daily" and not portal._analyst_kite_membership(request.user, org):
+                # Never expose unpublished current observations through the history API.
+                today = paper.now().date()
+                visible = {call.symbol for call in PaperCall.objects.filter(organization=org, day=today)
+                           if review.call_visible(call, request.user)}
+                data["trades"] = [t for t in data["trades"] if t["date"] != str(today) or t["ticker"] in visible]
+                for session in data.get("sessions", []):
+                    if session["date"] == str(today) and session["trade_count"] is not None:
+                        session["trade_count"] = sum(t["date"] == str(today) for t in data["trades"])
             if kind == "daily" and page is not None:
                 q=search.upper()
                 sessions=[("sessions",r) for r in data["sessions"] if q in r["date"]]

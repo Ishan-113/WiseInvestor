@@ -37,3 +37,15 @@ Color strategyPnlColor(BuildContext context, dynamic value) {
       ? const Color(0xff66d9b5)
       : const Color(0xff087a59);
 }
+
+List<Widget> signalTerms(Map signal) {
+  final stamp = DateTime.tryParse(signal['observed_at'].toString());
+  final ist = stamp?.toUtc().add(const Duration(hours: 5, minutes: 30));
+  final quantity = (signal['result'] is Map
+      ? signal['result']
+      : signal)['model_quantity_ceiling'];
+  return [
+    if (ist != null) Text('${ist.toIso8601String().substring(11, 19)} IST'),
+    if (quantity is int && quantity > 0) Text('Model limit: $quantity shares'),
+  ];
+}
