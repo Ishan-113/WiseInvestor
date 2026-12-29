@@ -113,7 +113,7 @@ class _TenantEntryState extends State<TenantEntry> {
                 onPressed: () =>
                     Navigator.of(context)
                         .pushNamedAndRemoveUntil('/', (_) => false),
-                child: const Text('WiseInvestor home'),
+                child: const Text('Intuvane home'),
               ),
             ],
           ),

@@ -13,7 +13,7 @@ def _escape(text):
 def performance_pdf(result, mode):
     source = result[mode]
     summary = source["summary"]
-    title = "WiseInvestor | V55 Long | " + ("Historical backtest" if mode == "backtest" else "Your forward simulation")
+    title = "Intuvane | V55 Long | " + ("Historical backtest" if mode == "backtest" else "Your forward simulation")
     heading = [
         title,
         "Simulated performance, not live returns. INR. Reference capital: " + str(

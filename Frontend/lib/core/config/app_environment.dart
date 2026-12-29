@@ -55,8 +55,8 @@ class AppConfig {
   final bool enableLogging;
 
   String get appTitle => switch (flavor) {
-        AppFlavor.user => 'WiseInvestor',
-        AppFlavor.admin => 'WiseInvestor Admin',
+        AppFlavor.user => 'Intuvane',
+        AppFlavor.admin => 'Intuvane Admin',
       };
 }
 

@@ -73,8 +73,8 @@ void main() {
       final userConfig = AppConfig.fromEnvironment(flavor: AppFlavor.user);
       final adminConfig = AppConfig.fromEnvironment(flavor: AppFlavor.admin);
 
-      expect(userConfig.appTitle, 'WiseInvestor');
-      expect(adminConfig.appTitle, 'WiseInvestor Admin');
+      expect(userConfig.appTitle, 'Intuvane');
+      expect(adminConfig.appTitle, 'Intuvane Admin');
     });
   });
 

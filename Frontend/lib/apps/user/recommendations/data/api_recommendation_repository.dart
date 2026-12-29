@@ -7,7 +7,7 @@ import '../../shared/api_parsing.dart';
 import '../models/recommendation_models.dart';
 import 'recommendation_repository.dart';
 
-/// Production suggestion repository wired to WiseInvestor Django APIs:
+/// Production suggestion repository wired to Intuvane Django APIs:
 /// - `GET recommendations/`
 /// - `GET recommendations/<id>/`
 class ApiRecommendationRepository extends ChangeNotifier

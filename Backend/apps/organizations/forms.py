@@ -32,7 +32,7 @@ class PortalEmailLoginForm(forms.Form):
     email = forms.EmailField(
         label="Email Address",
         widget=forms.EmailInput(
-            attrs={"class": "wi-input", "placeholder": "admin@wiseinvestor.in", "autocomplete": "email"}
+            attrs={"class": "wi-input", "placeholder": "admin@example.com", "autocomplete": "email"}
         ),
     )
     password = forms.CharField(

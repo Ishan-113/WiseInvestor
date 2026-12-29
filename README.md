@@ -1,6 +1,6 @@
-# WiseInvestor
+# Intuvane
 
-WiseInvestor is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track their portfolio, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
+Intuvane is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track their portfolio, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
 
 > **Documentation Scope & Verification:** This README reflects the current repository source code as the source of truth and explicitly distinguishes implemented capabilities from simulated/mocked adapters and planned features.
 
@@ -39,8 +39,8 @@ WiseInvestor is a **multi-tenant investment advisory and trade-recommendation pl
 
 ## 1. Project Introduction
 
-### What WiseInvestor Is
-WiseInvestor is a multi-tenant platform separating **advisory research publishing** from **investor trade execution**. Multiple independent advisory organizations operate on a shared platform while maintaining strict tenant boundaries for members, analysts, instruments, recommendations, disclosures, public information pages, and audit logs.
+### What Intuvane Is
+Intuvane is a multi-tenant platform separating **advisory research publishing** from **investor trade execution**. Multiple independent advisory organizations operate on a shared platform while maintaining strict tenant boundaries for members, analysts, instruments, recommendations, disclosures, public information pages, and audit logs.
 
 ### Problem It Solves
 - **Multi-tenant advisory isolation:** Advisory organizations need dedicated spaces to manage research analysts, compliance pages, risk disclosures, and trade calls without exposing drafts or tenant records across organizations.

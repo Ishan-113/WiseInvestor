@@ -26,7 +26,8 @@ class UserPasswordRecoveryScreen extends StatelessWidget {
     final orgContext = organizationContext;
 
     return AuthScreenScaffold(
-      appBarTitle: lockedOrganization?.name ?? 'WiseInvestor',
+      appBarTitle: lockedOrganization?.name ?? 'Intuvane',
+      showPlatformMark: lockedOrganization == null,
       eyebrow: 'Account recovery',
       headline: 'Reset your password',
       description:

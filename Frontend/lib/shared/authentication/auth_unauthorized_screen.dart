@@ -9,7 +9,7 @@ class AuthUnauthorizedScreen extends StatelessWidget {
   const AuthUnauthorizedScreen({
     super.key,
     required this.onSignOut,
-    this.appBarTitle = 'WiseInvestor Admin',
+    this.appBarTitle = 'Intuvane Admin',
     this.eyebrow = 'Access restricted',
     this.headline = 'Admin access required',
     this.message = 'This account does not have the administrative permissions required for the Admin app. Sign in with an account that has ADMIN access.',

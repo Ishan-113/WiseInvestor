@@ -58,7 +58,7 @@ class AccountsAuthTests(TestCase):
 
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Verify your WiseInvestor account", mail.outbox[0].subject)
+        self.assertIn("Verify your Intuvane account", mail.outbox[0].subject)
 
         user = User.objects.get(email="aarav.sharma@example.com")
         self.assertFalse(user.is_verified)
@@ -547,7 +547,7 @@ class AccountsAuthTests(TestCase):
         from apps.organizations.models import Organization
 
         platform_org = Organization.objects.create(
-            name="WiseInvestor Platform",
+            name="Intuvane Platform",
             slug="platform-org",
             code="PLATFORM",
             is_platform_org=True,

@@ -1,4 +1,4 @@
-# WiseInvestor Development Documentation
+# Intuvane Development Documentation
 
 Shared datewise development log for **Ishan** and **Mayank** (IST).
 See [README](README.md) for setup. The [detailed log before compression](https://github.com/Ishan-113/WiseInvestor/blob/ffdd490cbc9372dc9909e152f7443c9d6a2ff3bb/DOCUMENTATION.md) retains original evidence, commands, test checkpoints and historical notes.
@@ -22,6 +22,24 @@ See [README](README.md) for setup. The [detailed log before compression](https:/
 The merged baseline ends at `278123a` on 22 December. Earlier work is shared; individual attribution starts below.
 
 ## Daily log
+
+### 29 December 2026 (IST)
+
+#### Ishan (Lillyput-assisted)
+
+- Investigated newly created investor broker catalog screenshot. Local dev SQLite has AiNextech and RMB; both inherit/connect-ready local AliceBlue, Angel One, Shoonya and Groww catalog entries, while global fallback has hosted setup-required defaults. No new tenant visible in this local database. Added two synthetic organization-creation -> signup -> in-memory OTP verification -> authenticated broker-list API regressions (with and without explicit organization header) covering dev versus hosted mode. All six local catalog tests passed; local personal onboarding remains dev-only, hosted mode stays configuration-gated, no broker login/trade, credential or catalog changes. Exact screenshot server/tenant still needs confirmation.
+
+- Approved Intuvane option A, intuition + vane: recreated the two directional blades and decision pivot as scalable SVG, matching transparent light/dark PNGs, PWA normal/maskable icons, favicon and all Android launcher densities through tools/generate_intuvane_brand.py. Integrated the shared mark into platform Flutter landing, for-organizations, auth/session, dashboard, splash, component gallery, server-rendered Super Admin/organization console, public platform Information Hub, analyst directory and Django admin. Existing tenant logos and tenant-specific routes remain independent, PWA start URL and package/callback identifiers unchanged. Focused regressions: 39 backend, 40 Flutter and 11 website splash tests passed; root and tenant logo-isolation tests verified. Restarted localhost and confirmed HTTP 200 frontend/splash SVG, Django health and branded Super Admin/Django Admin login. Brand files under docs/brand; no production deployment, commit/push, full release gate or financial transaction.
+
+- Intuvane platform rebrand: replaced public WiseInvestor copy across Flutter, PWA/Android display metadata, server-rendered portals, Django admin/API labels, OTP email sender display/copy, broker UI callbacks and PDF titles. Preserved package/application IDs, cache keys, broker callback schemes, configured sender addresses, existing tenant names and historic content. Three data-only migrations update exact legacy platform organization/catalog labels and create a new version of the global About Us page; backed up local SQLite, applied only those migrations, verified About Us v2 and zero legacy Dhan default help strings. Backend focused regression 94/94 and migration checks 2/2 passed. Web splash 10/10 passed; Flutter run 68 passed and one legacy platform-mark collision found in RMB feature card; corrected research icon and reran tenant/RMB tests 6/6. No hosted deployment, full release gate, commit/push, or financial transaction. Logo concept shared separately, integration pending approval.
+
+- Platformwide password reuse fix: shared Django validator rejects the current password (without changing its hash), covering tenant/platform reset forms and authenticated change. OTP reset performs account-specific password validation only after matching a valid code; policy rejection does not consume or extend the OTP. Pending unverified signup and first-password setup retain existing behavior. 56 isolated authentication tests passed, including two-tenant reset/retry, organization and Super Admin web links, native form, Redis callback and existing OTP invariants; one Flutter widget regression confirmed the error displays and the same code can be reused for a corrected password. Local Django restarted and health HTTP 200; no actual user password/OTP or live provider was used. No migration, deployment, push or independent release gate claimed.
+
+- At Ishan's explicit request for local QA only, RMB now has eight additional versioned information pages with prominently fictional sample details, three sample review texts, one sample announcement and one active QA-only market risk disclosure (QA-LOCAL-20261229). The original versions remain in history. Verified 14 published pages, current review version 2, the QA disclosure and announcement through tenant-scoped public APIs; no other tenant QA records. No real policy, testimonial, contact, registration, acceptance, order or payment was created. Remove/replace these QA fixtures, archive the QA announcement and deactivate the QA disclosure before any deployment. Never delete disclosure acceptance history.
+
+- Filled the originally empty local RMB tenant CMS: 14 information pages, six FAQs and 12 landing-copy fields, through model validation and page-version publication. Verified public scoped API responses. No other tenant or account was modified. Legal and business-specific information remains subject to RMB approval; no registration details, customer testimonials, payment promises, or approved risk disclosures were invented. No announcement was fabricated.
+- RMB landing only replaces the illustrative chart/balance with factual workspace features and removes the demo-data footer note. Other tenant previews retain their labels. Two focused Flutter tests passed; source diff checked. No live broker orders, payment, production deployment, or access-control changes.
+
 
 ### 28 December 2026 (IST)
 

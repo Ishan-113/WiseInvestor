@@ -1,6 +1,6 @@
-# WiseInvestor Backend
+# Intuvane Backend
 
-Django 5.2 + Django REST Framework multi-tenant backend powering WiseInvestor's REST APIs, Channels WebSockets, and server-rendered Super Admin, Tenant Organization, Researcher Workbench, and Public Information portals.
+Django 5.2 + Django REST Framework multi-tenant backend powering Intuvane's REST APIs, Channels WebSockets, and server-rendered Super Admin, Tenant Organization, Researcher Workbench, and Public Information portals.
 
 > For full cross-repository architecture, Flutter client integration, and multi-tenant workflows, see the root [`../README.md`](../README.md).
 

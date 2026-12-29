@@ -9,7 +9,7 @@ enum AppButtonVariant { primary, secondary, outlined, text }
 /// Pre-configured button size options for [AppButton].
 enum AppButtonSize { small, medium, large }
 
-/// Reusable, production-grade button component adhering to the WiseInvestor
+/// Reusable, production-grade button component adhering to the Intuvane
 /// institutional financial software design system.
 ///
 /// Supports primary, secondary, outlined, and text variants across small, medium,

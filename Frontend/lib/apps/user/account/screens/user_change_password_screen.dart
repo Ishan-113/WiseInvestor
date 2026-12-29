@@ -107,10 +107,10 @@ class _UserChangePasswordScreenState extends State<UserChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScreenScaffold(
-      appBarTitle: 'WiseInvestor',
+      appBarTitle: 'Intuvane',
       eyebrow: 'Account security',
       headline: 'Change password',
-      description: 'Update your WiseInvestor password. When confirmed by the backend, you will sign in again with your new password.',
+      description: 'Update your Intuvane password. When confirmed by the backend, you will sign in again with your new password.',
       environmentLabel: widget.environmentLabel,
       icon: Icons.lock_outline_rounded,
       showBackButton: true,
@@ -127,7 +127,7 @@ class _UserChangePasswordScreenState extends State<UserChangePasswordScreen> {
       children: [
         const AppFeedbackBanner(
           title: 'Backend Authentication Unavailable',
-          message: 'Changing your password requires an active authenticated connection to the WiseInvestor backend. No backend auth service is connected in this session, so password changes are deferred.',
+          message: 'Changing your password requires an active authenticated connection to the Intuvane backend. No backend auth service is connected in this session, so password changes are deferred.',
           variant: AppFeedbackVariant.warning,
         ),
         const SizedBox(height: AppSpacing.s24),

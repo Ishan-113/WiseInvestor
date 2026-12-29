@@ -11,7 +11,7 @@ abstract class UserDashboardRepository {
 }
 
 /// Deterministic mock repository supplying demonstration investment figures
-/// for Phase 6 of the WiseInvestor User App.
+/// for Phase 6 of the Intuvane User App.
 class MockUserDashboardRepository implements UserDashboardRepository {
   const MockUserDashboardRepository({this.simulatedDelay = Duration.zero});
 

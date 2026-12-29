@@ -438,6 +438,58 @@ void main() {
 
   group('AuthPasswordRecoveryForm', () {
     testWidgets(
+      'same password error remains visible and the same code can be retried',
+      (tester) async {
+        const message =
+            'New password must be different from your current password.';
+        final attempts = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AuthPasswordRecoveryForm(
+                  onRequest: (_) async {},
+                  onResend: (_) async {},
+                  onConfirm: (email, otp, password) async {
+                    attempts.add('$otp:$password');
+                    if (password == 'OldStrongPass1') {
+                      throw const ApiException(
+                        message: message,
+                        code: 'VALIDATION_ERROR',
+                        statusCode: 400,
+                      );
+                    }
+                  },
+                  onCompleted: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await enterField(tester, 0, 'tester@example.com');
+        await tapAuth(tester, find.text('Send reset code'));
+        await enterField(tester, 1, '135790');
+        await enterField(tester, 2, 'OldStrongPass1');
+        await enterField(tester, 3, 'OldStrongPass1');
+        await tapAuth(tester, find.text('Reset password'));
+        expect(find.text(message), findsOneWidget);
+        expect(
+          find.text('Password updated. Sign in with your new password.'),
+          findsNothing,
+        );
+        await enterField(tester, 2, 'DifferentPass2');
+        await enterField(tester, 3, 'DifferentPass2');
+        await tapAuth(tester, find.text('Reset password'));
+        expect(attempts, ['135790:OldStrongPass1', '135790:DifferentPass2']);
+        expect(
+          find.text('Password updated. Sign in with your new password.'),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
+
+    testWidgets(
       'requests, resends, then confirms a reset with backend fields',
       (WidgetTester tester) async {
         final calls = <String>[];

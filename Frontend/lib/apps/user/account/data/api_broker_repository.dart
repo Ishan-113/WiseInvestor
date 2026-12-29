@@ -13,7 +13,7 @@ class _BrokerScope {
       : <String, String>{'X-Organization-ID': '$organizationId'};
 }
 
-/// Production broker connection repository backed by WiseInvestor Django APIs:
+/// Production broker connection repository backed by Intuvane Django APIs:
 /// - `GET brokers/?include_inactive=true`
 /// - `GET brokers/accounts/`
 /// - `GET brokers/limits/`

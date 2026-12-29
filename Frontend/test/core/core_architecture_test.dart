@@ -11,9 +11,9 @@ void main() {
       final adminBootstrap = AppBootstrap.initialize(flavor: AppFlavor.admin);
 
       expect(userBootstrap.config.flavor, AppFlavor.user);
-      expect(userBootstrap.config.appTitle, 'WiseInvestor');
+      expect(userBootstrap.config.appTitle, 'Intuvane');
       expect(adminBootstrap.config.flavor, AppFlavor.admin);
-      expect(adminBootstrap.config.appTitle, 'WiseInvestor Admin');
+      expect(adminBootstrap.config.appTitle, 'Intuvane Admin');
       expect(userBootstrap.authService.isAuthenticated, isFalse);
       expect(adminBootstrap.authService.isAuthenticated, isFalse);
     });

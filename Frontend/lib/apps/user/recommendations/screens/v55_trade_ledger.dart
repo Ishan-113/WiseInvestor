@@ -137,7 +137,7 @@ class _V55DailyLedgerState extends State<V55DailyLedger> {
                     ? 'Daily simulation · not broker fills.'
                     : kind == 'forward'
                     ? 'Virtual-wallet fills · simulation.'
-                    : 'Only fills synced to your account through WiseInvestor. External/manual exits may be absent.',
+                    : 'Only fills synced to your account through Intuvane. External/manual exits may be absent.',
               ),
               TextField(
                 decoration: InputDecoration(

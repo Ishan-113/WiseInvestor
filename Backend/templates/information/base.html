@@ -2,11 +2,12 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
+  <link rel="icon" type="image/png" href="{% static 'brand/favicon.png' %}">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="{% block meta_description %}Published WiseInvestor information, FAQs, risk disclosures and announcements.{% endblock %}">
+  <meta name="description" content="{% block meta_description %}Published Intuvane information, FAQs, risk disclosures and announcements.{% endblock %}">
   {% block robots %}{% endblock %}
-  <title>{% block title %}{{ page_title|default:"Information" }} | WiseInvestor{% endblock %}</title>
+  <title>{% block title %}{{ page_title|default:"Information" }} | Intuvane{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=graphite-teal-3">
   <link rel="stylesheet" href="{% static 'css/layout.css' %}?v=graphite-teal-2">
   <link rel="stylesheet" href="{% static 'css/components.css' %}?v=graphite-teal-2">
@@ -16,10 +17,10 @@
 <body>
   <div class="information-site">
     <header class="information-header">
-      <a class="information-brand" href="{% url 'information_web:index' %}{{ org_query }}" aria-label="WiseInvestor information home">
-        <span class="information-brand__mark" aria-hidden="true">W</span>
+      <a class="information-brand" href="{% url 'information_web:index' %}{{ org_query }}" aria-label="Intuvane information home">
+        {% if selected_organization %}<span class="information-brand__mark" aria-hidden="true">{{ selected_organization.name|slice:":1" }}</span>{% else %}<img class="information-brand__mark" src="{% static 'brand/intuvane-app-icon.svg' %}" alt="" width="38" height="38">{% endif %}
         <span>
-          <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}WiseInvestor{% endif %}</strong>
+          <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}Intuvane{% endif %}</strong>
           <small>Public Information</small>
         </span>
       </a>
@@ -38,7 +39,7 @@
 
     <footer class="information-footer">
       <div class="information-footer__brand">
-        <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}WiseInvestor{% endif %}</strong>
+        <strong>{% if selected_organization %}{{ selected_organization.name }}{% else %}Intuvane{% endif %}</strong>
         <span>Public information and published notices</span>
       </div>
       <nav class="information-footer__links" aria-label="Information and support">

@@ -17,7 +17,7 @@ import 'package:flutter/foundation.dart';
 enum BrokerConnectionState {
   simulatedDemo('Simulated Trading', 'Local simulation — no broker connected'),
   disconnected('Not Connected', 'Connect a supported broker via Backend'),
-  connected('Connected', 'Authenticated via WiseInvestor Backend');
+  connected('Connected', 'Authenticated via Intuvane Backend');
 
   const BrokerConnectionState(this.label, this.description);
 
@@ -714,13 +714,13 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
     Map<String, dynamic> details,
   ) {
     throw UnsupportedError(
-      'Groww daily approval requires the WiseInvestor backend.',
+      'Groww daily approval requires the Intuvane backend.',
     );
   }
 
   Future<Map<String, dynamic>> checkGrowwApiIp() {
     throw UnsupportedError(
-      'Groww API IP check requires the WiseInvestor backend.',
+      'Groww API IP check requires the Intuvane backend.',
     );
   }
 
@@ -737,13 +737,13 @@ abstract class BrokerConnectionRepository extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> startDhanConsent(Map<String, dynamic> details) {
-    throw UnsupportedError('Dhan sign-in requires the WiseInvestor backend.');
+    throw UnsupportedError('Dhan sign-in requires the Intuvane backend.');
   }
 
   Future<ConnectedBrokerAccount> finishDhanConsent(
     Map<String, dynamic> details,
   ) {
-    throw UnsupportedError('Dhan sign-in requires the WiseInvestor backend.');
+    throw UnsupportedError('Dhan sign-in requires the Intuvane backend.');
   }
 
   Future<ConnectedBrokerAccount> connectWithCredentials({
@@ -824,7 +824,7 @@ class BrokerAccountSummary {
       availableMargin ?? (isSimulated ? availableDemoMargin : null);
 }
 
-/// Abstract adapter boundary separating WiseInvestor UI workflows from
+/// Abstract adapter boundary separating Intuvane UI workflows from
 /// backend-mediated broker execution adapters (e.g. Zerodha Kite).
 abstract class BrokerGateway {
   BrokerAccountSummary getActiveAccount();
@@ -883,7 +883,7 @@ class EmptyBrokerConnectionRepository extends BrokerConnectionRepository {
     BrokerProviderInfo(
       brokerCode: 'ZERODHA',
       brokerName: 'Zerodha Kite Connect',
-      tagline: 'Equity, F&O, and holdings sync via WiseInvestor Backend OAuth',
+      tagline: 'Equity, F&O, and holdings sync via Intuvane Backend OAuth',
       isActive: false,
       isBackendAdapterReady: false,
       supportsOrders: true,

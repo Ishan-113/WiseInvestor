@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'user_landing_screen.dart';
+import '../../../shared/components/display/intuvane_brand.dart';
 
 class OrganizationLandingScreen extends StatefulWidget {
   const OrganizationLandingScreen({super.key, required this.submit});
@@ -88,7 +89,7 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
         appBar: AppBar(
           backgroundColor: _background,
           foregroundColor: _white,
-          title: const Text('WiseInvestor'),
+          title: const IntuvaneBrandTitle(onDark: true),
           automaticallyImplyLeading: false,
         ),
         body: SafeArea(
@@ -108,7 +109,7 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'PARTNER WITH WISEINVESTOR',
+                                'PARTNER WITH INTUVANE',
                                 style: TextStyle(
                                   color: _mint,
                                   fontSize: 12,
@@ -311,11 +312,7 @@ class _OrganizationLandingScreenState extends State<OrganizationLandingScreen> {
                                                 254,
                                                 email: true,
                                               ),
-                                              _field(
-                                                'phone',
-                                                'Phone',
-                                                40,
-                                              ),
+                                              _field('phone', 'Phone', 40),
                                               _field(
                                                 'requirements',
                                                 'Tell us about your requirements',

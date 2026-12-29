@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/components/display/intuvane_brand.dart';
+
 import '../../../core/authentication/auth_service.dart';
 import '../../../core/config/app_environment.dart';
 import '../../../core/network/api_client.dart';
@@ -525,49 +527,50 @@ class UserRouter {
           return const SizedBox.shrink();
         }
         return tenant != null && !sessionBelongsTo(authService, tenant.slug)
-          ? Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Sign out before accessing ${tenant.name}.'),
-                    FilledButton(
-                      onPressed: authService.clearSession,
-                      child: const Text('Sign out'),
-                    ),
-                  ],
+            ? Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Sign out before accessing ${tenant.name}.'),
+                      FilledButton(
+                        onPressed: authService.clearSession,
+                        child: const Text('Sign out'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            )
-          : SignupPlanGate(
-              authService: authService,
-              apiClient: apiClient,
-              organizationContext: organizationContext,
-              onSignOut: () => _signOutToLanding(gateContext, tenant),
-              builder: (_) => BrokerOnboardingGate(
+              )
+            : SignupPlanGate(
                 authService: authService,
-                environmentLabel: environmentLabel,
                 apiClient: apiClient,
                 organizationContext: organizationContext,
                 onSignOut: () => _signOutToLanding(gateContext, tenant),
-                builder: (_) => StrategyOnboardingGate(
+                builder: (_) => BrokerOnboardingGate(
                   authService: authService,
+                  environmentLabel: environmentLabel,
                   apiClient: apiClient,
                   organizationContext: organizationContext,
                   onSignOut: () => _signOutToLanding(gateContext, tenant),
-                  builder: (_) => UserHomeScreen(
+                  builder: (_) => StrategyOnboardingGate(
                     authService: authService,
-                    environmentLabel: environmentLabel,
                     apiClient: apiClient,
                     organizationContext: organizationContext,
                     onSignOut: () => _signOutToLanding(gateContext, tenant),
+                    builder: (_) => UserHomeScreen(
+                      authService: authService,
+                      environmentLabel: environmentLabel,
+                      apiClient: apiClient,
+                      organizationContext: organizationContext,
+                      onSignOut: () => _signOutToLanding(gateContext, tenant),
+                    ),
                   ),
                 ),
-              ),
-            );
+              );
       },
       restoringBuilder: (_) => RestoringSessionScreen(
         appBarTitle: tenant?.name ?? config.appTitle,
+        showPlatformMark: tenant == null,
         environmentLabel: environmentLabel,
         icon: Icons.trending_up_outlined,
         isRetrying: authService.isRestoringSession,
@@ -589,7 +592,7 @@ class UserRouter {
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (_) => Scaffold(
-        appBar: AppBar(title: const Text('WiseInvestor')),
+        appBar: AppBar(title: const IntuvaneBrandTitle()),
         body: Center(
           child: Text('Route not found in User App: ${settings.name ?? ''}'),
         ),

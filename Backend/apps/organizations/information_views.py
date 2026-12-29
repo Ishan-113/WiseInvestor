@@ -166,7 +166,7 @@ class InformationPortalMixin(OrganizationPortalMixin):
 
     @property
     def scope_name(self):
-        return "WiseInvestor" if self.platform_scope else self.organization.name
+        return "Intuvane" if self.platform_scope else self.organization.name
 
     @property
     def public_query(self):

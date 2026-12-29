@@ -167,7 +167,7 @@ class SuperAdminPasswordSetupView(View):
             request,
             self.template_name,
             {
-                "portal_title": "WiseInvestor Platform",
+                "portal_title": "Intuvane Platform",
                 "target_user": user,
                 "valid_link": user is not None,
                 "form": PasswordSetupForm(user=user) if user else None,
@@ -180,7 +180,7 @@ class SuperAdminPasswordSetupView(View):
             return render(
                 request,
                 self.template_name,
-                {"portal_title": "WiseInvestor Platform", "valid_link": False},
+                {"portal_title": "Intuvane Platform", "valid_link": False},
                 status=400,
             )
         form = PasswordSetupForm(request.POST, user=user)
@@ -194,7 +194,7 @@ class SuperAdminPasswordSetupView(View):
             request,
             self.template_name,
             {
-                "portal_title": "WiseInvestor Platform",
+                "portal_title": "Intuvane Platform",
                 "target_user": user,
                 "valid_link": True,
                 "form": form,

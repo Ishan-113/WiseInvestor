@@ -399,7 +399,7 @@ def initiate_execution(
             and (order_type != "LIMIT" or override.get("simulation_mode"))
         ):
             raise ValidationError(
-                message="This broker only accepts day limit orders through WiseInvestor.",
+                message="This broker only accepts day limit orders through Intuvane.",
                 code="BROKER_LIMIT_ORDER_REQUIRED",
             )
         product_type = override.get("product_type") or equity_product(leg.product_type, inst, recommendation.validity)

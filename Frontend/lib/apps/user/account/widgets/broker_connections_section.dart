@@ -286,7 +286,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
                 const SizedBox(height: AppSpacing.s8),
                 const Text(
                   'No order details or credentials are sent to the broker. '
-                  'Opening the website does not submit an order or create an execution in WiseInvestor.',
+                  'Opening the website does not submit an order or create an execution in Intuvane.',
                 ),
                 const SizedBox(height: AppSpacing.s12),
                 SelectableText(uri.toString()),
@@ -400,7 +400,7 @@ class _BrokerConnectionsSectionState extends State<BrokerConnectionsSection> {
               children: [
                 Text(
                   "Once sign-in is enabled, return here and use the broker's own "
-                  'login page. Do not enter broker passwords, PINs, or OTPs in WiseInvestor.',
+                  'login page. Do not enter broker passwords, PINs, or OTPs in Intuvane.',
                 ),
               ],
             ),
@@ -1240,7 +1240,7 @@ class _UpstoxSetupPage extends StatelessWidget {
             children: [
               if (canConnect) ...[
                 const Text(
-                  'Sign in on Upstox and return to WiseInvestor to sync your portfolio. '
+                  'Sign in on Upstox and return to Intuvane to sync your portfolio. '
                   'Reconnect when your broker session expires or after changing the registered IP.',
                 ),
                 Align(
@@ -2227,7 +2227,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
           label: 'Account Alias',
           required: false,
           hintText: 'e.g. Dhan Primary',
-          helpText: 'Friendly label shown in your WiseInvestor account list.',
+          helpText: 'Friendly label shown in your Intuvane account list.',
         ),
         BrokerSetupField(
           key: 'broker_client_id',
@@ -2521,7 +2521,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                     )
                   else
                     const Text(
-                      'Open WiseInvestor on localhost for this local Dhan pilot.',
+                      'Open Intuvane on localhost for this local Dhan pilot.',
                     ),
                 ],
                 if (_isShoonya) ...[
@@ -2538,10 +2538,10 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                     )
                   else
                     const Text(
-                      'Open WiseInvestor on localhost to get the callback URL.',
+                      'Open Intuvane on localhost to get the callback URL.',
                     ),
                   const Text(
-                    'Register your assigned static IPv4 in the API app; WiseInvestor verifies the backend HTTPS route before exchanging the code. The hosted sign-in itself stays on Shoonya and uses your browser network. If that page rejects your browser IP before issuing a code, contact Shoonya or sign in using a broker-approved connection; WiseInvestor cannot change the browser IP.',
+                    'Register your assigned static IPv4 in the API app; Intuvane verifies the backend HTTPS route before exchanging the code. The hosted sign-in itself stays on Shoonya and uses your browser network. If that page rejects your browser IP before issuing a code, contact Shoonya or sign in using a broker-approved connection; Intuvane cannot change the browser IP.',
                   ),
                   if (widget.provider.authenticationRouteReady == false)
                     const Text(
@@ -2588,7 +2588,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                     )
                   else
                     const Text(
-                      'Open WiseInvestor on localhost for this personal pilot.',
+                      'Open Intuvane on localhost for this personal pilot.',
                     ),
                   const Text(
                     'Orders are disabled. Do not register an invented postback or IP.',
@@ -2637,7 +2637,7 @@ class _BackendCredentialsPageState extends State<_BackendCredentialsPage> {
                     )
                   else
                     const Text(
-                      'Open WiseInvestor on localhost for this local Groww pilot.',
+                      'Open Intuvane on localhost for this local Groww pilot.',
                     ),
                 ],
                 if (widget.provider.docsUrl.trim().isNotEmpty)
@@ -2968,7 +2968,7 @@ class _BackendOAuthPageState extends State<_BackendOAuthPage>
         _browserLaunchAttempted = true;
         _browserLaunched = launched;
         _infoNotice = launched
-            ? 'Complete sign-in in the browser. WiseInvestor will capture the redirect callback automatically, or you can paste the callback URL / request_token below.'
+            ? 'Complete sign-in in the browser. Intuvane will capture the redirect callback automatically, or you can paste the callback URL / request_token below.'
             : 'Copy and open the backend authorization URL below in your browser, then paste the redirect callback URL or request_token to verify.';
       });
       await _checkPendingCallbackUri();
@@ -3072,7 +3072,7 @@ class _BackendOAuthPageState extends State<_BackendOAuthPage>
             key: _oauthDetailsStep,
             number: 1,
             title: 'Enter Account Details',
-            subtitle: 'These details identify the account in WiseInvestor.',
+            subtitle: 'These details identify the account in Intuvane.',
             children: [
               if (_setupFields.isEmpty)
                 const Text(
@@ -3107,7 +3107,7 @@ class _BackendOAuthPageState extends State<_BackendOAuthPage>
             number: 2,
             title: 'Sign In at $name',
             subtitle:
-                'Log in on the broker’s website, then return to WiseInvestor.',
+                'Log in on the broker’s website, then return to Intuvane.',
             children: [
               if (init == null && error != null) error,
               if (widget.provider.docsUrl.trim().isNotEmpty)
@@ -3158,7 +3158,7 @@ class _BackendOAuthPageState extends State<_BackendOAuthPage>
             number: 3,
             title: 'Verify the Callback',
             subtitle:
-                'WiseInvestor verifies the result before linking the account.',
+                'Intuvane verifies the result before linking the account.',
             statusLabel: init == null ? 'Waiting for Step 2' : null,
             statusVariant: init == null
                 ? AppStatusVariant.neutral

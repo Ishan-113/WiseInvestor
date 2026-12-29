@@ -734,7 +734,7 @@ class _DemoGatewayScreenState extends State<DemoGatewayScreen> {
 }
 
 /// Hosted checkout keeps all payment credentials on the provider's site.
-/// The return to WiseInvestor is a status check, never a browser-side activation.
+/// The return to Intuvane is a status check, never a browser-side activation.
 class HostedPaymentScreen extends StatefulWidget {
   const HostedPaymentScreen({
     super.key,

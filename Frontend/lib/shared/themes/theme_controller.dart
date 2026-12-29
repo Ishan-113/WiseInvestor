@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utilities/app_logger.dart';
 
-/// Centralized, persisted controller for WiseInvestor's active [ThemeMode].
+/// Centralized, persisted controller for Intuvane's active [ThemeMode].
 ///
 /// Defaults to [ThemeMode.dark] on first launch and persists explicit
 /// user selections (`system`, `light`, `dark`) via [SharedPreferences].

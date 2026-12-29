@@ -90,7 +90,7 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
         end_marker = '<nav class="wi-sidebar__nav">'
         start_idx = html.find(start_marker)
         end_idx = html.find(end_marker, start_idx)
-        self.assertNotEqual(start_idx, -1, "Expected universal WiseInvestor brand dropdown in sidebar.")
+        self.assertNotEqual(start_idx, -1, "Expected universal Intuvane brand dropdown in sidebar.")
         self.assertNotEqual(end_idx, -1, "Expected sidebar nav after brand dropdown.")
         return html[start_idx:end_idx]
 
@@ -154,7 +154,8 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
                 self.assertIn("data-theme-toggle", html)
                 self.assertIn('id="wi-sidebar"', html)
                 self.assertIn('aria-controls="wi-sidebar"', html)
-                self.assertIn('<p class="wi-sidebar__title">WiseInvestor</p>', html)
+                self.assertIn('<p class="wi-sidebar__title">Intuvane</p>', html)
+                self.assertIn("brand/intuvane-app-icon.svg", html)
                 self.assertIn("wi-brand-dd-trigger", html)
                 if label == "superadmin":
                     aside_html = html.split('<aside id="wi-sidebar"', 1)[1].split("</aside>", 1)[0]
@@ -826,7 +827,7 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
             ).exists()
         )
 
-        # 3. Django Admin -> WiseInvestor: create membership, change role, deactivate user
+        # 3. Django Admin -> Intuvane: create membership, change role, deactivate user
         new_user = User.objects.create_user(
             email="sync.e2e@alpha.com",
             password="Password123!",
@@ -855,7 +856,7 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
         self.assertFalse(new_user.groups.filter(name=Role.RoleName.RESEARCH_ANALYST).exists())
         self.assertTrue(new_user.groups.filter(name=Role.RoleName.SUPPORT).exists())
 
-        # Reflected in WiseInvestor Organisation Workspace
+        # Reflected in Intuvane Organisation Workspace
         org_admin_client = Client()
         self._login_org_user(org_admin_client, self.org_admin)
         dash_url = reverse("org_portal:dashboard", kwargs={"organization_slug": self.org_alpha.slug})
@@ -865,7 +866,7 @@ class GlobalThemeAndLogoutDropdownTests(TestCase):
         self.assertNotIn(new_user.email, dashboard)
         self.assertIn(new_user.email, org_admin_client.get(f"{dash_url}?unhide=1").content.decode("utf-8"))
 
-        # Deactivating user in Django Admin immediately blocks active WiseInvestor session
+        # Deactivating user in Django Admin immediately blocks active Intuvane session
         sync_client = Client()
         sync_client.force_login(new_user)
         self.assertEqual(sync_client.get(dash_url).status_code, 200)

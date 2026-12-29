@@ -4,7 +4,7 @@ import '../../shared/api_parsing.dart';
 import '../models/user_dashboard_models.dart';
 import 'mock_user_dashboard_repository.dart';
 
-/// Production dashboard repository backed by WiseInvestor Django APIs:
+/// Production dashboard repository backed by Intuvane Django APIs:
 /// - `GET portfolio/`
 /// - `GET portfolio/holdings/`
 /// - `GET portfolio/positions/`

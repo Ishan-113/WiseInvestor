@@ -370,7 +370,7 @@ void main() {
       await pumpAuthFrame(tester);
 
       await tapAuthNavigation(tester, find.text('Create an account'));
-      expect(find.text('Register for WiseInvestor'), findsOneWidget);
+      expect(find.text('Register for Intuvane'), findsOneWidget);
       expect(find.text('Beta Wealth'), findsOneWidget);
 
       await enterField(tester, 0, 'Aarav');
@@ -583,7 +583,7 @@ void main() {
         MaterialApp(
           home: RestoringSessionScreen(
             isRetrying: false,
-            errorMessage: 'Unable to reach the WiseInvestor server.',
+            errorMessage: 'Unable to reach the Intuvane server.',
             onRetry: () => retryCount += 1,
             onSignOut: () => signOutCount += 1,
           ),

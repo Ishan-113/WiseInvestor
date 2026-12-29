@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Centralized Inter typography system for WiseInvestor.
+/// Centralized Inter typography system for Intuvane.
 abstract final class AppTypography {
   static const String fontFamily = 'Inter';
 

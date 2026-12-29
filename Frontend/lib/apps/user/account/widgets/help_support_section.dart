@@ -18,7 +18,7 @@ class HelpSupportSection extends StatelessWidget {
     return AppCard(
       header: const AppSectionHeader(
         title: 'Help & Support',
-        subtitle: 'Guidance on WiseInvestor research recommendations & broker execution',
+        subtitle: 'Guidance on Intuvane research recommendations & broker execution',
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

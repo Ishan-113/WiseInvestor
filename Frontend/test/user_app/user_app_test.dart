@@ -30,7 +30,7 @@ void main() {
       expect(find.text('Admin App'), findsNothing);
 
       final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
-      expect(materialApp.title, 'WiseInvestor');
+      expect(materialApp.title, 'Intuvane');
       expect(materialApp.themeMode, ThemeMode.dark);
       expect(
         materialApp.theme?.colorScheme.primary,

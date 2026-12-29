@@ -18,7 +18,7 @@ import '../data/recommendation_repository.dart';
 import '../data/suggestion_decision_repository.dart';
 import '../models/recommendation_models.dart';
 
-/// Read-only Recommendation Details screen enforcing the WiseInvestor workflow:
+/// Read-only Recommendation Details screen enforcing the Intuvane workflow:
 /// 1. User reviews complete researcher-defined strategy & expandable leg details.
 /// 2. User selects an eligible connected broker account (when required) and
 ///    explicitly confirms `Place All` to submit eligible strategy legs, or taps
@@ -896,7 +896,7 @@ class _RecommendationDetailScreenState
                 const Text(
                   'Review the current price, quantity, account and risk in the broker portal. '
                   'You must enter and confirm each order yourself there. '
-                  'No order has been sent, and WiseInvestor cannot confirm or track '
+                  'No order has been sent, and Intuvane cannot confirm or track '
                   'a manually submitted order here. Check your broker order book before repeating.',
                 ),
               ],
@@ -1505,7 +1505,7 @@ class _RecommendationDetailScreenState
                     AppCard(
                       header: const AppSectionHeader(
                         title: 'Researcher-Defined Strategy Parameters',
-                        subtitle: 'Read-only parameters published by WiseInvestor researchers',
+                        subtitle: 'Read-only parameters published by Intuvane researchers',
                       ),
                       child: Column(
                         children: [

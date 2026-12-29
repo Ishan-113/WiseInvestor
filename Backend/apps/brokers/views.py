@@ -428,7 +428,7 @@ class HostedBrokerCallbackView(APIView):
             if re.fullmatch(r"[A-Za-z0-9_-]{43}", state) else None
         )
         response = HttpResponse(
-            "Broker authorization invalid or expired. Return to WiseInvestor to restart.",
+            "Broker authorization invalid or expired. Return to Intuvane to restart.",
             status=400, content_type="text/plain",
         )
         if adapter and adapter.is_configured() and isinstance(payload, dict) and payload.get("broker_code") == code:
@@ -457,7 +457,7 @@ class BrokerCallbackRelayView(APIView):
     """Public HTML relay for browser-based broker authorization redirects.
 
     Kite Connect redirects external browsers to the registered HTTP(S) redirect
-    URL without WiseInvestor JWT headers. When configured as
+    URL without Intuvane JWT headers. When configured as
     ``/api/v1/brokers/callback/relay/``, this view renders a non-cached,
     no-referrer relay page with a ``wiseinvestor://broker-callback`` deep link
     and copyable callback URL/request_token so the authenticated app can finish
@@ -534,21 +534,21 @@ class BrokerCallbackRelayView(APIView):
         if is_cancelled:
             heading = "Broker Authorization Cancelled"
             subtitle = (
-                "Authorization was cancelled at the broker. Return to WiseInvestor "
+                "Authorization was cancelled at the broker. Return to Intuvane "
                 "to restart or close the connection dialog."
             )
             badge = "CANCELLED"
         elif has_error:
             heading = "Broker Authorization Declined"
             subtitle = (
-                "The broker returned an authorization error. Return to WiseInvestor "
+                "The broker returned an authorization error. Return to Intuvane "
                 "to review the error and try again."
             )
             badge = "ERROR"
         elif request_token:
-            heading = "Return to WiseInvestor to Complete Connection"
+            heading = "Return to Intuvane to Complete Connection"
             subtitle = (
-                "On the web, copy the callback and return to WiseInvestor. "
+                "On the web, copy the callback and return to Intuvane. "
                 "Paste it into the callback field and select Verify Callback. Keep this link private."
             )
             badge = "READY"
@@ -556,7 +556,7 @@ class BrokerCallbackRelayView(APIView):
             heading = "Callback Parameters Incomplete"
             subtitle = (
                 "No request_token or status parameter was included. Return to "
-                "WiseInvestor and restart the broker connection."
+                "Intuvane and restart the broker connection."
             )
             badge = "INCOMPLETE"
 
@@ -579,7 +579,7 @@ class BrokerCallbackRelayView(APIView):
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <title>{escape(heading)} - WiseInvestor</title>
+  <title>{escape(heading)} - Intuvane</title>
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #111918; color: #f0f7f4; margin: 0; padding: 24px; display: flex; align-items: center; justify-content: center; min-height: 100vh; box-sizing: border-box; }}
     .card {{ background: #1b2826; border: 1px solid #344b43; border-radius: 12px; max-width: 560px; width: 100%; padding: 24px; box-sizing: border-box; }}
@@ -610,14 +610,14 @@ class BrokerCallbackRelayView(APIView):
     </div>
     <p role="status" id="wi-status"></p>
     {token_block}
-    <div class="return-actions"><button type="button" id="wi-return" class="btn">Back to WiseInvestor</button></div>
-    <p class="note" id="wi-return-status" role="status">After copying the callback, return to your original WiseInvestor setup tab to finish verification.</p>
-    <p class="note">Security notice: close this browser tab once WiseInvestor confirms your broker connection.</p>
+    <div class="return-actions"><button type="button" id="wi-return" class="btn">Back to Intuvane</button></div>
+    <p class="note" id="wi-return-status" role="status">After copying the callback, return to your original Intuvane setup tab to finish verification.</p>
+    <p class="note">Security notice: close this browser tab once Intuvane confirms your broker connection.</p>
   </main>
   <script>
     document.getElementById('wi-return').addEventListener('click', function() {{
       const status = document.getElementById('wi-return-status');
-      status.textContent = 'If this tab stays open, switch to your original WiseInvestor tab. No new tab was opened.';
+      status.textContent = 'If this tab stays open, switch to your original Intuvane tab. No new tab was opened.';
       try {{
         if (window.opener && !window.opener.closed) window.opener.focus();
       }} catch (_) {{}}
@@ -640,11 +640,11 @@ class BrokerCallbackRelayView(APIView):
         if (!copied) {{
           el.focus();
           el.select();
-          status.textContent = 'Copy blocked. The text is selected. Press Ctrl+C (Mac: Ã¢Å’ËœC), then paste in WiseInvestor.';
+          status.textContent = 'Copy blocked. The text is selected. Press Ctrl+C (Mac: Ã¢Å’ËœC), then paste in Intuvane.';
           return;
         }}
         status.textContent = (el.id === 'wi-token' ? 'Token copied.' : 'Callback URL copied.') +
-          ' Switch to WiseInvestor, paste into the callback field and select Verify Callback.';
+          ' Switch to Intuvane, paste into the callback field and select Verify Callback.';
       }});
     }});
   </script>

@@ -1,6 +1,6 @@
 import '../models/recommendation_models.dart';
 
-/// Repository abstraction for WiseInvestor Admin/Research recommendations.
+/// Repository abstraction for Intuvane Admin/Research recommendations.
 ///
 /// Future Backend Integration Boundary:
 /// - `GET /api/v1/recommendations/` -> [fetchRecommendations]

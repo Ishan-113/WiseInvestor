@@ -253,7 +253,7 @@ class _CaptureApp extends StatelessWidget {
           listenable: controller,
           builder: (context, _) {
             return MaterialApp(
-              title: 'WiseInvestor',
+              title: 'Intuvane',
               debugShowCheckedModeBanner: false,
               theme: UserTheme.light,
               darkTheme: UserTheme.dark,

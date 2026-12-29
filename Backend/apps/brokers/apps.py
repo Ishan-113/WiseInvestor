@@ -161,7 +161,7 @@ DEFAULT_BROKER_CATALOG = [
                     "is_sensitive": False,
                     "required": False,
                     "placeholder": "e.g. Dhan Primary",
-                    "help_text": "Friendly label shown in your WiseInvestor account list.",
+                    "help_text": "Friendly label shown in your Intuvane account list.",
                 },
                 {
                     "key": "broker_client_id",

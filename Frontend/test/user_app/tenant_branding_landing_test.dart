@@ -7,6 +7,16 @@ import 'package:wise_investor/shared/themes/app_colors.dart';
 import 'package:wise_investor/shared/themes/app_semantic_colors.dart';
 
 void main() {
+  testWidgets('platform landing displays approved brand mark', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: UserLandingScreen()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('intuvane-platform-mark')), findsWidgets);
+    expect(find.text('Intuvane'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'tenant landing renders custom text without leaking to another tenant',
     (tester) async {
@@ -38,13 +48,14 @@ void main() {
       expect(find.text('Strategy signals'), findsNothing);
       expect(find.text('Custom strategy details'), findsOneWidget);
       expect(find.text('Alpha custom footer'), findsOneWidget);
-      expect(find.text('WiseInvestor'), findsNothing);
+      expect(find.text('Intuvane'), findsNothing);
       expect(find.byIcon(Icons.insights_rounded), findsNothing);
-      expect(find.text('Customer reviews'), findsOneWidget);
       expect(
-        find.text('Read published customer feedback.'),
-        findsOneWidget,
+        find.byKey(const ValueKey('intuvane-platform-mark')),
+        findsNothing,
       );
+      expect(find.text('Customer reviews'), findsOneWidget);
+      expect(find.text('Read published customer feedback.'), findsOneWidget);
       final alphaButton = tester
           .widget<FilledButton>(
             find.widgetWithText(FilledButton, 'Create account'),
@@ -68,6 +79,10 @@ void main() {
       expect(find.text('Inside your workspace'), findsOneWidget);
       expect(find.text('Strategy signals'), findsOneWidget);
       expect(find.byIcon(Icons.insights_rounded), findsNothing);
+      expect(
+        find.byKey(const ValueKey('intuvane-platform-mark')),
+        findsNothing,
+      );
       final betaButton = tester
           .widget<FilledButton>(
             find.widgetWithText(FilledButton, 'Create account'),

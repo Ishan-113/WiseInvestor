@@ -18,14 +18,14 @@ import 'shared/themes/theme_controller.dart';
 import 'shared/themes/theme_scope.dart';
 import 'shared/utilities/app_logger.dart';
 
-/// Development-only entry point to preview the WiseInvestor User Dashboard
+/// Development-only entry point to preview the Intuvane User Dashboard
 /// directly without a running Backend or authentication session.
 ///
 /// Launch with:
 /// `flutter run -d chrome -t lib/user_dashboard_preview_main.dart`
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  AppLogger.info('Starting WiseInvestor User Dashboard Preview (Demo Only)');
+  AppLogger.info('Starting Intuvane User Dashboard Preview (Demo Only)');
   runApp(const UserDashboardPreviewApp());
 }
 
@@ -180,7 +180,7 @@ class _UserDashboardPreviewAppState extends State<UserDashboardPreviewApp> {
         listenable: controller,
         builder: (context, _) {
           return MaterialApp(
-            title: 'WiseInvestor — User Dashboard Preview',
+            title: 'Intuvane — User Dashboard Preview',
             debugShowCheckedModeBanner: false,
             theme: UserTheme.light,
             darkTheme: UserTheme.dark,

@@ -10,7 +10,7 @@ import '../../dashboard/widgets/dashboard_header.dart';
 import '../../shared/api_parsing.dart';
 import '../data/api_user_profile_repository.dart';
 
-/// WiseInvestor Investor Profile display and editor.
+/// Intuvane Investor Profile display and editor.
 ///
 /// When [profileRepository] is provided, fetches and persists profile updates
 /// via Django (`GET`/`PATCH users/profile/`). When null (preview / local tests),
@@ -332,8 +332,8 @@ class _ProfileSectionState extends State<ProfileSection> {
       header: AppSectionHeader(
         title: 'Investor Profile',
         subtitle: _hasBackendProfile
-            ? 'WiseInvestor account profile and verification status'
-            : 'WiseInvestor identity and local draft details',
+            ? 'Intuvane account profile and verification status'
+            : 'Intuvane identity and local draft details',
         trailing: Wrap(
           spacing: AppSpacing.s8,
           runSpacing: AppSpacing.s8,

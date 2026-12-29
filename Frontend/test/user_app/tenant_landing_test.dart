@@ -153,7 +153,7 @@ void main() {
         expect(find.byType(OrganizationContextBadge), findsNothing);
         if (route.endsWith('/landing')) {
           expect(find.text('Alpha public description'), findsWidgets);
-          expect(find.textContaining('WiseInvestor'), findsNothing);
+          expect(find.textContaining('Intuvane'), findsNothing);
           await tester.tap(find.text('Sign in').first);
           await tester.pumpAndSettle();
           expect(find.text('Sign in to your account'), findsOneWidget);

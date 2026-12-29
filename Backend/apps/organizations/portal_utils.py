@@ -768,7 +768,7 @@ def dispatch_invite_email(request, user, organization: Organization | None = Non
     `EMAIL_BACKEND`. Returns the setup path (never exposes any plaintext password).
     """
     setup_url = build_password_setup_url(request, user, organization=organization)
-    org_label = organization.name if organization else "WiseInvestor"
+    org_label = organization.name if organization else "Intuvane"
     subject = f"Set up your {org_label} account password"
     body = (
         f"Hello {user.first_name or user.email},\n\n"

@@ -74,7 +74,7 @@ class _TradingRiskControlsState extends State<TradingRiskControls> {
             Text(
               resume
                   ? 'Only your personal pause will be removed. Admin and platform pauses still apply.'
-                  : 'Blocks new entries across your WiseInvestor account. Existing orders and positions remain unchanged.',
+                  : 'Blocks new entries across your Intuvane account. Existing orders and positions remain unchanged.',
             ),
             const SizedBox(height: 12),
             TextField(

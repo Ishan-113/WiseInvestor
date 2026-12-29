@@ -74,7 +74,7 @@ class AuthService extends ChangeNotifier {
 
   static const Duration _startupValidationTimeout = Duration(seconds: 6);
   static const String _unreachableRestoreMessage =
-      'Unable to reach WiseInvestor server to verify your saved session. Check that the backend is running, then retry or sign in again.';
+      'Unable to reach Intuvane server to verify your saved session. Check that the backend is running, then retry or sign in again.';
   static const String _storageRestoreMessage =
       'Unable to read your saved session securely. Retry before choosing Sign In Again.';
 

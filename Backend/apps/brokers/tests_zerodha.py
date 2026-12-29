@@ -1927,8 +1927,8 @@ class ZerodhaBrokerTests(TestCase):
             reverse("brokers:broker-callback-relay"),
             {"status": "cancelled", "return_to": "https://untrusted.example/"},
         )
-        self.assertContains(relay, 'type="button" id="wi-return" class="btn">Back to WiseInvestor')
-        self.assertContains(relay, "switch to your original WiseInvestor tab")
+        self.assertContains(relay, 'type="button" id="wi-return" class="btn">Back to Intuvane')
+        self.assertContains(relay, "switch to your original Intuvane tab")
         self.assertNotContains(relay, "untrusted.example")
         self.assertNotContains(relay, 'href="http://localhost:65315/"')
         self.assertContains(relay, "#78dace")

@@ -46,7 +46,7 @@ class AuthErrorMessage {
     switch (code) {
       case 'NETWORK_ERROR':
       case 'TIMEOUT_ERROR':
-        return 'Unable to reach WiseInvestor right now. Check your connection and try again.';
+        return 'Unable to reach Intuvane right now. Check your connection and try again.';
       case 'MALFORMED_RESPONSE':
       case 'REQUEST_FAILED':
       case 'API_ERROR':

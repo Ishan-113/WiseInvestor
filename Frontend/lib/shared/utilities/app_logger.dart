@@ -5,6 +5,6 @@ abstract final class AppLogger {
     if (!enabled) {
       return;
     }
-    debugPrint('[WiseInvestor] $message');
+    debugPrint('[Intuvane] $message');
   }
 }

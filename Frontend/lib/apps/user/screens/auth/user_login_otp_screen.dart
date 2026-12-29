@@ -126,7 +126,8 @@ class _UserLoginOtpScreenState extends State<UserLoginOtpScreen> {
   Widget build(BuildContext context) {
     final navigator = Navigator.of(context);
     return AuthScreenScaffold(
-      appBarTitle: widget.lockedOrganization?.name ?? 'WiseInvestor',
+      appBarTitle: widget.lockedOrganization?.name ?? 'Intuvane',
+      showPlatformMark: widget.lockedOrganization == null,
       eyebrow: 'Step 2 of 2',
       headline: 'Verify your sign-in',
       description:

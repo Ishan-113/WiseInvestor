@@ -183,7 +183,7 @@ void main() {
       expect(calls, isEmpty);
       expect(find.text('Payment'), findsOneWidget);
       expect(find.text('RMB'), findsWidgets);
-      expect(find.text('WiseInvestor'), findsNothing);
+      expect(find.text('Intuvane'), findsNothing);
       await tester.tap(find.text('Demo payment'));
       await tester.pumpAndSettle();
       expect(find.text('Demo payment gateway'), findsOneWidget);

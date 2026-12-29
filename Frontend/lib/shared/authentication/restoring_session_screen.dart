@@ -12,11 +12,12 @@ import 'auth_screen_scaffold.dart';
 class RestoringSessionScreen extends StatelessWidget {
   const RestoringSessionScreen({
     super.key,
-    this.appBarTitle = 'WiseInvestor',
+    this.appBarTitle = 'Intuvane',
     this.eyebrow = 'Secure session',
     this.environmentLabel,
     this.icon = Icons.lock_outlined,
     this.isRetrying = true,
+    this.showPlatformMark = true,
     this.errorMessage,
     this.onRetry,
     this.onSignOut,
@@ -27,21 +28,26 @@ class RestoringSessionScreen extends StatelessWidget {
   final String? environmentLabel;
   final IconData icon;
   final bool isRetrying;
+  final bool showPlatformMark;
   final String? errorMessage;
   final VoidCallback? onRetry;
   final VoidCallback? onSignOut;
 
   @override
   Widget build(BuildContext context) {
-    final showFailure = !isRetrying && errorMessage != null && errorMessage!.isNotEmpty;
+    final showFailure =
+        !isRetrying && errorMessage != null && errorMessage!.isNotEmpty;
 
     return AuthScreenScaffold(
       appBarTitle: appBarTitle,
+      showPlatformMark: showPlatformMark,
       eyebrow: eyebrow,
-      headline: showFailure ? 'Session check timed out' : 'Restoring your session',
+      headline: showFailure
+          ? 'Session check timed out'
+          : 'Restoring your session',
       description: showFailure
           ? 'Your saved credentials are still stored locally, but we could not verify them right now.'
-          : 'Confirming your account with WiseInvestor. This usually takes only a moment.',
+          : 'Confirming your account with Intuvane. This usually takes only a moment.',
       environmentLabel: environmentLabel,
       icon: icon,
       child: Padding(

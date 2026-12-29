@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../components/components.dart';
 import '../themes/app_spacing.dart';
 
-/// Shared responsive shell for all WiseInvestor authentication screens.
+/// Shared responsive shell for all Intuvane authentication screens.
 ///
 /// Uses the existing card, spacing and responsive components so both apps
 /// keep the same institutional visual language without sharing app-specific
@@ -22,6 +22,7 @@ class AuthScreenScaffold extends StatelessWidget {
     this.showEnvironmentDiagnostic = false,
     this.icon = Icons.lock_outlined,
     this.showBackButton = false,
+    this.showPlatformMark = true,
   });
 
   final String appBarTitle;
@@ -34,12 +35,17 @@ class AuthScreenScaffold extends StatelessWidget {
   final bool showEnvironmentDiagnostic;
   final IconData icon;
   final bool showBackButton;
+  final bool showPlatformMark;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(appBarTitle),
+        title:
+            showPlatformMark &&
+                (appBarTitle == 'Intuvane' || appBarTitle == 'Intuvane Admin')
+            ? IntuvaneBrandTitle(title: appBarTitle)
+            : Text(appBarTitle),
         leading: showBackButton ? const BackButton() : null,
       ),
       body: SafeArea(
@@ -118,7 +124,8 @@ class AuthScreenScaffold extends StatelessWidget {
                       if (kDebugMode &&
                           showEnvironmentDiagnostic &&
                           environmentLabel != null &&
-                          environmentLabel!.toLowerCase() != 'production') ...<Widget>[
+                          environmentLabel!.toLowerCase() !=
+                              'production') ...<Widget>[
                         const SizedBox(height: AppSpacing.s24),
                         Text(
                           'Environment: $environmentLabel',

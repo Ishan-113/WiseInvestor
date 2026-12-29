@@ -842,7 +842,7 @@ class EmptyMarketRepository implements MarketRepository {
   static MarketOverviewData _emptyOverview() {
     return const MarketOverviewData(
       status: MarketSessionStatus.unavailable,
-      statusNote: 'Market data will appear once retrieved from the WiseInvestor backend.',
+      statusNote: 'Market data will appear once retrieved from the Intuvane backend.',
       indices: <MarketIndexQuote>[],
       instruments: <MarketInstrument>[],
       topGainers: <MarketInstrument>[],

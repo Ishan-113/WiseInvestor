@@ -2,9 +2,10 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="{% if request.user.is_authenticated %}{{ request.user.theme_preference|default:'dark' }}{% else %}dark{% endif %}"{% if request.user.is_authenticated %} data-user-id="{{ request.user.pk }}" data-user-theme="{{ request.user.theme_preference|default:'dark' }}" data-theme-save-url="{% url 'user-theme-preference' %}"{% endif %}>
 <head>
+  <link rel="icon" type="image/png" href="{% static 'brand/favicon.png' %}">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}WiseInvestor Super Admin{% endblock %}</title>
+  <title>{% block title %}Intuvane Super Admin{% endblock %}</title>
   <script>
     (function () {
       try {

@@ -1,12 +1,12 @@
 {% extends "base/admin_base.html" %}
-{% block title %}Payment Gateway - WiseInvestor{% endblock %}
+{% block title %}Payment Gateway - Intuvane{% endblock %}
 {% block content %}
 <section class="wi-glass-card">
   <div class="wi-section-head"><div><h2 class="wi-section-title">Razorpay subscription gateway</h2>
   <p class="wi-text-muted">Hosted checkout, verified webhooks and tenant-scoped payment history.</p></div>
   <span class="wi-badge">{{ mode }}</span></div>
   <p>Configured mode: <strong>{{ configured_mode }}</strong>. Effective mode: <strong>{{ mode }}</strong>.</p>
-  <p>Merchant verification and settlement bank setup remain with the account owner on Razorpay. WiseInvestor never collects payment instrument details.</p>
+  <p>Merchant verification and settlement bank setup remain with the account owner on Razorpay. Intuvane never collects payment instrument details.</p>
   <div class="wi-table-scroll"><table class="wi-table"><thead><tr><th>Environment setting</th><th>Status</th></tr></thead><tbody>
   {% for name, present in placeholders %}<tr><td><code>{{ name }}</code></td><td>{% if present %}Configured (not verified){% else %}Not configured{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>

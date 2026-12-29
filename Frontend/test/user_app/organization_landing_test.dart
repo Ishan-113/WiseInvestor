@@ -35,7 +35,7 @@ void main() {
             'data': {
               'slug': 'about-us',
               'version': 1,
-              'title': 'WiseInvestor Global About',
+              'title': 'Intuvane Global About',
               'summary': 'Platform summary',
               'content_blocks': [
                 {'type': 'paragraph', 'text': 'Platform published content'},

@@ -1,5 +1,5 @@
 """
-Base Django settings for WiseInvestor.
+Base Django settings for Intuvane.
 
 All environment-specific overrides belong in config/settings/dev.py or
 config/settings/prod.py.
@@ -214,6 +214,7 @@ CHANNEL_LAYERS = {
 # Password Validation & Internationalization
 # ------------------------------------------------------------------------------
 AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "apps.accounts.password_validators.CurrentPasswordReuseValidator"},
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
     },
@@ -333,7 +334,7 @@ SPECTACULAR_SETTINGS = {
         "ArticleStatusEnum": "apps.research.models.ResearchArticle.Status",
         "ArticleVisibilityEnum": "apps.research.models.ResearchArticle.Visibility",
     },
-    "TITLE": "WiseInvestor API",
+    "TITLE": "Intuvane API",
     "DESCRIPTION": (
         "Multi-broker stock trading recommendation, execution, and portfolio analytics platform."
     ),
@@ -374,11 +375,14 @@ EMAIL_HOST_PASSWORD = (
 DEFAULT_FROM_EMAIL = (
     env(
         "DEFAULT_FROM_EMAIL",
-        default=EMAIL_HOST_USER or "WiseInvestor <noreply@wiseinvestor.in>",
+        default=EMAIL_HOST_USER or "Intuvane <noreply@wiseinvestor.in>",
     ).strip()
     or EMAIL_HOST_USER
-    or "WiseInvestor <noreply@wiseinvestor.in>"
+    or "Intuvane <noreply@wiseinvestor.in>"
 )
+# Keep the configured sender address; update only the legacy display name.
+if DEFAULT_FROM_EMAIL.startswith("WiseInvestor <"):
+    DEFAULT_FROM_EMAIL = "Intuvane" + DEFAULT_FROM_EMAIL[len("WiseInvestor"):]
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 
 # ------------------------------------------------------------------------------

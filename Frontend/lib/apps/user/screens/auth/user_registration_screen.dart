@@ -48,16 +48,18 @@ class _UserRegistrationScreenState extends State<UserRegistrationScreen> {
     final orgContext = widget.organizationContext;
 
     return AuthScreenScaffold(
-      appBarTitle: widget.lockedOrganization?.name ?? 'WiseInvestor',
+      appBarTitle: widget.lockedOrganization?.name ?? 'Intuvane',
+      showPlatformMark: widget.lockedOrganization == null,
       eyebrow: 'Create your account',
-      headline:
-          'Register for ${widget.lockedOrganization?.name ?? 'WiseInvestor'}',
+      headline: 'Register for ${widget.lockedOrganization?.name ?? 'Intuvane'}',
       description: 'Create an account with your email, then verify the six-digit code we send you.',
       icon: Icons.person_add_outlined,
       showBackButton: true,
       child: AuthRegistrationForm(
         policyContent: widget.lockedOrganization != null || orgContext == null
-            ? TenantPolicyLinks(organizationSlug: widget.lockedOrganization?.slug)
+            ? TenantPolicyLinks(
+                organizationSlug: widget.lockedOrganization?.slug,
+              )
             : ListenableBuilder(
                 listenable: orgContext,
                 builder: (_, _) => TenantPolicyLinks(
