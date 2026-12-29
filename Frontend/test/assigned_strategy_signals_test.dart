@@ -131,23 +131,33 @@ Future<void> mount(
 }
 
 void main() {
-  testWidgets('Hybrid displays only an assigned published recommendation', (tester) async {
+  testWidgets('Hybrid displays only an assigned published recommendation', (
+    tester,
+  ) async {
     final repo = _Repo()..pending = Completer<Map<String, dynamic>>();
     final data = repo.response;
     (data['catalog'] as List)[1]['available'] = true;
     (data['strategies'] as List).add({
-      'code': 'v55-hybrid', 'version': 'v1', 'enabled': true,
+      'code': 'v55-hybrid',
+      'version': 'v1',
+      'enabled': true,
     });
     (data['signals'] as List).add({
-      'strategy': 'v55-hybrid', 'version': 'v1', 'recommendation_id': 12,
-      'symbol': 'PUBLISHED-HYBRID', 'execution_enabled': false,
-      'expires_at': DateTime.now().add(const Duration(minutes: 1)).toIso8601String(),
+      'strategy': 'v55-hybrid',
+      'version': 'v1',
+      'recommendation_id': 12,
+      'symbol': 'PUBLISHED-HYBRID',
+      'execution_enabled': false,
+      'expires_at': DateTime.now()
+          .add(const Duration(minutes: 1))
+          .toIso8601String(),
     });
     repo.pending!.complete(data);
     await mount(tester, repo);
     await tester.tap(find.text('V55 Hybrid').first);
     await tester.pumpAndSettle();
     expect(find.text('PUBLISHED-HYBRID'), findsOneWidget);
+    expect(find.text('Refresh'), findsNWidgets(3));
     expect(find.textContaining('PRIVATE-HYBRID'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -165,9 +175,9 @@ void main() {
       }
       expect(find.text('Not available for execution'), findsNWidgets(2));
       expect(find.text('0 published'), findsNWidgets(3));
-      expect(find.text('Refresh feed'), findsNWidgets(3));
+      expect(find.text('Refresh'), findsNWidgets(3));
       expect(
-        find.textContaining('Waiting for a validated forward scanner'),
+        find.text('Published signals appear here when available.'),
         findsOneWidget,
       );
       expect(find.byTooltip('Refresh V55 Hybrid feed'), findsOneWidget);

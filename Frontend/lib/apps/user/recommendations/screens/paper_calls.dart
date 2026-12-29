@@ -470,6 +470,7 @@ class _PaperCallsState extends State<PaperCalls> {
           children: [
             Text('V55 Long', style: theme.textTheme.titleLarge),
             TextButton.icon(
+              key: const ValueKey('v55-long-signals-refresh'),
               onPressed: loading ? null : refresh,
               icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
               label: Text(failed ? 'Retry' : 'Refresh'),

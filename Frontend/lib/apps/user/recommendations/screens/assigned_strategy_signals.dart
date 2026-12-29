@@ -280,7 +280,7 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
                 child: TextButton.icon(
                   onPressed: widget.onRefresh,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh feed'),
+                  label: const Text('Refresh'),
                 ),
               ),
             ],
@@ -306,13 +306,17 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          available ? 'No published signals' : status,
+                          available
+                              ? (hybrid
+                                    ? 'No signals yet'
+                                    : 'No published signals')
+                              : status,
                           style: theme.textTheme.titleMedium,
                         ),
                         const SizedBox(height: 4),
                         Text(
                           hybrid
-                              ? 'No published signals available. Waiting for a validated forward scanner or approved published feed.'
+                              ? 'Published signals appear here when available.'
                               : available
                               ? 'Waiting for an approved published feed. Signals are read-only.'
                               : 'No published signals available for this workspace or selection.',
@@ -357,7 +361,18 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
                 'strategy:${strategy['code']}:${widget.showDetails}',
               ),
               initiallyExpanded: false,
-              title: title,
+              title: widget.showDetails
+                  ? title
+                  : Row(
+                      children: [
+                        Expanded(child: title),
+                        TextButton.icon(
+                          onPressed: widget.onRefresh,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Refresh'),
+                        ),
+                      ],
+                    ),
               childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               children: widget.showDetails
@@ -438,7 +453,9 @@ class _SignalCard extends StatelessWidget {
     if (signal['strategy'] == 'v55-hybrid') {
       return ListTile(
         title: Text(signal['symbol'].toString()),
-        subtitle: const Text('Published recommendation · Review in Recommendations'),
+        subtitle: const Text(
+          'Published recommendation · Review in Recommendations',
+        ),
       );
     }
     return Card(

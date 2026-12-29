@@ -385,8 +385,10 @@ void main() {
     expect(find.text('SELL limit target: 110'), findsOneWidget);
     expect(repo.orders, 0);
     // API removes the live review ID on expiry or when publication is withdrawn.
-    await tester.ensureVisible(find.text('Refresh'));
-    await tester.tap(find.text('Refresh'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('v55-long-signals-refresh')),
+    );
+    await tester.tap(find.byKey(const ValueKey('v55-long-signals-refresh')));
     repo.old.complete([
       {...repo.row, 'live_review_id': null, 'active': false},
     ]);
