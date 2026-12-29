@@ -92,7 +92,6 @@ def inspect_prefix(day, last, expected_symbols, original_inputs, fallback_inputs
         # prefix, into paper funds, or into another day's sizing.
         _,ledger=hybrid.replay(selected,capital,slippage)
         entries=[{k:t[k] for k in ("date","ticker","minute","entry","stop","target","shares","arm")} for t in ledger]
-        closed=[(t["ticker"],t["minute"]) for t in ledger if t["reason"]!="pending"]
-        return {"closed":closed,"status":"awaiting_original_window" if last<25 else "theoretical_prefix", "entries":entries, "original_qualified":bool(qualified), "observed_through_minute":last}
+        return {"status":"awaiting_original_window" if last<25 else "theoretical_prefix", "entries":entries, "original_qualified":bool(qualified), "observed_through_minute":last}
     except (ValueError,TypeError,KeyError,IndexError,OverflowError,AttributeError) as exc:
         return {"status":"blocked", "entries":[], "reason":type(exc).__name__+": "+str(exc)}

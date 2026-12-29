@@ -14,7 +14,7 @@ class V55ScanEvidenceTests(TestCase):
         clock = dt.datetime(2026, 12, 21, 9, 10, tzinfo=paper.IST)
         symbols = ["DEMO"] + [f"T{i}" for i in range(999)]
         master = "tradingsymbol,instrument_token,segment,instrument_type\n" + "".join(
-            f"{symbol},{i+1},NSE,EQ\n" for i, symbol in enumerate(symbols)
+            f"{symbol},{i},NSE,EQ\n" for i, symbol in enumerate(symbols)
         )
         universe = "SYMBOL,SERIES\n" + "".join(f"{symbol},EQ\n" for symbol in symbols)
         observed = []
@@ -24,7 +24,7 @@ class V55ScanEvidenceTests(TestCase):
             if path == "instruments/NSE":
                 return master
             self.assertEqual(path, "quote")
-            return {**{name:dict(timestamp=clock.isoformat(),ohlc={"close":99,"high":100},volume=100) for name in params["i"]}, "NSE:DEMO": {"timestamp": clock.isoformat(),
+            return {"NSE:DEMO": {"timestamp": clock.isoformat(),
                                 "ohlc": {"close": 99, "high": 106},
                                 "volume": 200000}}
 
@@ -34,11 +34,11 @@ class V55ScanEvidenceTests(TestCase):
             if step == 5:
                 if not limit:
                     return {
-                        d: {
+                        date - dt.timedelta(days=i): {
                             k: [99, 112 if k == 35 else 101, 97, 99, 10000]
                             for k in range(75)
                         }
-                        for d in paper.history_sessions(date)
+                        for i in range(1, 7)
                     }
                 return {date: {0: [102.5, 104, 102, 103, 200000],
                                1: [103, 105, 102.5, 104, 200000],
@@ -63,16 +63,15 @@ class V55ScanEvidenceTests(TestCase):
         ), patch.object(paper, "wait", side_effect=wait), patch.object(
             paper.requests, "get"
         ) as get:
-            get.return_value.status_code = 200
             get.return_value.content = universe.encode()
             folder = Path(tmp) / "1"
             paper.main(folder, on_snapshot=observe)
             saved = json.loads((folder / "2026-12-21.json").read_text())
             get.assert_called_once_with(
-                "https://archives.nseindia.com/content/equities/EQUITY_L.csv", timeout=15, allow_redirects=False
+                "https://archives.nseindia.com/content/equities/EQUITY_L.csv", timeout=15
             )
 
-        demo_history = [c for c in candle_requests if c[1] == 1 and c[2:] == (0, 5)]
+        demo_history = [c for c in candle_requests if c[1] == 0 and c[2:] == (0, 5)]
         self.assertEqual(len(demo_history), 2)  # Initial connectivity test, then prefetch.
         self.assertTrue(all(c[0].time() < dt.time(9,30) for c in demo_history))
         trade, = saved["trades"]

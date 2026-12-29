@@ -7,9 +7,6 @@ import 'package:wise_investor/apps/user/recommendations/screens/assigned_strateg
 
 class _Repo extends Fake implements ApiRecommendationRepository {
   bool assigned = true;
-  bool hybrid = false;
-  bool hybridExecution = false;
-  int? reviewId = 55;
   bool enabled = true;
   bool stale = false;
   int amount = 1;
@@ -38,7 +35,7 @@ class _Repo extends Fake implements ApiRecommendationRepository {
       {
         'code': 'v55-hybrid',
         'name': 'V55 Hybrid',
-        'available': hybrid,
+        'available': false,
         'status': 'Not available for execution',
         'description': 'V55-first plus compression breakout.',
       },
@@ -58,13 +55,6 @@ class _Repo extends Fake implements ApiRecommendationRepository {
               'version': 'v1',
               'enabled': enabled,
             },
-            if (hybrid)
-              {
-                'code': 'v55-hybrid',
-                'name': 'V55 Hybrid',
-                'version': 'v1',
-                'enabled': true,
-              },
           ]
         : [],
     'signals': [
@@ -101,18 +91,10 @@ class _Repo extends Fake implements ApiRecommendationRepository {
         'strategy': 'v55-hybrid',
         'version': 'v1',
         'symbol': 'PRIVATE-HYBRID',
-        if (hybridExecution && reviewId != null) 'live_review_id': reviewId,
-        'observed_at': '2026-12-28T04:11:05Z',
-        'result': {
-          'entry': 123.45,
-          'stop': 120,
-          'target': 133.5,
-          'model_quantity_ceiling': 10,
-        },
         'expires_at': DateTime.now()
-            .add(Duration(minutes: stale ? -1 : 1))
+            .add(const Duration(minutes: 1))
             .toIso8601String(),
-        'execution_enabled': hybridExecution,
+        'execution_enabled': false,
       },
       {
         'id': 901,
@@ -135,17 +117,12 @@ Future<void> mount(
   WidgetTester tester,
   _Repo repo, {
   bool details = false,
-  ValueChanged<int>? onReviewOrder,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: AssignedStrategySignals(
-            repo: repo,
-            showDetails: details,
-            onReviewOrder: onReviewOrder,
-          ),
+          child: AssignedStrategySignals(repo: repo, showDetails: details),
         ),
       ),
     ),
@@ -154,6 +131,27 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets('Hybrid displays only an assigned published recommendation', (tester) async {
+    final repo = _Repo()..pending = Completer<Map<String, dynamic>>();
+    final data = repo.response;
+    (data['catalog'] as List)[1]['available'] = true;
+    (data['strategies'] as List).add({
+      'code': 'v55-hybrid', 'version': 'v1', 'enabled': true,
+    });
+    (data['signals'] as List).add({
+      'strategy': 'v55-hybrid', 'version': 'v1', 'recommendation_id': 12,
+      'symbol': 'PUBLISHED-HYBRID', 'execution_enabled': false,
+      'expires_at': DateTime.now().add(const Duration(minutes: 1)).toIso8601String(),
+    });
+    repo.pending!.complete(data);
+    await mount(tester, repo);
+    await tester.tap(find.text('V55 Hybrid').first);
+    await tester.pumpAndSettle();
+    expect(find.text('PUBLISHED-HYBRID'), findsOneWidget);
+    expect(find.textContaining('PRIVATE-HYBRID'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'disabled named strategies use consistent mobile feed sections without overflow',
     (tester) async {
@@ -168,7 +166,10 @@ void main() {
       expect(find.text('Not available for execution'), findsNWidgets(2));
       expect(find.text('0 published'), findsNWidgets(3));
       expect(find.text('Refresh feed'), findsNWidgets(3));
-      expect(find.text('No signals yet'), findsNWidgets(3));
+      expect(
+        find.textContaining('Waiting for a validated forward scanner'),
+        findsOneWidget,
+      );
       expect(find.byTooltip('Refresh V55 Hybrid feed'), findsOneWidget);
       expect(find.byTooltip('Refresh Options Radar feed'), findsOneWidget);
       expect(find.text('Review & place trade'), findsNothing);
@@ -209,7 +210,7 @@ void main() {
     final r = _Repo()..stale = true;
     await mount(tester, r);
     expect(find.textContaining('Iron Condor'), findsNothing);
-    expect(find.text('No signals yet'), findsNWidgets(3));
+    expect(find.text('No published signals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     r.assigned = false;
     r.stale = false;
@@ -221,7 +222,7 @@ void main() {
   });
 
   testWidgets(
-    'strategies catalog dropdowns show independently authorized published signals',
+    'strategies catalog dropdowns show independent metadata and never scan details',
     (tester) async {
       await mount(tester, _Repo(), details: true);
       expect(find.byType(ExpansionTile), findsNWidgets(3));
@@ -235,8 +236,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Options-chain analysis.'), findsOneWidget);
       expect(find.text('V55-first plus compression breakout.'), findsOneWidget);
-      expect(find.textContaining('NIFTY-'), findsOneWidget);
-      expect(find.textContaining('PRIVATE-HYBRID'), findsNothing);
+      expect(find.textContaining('NIFTY-'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -256,96 +256,6 @@ void main() {
     expect(find.textContaining('NIFTY-1 |'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-
-  testWidgets(
-    'published Hybrid has separate price metrics without fake order control',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 740);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await mount(tester, _Repo()..hybrid = true);
-      await tester.tap(find.text('V55 Hybrid'));
-      await tester.pumpAndSettle();
-      expect(find.text('PRIVATE-HYBRID'), findsOneWidget);
-      for (final label in [
-        'Entry',
-        'Stop-loss',
-        'Target',
-        'BUY',
-        'Analyst-published plan',
-        '09:41:05 IST',
-        'Model limit: 10 shares',
-      ]) {
-        expect(find.text(label), findsOneWidget);
-      }
-      expect(find.text('₹123.45'), findsOneWidget);
-      expect(find.text('Review & place trade'), findsNothing);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets(
-    'Hybrid review action requires backend approved id and explicit callback',
-    (tester) async {
-      final repo = _Repo()
-        ..hybrid = true
-        ..hybridExecution = true;
-      final reviewed = <int>[];
-      await mount(tester, repo, onReviewOrder: reviewed.add);
-      await tester.tap(find.text('V55 Hybrid'));
-      await tester.pumpAndSettle();
-      final action = find.text('Review & place trade');
-      expect(action, findsOneWidget);
-      await tester.ensureVisible(action);
-      await tester.tap(action);
-      expect(reviewed, [55]);
-      // The old rendered button exists until the next Flutter frame.
-      final oldAction = tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Review & place trade'),
-          )
-          .onPressed!;
-      final pending = Completer<Map<String, dynamic>>();
-      repo.pending = pending;
-      repo.switchScope();
-      oldAction();
-      expect(reviewed, [55]);
-      pending.complete(repo.response);
-      repo.pending = null;
-      await tester.pumpAndSettle();
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      repo.reviewId = null;
-      await mount(tester, repo, onReviewOrder: reviewed.add);
-      expect(find.text('Review & place trade'), findsNothing);
-      expect(find.text('PRIVATE-HYBRID'), findsNothing);
-      expect(
-        find.byKey(const ValueKey('strategy:v55-hybrid:false')),
-        findsNothing,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      repo.reviewId = 55;
-      repo.stale = true;
-      await mount(tester, repo, onReviewOrder: reviewed.add);
-      expect(find.text('Review & place trade'), findsNothing);
-      expect(find.text('PRIVATE-HYBRID'), findsNothing);
-      expect(
-        find.byKey(const ValueKey('strategy:v55-hybrid:false')),
-        findsNothing,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      repo.stale = false;
-      repo.hybridExecution = false;
-      await mount(tester, repo, onReviewOrder: reviewed.add);
-      await tester.tap(find.text('V55 Hybrid'));
-      await tester.pumpAndSettle();
-      expect(find.text('PRIVATE-HYBRID'), findsOneWidget);
-      expect(find.text('Review & place trade'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 
   testWidgets('late tenant response cannot populate current strategy catalog', (
     tester,

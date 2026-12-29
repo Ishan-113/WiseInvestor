@@ -690,7 +690,7 @@ See the [detailed bug log](docs/bug-log-2026-12-20.md) for regression coverage a
 
 ### Two independent publishing workflows
 
-- **V55 paper feed.** Once the analyst connects Kite and starts the local worker, V55 publishes fresh, pending signals during the 09:30–09:40 IST entry window. It validates prices and prevents duplicate calls for the same organization, symbol and day. Subscribers still choose **Place paper trade**. No broker order is sent.
+- **V55 paper feed.** Once the analyst connects Kite and starts the local worker, V55 publishes fresh, pending signals during the 09:30–09:40 IST entry window. It validates prices and prevents duplicate calls for the same organization, symbol and day. A unique, fresh Kite observation also creates an idempotent draft in the canonical Recommendation lifecycle; the scanner does not publish it. Existing review/Save & Publish approval and investor order confirmation remain required. Subscribers still choose **Place paper trade** for the separate simulation. No broker order is sent by the scanner.
 - **Live recommendations.** Organization admins with settings access can enable **Auto-publish recommendations** in Organisation Settings. It defaults to off. When on, analysts can use **Save & Publish** or **Publish now** without a separate review. Publication is recorded in version history. Saving a draft, submitting historical records or enabling the switch does not publish existing items. A previously opened review form still submits for review.
 - The switch uses the existing organization settings table. No new migration is required. AiNextech enabled it locally. Git does not transfer this setting or demo records to other environments.
 

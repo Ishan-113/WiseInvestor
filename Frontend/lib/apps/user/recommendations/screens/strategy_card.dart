@@ -2,52 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'strategy_format.dart';
 
-/// Shared empty signal panel for Long, Hybrid and Options Radar.
-/// Readiness copy is supplied by the caller and does not imply trading access.
-class StrategySignalsEmpty extends StatelessWidget {
-  const StrategySignalsEmpty({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Column(
-      children: [
-        Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Theme.of(context).colorScheme.primary.withAlpha(18),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.primary.withAlpha(75),
-            ),
-          ),
-          child: Icon(
-            Icons.radar,
-            size: 28,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text('No signals yet', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
-    ),
-  );
-}
-
 /// Reusable strategy shelf item. Its feed and evidence are independent.
 class StrategyCard extends StatelessWidget {
   const StrategyCard({
@@ -391,9 +345,7 @@ class BacktestBreakdown extends StatelessWidget {
                         'Starting equity \u00b7 compounded',
                       ),
                       measure(
-                        modeledCost.length > 32
-                            ? 'Fees + slippage'
-                            : modeledCost,
+                        modeledCost,
                         costLabel ?? 'Cost per trade \u00b7 entry value',
                       ),
                       measure(
@@ -412,31 +364,14 @@ class BacktestBreakdown extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Material(
-          type: MaterialType.transparency,
-          child: ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(bottom: 8),
-            title: Text(
-              'Methodology details',
-              style: theme.textTheme.labelLarge,
-            ),
-            children: [
-              if (modeledCost.length > 32)
-                Text(modeledCost, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 6),
-              Text(
-                caveat ?? 'Survivorship bias \u00b7 not forward-tested \u00b7 modeled costs; realized drawdown.',
-                style: theme.textTheme.bodySmall,
-              ),
-              if (reportVersion != null)
-                Text(
-                  'Report: $reportVersion',
-                  style: theme.textTheme.bodySmall,
-                ),
-            ],
-          ),
+        Text(
+          caveat ?? 'Survivorship bias \u00b7 not forward-tested \u00b7 modeled costs; realized drawdown.',
+          style: theme.textTheme.bodySmall,
         ),
+        if (reportVersion != null) ...[
+          const SizedBox(height: 4),
+          Text("Report: $reportVersion", style: theme.textTheme.bodySmall),
+        ],
         if (kiteComparison != null) ...[
           const SizedBox(height: 8),
           ExpansionTile(

@@ -65,7 +65,7 @@ def _recommendation_list_access(user):
     return has_access
 
 
-def _get_subscriber_recommendations_qs(request, *, include_scanner_review=False):
+def _get_subscriber_recommendations_qs(request):
     qs = (
         Recommendation.objects.exclude(
             status__in=[Recommendation.Status.DRAFT, Recommendation.Status.REVIEW]
@@ -73,27 +73,34 @@ def _get_subscriber_recommendations_qs(request, *, include_scanner_review=False)
         .select_related("exchange", "organization")
         .prefetch_related("legs")
     )
-    from .v55.review import PREFIX, HYBRID_PREFIX, AUTO_REASON
-    from .hybrid_v55.order_review import assigned
-    from .hybrid_v55.publication import review_enabled
+    from .v55.review import PREFIX
+    from .hybrid_v55.review import HYBRID_PREFIX
+    strategy = Q(recommendation_code__startswith=PREFIX) | Q(recommendation_code__istartswith=HYBRID_PREFIX)
     if not is_platform_super_admin(request.user):
         restricted_orgs = restricted_strategy_memberships(request.user).values("organization_id")
-        qs = qs.exclude(recommendation_code__startswith=PREFIX, organization_id__in=restricted_orgs)
+        qs = qs.exclude(strategy, organization_id__in=restricted_orgs)
+        from django.db.models import F
+        from .strategy_models import StrategyAssignment
+        hybrid_orgs = StrategyAssignment.objects.filter(
+            membership__user=request.user, membership__is_active=True, enabled=True,
+            strategy__enabled=True, strategy__code="v55-hybrid",
+            strategy__organization_id=F("membership__organization_id"),
+        ).filter(
+            Q(membership__strategypreference__isnull=True) |
+            (Q(membership__strategypreference__completed=True) &
+             (Q(membership__strategypreference__codes__0="v55-hybrid") |
+              Q(membership__strategypreference__codes__1="v55-hybrid")))
+        ).values("membership__organization_id")
+        qs = qs.filter(~Q(recommendation_code__istartswith=HYBRID_PREFIX) | Q(organization_id__in=hybrid_orgs))
     org, _ = resolve_organization_scope(request)
-    if not include_scanner_review or not org:
-        qs = qs.exclude(recommendation_code__startswith=PREFIX, history__change_reason=AUTO_REASON)
     if org is not None:
-        qs=qs.filter(organization=org)
-        if not (include_scanner_review and review_enabled(org) and assigned(request.user,org)
-                and user_has_entitlement(request.user,organization_id=org.pk)):
-            qs=qs.exclude(recommendation_code__startswith=HYBRID_PREFIX)
-        return qs
-    qs=qs.exclude(recommendation_code__startswith=HYBRID_PREFIX)
+        return qs.filter(organization=org)
+
     member_orgs = OrganizationMembership.objects.filter(
         user=request.user, is_active=True, organization__is_active=True,
     ).values("organization_id")
     return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True)).filter(
-        ~Q(recommendation_code__startswith=PREFIX) | Q(organization_id__in=member_orgs)
+        ~strategy | Q(organization_id__in=member_orgs)
     )
 
 
@@ -178,18 +185,13 @@ class RecommendationDetailView(APIView):
     )
     def get(self, request, rec_id: int):
         rec = (
-            _get_subscriber_recommendations_qs(request,include_scanner_review=True)
+            _get_subscriber_recommendations_qs(request)
             .prefetch_related("legs__instrument__exchange", "outcomes")
             .filter(id=rec_id)
             .first()
         )
         if rec is None:
             raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
-
-        from .v55 import review
-        if rec.recommendation_code.startswith(review.HYBRID_PREFIX) or review.automatic_review(rec):
-            if not review.review_is_current(rec, request.user, review.paper.now()):
-                raise NotFoundError("Recommendation not found.",code="RECOMMENDATION_NOT_FOUND")
 
         if not _check_rec_access(request.user, rec):
             raise SubscriptionRequiredError(
@@ -211,10 +213,7 @@ class RecommendationDetailView(APIView):
         if request.query_params.get("preview") == "kite-exits":
             from apps.executions.kite_replay import preview
             return success_response(data={"preview": "\n\n".join(preview(leg) for leg in rec.legs.all())})
-        response = success_response(data=RecommendationDetailSerializer(rec).data)
-        if review.guarded_code(rec.recommendation_code):
-            response["Cache-Control"] = "private, no-store"
-        return response
+        return success_response(data=RecommendationDetailSerializer(rec).data)
 
 
 class RecommendationExecuteView(APIView):
@@ -231,7 +230,7 @@ class RecommendationExecuteView(APIView):
     )
     def post(self, request, rec_id: int):
         org, include_unscoped = resolve_organization_scope(request)
-        rec = _get_subscriber_recommendations_qs(request,include_scanner_review=True).filter(id=rec_id).first()
+        rec = _get_subscriber_recommendations_qs(request).filter(id=rec_id).first()
         if rec is None:
             raise NotFoundError("Recommendation not found.", code="RECOMMENDATION_NOT_FOUND")
 

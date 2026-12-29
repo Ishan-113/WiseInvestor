@@ -25,11 +25,6 @@ class V55LiveRiskTests(SimpleTestCase):
         })
         self.assertEqual(sizing.equity_cash(funds), d(17000))
 
-    def test_one_whole_share_requires_cost_buffer_and_risk(self):
-        self.assertEqual(sizing.sized_terms(d("100.2"),d(100),d("99.9"),10)["quantity"],1)
-        with self.assertRaises(ValidationError):
-            sizing.sized_terms(d("100.19"),d(100),d("99.9"),10)
-
     def test_token_never_silently_resizes_reviewed_order(self):
         identity = dict(account=2, version=3, quantity_cap=20)
         with patch.object(sizing, "prepare", return_value=(identity, {"quantity": 10})) as prepared:

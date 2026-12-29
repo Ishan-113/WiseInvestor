@@ -3,26 +3,32 @@
 {% block content %}
 <section class="wi-glass-card">
   <div class="wi-section-head">
-    <h2 class="wi-section-title">Company market data</h2>
+    <h2 class="wi-section-title">Kite session oversight</h2>
     <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'superadmin:dashboard' %}">Back to Dashboard</a>
   </div>
-  <p>Authorize the company Kite login once after 06:00 IST. Analysts in the authorized organization use this read-only connection across scanners. Investor trading accounts remain separate.</p>
-  {% include "components/kite_market_status.html" %}
+  <p class="wi-text-muted">Research Analysts should connect Kite from their own organization workspace each day. Super Admin can review session ownership and recover a managed session if needed. The platform supports one local login at a time; switching organizations replaces the current quote and paper-scanner login, not investors' broker accounts.</p>
   {% if not setup_available %}
-    <p class="wi-alert wi-alert--warning">Kite setup requires the configured instrument app and direct local development access.</p>
-  {% elif not workspace %}
-    <p class="wi-alert wi-alert--warning">Company access is disabled. Configure KITE_MARKET_DATA_ORG_ID for one active organization after confirming data-use permission.</p>
-  {% else %}
-    <h3>Authorized organization · {{ workspace.name }}</h3>
-    {% if monitoring_active %}
-      <p class="wi-alert wi-alert--warning">Reconnect is locked while a scanner is active or worker ownership is uncertain.</p>
-    {% else %}
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="organization" value="{{ workspace.slug }}">
-        <button class="wi-btn wi-btn--primary" type="submit">{% if connected %}Reconnect Kite{% else %}Connect Kite{% endif %}</button>
-      </form>
-    {% endif %}
+    <p class="wi-alert wi-alert--warning">Kite setup requires the configured instrument app and local development access.</p>
   {% endif %}
+  <div class="wi-table-scroll"><table class="wi-table">
+    <thead><tr><th>Organization</th><th>Quote session</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for org, session_source in rows %}
+        <tr>
+          <td>{{ org.name }}</td>
+          <td>{% if session_source == "scoped" %}Organization login saved{% elif session_source == "shared" %}Shared local session{% else %}Not connected{% endif %}</td>
+          <td>{% if setup_available %}
+            <details><summary>Admin recovery</summary><form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="organization" value="{{ org.slug }}">
+              <button class="wi-btn wi-btn--primary wi-btn--sm" type="submit">
+                {% if session_source == "scoped" %}Reconnect Kite{% else %}Connect Kite{% endif %}
+              </button>
+            </form></details>
+          {% else %}&mdash;{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="3">No active organizations.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
 </section>
 {% endblock %}

@@ -81,28 +81,15 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
     <div class="sd-heading">
       <div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>
       <div><p class="sd-overline">Research &amp; analysis / Strategy desk</p><h2 class="sd-title">{% if selected %}{{ selected.name }}{% else %}Strategy desk{% endif %}</h2>
-        <p class="sd-muted">{% if selected %}{{ selected.symbols|join:", " }} &middot; {{ selected.version }}{% else %}Select a strategy to open its workspace.{% if can_open_v55 %} <a href="{% url 'org_portal:analyst_kite_sessions' organization_slug=organization.slug %}">Market-data status</a>{% endif %}{% endif %}</p>
+        <p class="sd-muted">{% if selected %}{{ selected.symbols|join:", " }} &middot; {{ selected.version }}{% else %}Select a strategy to open its workspace.{% endif %}</p>
       </div>
     </div>
     {% if selected %}<div class="sd-actions">
-      {% if selected.code == "options-radar" %}<span class="sd-badge sd-badge--ok">FNO</span>{% elif selected.code == "v55-hybrid" %}<span class="sd-badge sd-badge--ok">Equity</span>{% if show_hybrid_research %}<a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:hybrid_v55' organization_slug=organization.slug %}">Open scanner workspace</a>{% endif %}{% endif %}
+      <span class="sd-badge {% if selected.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}"><span class="sd-dot"></span>{% if selected.enabled %}Analysis enabled{% elif show_paper %}Publication disabled{% else %}Research only{% endif %}</span>
       <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a>
       <a class="wi-btn wi-btn--ghost" href="?strategy={{ selected.code|urlencode }}">Refresh</a>
-      {% if radar_live_controls %}
-        <form method="post">{% csrf_token %}
-        {% if radar_live.status == "running" %}<button class="wi-btn wi-btn--ghost" name="action" value="radar_stop">Stop scan</button>
-        {% elif radar_live.status == "not_started" or radar_live.status == "blocked" or radar_live.status == "stopped" %}<button class="wi-btn wi-btn--primary" name="action" value="radar_start">Start scan</button>{% endif %}
-        </form>
-      {% endif %}
     </div>{% endif %}
   </header>
-  {% if radar_live_controls %}
-  <section class="sd-panel"><header class="sd-panel-head"><h3>Live market scanner</h3><span class="sd-badge">{{ radar_live.status|title }}</span></header>
-    <div class="sd-panel-body"><strong>{{ radar_live.scans }} scans</strong> &middot; {{ radar_live.reason }}
-    {% if radar_live_approved and selected.enabled %}<p class="sd-label">Analyst review enabled for fresh candidates.</p>
-    {% else %}<p class="sd-label">Live market observation. Customer publication requires provider approval and strategy enablement.</p>{% endif %}
-    </div></section>
-  {% endif %}
   {% if not selected %}
   <section class="sd-directory" aria-label="Available strategy workspaces">
     {% if can_open_v55 %}
@@ -114,17 +101,19 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
     {% endif %}
     {% if show_hybrid_research %}
     <a class="sd-card" href="{% url 'org_portal:hybrid_v55' organization_slug=organization.slug %}">
-      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--ok">Equity</span></div>
-      <div><h3>V55 Hybrid</h3><p class="sd-muted">Scanner, signal publication and historical performance.</p></div><div class="sd-card-foot"><span>Open V55 Hybrid workspace</span><span aria-hidden="true">&rarr;</span></div>
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div><span class="sd-badge sd-badge--warning">Paper scan &middot; Validation pending</span></div>
+      <div><h3>V55 Hybrid</h3><p class="sd-muted">V55 first, Weighted Risky fallback and compression breakout.</p></div><div class="sd-card-foot"><span>View readiness, backtest and rules</span><span aria-hidden="true">&rarr;</span></div>
     </a>
     {% endif %}
-    {% for s in directory_strategies %}
+    {% for s in strategies %}
+    {% if not show_hybrid_research or s.code != "v55-hybrid" %}
     <a class="sd-card" href="?strategy={{ s.code|urlencode }}">
-      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div>{% if s.code == "options-radar" %}<span class="sd-badge sd-badge--ok">FNO</span>{% endif %}</div>
+      <div class="sd-card-top"><div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l7-7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></div><span class="sd-badge {% if s.enabled %}sd-badge--ok{% else %}sd-badge--warning{% endif %}">{% if s.enabled %}Analysis enabled{% else %}Research only{% endif %}</span></div>
       <div><h3>{{ s.name }}</h3><p class="sd-muted">{{ s.symbols|join:", " }} &middot; {{ s.version }}</p></div>
       <div class="sd-card-foot"><span>Open {{ s.name }}</span><span aria-hidden="true">&rarr;</span></div>
     </a>
-    {% endfor %}
+    {% endif %}
+    {% empty %}<p class="sd-muted">No additional strategies configured.</p>{% endfor %}
   </section>
   {% if can_assign %}
   <section class="sd-panel">
@@ -164,9 +153,9 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
     {% if show_paper %}
     <article class="sd-metric"><span class="sd-overline">Kite market data</span><strong class="sd-state">{% if paper_record.summary.scans %}Feed verified{% else %}Awaiting data{% endif %}</strong><small>{% if paper_record.summary.scans %}{{ paper_record.summary.scans }} scans recorded &middot; {{ paper_record.day|date:"m/d/y" }}{% else %}No successful scans recorded{% endif %}<br>{% if selected.enabled %}Customer publication: approval required{% else %}Customer publication disabled{% endif %}</small></article>
     {% else %}
-    <article class="sd-metric"><span class="sd-overline">Customer publication feed</span>{% if selected.code == "v55-hybrid" %}<strong class="sd-state">{% if hybrid_configured %}Configured{% else %}Not configured{% endif %}</strong><small>{% if hybrid_automatic %}Automatic publication{% else %}Fresh verified observations only{% endif %}</small>{% else %}<strong class="sd-state">Not configured</strong><small>Approved provider required</small>{% endif %}</article>
+    <article class="sd-metric"><span class="sd-overline">Customer publication feed</span><strong class="sd-state">Not configured</strong><small>Approved provider required</small></article>
     {% endif %}
-    <article class="sd-metric"><span class="sd-overline">Scan records</span><strong>{{ scans.paginator.count }}</strong><small>{% if latest %}Last: {{ latest.observed_at|date:"m/d/y H:i" }}{% else %}No observations{% endif %}</small></article>
+    <article class="sd-metric"><span class="sd-overline">Publishable scan records</span><strong>{{ scans.paginator.count }}</strong><small>{% if latest %}Last: {{ latest.observed_at|date:"m/d/y H:i" }}{% else %}No observations{% endif %}</small></article>
     <article class="sd-metric"><span class="sd-overline">Ready for review</span><strong>{{ fresh_candidates }}</strong><small>Fresh confirmed candidates</small></article>
     <article class="sd-metric"><span class="sd-overline">Published signals</span><strong>{{ fresh_published }}</strong><small>Fresh research signals</small></article>
   </section>
@@ -177,11 +166,11 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
       <div class="sd-review-wrap"><table class="wi-table"><thead><tr><th>Symbol / observed</th><th>Market view</th><th>Setup / decision</th><th>Review</th></tr></thead><tbody>
       {% for s in scans %}<tr>
         <td><span class="sd-scan-name">{{ s.symbol }}</span><br><span class="sd-label">{{ s.observed_at|date:"m/d/y H:i:s" }}</span></td>
-        <td>{% if selected.code == "v55-hybrid" %}<strong>NSE equity</strong><br><span class="sd-label">{{ s.result.arm|default:"Hybrid" }}</span>{% else %}<span class="sd-confidence">{% if s.result.confidence != None %}{{ s.result.confidence }}%{% else %}&mdash;{% endif %}</span><br><span class="sd-label">{{ s.result.view|default:"Not assessed"|capfirst }} &middot; Rule score</span>{% endif %}</td>
-        <td>{% if selected.code == "v55-hybrid" %}<strong>Entry &#8377;{{ s.result.entry }}</strong><br><span class="sd-micro">SL &#8377;{{ s.result.stop }} / TP &#8377;{{ s.result.target }}</span><br>{% elif s.result.best %}<strong>{{ s.result.best.name }}</strong><br><span class="sd-micro">Max loss &#8377;{{ s.result.best.max_loss }} / Max profit &#8377;{{ s.result.best.max_profit }}</span>
+        <td><span class="sd-confidence">{% if s.result.confidence != None %}{{ s.result.confidence }}%{% else %}&mdash;{% endif %}</span><br><span class="sd-label">{{ s.result.view|default:"Not assessed"|capfirst }} &middot; Rule score</span></td>
+        <td>{% if s.result.best %}<strong>{{ s.result.best.name }}</strong><br><span class="sd-micro">Max loss &#8377;{{ s.result.best.max_loss }} / Max profit &#8377;{{ s.result.best.max_profit }}</span>
           <details><summary class="sd-label">View legs</summary>{% for leg in s.result.best.legs %}<span class="sd-leg">{{ leg.side }} {{ leg.strike }} {{ leg.type }}</span>{% endfor %}</details>{% endif %}
           <span class="sd-badge {% if s.status == 'candidate' or s.status == 'published' %}sd-badge--ok{% endif %}">{{ s.status|capfirst }}</span><p class="sd-label">{{ s.result.reason }}</p></td>
-        <td>{% if s.status == "candidate" and s.expires_at > clock %}{% if selected.code == "v55-hybrid" and s.pk in hybrid_publish_ids and not hybrid_automatic or selected.code != "v55-hybrid" and selected.code != "options-radar" or selected.code == "options-radar" and radar_live_approved and s.source == "kite-radar-live" and s.result.verified_live %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish signal</button></form>{% else %}<span class="sd-label">{% if selected.code == "v55-hybrid" %}Not eligible for manual publication{% else %}Provider approval required{% endif %}</span>{% endif %}{% else %}<span class="sd-label">No action</span>{% endif %}</td>
+        <td>{% if s.status == "candidate" and s.expires_at > clock %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="scan" value="{{ s.pk }}"><button class="wi-btn wi-btn--primary wi-btn--sm">Publish research signal</button></form>{% else %}<span class="sd-label">No action</span>{% endif %}</td>
       </tr>{% endfor %}</tbody></table></div>
       <div class="sd-page"><span>Page {{ scans.number }} of {{ scans.paginator.num_pages }}</span><div class="sd-actions">{% if scans.has_previous %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.previous_page_number }}">Previous</a>{% endif %}{% if scans.has_next %}<a href="?strategy={{ selected.code|urlencode }}&amp;page={{ scans.next_page_number }}">Next</a>{% endif %}</div></div>
       {% else %}
@@ -189,16 +178,16 @@ a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); 
         <svg class="sd-radar-icon" viewBox="0 0 110 110" fill="none" aria-hidden="true">
           <circle cx="55" cy="55" r="48" stroke="currentColor" opacity=".17"/><circle cx="55" cy="55" r="35" stroke="currentColor" opacity=".28"/><circle cx="55" cy="55" r="22" stroke="currentColor" opacity=".34"/><path d="M55 7v96M7 55h96" stroke="currentColor" opacity=".20"/><path d="M55 55L90 23A48 48 0 0 1 103 55Z" fill="currentColor" opacity=".10"/><path d="M55 55L90 23" stroke="currentColor" stroke-width="1.8"/><circle cx="55" cy="55" r="4" fill="currentColor"/>
         </svg>
-        <h3>No publishable scan records</h3><p>{% if show_paper %}Private Kite market observations and rejection history are shown above. They are not customer signals.{% else %}{% if selected.code == "v55-hybrid" and hybrid_configured %}No fresh Hybrid observations prepared for publication yet.{% else %}No approved feed is configured. Validated observations will appear here for analyst review.{% endif %}{% endif %}</p>
+        <h3>No publishable scan records</h3><p>{% if show_paper %}Private Kite market observations and rejection history are shown above. They are not customer signals.{% else %}No approved feed is configured. Validated observations will appear here for analyst review.{% endif %}</p>
       </div>
       {% endif %}
     </section>
     <aside class="sd-panel">
-      <header class="sd-panel-head"><h3>Review workflow</h3></header>
+      <header class="sd-panel-head"><h3>Review workflow</h3><span class="sd-badge">Research only</span></header>
       <div class="sd-panel-body">
         <div class="sd-steps">
-          <div class="sd-step"><span class="sd-number">1</span><div><strong>Validate data</strong><small>{% if selected.code == "v55-hybrid" %}Completed NSE candles, verified coverage and liquidity.{% else %}Fresh option chain, liquidity and verified lot size.{% endif %}</small></div></div>
-          <div class="sd-step"><span class="sd-number">2</span><div><strong>Confirm setup</strong><small>{% if selected.code == "v55-hybrid" %}Frozen V55-first and independent fallback confirmation.{% else %}Two matching scans; confidence and modeled edge gates.{% endif %}</small></div></div>
+          <div class="sd-step"><span class="sd-number">1</span><div><strong>Validate data</strong><small>Fresh option chain, liquidity and verified lot size.</small></div></div>
+          <div class="sd-step"><span class="sd-number">2</span><div><strong>Confirm setup</strong><small>Two matching scans; confidence and modeled edge gates.</small></div></div>
           <div class="sd-step"><span class="sd-number">3</span><div><strong>Review &amp; publish</strong><small>Analyst approval. No automated orders.</small></div></div>
         </div>
         {% if selected.code == "options-radar" %}

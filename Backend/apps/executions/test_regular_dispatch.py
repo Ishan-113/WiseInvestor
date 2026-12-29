@@ -50,6 +50,17 @@ class RegularDispatchTests(TestCase):
         return services.initiate_execution(user=self.user, recommendation=rec or self.rec,
                                            user_broker_account_id=self.account.pk, idempotency_key=key)
 
+    def test_hybrid_cannot_bypass_review_through_regular_dispatch(self):
+        from apps.recommendations.services import update_recommendation
+        rec = self.recommendation("v55-hybrid-2026-12-29-TEST")
+        with self.assertRaises(ValidationError):
+            update_recommendation(recommendation=rec, updated_by=self.user, validated_data={"recommendation_code":"OTHER"})
+        with self.assertRaises(ValidationError) as error:
+            self.start("hybrid", rec)
+        self.assertEqual(error.exception.code, "HYBRID_REVIEW_UNAVAILABLE")
+        self.adapter.place_order.assert_not_called()
+        self.assertFalse(TradeExecution.objects.filter(recommendation=rec).exists())
+
     def assert_pending_unknown(self, execution):
         leg = execution.legs.get()
         self.assertEqual(leg.execution_status, "PENDING")

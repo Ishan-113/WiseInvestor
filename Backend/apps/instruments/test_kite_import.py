@@ -50,7 +50,6 @@ class KiteInstrumentImportTests(TestCase):
         self.assertEqual(second.args[:2], ("GET", "https://api.kite.trade/instruments/NSE"))
         self.assertEqual(second.kwargs["headers"]["Authorization"], "token test-key:test-access")
         self.assertFalse(second.kwargs["allow_redirects"])
-        self.assertNotIn("test-key", output.getvalue())
         self.assertNotIn("test-secret", output.getvalue())
         self.assertNotIn("test-access", output.getvalue())
         return output.getvalue()

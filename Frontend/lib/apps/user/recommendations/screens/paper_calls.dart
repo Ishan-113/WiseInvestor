@@ -288,7 +288,6 @@ class _PaperCallsState extends State<PaperCalls> {
           repo: widget.repo,
           showDetails: !widget.signalsOnly,
           onV55Availability: _availabilityChanged,
-          onReviewOrder: widget.signalsOnly ? widget.onReviewOrder : null,
           v55Builder: (context) => widget.signalsOnly
               ? _buildLiveSignals(context)
               : StrategyCard(
@@ -449,38 +448,16 @@ class _PaperCallsState extends State<PaperCalls> {
       ),
   ];
 
-  bool _reviewable(Map call) {
-    final expiry = DateTime.tryParse(call['expires_at'].toString());
-    return [
-          'live_entry',
-          'live_stop',
-          'live_target',
-        ].every((key) => call[key] != null) &&
-        call['live_review_id'] is int &&
-        call['live_review_id'] > 0 &&
-        (call['window_open'] == true || call['active'] == true) &&
-        expiry != null &&
-        expiry.isAfter(DateTime.now());
-  }
-
-  VoidCallback _openReview(Map call) {
-    final revision = _revision;
-    return () {
-      if (!mounted ||
-          loading ||
-          failed ||
-          !_v55Available ||
-          revision != _revision ||
-          _scope != widget.repo.strategyReadScope ||
-          !calls.contains(call) ||
-          !_reviewable(call))
-        return;
-      widget.onReviewOrder?.call(call['live_review_id'] as int);
-    };
-  }
-
   Widget _buildLiveSignals(BuildContext context) {
-    final ready = calls.where(_reviewable).toList();
+    // Only backend-approved, still actionable review IDs qualify. The
+    // simulation feed is never itself a live order authorization.
+    final ready = calls
+        .where(
+          (call) =>
+              call['live_review_id'] is int &&
+              (call['window_open'] == true || call['active'] == true),
+        )
+        .toList();
     final theme = Theme.of(context);
     final canReview = !failed && !loading && widget.onReviewOrder != null;
     return Column(
@@ -597,19 +574,17 @@ class _PaperCallsState extends State<PaperCalls> {
                                 'V55 Long | NSE equity | Intraday',
                                 style: theme.textTheme.bodySmall,
                               ),
-                              ...signalTerms(call),
-                              const Text('Ready for review'),
                               const Divider(),
                               Wrap(
                                 spacing: 16,
                                 runSpacing: 10,
                                 children: [
                                   _Price(
-                                    'Entry limit',
-                                    '₹${call["live_entry"]}',
+                                    'Entry range',
+                                    '₹${call["entry_min"]} – ₹${call["entry_max"]}',
                                   ),
-                                  _Price('Stop-loss', '₹${call["live_stop"]}'),
-                                  _Price('Target', '₹${call["live_target"]}'),
+                                  _Price('Stop-loss', '₹${call["stop"]}'),
+                                  _Price('Target', '₹${call["target"]}'),
                                 ],
                               ),
                               const SizedBox(height: 12),
@@ -619,7 +594,11 @@ class _PaperCallsState extends State<PaperCalls> {
                               ),
                               const SizedBox(height: 12),
                               FilledButton.icon(
-                                onPressed: canReview ? _openReview(call) : null,
+                                onPressed: canReview
+                                    ? () => widget.onReviewOrder!(
+                                        call['live_review_id'] as int,
+                                      )
+                                    : null,
                                 icon: const Icon(Icons.arrow_forward),
                                 label: const Text('Review & place trade'),
                               ),
@@ -664,7 +643,47 @@ class _PaperCallsState extends State<PaperCalls> {
       else if (!loaded)
         const Text('Loading strategies...')
       else if (calls.isEmpty)
-        const StrategySignalsEmpty(message: 'Published signals appear here.'),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Theme.of(context).colorScheme.primary.withAlpha(18),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary.withAlpha(75),
+                  ),
+                ),
+                child: Icon(
+                  Icons.radar,
+                  size: 28,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'No signals yet',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Published signals appear here.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
       for (final c in calls)
         Card(
           child: Padding(
@@ -730,10 +749,12 @@ class _PaperCallsState extends State<PaperCalls> {
                 ] else
                   const Text('Entry closed · No trade placed'),
                 if (!failed)
-                  if (_reviewable(c))
+                  if (c['live_review_id'] case final int id)
                     if (widget.onReviewOrder != null)
                       OutlinedButton(
-                        onPressed: widget.onOpenSignals ?? _openReview(c),
+                        onPressed:
+                            widget.onOpenSignals ??
+                            () => widget.onReviewOrder!(id),
                         child: Text(
                           widget.onOpenSignals == null
                               ? 'Review live order'

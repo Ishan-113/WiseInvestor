@@ -742,7 +742,7 @@ class UserBrokerAccountListView(APIView):
             standalone_only=_standalone_only(request, org),
         )
         return success_response(
-            data=UserBrokerAccountSerializer(accounts, many=True, context={"request": request, "manual_review_organization_id": getattr(org, "pk", None)}).data
+            data=UserBrokerAccountSerializer(accounts, many=True).data
         )
 
 
@@ -766,7 +766,7 @@ class UserBrokerAccountDetailView(APIView):
             standalone_only=_standalone_only(request, org),
         )
         services.refresh_account_session_status(account)
-        return success_response(data=UserBrokerAccountSerializer(account, context={"request": request, "manual_review_organization_id": getattr(org, "pk", None)}).data)
+        return success_response(data=UserBrokerAccountSerializer(account).data)
 
     @extend_schema(
         tags=["Brokers"],

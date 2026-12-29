@@ -231,51 +231,29 @@ def _session_for_proxy(proxy_url, *, allowed_host="api.kite.trade", allowed_path
 
 
 
-def shoonya_personal_order_policy(account):
-    """Gate local personal orders separately from the hosted vendor allowlist.
-
-    A broker-wide approved connection-based catalog needs no per-account IDs.
-    Existing pilot catalogs retain the narrower policy until deliberately transitioned.
-    """
-    broker = getattr(account, "broker", None)
-    config = (broker.configuration or {}) if broker else {}
-    if not (
-        settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
-        and broker and broker.broker_code == "SHOONYA" and broker.is_active
-        and broker.supports_orders and config.get("personal_oauth") is True
-        and account.is_usable and broker.organization_id == account.organization_id
-    ):
-        return False
-    if config.get("personal_connection_orders_enabled") is True:
-        return True
-    approved_ids = {value.strip() for value in str(
-        getattr(settings, "SHOONYA_APPROVED_ORDER_ACCOUNT_IDS", "")
-    ).split(",") if value.strip().isdecimal()}
-    return config.get("personal_orders_enabled") is True and str(account.pk) in approved_ids
-
-
 def shoonya_order_session(account):
-    """Route an eligible personal account through its verified assigned IP.
-
-    Keep account-specific enrollments authoritative. If none exists, reuse only
-    an explicitly verified member enrollment for this exact active assignment;
-    the auth/read session itself never gains order endpoints.
-    """
+    """Only use a separately enrolled route for this personal Shoonya account."""
     error = BrokerConfigurationError(
         message="Shoonya orders need a verified assigned static IP for this account.",
         code="SHOONYA_STATIC_ROUTE_UNAVAILABLE",
     )
-    if not (getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
-            and shoonya_personal_order_policy(account)):
+    broker = getattr(account, "broker", None)
+    if not (
+        settings.DEBUG and settings.SETTINGS_MODULE == "config.settings.dev"
+        and getattr(settings, "ZERODHA_LOCAL_DATABASE_EGRESS", False)
+        and broker and broker.broker_code == "SHOONYA" and broker.is_active
+        and (broker.configuration or {}).get("personal_oauth") is True and account.is_usable
+    ):
+        raise error
+    assignment = assigned_egress_route(account)
+    if assignment is None:
         raise error
     try:
-        assignment = _shoonya_member_assignment(account.user_id, account.organization_id)
-        # Invalid or mismatched explicit account enrollment must fail closed.
         proxy_url = _database_proxy_url(account, assignment)
-        if proxy_url is None:
-            proxy_url = _member_auth_proxy(assignment, allow_account_fallback=False)
     except BrokerConfigurationError:
         raise error from None
+    if proxy_url is None:
+        raise error
     return _session_for_proxy(proxy_url, allowed_host="api.shoonya.com")
 
 
@@ -297,7 +275,7 @@ def _shoonya_auth_unavailable():
 
 
 @sensitive_variables()
-def _member_auth_proxy(assignment, *, allow_account_fallback=True):
+def _member_auth_proxy(assignment):
     from apps.organizations.models import LocalMemberAuthEgressCredential, LocalZerodhaEgressCredential
 
     entry = LocalMemberAuthEgressCredential.objects.filter(assignment=assignment).first()
@@ -310,8 +288,6 @@ def _member_auth_proxy(assignment, *, allow_account_fallback=True):
             return assigned_proxy_url(assignment.endpoint, data["username"], data["password"])
         except (InvalidToken, ValueError, TypeError, KeyError, BrokerConfigurationError):
             raise _shoonya_auth_unavailable() from None
-    if not allow_account_fallback:
-        raise _shoonya_auth_unavailable()
     # Compatibility only for an existing, already verified envelope bound to this
     # exact active member's account and assignment. Never reuse another member.
     entries = LocalZerodhaEgressCredential.objects.select_related("account", "account__broker").filter(

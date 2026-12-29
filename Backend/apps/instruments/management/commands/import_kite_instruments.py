@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.instruments.models import Exchange, Instrument
-from apps.marketdata.local_kite_quotes import company_org_id, local_session_path, save_local_kite_session
+from apps.marketdata.local_kite_quotes import local_session_path, save_local_kite_session
 from integrations.brokers.exceptions import BrokerIntegrationError
 from integrations.brokers.zerodha_client import ZerodhaKiteClient
 
@@ -103,8 +103,6 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        if not options["csv_path"] and company_org_id():
-            raise CommandError("Company Kite authorization belongs to Super Admin. Import an approved CSV instead.")
         if options["local_quotes"] and (options["csv_path"] or local_session_path() is None):
             raise CommandError("--local-quotes requires a Kite login under local development settings.")
         if options["csv_path"]:
@@ -130,9 +128,8 @@ class Command(BaseCommand):
             raise CommandError("Set INSTRUMENT_API_KEY and INSTRUMENT_API_SECRET in Backend/.env.")
         with requests.Session() as session:
             client = ZerodhaKiteClient(api_key=key, api_secret=secret, session=session)
-            self.stdout.write("Sign in with your instrument app using the official Kite login page. "
-                              "Replace the placeholder locally. Do not share the redirect URL.")
-            self.stdout.write(ZerodhaKiteClient(api_key="INSTRUMENT_CLIENT_ID", session=session).build_login_url())
+            self.stdout.write("Open this URL in your browser and sign in to the instrument Kite app:")
+            self.stdout.write(client.build_login_url())
             try:
                 request_token = getpass.getpass("Kite request_token from the redirect URL: ").strip()
                 access_token = client.exchange_request_token(request_token=request_token)["access_token"]

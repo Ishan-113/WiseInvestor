@@ -192,10 +192,9 @@ def initiate_execution(
         return existing, False
 
     from apps.organizations.risk_controls import require_entries_enabled
-    from apps.recommendations.v55 import review as v55_review
     if execution_mode != TradeExecution.ExecutionMode.MANUAL:
         require_entries_enabled(user.pk, (getattr(organization, "pk", None),
-            recommendation.organization_id), v55=v55_review.guarded_code(recommendation.recommendation_code))
+            recommendation.organization_id), v55=recommendation.recommendation_code.startswith("V55-SIGNAL-"))
 
     # BR-009: Block execution of HISTORICAL recommendations
     if recommendation.recommendation_type == Recommendation.RecommendationType.HISTORICAL:
@@ -213,13 +212,17 @@ def initiate_execution(
             code="RECOMMENDATION_NOT_EXECUTABLE",
         )
 
-    v55_entry = v55_review.guarded_code(recommendation.recommendation_code)
-    if v55_entry and (organization is None or organization.pk != recommendation.organization_id):
-        raise ValidationError(message="Select the workspace that published this V55 signal.",code="V55_REVIEW_UNAVAILABLE")
+    from apps.recommendations.hybrid_v55.review import HYBRID_PREFIX
+    # Hybrid has no verified, investor-confirmed sizing ticket. Never fall through to general dispatch.
+    if recommendation.recommendation_code.upper().startswith(HYBRID_PREFIX):
+        raise ValidationError(message="Hybrid is read-only pending verified trade review.",
+                              code="HYBRID_REVIEW_UNAVAILABLE")
+    from apps.recommendations.v55 import review as v55_review
+    v55_entry = recommendation.recommendation_code.startswith(v55_review.PREFIX)
     if v55_entry and (
         execution_mode != TradeExecution.ExecutionMode.ASSISTED or after_market
         or lots != 1 or leg_overrides or manual_fills
-        or not v55_review.review_is_current(recommendation, user, v55_review.paper.now(), for_order=True)
+        or not v55_review.review_is_current(recommendation, user, v55_review.paper.now())
     ):
         raise ValidationError(message="V55 signal expired or is unavailable for this review.",
                               code="V55_REVIEW_UNAVAILABLE")
@@ -254,7 +257,7 @@ def initiate_execution(
             id=user_broker_account_id, user=user, is_connected=True
         ).select_related("broker")
         if organization is not None:
-            if include_unscoped and not v55_entry:
+            if include_unscoped:
                 acct_qs = acct_qs.filter(
                     models.Q(organization=organization)
                     | models.Q(organization__isnull=True)
@@ -289,7 +292,7 @@ def initiate_execution(
             id=user_broker_account_id, user=user
         )
         if organization is not None:
-            if include_unscoped and not v55_entry:
+            if include_unscoped:
                 acct_qs = acct_qs.filter(
                     models.Q(organization=organization)
                     | models.Q(organization__isnull=True)
@@ -342,11 +345,10 @@ def initiate_execution(
                               code="V55_REVIEW_UNAVAILABLE")
 
     v55_quantity = None
-    reviewed = {}
     if v55_entry:
         from apps.recommendations.v55 import sizing
         v55_quantity = sizing.confirm(v55_size_ticket, recommendation, user, broker_account.pk,
-                                      organization, include_unscoped, snapshot=reviewed)
+                                      organization, include_unscoped)
 
     overrides_by_leg = {
         int(item["leg_number"]): item for item in (leg_overrides or []) if "leg_number" in item
@@ -372,8 +374,6 @@ def initiate_execution(
         raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
                               code="DHAN_SINGLE_LEG_REQUIRED")
     snapshot = serialize_recommendation_snapshot(recommendation)
-    if v55_entry:
-        snapshot["v55_mapping"] = reviewed["v55_mapping"]
     if broker_account is not None:
         snapshot["broker_credential_version"] = broker_account.credential_version
         snapshot["broker_account_id"] = broker_account.pk
@@ -495,11 +495,7 @@ def initiate_execution(
             if any(not _released_before_dispatch(item) for item in prior):
                 raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
                                       code="V55_ALREADY_SUBMITTED")
-            # The user lock serializes new reservations on different recommendations.
-            cash = sizing.uncommitted_cash(broker_account, reviewed["cash"])
-            if cash < v55_quantity * prepared_legs[0]["limit_price"] * (1 + sizing._BUFFER):
-                sizing.fail("Another entry reserved this cash. Review again.")
-            if not v55_review.review_is_current(recommendation, user, v55_review.paper.now(), for_order=True):
+            if not v55_review.review_is_current(recommendation, user, v55_review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
                                       code="V55_REVIEW_UNAVAILABLE")
         if live_entry and TradeExecutionLeg.objects.filter(
@@ -739,13 +735,16 @@ def process_assisted_execution_orders(
 
     if execution.execution_mode != TradeExecution.ExecutionMode.ASSISTED:
         return {"processed": False, "reason": "An assisted execution is required"}
+    from apps.recommendations.hybrid_v55.review import HYBRID_PREFIX
+    if str(execution.recommendation_snapshot.get("recommendation_code", "")).upper().startswith(HYBRID_PREFIX):
+        return {"processed": False, "reason": "Hybrid trade review is unavailable"}
     account = execution.user_broker_account
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     hosted = account.broker.broker_code in HOSTED_ADAPTERS
     dhan = account.broker.broker_code == "DHAN"
     after_market = execution.recommendation_snapshot.get("order_session") == "AMO"
     from apps.recommendations.v55 import review as v55_review
-    v55_entry = v55_review.guarded_code(str(execution.recommendation_snapshot.get("recommendation_code", "")))
+    v55_entry = str(execution.recommendation_snapshot.get("recommendation_code", "")).startswith(v55_review.PREFIX)
     from .entry_limits import is_live_account
     guarded = hosted or dhan or after_market or v55_entry or is_live_account(account) or "entry_budget" in execution.recommendation_snapshot
     amo_allowed = not after_market or (
@@ -792,7 +791,7 @@ def process_assisted_execution_orders(
                          execution.recommendation_snapshot.get("risk_scope_organization_id"))
             require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
             if v55_entry and not v55_review.review_is_current(
-                    execution.recommendation, execution.user, v55_review.paper.now(), for_order=True):
+                    execution.recommendation, execution.user, v55_review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
                                       code="V55_REVIEW_UNAVAILABLE")
             inst = exec_leg.instrument
@@ -811,26 +810,7 @@ def process_assisted_execution_orders(
                                           code="DHAN_SINGLE_LEG_REQUIRED")
                 _validate_dhan_order(inst, exec_leg.product_type, exec_leg.order_type,
                                      exec_leg.limit_price, sim_map.get(str(exec_leg.leg_number)))
-            if v55_entry:
-                from apps.recommendations.v55 import sizing
-                if (after_market or inst.instrument_type != "EQ" or account.broker.broker_code != "ZERODHA"
-                        or exec_leg.transaction_type != "BUY" or exec_leg.product_type != "MIS"):
-                    sizing.fail("This V55 order no longer matches the reviewed entry.")
-                cash = sizing.equity_cash(adapter.get_funds())
-                available = sizing.uncommitted_cash(account, cash, exclude_execution_id=execution.pk)
-                if available < exec_leg.requested_quantity * expected * (1 + sizing._BUFFER):
-                    sizing.fail("Available Kite cash changed before dispatch.")
-                stop = exec_leg.recommendation_leg.stop_loss_price
-                if sizing.sized_terms(cash, expected, stop, exec_leg.requested_quantity)["quantity"] != exec_leg.requested_quantity:
-                    sizing.fail("Kite risk budget changed before dispatch.")
-                mapping = sizing.verified_mapping(account, inst)
-                if (account.organization_id != execution.recommendation.organization_id or
-                        execution.recommendation_snapshot.get("v55_mapping") != [
-                            mapping.pk, mapping.broker_instrument_token, mapping.broker_trading_symbol]):
-                    raise ValidationError(message="Kite mapping changed. Review again.",
-                                          code="BROKER_INSTRUMENT_MAPPING_REQUIRED")
-            else:
-                mapping = _broker_order_mapping(account, inst)
+            mapping = _broker_order_mapping(account, inst)
             broker_symbol = mapping.broker_trading_symbol if mapping else inst.trading_symbol
             broker_token = (
                 mapping.broker_instrument_token if mapping else inst.instrument_token
@@ -885,11 +865,6 @@ def process_assisted_execution_orders(
                             required_plan_code=current.required_plan_code if current.visibility == Recommendation.Visibility.PLAN else None,
                             organization_id=current.organization_id,
                         )
-            if v55_entry:
-                require_entries_enabled(execution.user_id, scope_ids, v55=True)
-                current = Recommendation.objects.get(pk=execution.recommendation_id)
-                if not v55_review.review_is_current(current,execution.user,v55_review.paper.now(), for_order=True):
-                    raise ValidationError(message="V55 signal expired before submission.",code="V55_REVIEW_UNAVAILABLE")
             try:
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)

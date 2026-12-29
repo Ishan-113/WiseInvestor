@@ -10,7 +10,6 @@ from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from ..scanner_journal import replace_with_retry
 from .schema import IST, MODES, STRATEGY, validate_daily, validate_trade
 from .summary import daily_summary, deduplicate, summarize
 
@@ -40,7 +39,7 @@ def _atomic_json_bytes(path, encoded):
             f.write(encoded)
             f.flush()
             os.fsync(f.fileno())
-        replace_with_retry(tmp,path)
+        os.replace(tmp,path)
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
@@ -77,7 +76,7 @@ def _commit_day(base,day,encoded):
         if path.exists():
             old=base/"superseded"/f"{day}-{datetime.now(IST).strftime('%Y%m%dT%H%M%S%f')}.json"
             old.parent.mkdir(parents=True,exist_ok=True)
-            replace_with_retry(path,old)
+            os.replace(path,old)
     else:
         _atomic_json_bytes(path,encoded)
 

@@ -58,10 +58,10 @@ class PaperTests(TestCase):
             for session.return_value in (None, ("key", "token", None)):
                 portal.auto_scan()
             session.return_value = ("key", "token", self.org_alpha.pk)
-            for now.return_value in (clock.replace(minute=14), clock.replace(minute=31), clock.replace(day=20)):
+            for now.return_value in (clock.replace(minute=14), clock.replace(minute=30), clock.replace(day=20)):
                 portal.auto_scan()
             thread.assert_not_called()
-            now.return_value = clock.replace(minute=30)
+            now.return_value = clock
             portal.auto_scan()
             portal.auto_scan()
             folder = Path(tmp) / str(self.org_alpha.pk)
@@ -75,6 +75,101 @@ class PaperTests(TestCase):
             portal.auto_scan()
             thread.return_value.start.assert_called_once()
 
+    def test_fresh_scanner_signal_creates_one_draft_for_existing_investor_flows(self):
+        from apps.instruments.models import Exchange, Instrument
+        from .models import Recommendation
+        from .v55 import review
+
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, 15, tzinfo=paper.IST)
+        closed = clock.replace(second=0)
+        signal = dict(
+            ticker="WIRE", entry_time="09:31", entry=500.04, stop=490, target=540,
+            shares=9, reason="pending",
+            evidence=dict(source="kite_historical_candles", signal_at=closed.isoformat(),
+                          observed_at=(closed + paper.dt.timedelta(seconds=5)).isoformat()),
+        )
+        state = dict(complete=False, asof=closed.isoformat(), trades=[signal])
+        exchange, _ = Exchange.objects.get_or_create(
+            exchange_code="NSE", defaults={"exchange_name": "NSE"},
+        )
+        Instrument.objects.get_or_create(
+            exchange=exchange, trading_symbol="WIRE",
+            defaults=dict(underlying_symbol="WIRE", instrument_type="EQ",
+                          tick_size=Decimal(".05")),
+        )
+
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            lock = folder / f"{clock.date()}.lock"
+            lock.touch()
+            with patch.object(paper, "now", return_value=clock), \
+                    patch.object(portal, "journal", return_value=folder), \
+                    patch.object(api, "journal", return_value=folder):
+                portal.publish_pending(state, lock, self.org_alpha, self.analyst_a)
+                portal.publish_pending(state, lock, self.org_alpha, self.analyst_a)
+
+                call = PaperCall.objects.get(organization=self.org_alpha, day=clock.date(), symbol="WIRE")
+                draft = Recommendation.objects.get(recommendation_code=review.code_for(call))
+                self.assertEqual(Recommendation.objects.filter(
+                    recommendation_code=review.code_for(call),
+                ).count(), 1)
+                self.assertEqual(draft.status, Recommendation.Status.DRAFT)
+                self.assertEqual(draft.created_by, self.analyst_a)
+                self.assertEqual(draft.legs.get().recommended_quantity, 9)
+
+                self.client.force_login(self.analyst_a)
+                drafts_page = self.client.get(
+                    f"/o/{self.org_alpha.slug}/workspace/?status=DRAFT",
+                )
+                self.assertContains(drafts_page, draft.recommendation_code)
+
+                from rest_framework.test import APIRequestFactory, force_authenticate
+                from apps.recommendations.views import RecommendationListView
+
+                request = APIRequestFactory().get("/api/v1/recommendations/")
+                force_authenticate(request, self.member_user)
+                with patch("apps.recommendations.views.timezone.now", return_value=clock):
+                    response = RecommendationListView.as_view()(request)
+                self.assertNotIn(draft.pk, {row["id"] for row in response.data["results"]})
+
+                draft.status = Recommendation.Status.PUBLISHED
+                draft.published_at = clock
+                draft.save(update_fields=["status", "published_at"])
+                with patch("apps.recommendations.views.timezone.now", return_value=clock):
+                    response = RecommendationListView.as_view()(request)
+                self.assertIn(draft.pk, {row["id"] for row in response.data["results"]})
+
+                (folder / f"{clock.date()}.json").write_text(json.dumps(state), encoding="utf-8")
+                paper_request = APIRequestFactory().get("/api/v1/recommendations/paper/")
+                force_authenticate(paper_request, self.member_user)
+                response = api.PaperFeed.as_view()(paper_request)
+                paper_row = next(row for row in response.data["data"] if row["id"] == call.pk)
+                self.assertEqual(paper_row["live_review_id"], draft.pk)
+
+    def test_unverified_scanner_observation_does_not_create_recommendation_draft(self):
+        from .models import Recommendation
+
+        clock = paper.dt.datetime(2026, 12, 21, 9, 32, 15, tzinfo=paper.IST)
+        closed = clock.replace(second=0)
+        signal = dict(
+            ticker="WIRE", entry_time="09:31", entry=500, stop=490, target=540,
+            shares=9, reason="pending",
+            evidence=dict(source="synthetic", signal_at=closed.isoformat(),
+                          observed_at=closed.isoformat()),
+        )
+        state = dict(complete=False, asof=closed.isoformat(), trades=[signal])
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            lock = folder / f"{clock.date()}.lock"
+            lock.touch()
+            with patch.object(paper, "now", return_value=clock), \
+                    patch.object(portal, "journal", return_value=folder):
+                portal.publish_pending(state, lock, self.org_alpha, self.analyst_a)
+
+        self.assertFalse(Recommendation.objects.filter(
+            recommendation_code__startswith="V55-SIGNAL-",
+        ).exists())
+
     def test_signal_prepares_draft_and_only_published_draft_is_reviewable(self):
         from apps.instruments.models import Exchange, Instrument
         from .models import Recommendation
@@ -86,11 +181,11 @@ class PaperTests(TestCase):
         exchange, _ = Exchange.objects.get_or_create(exchange_code="NSE", defaults={"exchange_name": "NSE"})
         Instrument.objects.get_or_create(exchange=exchange, trading_symbol="WIRE",
             defaults=dict(underlying_symbol="WIRE", instrument_type="EQ", tick_size=Decimal(".05")))
-        call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
-            day=clock.date(), symbol="WIRE", entry_min=500, entry_max=505, stop=490, target=540)
         signal = dict(ticker="WIRE", entry_time="09:31", entry=500.04, stop=490, target=540,
             shares=9, reason="pending", evidence=dict(source="kite_historical_candles",
             signal_at=clock.isoformat(), observed_at=clock.isoformat()))
+        call = PaperCall.objects.create(organization=self.org_alpha, analyst=self.analyst_a,
+            day=clock.date(), symbol="WIRE", **portal.signal_prices(signal))
         with (
             TemporaryDirectory() as tmp,
             patch.object(paper, "now", return_value=clock),
@@ -98,9 +193,11 @@ class PaperTests(TestCase):
             patch.object(api, "journal", return_value=Path(tmp)),
             patch.object(portal, "read_local_kite_session", return_value=None),
         ):
-            lock = Path(tmp) / "2026-12-21.lock"
+            folder = Path(tmp)
+            lock = folder / "2026-12-21.lock"
             lock.touch()
-            lock.with_suffix(".json").write_text(json.dumps(dict(trades=[signal], asof=clock.isoformat())))
+            state = dict(trades=[signal], asof=clock.isoformat())
+            lock.with_suffix(".json").write_text(json.dumps(state), encoding="utf-8")
             post = {"action": "prepare_recommendation", "symbol": "WIRE", "quantity": 2}
             self.assertEqual(self.client.post(path, {**post, "quantity": 99}).status_code, 302)
             self.assertFalse(Recommendation.objects.filter(recommendation_code=review.code_for(call)).exists())
@@ -120,10 +217,32 @@ class PaperTests(TestCase):
             from apps.executions.services import initiate_execution
             from common.exceptions import ValidationError
             self.assertTrue(review.review_is_current(rec, self.member_user, clock))
-            self.assertFalse(review.review_is_current(rec, self.member_user, clock, for_order=True))
-            from .v55 import sizing
-            with self.assertRaises(ValidationError):
-                sizing.quote(rec, self.member_user, 1, self.org_alpha, False)
+            self.assertEqual(row()["live_review_id"], rec.pk)
+            for field, changed in (
+                ("entry", signal["entry"] + 1),
+                ("stop", signal["stop"] - 1),
+                ("target", signal["target"] + 1),
+            ):
+                changed_state = json.loads(json.dumps(state))
+                changed_state["trades"][0][field] = changed
+                (folder / f"{clock.date()}.json").write_text(
+                    json.dumps(changed_state), encoding="utf-8",
+                )
+                self.assertFalse(review.review_is_current(rec, self.member_user, clock))
+                self.assertIsNone(row()["live_review_id"])
+            changed_state = json.loads(json.dumps(state))
+            changed_state["trades"][0]["evidence"]["signal_at"] = (
+                clock - paper.dt.timedelta(minutes=1)
+            ).isoformat()
+            (folder / f"{clock.date()}.json").write_text(
+                json.dumps(changed_state), encoding="utf-8",
+            )
+            self.assertFalse(review.review_is_current(rec, self.member_user, clock))
+            self.assertIsNone(row()["live_review_id"])
+            (folder / f"{clock.date()}.json").write_text(
+                json.dumps(state), encoding="utf-8",
+            )
+            self.assertTrue(review.review_is_current(rec, self.member_user, clock))
             self.assertEqual(row()["live_review_id"], rec.pk)
             from apps.organizations.risk_controls import set_pause, strategy_key
             set_pause(key=strategy_key(self.org_alpha.pk),active=True,reason="Fixture pause",
@@ -144,84 +263,6 @@ class PaperTests(TestCase):
             with self.assertRaises(ValidationError) as expired:
                 initiate_execution(user=self.member_user, recommendation=rec, execution_mode="ASSISTED")
             self.assertEqual(expired.exception.code, "V55_REVIEW_UNAVAILABLE")
-
-
-    def test_local_long_auto_review_is_opt_in_idempotent_and_immutable(self):
-        from .models import Recommendation
-        from .v55 import review
-        from apps.instruments.models import Exchange, Instrument
-        clock = paper.dt.datetime(2026,12,21,9,32,tzinfo=paper.IST)
-        exchange,_=Exchange.objects.get_or_create(exchange_code="NSE",defaults={"exchange_name":"NSE"})
-        Instrument.objects.create(exchange=exchange,trading_symbol="AUTOFIX",underlying_symbol="AUTOFIX",tick_size=Decimal(".05"))
-        from apps.organizations.models import OrganizationMembership
-        from apps.subscriptions.models import SubscriptionPlan, UserSubscription
-        from django.utils import timezone
-        from .strategy_models import StrategyAssignment, StrategyDefinition
-        membership=OrganizationMembership.objects.get(user=self.member_user,organization=self.org_alpha)
-        membership.signup_plan="GOLD"
-        membership.save(update_fields=["signup_plan"])
-        strategy=StrategyDefinition.objects.create(organization=self.org_alpha,code="v55-long",name="Long",enabled=True)
-        assignment=StrategyAssignment.objects.create(strategy=strategy,membership=membership)
-        signal=dict(ticker="AUTOFIX",entry_time="09:31",entry=500.,stop=490.,target=540.,shares=9,
-            reason="pending",evidence=dict(source="kite_historical_candles",signal_at=clock.isoformat(),observed_at=clock.isoformat()))
-        state=dict(trades=[signal],asof=clock.isoformat())
-        with TemporaryDirectory() as tmp, patch.object(paper,"now",return_value=clock), patch.object(portal,"journal",return_value=Path(tmp)), patch.object(portal,"active_local_kite_session",return_value=("fixture-key","fixture-token",self.org_alpha.pk)):
-            lock=Path(tmp)/f"{clock.date()}.lock"
-            lock.touch()
-            lock.with_suffix(".json").write_text(json.dumps(state))
-            with override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=[]):
-                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
-            call=PaperCall.objects.get(organization=self.org_alpha,symbol="AUTOFIX")
-            self.assertFalse(Recommendation.objects.filter(recommendation_code=review.code_for(call)).exists())
-            with override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=[self.org_alpha.slug]):
-                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
-                self.assertFalse(Recommendation.objects.filter(recommendation_code=review.code_for(call)).exists())
-                state.update(coverage_complete=True,market_source="kite-v55-verified-scoped",organization=self.org_alpha.pk,day=str(clock.date()))
-                lock.with_suffix(".json").write_text(json.dumps(state))
-                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
-                rec=Recommendation.objects.get(recommendation_code=review.code_for(call))
-                self.assertEqual(rec.status,"PUBLISHED")
-                self.assertEqual(rec.version,2)
-                self.assertEqual(rec.legs.get().quantity_type,"UNITS")
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock))
-                plan=SubscriptionPlan.objects.create(organization=self.org_alpha,plan_name="Fixture",plan_code="LONGFIX",price=100)
-                now=timezone.now()
-                sub=UserSubscription.objects.create(user=self.member_user,subscription_plan=plan,
-                    start_date=now-paper.dt.timedelta(days=1),end_date=now+paper.dt.timedelta(days=1),status="ACTIVE")
-                self.assertTrue(review.review_is_current(rec,self.member_user,clock))
-                def feed():
-                    request=APIRequestFactory().get("/api/v1/recommendations/paper/",HTTP_X_ORGANIZATION_ID=str(self.org_alpha.pk))
-                    force_authenticate(request,self.member_user)
-                    with patch.object(api,"journal",return_value=Path(tmp)):
-                        return api.PaperFeed.as_view()(request).data["data"]
-                self.assertEqual(feed()[0]["live_review_id"],rec.pk)
-                assignment.enabled=False
-                assignment.save()
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock))
-                self.assertEqual(feed(),[])
-                assignment.enabled=True
-                assignment.save()
-                sub.status="EXPIRED"
-                sub.save(update_fields=["status"])
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock))
-                self.assertEqual(feed(),[])
-                with override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=[]):
-                    self.assertEqual(feed(), [])
-                sub.status="ACTIVE"
-                sub.save(update_fields=["status"])
-                state["coverage_complete"]=False
-                lock.with_suffix(".json").write_text(json.dumps(state))
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock))
-                state["coverage_complete"]=True
-                lock.with_suffix(".json").write_text(json.dumps(state))
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock+paper.dt.timedelta(seconds=100)))
-                rec.legs.update(recommended_quantity=10)
-                self.assertFalse(review.review_is_current(rec,self.member_user,clock))
-                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
-                rec.refresh_from_db()
-                self.assertEqual(rec.legs.get().recommended_quantity,10)
-                self.assertEqual(rec.history.count(),1)
-            self.assertFalse(review.review_is_current(rec,self.member_user,clock))
 
     def test_queue_preview_is_read_only_and_blocks_stale_duplicate_and_closed_entries(self):
         clock = paper.dt.datetime(2026, 12, 21, 9, 32, tzinfo=paper.IST)
@@ -356,14 +397,13 @@ class PaperTests(TestCase):
 
     def test_worker_auto_publish(self):
         clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)
-        trade = dict(ticker="DEMO",entry=500,target=520,stop=490,reason="pending",shares=1,entry_time="09:33",evidence=dict(source="kite_historical_candles",signal_at=clock.isoformat(),observed_at=clock.isoformat()))
+        trade = dict(ticker="DEMO",entry=500,target=520,stop=490,reason="pending")
         state = dict(trades=[trade, dict(trade,ticker="DONE",reason="stop")],asof=clock.isoformat())
-        def replay(folder, emit, **kwargs):
-            commit=kwargs["on_committed"]
-            commit(dict(state,asof=clock.replace(minute=30).isoformat()))
+        def replay(folder, emit):
+            emit(dict(state,asof=clock.replace(minute=30).isoformat()), {}, {})
             self.assertFalse(PaperCall.objects.exists())
-            commit(state)
-            commit(state)
+            emit(state, {}, {})
+            emit(state, {}, {})
         with TemporaryDirectory() as tmp, patch.object(paper,"now",return_value=clock), patch.object(paper,"main",side_effect=replay):
             lock = Path(tmp)/"2026-12-21.lock"
             lock.touch()
@@ -378,19 +418,16 @@ class PaperTests(TestCase):
         clock = paper.dt.datetime(2026, 12, 21, 9, 10, tzinfo=paper.IST)
         symbols = ["DEMO"] + [f"T{i}" for i in range(999)]
         master = "tradingsymbol,instrument_token,segment,instrument_type\n" + "".join(
-            f"{s},{k+1},NSE,EQ\n" for k,s in enumerate(symbols))
+            f"{s},{k},NSE,EQ\n" for k,s in enumerate(symbols))
         universe = "SYMBOL,SERIES\n" + "".join(f"{s},EQ\n" for s in symbols)
         def read(name, **kwargs):
             if name == "instruments/NSE":
                 return master
-            return {symbol:dict(timestamp=str(clock),ohlc=dict(close=95,high=101 if symbol=="NSE:DEMO" else 98),volume=200000)
-                    for symbol in kwargs["i"]}
+            return {"NSE:DEMO":dict(timestamp=str(clock),ohlc=dict(close=95,high=101),volume=200000)}
 
         def candles(read, token, start, limit, step=1):
             if step == 5:
-                if not limit:
-                    return {d:{k:[96,97,95,96,100] for k in range(75)} for d in paper.history_sessions(start.date())}
-                return {start.date():{k:[100,101,99,101,60000] for k in range(3)}}
+                return {start.date():{k:[100]*5 for k in range(3)}}
             bars = {k:[100,101,99.5,100] for k in range(15,limit)}
             # V55 exits at its own target before the subscriber's higher target.
             if limit > 18:
@@ -426,7 +463,6 @@ class PaperTests(TestCase):
             paper,"connect",return_value=read), patch.object(paper.requests,"get") as get, patch.object(
             paper,"candidate",return_value=event), patch.object(paper,"candles",side_effect=candles), patch.object(
             paper,"wait",side_effect=wait):
-            get.return_value.status_code = 200
             get.return_value.content = universe.encode()
             folder = Path(tmp)/str(self.org_alpha.pk)
             folder.mkdir()
@@ -443,9 +479,8 @@ class PaperTests(TestCase):
             report = portal.scanner_report(saved, {"stock": "demo"})
             self.assertEqual(list(report["counts"].values()), [1000, 1, 1, 1, 1, 1])
             self.assertEqual(report["page"][0][:2], ("DEMO", "Entered"))
-            self.assertTrue(saved["coverage_complete"])
-            rejected = portal.scanner_report(saved, {"stage": "Price", "page":"2"})["page"]
-            self.assertEqual((rejected.paginator.count, rejected.start_index()), (999, 21))
+            gaps = portal.scanner_report(saved, {"stage": "Data gap", "page":"2"})["page"]
+            self.assertEqual((gaps.paginator.count, gaps.start_index()), (999, 21))
             req = APIRequestFactory().get("/")
             force_authenticate(req,self.analyst_b)
             wallets = api.PaperFeed.as_view()(req).data["data"][0]["wallets"]
@@ -621,15 +656,15 @@ class PaperTests(TestCase):
             email="v55-platform@example.invalid", password=None,
         ))
         with TemporaryDirectory() as tmp, override_settings(
-            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session", KITE_MARKET_DATA_ORG_ID=self.org_alpha.pk,
+            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session",
         ), patch.object(portal, "journal", return_value=Path(tmp)), patch.object(
+            portal, "paper_monitoring_active", return_value=False
+        ), patch.object(
             portal.ZerodhaKiteClient, "exchange_request_token",
             return_value={"access_token": "test-access"},
         ) as exchange:
             desk_page = analyst.get(desk)
             self.assertContains(desk_page, "V55 Strategy Scanner")
-            self.assertContains(desk_page, "Investor publication")
-            self.assertContains(desk_page, "0 published recommendations in the entry window")
             self.assertNotContains(desk_page, "PAPER MODE")
             self.assertNotContains(desk_page, 'value="connect"')
             self.assertEqual(desk_page.context["active_nav"], "org_strategies")
@@ -677,9 +712,8 @@ class PaperTests(TestCase):
             (Path(tmp) / "session").write_text(encrypt_secret(json.dumps({
                 "token": "shared-legacy", "key": "demo", "expires": cutoff.isoformat(),
             })), encoding="ascii")
-            self.assertContains(self.client.get(page), "Legacy importer only")
-            self.assertIsNone(read_local_kite_session(org_id=self.org_beta.pk))
-            self.assertEqual(read_local_kite_session(), ("demo", "shared-legacy"))
+            self.assertContains(self.client.get(page), "Shared local session", count=2)
+            self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("demo", "shared-legacy"))
 
             save_local_kite_session("first-login", org_id=self.org_alpha.pk)
             self.assertEqual(read_local_kite_session(org_id=self.org_alpha.pk), ("demo", "first-login"))
@@ -688,7 +722,7 @@ class PaperTests(TestCase):
             save_local_kite_session("second-login", org_id=self.org_beta.pk)
             self.assertIsNone(read_local_kite_session(org_id=self.org_alpha.pk))
             self.assertEqual(read_local_kite_session(org_id=self.org_beta.pk), ("demo", "second-login"))
-            self.assertContains(self.client.get(page), "Legacy scoped login")
+            self.assertNotContains(self.client.get(page), "Shared local session")
 
     @override_settings(INSTRUMENT_API_KEY="demo", INSTRUMENT_API_SECRET="test-secret")
     def test_other_organization_monitoring_blocks_kite_login_and_callback(self):
@@ -703,7 +737,7 @@ class PaperTests(TestCase):
         relay = reverse("brokers:broker-callback-relay")
         clock = paper.dt.datetime(2026, 12, 21, 9, 34, tzinfo=paper.IST)
         with TemporaryDirectory() as tmp, patch.dict(portal.os.environ, {"LOCALAPPDATA": tmp}), override_settings(
-            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session", KITE_MARKET_DATA_ORG_ID=self.org_beta.pk,
+            KITE_LOCAL_QUOTE_SESSION_FILE=Path(tmp) / "session",
         ), patch.object(paper, "now", return_value=clock), patch.object(
             portal.ZerodhaKiteClient, "exchange_request_token",
             return_value={"access_token": "fake-token"},

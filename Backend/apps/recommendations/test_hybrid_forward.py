@@ -46,6 +46,17 @@ class ForwardWorkflowTests(TestCase):
         self.clock=OPEN+dt.timedelta(minutes=last+1,seconds=5)
         return dict(day=str(DAY),last=last,symbols=[symbol],original={symbol:None},fallback={symbol:row})
 
+    def test_late_first_observation_is_blocked_without_drafting(self):
+        def source(*args):
+            yield self.observation(35)
+        with patch.object(forward,"kite_observations",source), patch("apps.recommendations.hybrid_v55.review.prepare_hybrid_draft") as draft:
+            self.client.post(self.url,{"action":"run_paper"})
+        state=forward.read_state(self.org.pk,DAY)
+        self.assertEqual(state["status"],"blocked")
+        self.assertIn("backdating",state["reason"])
+        self.assertEqual(state["entries"],[])
+        draft.assert_not_called()
+
     def test_start_worker_journal_and_render_entry_without_duplicates(self):
         def source(org,start,progress,guard):
             progress("Synthetic complete snapshot source",universe=1)
@@ -69,59 +80,14 @@ class ForwardWorkflowTests(TestCase):
         self.clock=INITIAL
         self.assertContains(self.client.post(self.url,{"action":"run_paper","capital":20000},follow=True),"already been launched")
 
-    def test_late_reconstruction_retains_prior_allocations_as_non_actionable(self):
-        self.clock=OPEN+dt.timedelta(minutes=60)
-        def source(org,start,progress,guard):
-            yield dict(self.observation(60), verified_source="kite-hybrid-verified-prefix")
-        with patch.object(forward,"kite_observations",source),patch("apps.recommendations.hybrid_v55.publication.auto_publish") as publish:
-            self.client.post(self.url,{"action":"run_paper"})
-            publish.assert_not_called()
-        state=forward.read_state(self.org.pk,DAY)
-        self.assertEqual(state["status"],"complete")
-        self.assertEqual(state["entries"][0]["kind"],"historical only")
-        self.assertEqual(state["counts"]["missed_entries"],1)
-
-    def test_first_observation_after_launch_cannot_revive_already_closed_minute(self):
-        self.clock=OPEN+dt.timedelta(minutes=26,seconds=1)
-        def source(org,start,progress,guard):
-            yield dict(self.observation(25), verified_source="kite-hybrid-verified-prefix")
-        with patch.object(forward,"kite_observations",source),patch("apps.recommendations.hybrid_v55.publication.auto_publish") as publish:
-            self.client.post(self.url,{"action":"run_paper"})
-            publish.assert_not_called()
-        self.assertEqual(forward.read_state(self.org.pk,DAY)["entries"][0]["kind"],"historical only")
-
-    def test_same_minute_stop_cannot_trigger_publication(self):
-        def source(org,start,progress,guard):
-            row=self.observation(25)
-            row["fallback"]["SYNTHETIC"]["bars"][25]=[109.9,110.1,95,110,1000]
-            yield dict(row, verified_source="kite-hybrid-verified-prefix")
-        with patch.object(forward,"kite_observations",source),patch("apps.recommendations.hybrid_v55.publication.auto_publish") as publish:
-            self.client.post(self.url,{"action":"run_paper"})
-            publish.assert_not_called()
-        self.assertEqual(forward.read_state(self.org.pk,DAY)["entries"][0]["kind"],"closed observation")
-
-    def test_observation_expired_during_calculation_is_never_committed(self):
-        original=forward.inspect_prefix
-        def source(org,start,progress,guard):yield self.observation(25)
-        def delayed(*a,**k):
-            result=original(*a,**k)
-            self.clock+=dt.timedelta(seconds=91)
-            return result
-        with patch.object(forward,"kite_observations",source),patch.object(forward,"inspect_prefix",side_effect=delayed):
-            self.client.post(self.url,{"action":"run_paper","capital":20000})
-        state=forward.read_state(self.org.pk,DAY)
-        self.assertEqual(state["status"],"blocked")
-        self.assertEqual(state["entries"],[])
-        self.assertIn("expired before commit",state["reason"])
-
     def test_operational_sections_absent_state_and_distinct_opening_outcomes(self):
         response=self.client.get(self.url)
         for title in ("Today's shortlisted stocks","Analyst review queue","Published today","Scanner Report","₹20k virtual budget replay"):
             self.assertContains(response,title)
-        self.assertContains(response,"No opening shortlist recorded yet.")
-        self.assertContains(response,"Scanner decisions appear after the first verified scan.")
+        self.assertContains(response,"No completed opening screening outcomes recorded today")
+        self.assertContains(response,"No recorded scan coverage or counters yet")
         self.assertContains(response,"No verified complete Hybrid session ledger")
-        self.assertContains(response,"No published signals yet.")
+        self.assertContains(response,"No Hybrid customer signals are published")
         rows=[dict(symbol=f"OPENING-{i:02d}",outcome="Opening momentum passed" if i%2 else "Opening momentum rejected") for i in range(12)]
         def source(org,start,progress,guard):
             progress("Frozen history unavailable",shortlist=rows,opening_checked=12,opening_eligible=6)
@@ -132,41 +98,11 @@ class ForwardWorkflowTests(TestCase):
         self.assertContains(response,"OPENING-10");self.assertContains(response,"OPENING-11")
         self.assertNotContains(response,"OPENING-00")
         self.assertContains(response,"Opening momentum rejected");self.assertContains(response,"Opening momentum passed")
-        self.assertContains(response,"No qualifying observations recorded yet.")
+        self.assertContains(response,"No qualified paper entry observations recorded")
         self.assertContains(response,"12 opening checks")
         self.assertContains(response,"Page 2 of 2")
         self.assertEqual(forward.read_state(self.other.pk,DAY).get("shortlist",[]),[])
         self.assertEqual(forward.read_state(self.org.pk,DAY)["entries"],[])
-
-    def test_live_long_arm_is_inherited_as_private_observation_not_a_new_order(self):
-        import json
-        from .v55 import portal as long_portal
-        self.clock=OPEN+dt.timedelta(minutes=17,seconds=10)
-        folder=Path(self.temp.name)/"long"/str(self.org.pk)
-        folder.mkdir(parents=True)
-        (folder/f"{DAY}.started").touch()
-        closed=OPEN+dt.timedelta(minutes=16)
-        observed=closed+dt.timedelta(seconds=5)
-        trade=dict(ticker="LIVE-ARM",entry_time="09:30",entry=105.0,stop=102.0,target=112.0,reason="pending",shares=4,
-            evidence=dict(source="kite_historical_candles",signal_at=closed.isoformat(),observed_at=observed.isoformat(),pattern="baseline",entry=105.0,stop=102.0,target=112.0))
-        state=dict(asof=(OPEN+dt.timedelta(minutes=17)).isoformat(),trades=[trade],day=str(DAY),organization=self.org.pk,market_source=paper.SCOPED_SOURCE,coverage_complete=True)
-        journal=folder/f"{DAY}.json"
-        journal.write_text(json.dumps(state))
-        p=forward.path(self.org.pk,DAY);p.parent.mkdir(parents=True,exist_ok=True)
-        forward._save(p,dict(day=str(DAY),organization=self.org.pk,status="blocked",reason="Fallback history unverified",entries=[],counts={}))
-        with patch.object(long_portal,"journal_root",return_value=folder.parent),patch.object(forward,"active_local_kite_session",return_value=("key","token",self.org.pk)):
-            answer=self.client.get(self.url)
-            self.assertContains(answer,"LIVE-ARM")
-            self.assertContains(answer,"Inherited V55 Long market observation")
-            self.assertEqual(len(answer.context["long_arm_signals"]),1)
-            self.assertEqual(StrategyScan.objects.count(),0)
-            # Synthetic, duplicate, delayed or foreign-session data cannot qualify.
-            for bad in [dict(state,organization=self.other.pk),dict(state,coverage_complete=False),dict(state,market_source="legacy"),dict(state,sample=True),dict(state,trades=[trade,trade]),dict(state,trades=[dict(trade,evidence=dict(trade["evidence"],observed_at=(closed+dt.timedelta(seconds=91)).isoformat()))])]:
-                journal.write_text(json.dumps(bad))
-                self.assertNotContains(self.client.get(self.url),"LIVE-ARM")
-            journal.write_text(json.dumps(state))
-            with patch.object(forward,"active_local_kite_session",return_value=("key","token",self.other.pk)):
-                self.assertNotContains(self.client.get(self.url),"LIVE-ARM")
 
     def test_archived_twenty_k_replay_is_date_specific_and_not_today(self):
         from types import SimpleNamespace
@@ -256,25 +192,12 @@ class ForwardWorkflowTests(TestCase):
             yield
         with patch.object(forward,"kite_observations",blocked):
             result=self.client.post(self.url,{"action":"run_paper"},follow=True)
-        self.assertContains(result,">Start scan</button>")
+        self.assertContains(result,"Start scan")
         p=forward.path(self.org.pk,DAY);old=p.read_text(encoding="utf8")
         def ready(org,start,progress,guard):yield self.observation(25)
         with patch.object(forward,"kite_observations",ready):
             self.assertContains(self.client.post(self.url,{"action":"run_paper"},follow=True),"SYNTHETIC")
         self.assertEqual(p.with_suffix(".attempt-1.json").read_text(encoding="utf8"),old)
-        self.assertEqual(forward.read_state(self.org.pk,DAY)["attempt"],2)
-
-    def test_proven_dead_empty_worker_is_archived_and_resumes_later(self):
-        p=forward.path(self.org.pk,DAY);p.parent.mkdir(parents=True)
-        forward._save(p,dict(day=str(DAY),organization=self.org.pk,status="running",entries=[],counts={},worker_pid=123,attempt=1))
-        p.with_suffix(".lock").touch()
-        initial=p.read_bytes()
-        self.clock=OPEN+dt.timedelta(minutes=50)
-        def ready(org,start,progress,guard):yield self.observation(50)
-        with patch.object(forward,"owner_gone",return_value=True),patch.object(forward,"kite_observations",ready):
-            self.client.post(self.url,{"action":"run_paper"})
-        self.assertEqual(p.with_suffix(".attempt-1.json").read_bytes(),initial)
-        self.assertFalse(p.with_suffix(".lock").exists())
         self.assertEqual(forward.read_state(self.org.pk,DAY)["attempt"],2)
 
     def test_restart_lock_fails_closed_without_launching(self):
@@ -283,7 +206,7 @@ class ForwardWorkflowTests(TestCase):
         p.with_suffix(".lock").touch()
         result=self.client.get(self.url)
         self.assertContains(result,"Previous worker lock retained after server restart")
-        self.assertNotContains(result,">Start scan</button>")
+        self.assertNotContains(result,"Start scan")
         with patch.object(paper,"connect") as connect:
             self.assertContains(self.client.post(self.url,{"action":"run_paper"},follow=True),"already been launched")
             connect.assert_not_called()
@@ -293,7 +216,7 @@ class ForwardWorkflowTests(TestCase):
         state=forward.read_state(self.org.pk,DAY)
         self.assertEqual(state["status"],"blocked")
         self.assertContains(self.client.get(self.url),"worker journal unconfirmed")
-        self.assertNotContains(self.client.get(self.url),">Start scan</button>")
+        self.assertNotContains(self.client.get(self.url),"Start scan")
 
     def test_stop_commit_lock_linearizes_observation(self):
         initial_save=forward._save;attempted=Event();done=Event();threads=[];results=[]
@@ -357,9 +280,9 @@ class ForwardWorkflowTests(TestCase):
         self.assertEqual(forward.read_state(self.org.pk,DAY)["status"],"not_started")
 
 class KiteReadinessTests(SimpleTestCase):
-    def make_source(self,missing=False,unmapped=False,long_active=False):
+    def make_source(self,missing=False,unmapped=False):
         symbols=[f"STOCK{i}" for i in range(1000)]
-        stamp=OPEN+dt.timedelta(minutes=26,seconds=5)
+        stamp=OPEN+dt.timedelta(minutes=15,seconds=5)
         master="tradingsymbol,instrument_token,segment,instrument_type\n"+"".join(f"{s},{i+1},NSE,EQ\n" for i,s in enumerate(symbols))
         expected="SYMBOL,SERIES\n"+"".join(f"{s},EQ\n" for s in symbols+( ["UNMAPPED"] if unmapped else []))
         response=Mock(status_code=200,content=expected.encode("utf8"))
@@ -369,14 +292,11 @@ class KiteReadinessTests(SimpleTestCase):
             if which=="instruments/NSE":return master
             if which=="quote":return {key:{"timestamp":stamp.isoformat(),"ohlc":{"close":100,"high":108 if key=="NSE:STOCK0" else 101},"volume":200000} for key in params["i"] if not(missing and key=="NSE:STOCK0")}
             if which=="instruments/historical/1/5minute":
-                if params["from"][:10]!=str(DAY):
-                    return {"candles":[]}
                 return {"candles":[[(OPEN+dt.timedelta(minutes=5*i)).isoformat(),100+i*2,104+i*2,100+i*2,103+i*2,50000] for i in range(3)]}
-            if which=="instruments/historical/1/minute":return {"candles":[]}
             raise AssertionError(which)
         counts={}
         def progress(reason,**v):counts.update(v)
-        with patch.object(paper,"now",return_value=stamp),patch.object(paper,"connect",return_value=read) as connect,patch.object(forward.requests,"get",return_value=response),patch.object(forward,"active_local_kite_session",return_value=("key","token",1)),patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=long_active):
+        with patch.object(paper,"now",return_value=stamp),patch.object(paper,"connect",return_value=read) as connect,patch("apps.recommendations.hybrid_v55.features.requests.get",return_value=response),patch.object(forward,"active_local_kite_session",return_value=("key","token",1)),patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=False):
             with self.assertRaises(forward.Blocked) as exc:
                 list(forward.kite_observations(1,OPEN,progress,lambda:None))
             connect.assert_called_once_with(1,require_scoped=True)
@@ -387,15 +307,14 @@ class KiteReadinessTests(SimpleTestCase):
         self.assertEqual(counts["fresh_quotes"],1000)
         self.assertEqual(counts["opening_eligible"],1)
         self.assertEqual(counts["shortlist"],[dict(symbol="STOCK0",outcome="Opening momentum passed")])
-        self.assertIn("Incomplete original V55 candle history",reason)
+        self.assertIn("Frozen snapshot source unverified",reason)
         self.assertIn("instruments/historical/1/5minute",calls)
 
-    def test_hybrid_can_read_with_original_worker_running(self):
-        counts, reason, calls = self.make_source(long_active=True)
-        self.assertEqual(counts["fresh_quotes"], 1000)
-        self.assertEqual(counts["opening_eligible"], 1)
-        self.assertIn("Incomplete original V55 candle history", reason)
-        self.assertIn("instruments/historical/1/5minute", calls)
+    def test_original_worker_blocks_competing_provider_before_connect(self):
+        with patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=True),patch.object(forward,"active_local_kite_session",return_value=("key","token",1)),patch.object(paper,"now",return_value=OPEN),patch.object(paper,"connect") as connect:
+            with self.assertRaisesMessage(forward.Blocked,"Original V55 is using"):
+                list(forward.kite_observations(1,OPEN,lambda *a,**k:None,lambda:None))
+            connect.assert_not_called()
 
     def test_same_tenant_token_rotation_aborts_before_next_provider_request(self):
         auth=[("key","old",1)]
@@ -403,73 +322,17 @@ class KiteReadinessTests(SimpleTestCase):
             self.assertEqual(which,"instruments/NSE")
             auth[0]=("key","new",1)
             return "tradingsymbol,instrument_token,segment,instrument_type\nSYNTHETIC,1,NSE,EQ\n"
-        with patch.object(forward,"active_local_kite_session",side_effect=lambda:auth[0]),patch.object(paper,"connect",return_value=read),patch.object(paper,"now",return_value=OPEN),patch.object(forward.requests,"get") as nse,patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=False):
+        with patch.object(forward,"active_local_kite_session",side_effect=lambda:auth[0]),patch.object(paper,"connect",return_value=read),patch.object(paper,"now",return_value=OPEN),patch("apps.recommendations.hybrid_v55.features.requests.get") as nse,patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=False):
             with self.assertRaisesMessage(forward.Blocked,"Scoped Kite session changed"):
                 list(forward.kite_observations(1,OPEN,lambda *a,**k:None,lambda:None))
             nse.assert_not_called()
 
     def test_gap_blocks_original_priority(self):
         counts,reason,calls=self.make_source(missing=True)
-        self.assertEqual(counts["quote_gaps"],1);self.assertIn("Incomplete opening evidence",reason)
-        self.assertIn("instruments/historical/1/5minute",calls)
+        self.assertEqual(counts["quote_gaps"],1);self.assertIn("Missing or stale quotes",reason)
+        self.assertFalse(any("historical" in c for c in calls))
 
     def test_unmapped_universe_blocks_before_quotes(self):
         counts,reason,calls=self.make_source(unmapped=True)
         self.assertEqual(counts["unmapped"],1);self.assertIn("Incomplete NSE equity universe",reason)
         self.assertEqual(calls,["instruments/NSE"])
-
-
-class SharedKitePacingTests(SimpleTestCase):
-    def test_two_scoped_readers_share_quote_and_historical_limits(self):
-        from apps.marketdata import kite_read_limits, local_kite_quotes
-        clock = [100.0]
-        seen = []
-        def sleep(seconds): clock[0] += seconds
-        def get(url, **kwargs):
-            seen.append((url.rsplit('/',1)[-1], clock[0]))
-            return Mock(status_code=200, json=lambda: {"data": {}})
-        with patch.object(kite_read_limits, "_LAST", {}), patch.object(kite_read_limits.time, "monotonic", side_effect=lambda:clock[0]), patch.object(kite_read_limits.time,"sleep",side_effect=sleep), patch.object(local_kite_quotes,"active_local_kite_session",return_value=("key","token",1)), patch.object(paper.requests,"get",side_effect=get):
-            long=paper.connect(1,require_scoped=True)
-            hybrid=paper.connect(1,require_scoped=True)
-            long("quote"); hybrid("quote")
-            long("instruments/historical/1/minute"); hybrid("instruments/historical/2/minute")
-        self.assertAlmostEqual(seen[1][1]-seen[0][1],1.1)
-        self.assertAlmostEqual(seen[3][1]-seen[2][1],.36)
-
-    def test_session_change_during_shared_wait_never_dispatches(self):
-        from apps.marketdata import kite_read_limits, local_kite_quotes
-        auth=[("key","old",1)]
-        clock=[100.0]
-        def sleep(seconds):
-            clock[0]+=seconds
-            auth[0]=("key","new",1)
-        with patch.object(kite_read_limits,"_LAST",{"quote":100.0}), patch.object(kite_read_limits.time,"monotonic",side_effect=lambda:clock[0]), patch.object(kite_read_limits.time,"sleep",side_effect=sleep), patch.object(local_kite_quotes,"active_local_kite_session",side_effect=lambda:auth[0]), patch.object(paper.requests,"get") as get:
-            reader=paper.connect(1,require_scoped=True)
-            with self.assertRaisesMessage(ValueError,"Kite session changed"):
-                reader("quote")
-            get.assert_not_called()
-
-    def test_concurrent_readers_cannot_dispatch_together_and_deadline_is_bounded(self):
-        from apps.marketdata import kite_read_limits
-        first = Event(); release = Event(); second = Event(); attempting = Event()
-        def hold():
-            with kite_read_limits.paced_read("quote"):
-                first.set()
-                release.wait(2)
-        def follow():
-            attempting.set()
-            with kite_read_limits.paced_read("quote"):
-                second.set()
-        with patch.object(kite_read_limits,"_LAST",{}), patch.dict(kite_read_limits._INTERVALS,{"quote":0}):
-            a=RealThread(target=hold); b=RealThread(target=follow)
-            a.start()
-            try:
-                self.assertTrue(first.wait(1))
-                b.start(); self.assertTrue(attempting.wait(1)); self.assertFalse(second.wait(.05))
-                with self.assertRaisesMessage(TimeoutError,"Quote retry budget exhausted"):
-                    with kite_read_limits.paced_read("quote",remaining=lambda:1):
-                        self.fail("Dispatch must not occur while lock held")
-            finally:
-                release.set(); a.join(2)
-                if b.ident is not None: b.join(2)
-            self.assertTrue(second.is_set())

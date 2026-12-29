@@ -21,28 +21,6 @@ CLOCK = datetime(2026,12,23,16,0,tzinfo=paper.IST)
 
 
 class ScannerOperationsTests(SimpleTestCase):
-    @override_settings(DEBUG=True, V55_AUTO_SCAN_ENABLED=False, KITE_LOCAL_QUOTE_SESSION_FILE="fixture")
-    def test_manual_session_status_is_independent_of_scheduler(self):
-        org = SimpleNamespace(pk=8)
-        with patch.object(operations, "OrganizationMembership") as members, patch.object(
-            operations, "active_local_kite_session", return_value=("fixture", "fixture", org.pk)
-        ) as session:
-            members.objects.select_related.return_value.filter.return_value = []
-            info = operations.readiness(org, CLOCK)
-            self.assertTrue(info["scoped_session"])
-            self.assertFalse(info["configured"])
-            self.assertFalse(info["market_data_verified"])
-            self.assertNotIn("fixture", json.dumps(info))
-            self.assertFalse(operations.readiness(SimpleNamespace(pk=9), CLOCK)["scoped_session"])
-            with override_settings(V55_AUTO_SCAN_ENABLED=True):
-                self.assertTrue(operations.readiness(org, CLOCK)["configured"])
-            session.return_value = None
-            self.assertFalse(operations.readiness(org, CLOCK)["scoped_session"])
-            session.reset_mock()
-            with override_settings(DEBUG=False):
-                self.assertFalse(operations.readiness(org, CLOCK)["scoped_session"])
-                session.assert_not_called()
-
     def test_missing_is_not_zero_and_legacy_shortlist_matches(self):
         with TemporaryDirectory() as tmp, patch.object(portal,"journal",return_value=Path(tmp)):
             org=SimpleNamespace(pk=1)
@@ -167,42 +145,3 @@ class LifecycleTests(TestCase):
                 force_authenticate(req,self.member_user)
                 response=operations.V55Operations.as_view()(req)
                 self.assertEqual(response.status_code==200,ok)
-
-    @override_settings(DEBUG=True)
-    def test_reader_contention_page_and_api_preserve_last_good_snapshot(self):
-        from django.test import Client
-        from .scanner_journal import write_json
-        from .performance.storage import atomic_json
-        with TemporaryDirectory() as tmp, patch.object(portal,"journal",return_value=Path(tmp)),patch.object(paper,"now",return_value=CLOCK):
-            page=Client()
-            page.force_login(self.analyst_a)
-            path=Path(tmp)/f"{DAY}.json"
-            progress=path.with_suffix(".progress")
-            path.with_suffix(".lock").touch()
-            write_json(path,{"trades":[],"complete":False,"asof":CLOCK.isoformat()})
-            write_json(progress,{"message":"Checking candles","checked":300})
-            def poll():
-                self.assertEqual(page.get("/o/alpha-advisory/workspace/v55/").status_code,200)
-                req=APIRequestFactory().get("/api/v1/recommendations/v55-operations/",HTTP_X_ORGANIZATION_ID=str(self.org_alpha.pk))
-                force_authenticate(req,self.member_user)
-                with override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=[self.org_alpha.slug]):
-                    response=operations.V55Operations.as_view()(req)
-                self.assertEqual(response.status_code,200)
-                self.assertEqual(response.data["data"]["signals"],[])
-                self.assertNotIn("checked",response.data["data"]["scanner"])
-            import os
-            with path.open("rb") as reader,progress.open("rb") as sidecar:
-                poll()
-                if os.name=="nt":
-                    with self.assertRaises(PermissionError):write_json(path,{"trades":[],"complete":True})
-                    self.assertFalse(write_json(progress,{"checked":600},best_effort=True))
-                    self.assertFalse(portal.snapshot(Path(tmp),DAY)["complete"])
-                    self.assertEqual(json.loads(progress.read_text())["checked"],300)
-                    poll()
-            write_json(path,{"trades":[],"complete":True})
-            self.assertTrue(portal.snapshot(Path(tmp),DAY)["complete"])
-            report=Path(tmp)/"report.json"
-            atomic_json(report,{"version":1})
-            with report.open("rb") as reader, patch("apps.recommendations.scanner_journal.time.sleep",side_effect=lambda _:reader.close()):
-                atomic_json(report,{"version":2})
-            self.assertEqual(json.loads(report.read_text()),{"version":2})

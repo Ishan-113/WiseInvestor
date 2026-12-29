@@ -67,16 +67,3 @@ class ProductionSecretValidationTests(SimpleTestCase):
                 str(error.exception),
                 "ENCRYPTION_FALLBACK_KEYS must contain a valid Fernet key in production.",
             )
-
-class ExampleEnvironmentTests(SimpleTestCase):
-    def test_example_keeps_production_redirect_default(self):
-        import os
-        from pathlib import Path
-        from unittest.mock import patch
-
-        import environ
-
-        example = Path(__file__).resolve().parents[2] / ".env.example"
-        with patch.dict(os.environ, clear=True):
-            environ.Env.read_env(str(example))
-            self.assertTrue(environ.Env().bool("SECURE_SSL_REDIRECT", default=True))

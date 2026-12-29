@@ -62,8 +62,7 @@ def _daily_rows(ledger):
         running += net
         days.append(dict(date=day, trades=len(rs), wins=sum(r["net"] > 0 for r in rs),
                          losses=sum(r["net"] < 0 for r in rs),
-                         net=_money(net), running_net=_money(running),
-                         trade_rows=_trade_rows(rs)))
+                         net=_money(net), running_net=_money(running)))
     return list(reversed(days))
 
 

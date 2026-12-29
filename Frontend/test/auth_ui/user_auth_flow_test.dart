@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' as http_testing;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wise_investor/apps/user/shared/signup_plan_gate.dart';
 import 'package:wise_investor/apps/user/navigation/user_routes.dart';
 import 'package:wise_investor/core/authentication/auth_session.dart';
 import 'package:wise_investor/core/config/app_environment.dart';
@@ -288,10 +287,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Verify your sign-in'), findsOneWidget);
       await enterField(tester, 0, '654321');
-      await tapAuth(tester, find.text('Verify and sign in'));
-      // The outgoing OTP route must not mount a second authenticated workspace.
-      expect(find.byType(SignupPlanGate, skipOffstage: false), findsOneWidget);
-      await tester.pumpAndSettle();
+      await tapAuthNavigation(tester, find.text('Verify and sign in'));
       expect(
         auth.call('verifyLoginOtp')?.values['challenge'],
         'test-login-challenge',

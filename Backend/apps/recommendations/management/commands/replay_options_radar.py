@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
-from django.core.exceptions import ValidationError
 from django.utils import timezone
 from apps.recommendations.options_radar.engine import analyze, stamp
 from apps.recommendations.options_radar.service import record_scan
@@ -26,5 +25,5 @@ class Command(BaseCommand):
                 self.stdout.write(json.dumps({"id":scan.pk,"status":scan.status,"result":scan.result}))
             else:
                 self.stdout.write(json.dumps(analyze(data,stamp(data["observed_at"]))))
-        except (OSError,ValueError,KeyError,ValidationError,StrategyDefinition.DoesNotExist) as e:
+        except (OSError,ValueError,KeyError,StrategyDefinition.DoesNotExist) as e:
             raise CommandError("Invalid snapshot or unavailable strategy") from e

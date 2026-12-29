@@ -284,7 +284,6 @@ class BrokerCallbackSerializer(serializers.Serializer):
 class UserBrokerAccountSerializer(serializers.ModelSerializer):
     broker = BrokerSerializer(read_only=True)
     personal_upstox = serializers.SerializerMethodField()
-    manual_order_review_allowed = serializers.SerializerMethodField()
     organization_id = serializers.IntegerField(read_only=True, default=None)
     organization_code = serializers.CharField(
         source="organization.code", read_only=True, default=None
@@ -335,7 +334,6 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
             "disconnected_at",
             "capabilities",
             "personal_upstox",
-            "manual_order_review_allowed",
             "execution_ip",
             "profile",
             "created_at",
@@ -345,27 +343,6 @@ class UserBrokerAccountSerializer(serializers.ModelSerializer):
 
     def get_personal_upstox(self, obj: UserBrokerAccount) -> bool:
         return is_personal_upstox(obj)
-
-    def get_manual_order_review_allowed(self, obj: UserBrokerAccount) -> bool:
-        """Read-only broker portal handoff eligibility, never dispatch permission."""
-        request = self.context.get("request")
-        user = getattr(request, "user", None)
-        org_id = self.context.get("manual_review_organization_id")
-        if not (
-            user and user.is_authenticated and user.pk == obj.user_id and user.is_active and user.is_verified
-            and org_id is not None and org_id == obj.organization_id and obj.is_usable
-            and obj.broker.is_active and obj.broker.organization_id in (None, org_id)
-            and obj.broker.broker_code in {"ZERODHA", "DHAN", "SHOONYA", "ANGELONE", "GROWW", "ALICEBLUE", "UPSTOX"}
-        ):
-            return False
-        from apps.organizations.models import OrganizationMembership
-        from apps.organizations.risk_controls import blocked_scopes
-        if not OrganizationMembership.objects.filter(
-            organization_id=org_id, organization__is_active=True, user_id=obj.user_id,
-            is_active=True, signup_plan__in=("SILVER", "GOLD", "PLATINUM"),
-        ).exists():
-            return False
-        return not blocked_scopes(obj.user_id, (org_id,)) and not account_capabilities(obj).get("orders", False)
 
     def get_capabilities(self, obj: UserBrokerAccount) -> dict:
         caps = account_capabilities(obj)

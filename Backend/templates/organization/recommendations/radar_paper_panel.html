@@ -3,7 +3,7 @@
 <section class="sd-panel" aria-label="Private paper-test results">
   <header class="sd-panel-head">
     <div><div class="sd-overline">Private Kite data feed &middot; {{ paper_record.day|date:"m/d/y" }}</div><h3>Options Radar paper session</h3></div>
-    <div class="sd-tags"><span class="sd-badge{% if paper_live %} sd-badge--ok{% endif %}"><span class="sd-dot"></span>{{ paper_status }}</span><span class="sd-badge">Auto refresh: 3 min</span></div>
+    <div class="sd-tags"><span class="sd-badge {% if paper_live %}sd-badge--ok{% else %}sd-badge--warning{% endif %}"><span class="sd-dot"></span>{{ paper_status }}</span><span class="sd-badge">Auto refresh: 3 min</span></div>
   </header>
   <div class="sd-panel-body" style="display:grid;gap:14px">
     <div class="sd-header">

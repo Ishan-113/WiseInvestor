@@ -7,7 +7,7 @@ from django.core import signing
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from common.exceptions import BrokerIntegrationError
+from common.exceptions import BrokerIntegrationError, WiseInvestorError
 from integrations.brokers.zerodha_client import ZerodhaKiteClient
 import os
 import threading
@@ -25,7 +25,7 @@ from django.views import View
 from apps.accounts.models import Role
 from apps.marketdata.local_kite_quotes import (
     LOOPBACK, active_local_kite_session, local_session_path,
-    read_local_kite_session, save_local_kite_session, company_org_id, session_status,
+    read_local_kite_session, save_local_kite_session,
 )
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.organizations.risk_controls import blocked_scopes
@@ -36,11 +36,10 @@ from apps.organizations.researcher_views import _ResearcherWorkspaceBaseView
 from ..models import PaperCall
 from . import paper, rules, settlement
 from .scheduler import trading_day
-from ..scanner_journal import owner_gone
 
 
 # The local Django process uses one configured Kite app for all V55 workspaces.
-_kite_transition = threading.RLock()
+_kite_transition = threading.Lock()
 
 
 def journal_root():
@@ -52,41 +51,21 @@ def journal(org):
 
 
 def paper_monitoring_active():
-    from ..hybrid_v55 import forward
-    from ..options_radar import live_scan
-
-    day = paper.now().date()
-    if any(not abandoned(lock) for lock in journal_root().glob(f"*/{day}.lock")):
-        return True
-    for folder, field in ((forward.root(), "worker_pid"), (live_scan.root(), "pid")):
-        for lock in folder.glob(f"*/{day}.lock"):
-            try:
-                state = json.loads(lock.with_suffix(".json").read_text(encoding="utf8"))
-                if (state.get("day") != str(day) or str(state.get("organization")) != lock.parent.name
-                        or not owner_gone(state.get(field))):
-                    return True
-            except (OSError, ValueError, TypeError, AttributeError):
-                return True
-    return False
+    return any(journal_root().glob(f"*/{paper.now().date()}.lock"))
 
 
 def scanner_report(state, params):
     from django.core.paginator import Paginator
 
     scan = state.get("scanner")
-    if not isinstance(scan, dict) or not isinstance(scan.get("groups"), list) or not isinstance(scan.get("counts"), dict):
+    if not scan:
         return None
     query = params.get("stock", "").strip().upper()[:50]
     selected = params.get("stage", "")
     totals = {}
     rows = []
     resistance_details = scan.get("resistance_details") or {}
-    for group in scan["groups"]:
-        if not isinstance(group, (list, tuple)) or len(group) != 3:
-            return None
-        stage, reason, symbols = group
-        if not isinstance(stage, str) or not isinstance(reason, str) or not isinstance(symbols, list) or not all(isinstance(s, str) for s in symbols):
-            return None
+    for stage, reason, symbols in scan["groups"]:
         totals[stage] = totals.get(stage, 0) + len(symbols)
         if not selected or stage == selected:
             for s in symbols:
@@ -104,7 +83,7 @@ def scanner_report(state, params):
                 rows.append((s, stage, explanation))
     stages = ["Entered", "Watching", "Capacity", "Setup", "Breakout",
               "Opening range", "Volume", "Price", "Data gap"]
-    rows.sort(key=lambda row: (stages.index(row[1]) if row[1] in stages else len(stages), row[0]))
+    rows.sort(key=lambda row: (stages.index(row[1]), row[0]))
     page = Paginator(rows, 20).get_page(params.get("page"))
     watchlist = sorted(
         (symbol, reason)
@@ -116,29 +95,10 @@ def scanner_report(state, params):
                 stages=[(stage, totals[stage]) for stage in stages if stage in totals])
 
 
-def incomplete_coverage(state):
-    scan = state.get("scanner", {})
-    groups = scan.get("groups", []) if isinstance(scan, dict) else None
-    return (state.get("coverage_complete") is False or bool(state.get("missing_quotes"))
-            or not isinstance(groups, list)
-            or any(not isinstance(g, (list, tuple)) or len(g) != 3 or g[0] == "Data gap" for g in groups))
-
-
-def abandoned(lock):
-    try:
-        return owner_gone(int(lock.read_text(encoding="ascii")))
-    except (OSError, ValueError):
-        return False
-
-
-def worker_active(lock):
-    return lock.is_file() and not lock.with_suffix(".error").exists() and not abandoned(lock)
-
-
 def snapshot(folder, day):
     path = folder / f"{day}.json"
     try:
-        state = json.loads(path.read_text(encoding="utf8"))
+        state = json.loads(path.read_text())
         if isinstance(state, dict) and isinstance(state.get("trades"), list) and all(
             isinstance(t, dict) and isinstance(t.get('ticker'), str) and t['ticker'].strip() and {"ticker", "reason", "entry", "stop", "target"} <= t.keys()
             for t in state["trades"]
@@ -167,20 +127,21 @@ def snapshot(folder, day):
 def worker(folder, lock, org, analyst, *, require_scoped=False):
     try:
         def update(state, pool, first_by_symbol):
+            publish_pending(state, lock, org, analyst)
             return settlement.reconcile(org, paper.dt.date.fromisoformat(lock.stem), pool, first_by_symbol)
 
-        def committed(state):
-            publish_pending(state, lock, org, analyst)
-        paper.main(folder, update, require_scoped=require_scoped, on_committed=committed)
+        if require_scoped:
+            paper.main(folder, update, require_scoped=True)
+        else:
+            paper.main(folder, update)
     except Exception as exc:
         stage = "before first progress"
         try:
-            stage = json.loads(lock.with_suffix(".progress").read_text(encoding="utf8")).get("message", stage)
+            stage = json.loads(lock.with_suffix(".progress").read_text()).get("message", stage)
         except (OSError, ValueError, AttributeError):
             pass
         logging.getLogger(__name__).error("V55 scan stopped: %s; stage=%s", type(exc).__name__, stage)
-        # Preserve the error class for legacy readers even when telemetry failed.
-        lock.with_suffix(".error").write_text(type(exc).__name__,encoding="ascii")
+        lock.with_suffix(".error").write_text(type(exc).__name__)
     finally:
         close_old_connections()
         lock.unlink(missing_ok=True)
@@ -194,44 +155,19 @@ def start_scan(org, analyst, *, automatic=False):
         lock = folder / f"{day}.lock"
         if not settings.DEBUG or not trading_day(day, automatic=automatic):
             return "V55 scanning is unavailable on this date."
-        auto_review = getattr(org,"slug",None) in getattr(settings,"V55_AUTO_REVIEW_ORGANIZATIONS",())
         if automatic:
             session = active_local_kite_session()
-            if not (session and session[2] == org.pk and 0 <= paper.offset(clock) < 16):
-                return "Automatic start needs the organization's active Kite session from 09:15 to before 09:31 IST."
-        elif clock.hour < 6 or paper.offset(clock) >= 16:
-            return "Start locally with Kite connected on a trading day from 06:00 to before 09:31 IST."
-        elif auto_review:
-            session=active_local_kite_session()
-            if not session or session[2]!=org.pk:
-                return "Automatic review needs the organization's active, scoped Kite session."
-        elif not read_local_kite_session(org_id=org.pk):
-            return "Start locally with Kite connected on a trading day from 06:00 to before 09:31 IST."
+            if not (session and session[2] == org.pk and 0 <= paper.offset(clock) < 15):
+                return "Automatic start needs the organization's active Kite session between 09:15 and 09:30 IST."
+        elif clock.hour < 6 or paper.offset(clock) >= 15 or not read_local_kite_session(org_id=org.pk):
+            return "Start locally with Kite connected on a trading day between 06:00 and 09:30 IST."
 
         started = lock.with_suffix(".started")
-        error = lock.with_suffix(".error")
-        if lock.with_suffix(".json").exists():
+        if any(lock.with_suffix(ext).exists() for ext in (".started", ".json", ".error")):
             return "A scan was already launched today. Check its journal before starting another session."
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            if not automatic and (error.exists() or abandoned(lock)):
-                # Serialize recovery across local processes and recheck inside the claim.
-                claim = lock.with_suffix(".retry")
-                claim.touch(exist_ok=False)
-                try:
-                    if lock.with_suffix(".json").exists() or (lock.exists() and not abandoned(lock)):
-                        return "Journal already committed or worker still active."
-                    archive = folder / f"{day}-interrupted-{secrets.token_hex(6)}"
-                    archive.mkdir()
-                    for item in (started, lock.with_suffix(".progress"), error, lock):
-                        if item.exists():
-                            item.rename(archive / item.name)
-                finally:
-                    claim.unlink(missing_ok=True)
-            if started.exists() or error.exists() or lock.with_suffix(".retry").exists():
-                return "A scan was already launched today. Check its journal before starting another session."
-            with lock.open("x", encoding="ascii") as file:
-                file.write(str(os.getpid()))
+            lock.touch(exist_ok=False)
         except FileExistsError:
             return "Already running."
         except OSError:
@@ -247,7 +183,7 @@ def start_scan(org, analyst, *, automatic=False):
         try:
             threading.Thread(
                 target=worker, args=(folder, lock, org, analyst),
-                kwargs={"require_scoped": automatic or auto_review}, daemon=True,
+                kwargs={"require_scoped": automatic}, daemon=True,
             ).start()
         except (RuntimeError, OSError):
             # Thread.start failed; no worker could have submitted a paper event.
@@ -258,7 +194,7 @@ def start_scan(org, analyst, *, automatic=False):
 
 def auto_scan():
     clock = paper.now()
-    if not settings.DEBUG or not trading_day(clock.date(), automatic=True) or not 0 <= paper.offset(clock) < 16:
+    if not settings.DEBUG or not trading_day(clock.date(), automatic=True) or not 0 <= paper.offset(clock) < 15:
         return
     session = active_local_kite_session()
     if not session or session[2] is None:
@@ -369,7 +305,7 @@ def review_queue(state, clock, running):
                 trade["signal_time_ist"] = closed.strftime("%H:%M")
                 observed = _scanner_stamp(evidence.get("observed_at"))
                 timely = (
-                    current and not trade.get("historical_only") and 15 <= paper.offset(beginning) < 25
+                    current and 15 <= paper.offset(beginning) < 25
                     and expected_close == closed
                     and closed <= _scanner_stamp(state.get("asof")) <= clock
                     and closed <= observed <= clock
@@ -398,7 +334,7 @@ def _completed_replay(folder, today, state):
     """Use only this organization's latest completed journal, otherwise a sample."""
     from .replay import build_replay
 
-    if state.get("complete") is True and not state.get("invalid") and not incomplete_coverage(state):
+    if state.get("complete") is True and not state.get("invalid"):
         return build_replay(state), today
     for path in sorted(folder.glob("*.json"), reverse=True):
         try:
@@ -408,7 +344,7 @@ def _completed_replay(folder, today, state):
         if day >= today:
             continue
         prior = snapshot(folder, day)
-        if prior.get("complete") is True and not prior.get("invalid") and not incomplete_coverage(prior):
+        if prior.get("complete") is True and not prior.get("invalid"):
             return build_replay(prior), day
     return build_replay(), None
 
@@ -416,31 +352,37 @@ def _completed_replay(folder, today, state):
 def publish_pending(state, lock, org, analyst):
     clock = paper.now()
     if (not 15 <= paper.offset(clock) < 25 or not fresh(state, clock)
-            or lock.stem != str(clock.date()) or not worker_active(lock)):
+            or lock.stem != str(clock.date()) or not lock.exists()):
         return
-    for trade in review_queue(state, clock, True):
-        if not trade.get("previewable"):
-            if trade.get("reason") == "pending":
-                reason = ("duplicate" if trade.get("duplicate") else "historical" if trade.get("historical_only")
-                          else "expired or unverified" if trade["stale"] else "invalid levels or quantity")
-                logging.getLogger(__name__).warning("Long review withheld for %s (%s)", trade["ticker"], reason)
+    previewable = {
+        trade["ticker"]: trade
+        for trade in review_queue(state, clock, True)
+        if trade["previewable"]
+    }
+    for trade in signals(state):
+        if trade["reason"] != "pending" or trade.get("duplicate"):
             continue
         note = trade.get("qualified", "V55 detected a breakout above the opening range.")
         form = CallForm(dict(**signal_prices(trade), note=note))
-        if not form.is_valid():
-            logging.getLogger(__name__).warning("Long review rejected for %s (invalid fields %s)", trade["ticker"], sorted(form.errors))
-        else:
-            call,_=PaperCall.objects.get_or_create(
+        if form.is_valid():
+            call, _ = PaperCall.objects.get_or_create(
                 organization=org, day=clock.date(), symbol=trade["ticker"],
                 defaults=dict(analyst=analyst, **form.cleaned_data),
             )
-            from .review import auto_review, auto_review_enabled
-            if auto_review_enabled(org):
+            observation = previewable.get(trade["ticker"])
+            if observation:
+                from .review import prepare_draft
+
+                # The scanner callback runs before its current snapshot is written.
                 try:
-                    if auto_review(org,analyst,call,paper.now()) is None:
-                        logging.getLogger(__name__).warning("Long review withheld for %s (authorization, provenance or existing review)", trade["ticker"])
-                except Exception as exc:
-                    logging.getLogger(__name__).warning("Long auto review withheld: %s",type(exc).__name__)
+                    prepare_draft(
+                        org, analyst, trade["ticker"], observation["shares"], clock,
+                        state=state, running=True,
+                    )
+                except (ValueError, WiseInvestorError) as exc:
+                    logging.getLogger(__name__).warning(
+                        "V55 recommendation draft blocked for %s: %s", call.symbol, exc,
+                    )
 
 
 
@@ -521,7 +463,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             # This sends the browser to a review screen, never to a broker order API.
             if not publisher_key:
                 return HttpResponseForbidden("Kite hosted review is unavailable.")
-            return _kite_review(request, org, review_queue(state, clock, worker_active(lock)), publisher_key)
+            return _kite_review(request, org, review_queue(state, clock, lock.exists()), publisher_key)
         if request.method == "POST" and request.POST.get("action") == "prepare_recommendation":
             from apps.audit.services import log_admin_action
             from common.exceptions import WiseInvestorError
@@ -540,7 +482,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             messages.success(request, "Draft saved for review. No order was sent.")
             return redirect("org_portal:recommendation_detail", organization_slug=org.slug, rec_id=draft.pk)
         if request.POST.get("action") == "connect":
-            return HttpResponseForbidden("Ask Super Admin to connect the market-data service.")
+            return HttpResponseForbidden("Use Kite Connect in the Research Analyst workspace.")
         if request.method == "POST" and ("preview" in request.GET or "mode" in request.POST
                                          or request.POST.get("action", "") not in ("", "run")):
             return HttpResponseForbidden("Review only. The account holder must submit each live order personally.")
@@ -549,19 +491,11 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             if error:
                 messages.error(request, error)
             return redirect(request.path)
-        running = worker_active(lock)
-        failure_kind = ""
-        if lock.with_suffix(".error").exists():
-            try:
-                kind = lock.with_suffix(".error").read_text(encoding="ascii").strip()
-                if kind.isidentifier() and len(kind) <= 64:
-                    failure_kind = kind
-            except (OSError, UnicodeError):
-                failure_kind = "Error journal unreadable."
+        running = lock.exists()
         scan_progress = None
-        if running or lock.with_suffix(".error").exists():
+        if running:
             try:
-                scan_progress = json.loads(lock.with_suffix(".progress").read_text(encoding="utf8"))
+                scan_progress = json.loads(lock.with_suffix(".progress").read_text())
             except (OSError, ValueError):
                 pass
         queue = list(review_queue(state, clock, running and local))
@@ -576,7 +510,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         if chosen:
             form = CallForm(request.POST or None, initial=signal_prices(chosen))
             if request.method == "POST" and form.is_valid():
-                if not local or not 15 <= paper.offset(clock) < 25 or not worker_active(lock) or not fresh(state, clock):
+                if not local or not 15 <= paper.offset(clock) < 25 or not lock.exists() or not fresh(state, clock):
                     form.add_error(None, "A current local V55 signal is required before 09:40 IST.")
                 else:
                     _, created = calls.get_or_create(organization=org, day=today, symbol=symbol,
@@ -587,22 +521,17 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
             messages.error(request, "No open signal for this symbol.")
         replay, replay_day = _completed_replay(folder, today, state)
         from .operations import scan_status
-        from .review import open_recommendations, auto_review_enabled
         operations_scan = scan_status(org, today, clock)
         shortlist = operations_scan["shortlist"]
         from ..hybrid_v55.portal import comparison_context
         historical = comparison_context(request, org)
         return render(request, "organization/recommendations/v55.html", {
             **self.get_context_data(), **historical, "current_model": "original", "active_nav": "org_strategies", "state": state,
-            "feed": session_status(org_id=org.pk) if local else None,
-            "published_windows": open_recommendations(calls, clock).count() if calls else 0,
-            "assisted_configured": auto_review_enabled(org),
-            "ready": ready, "local": local, "running": running, "coverage_blocked": incomplete_coverage(state), "can_start": 6 <= clock.hour and paper.offset(clock) < 16 and not lock.with_suffix(".json").exists(),
-            "failed": abandoned(lock) or state.get("invalid") or lock.with_suffix(".error").exists(),
+            "ready": ready, "local": local, "running": running, "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
             "queue": queue, "preview": preview, "preview_requested": "preview" in request.GET,
             "kite_review_token": kite_review_token,
             "replay": replay, "replay_day": replay_day,
-            "report": scanner_report(state, request.GET), "scan_progress": scan_progress, "failure_kind": failure_kind,
+            "report": scanner_report(state, request.GET), "scan_progress": scan_progress,
             "shortlist": shortlist, "quote_diagnostics": operations_scan.get("quote_diagnostics"),
             "before_opening_close": paper.offset(clock) < 15,
             "scan_late": paper.offset(clock) >= 25 and not state.get("asof") and running,
@@ -612,7 +541,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
 
 
 def fresh(state, clock):
-    if incomplete_coverage(state) or state.get("complete") or state.get("invalid") or not state.get("asof"):
+    if state.get("complete") or state.get("invalid") or not state.get("asof"):
         return False
     try:
         stamp = paper.dt.datetime.fromisoformat(state["asof"])
@@ -656,6 +585,15 @@ def _analyst_kite_membership(user, org):
     return None
 
 
+def _analyst_session_status(org):
+    active = active_local_kite_session()
+    if not active:
+        return "none"
+    # A legacy shared session or another organization's scoped login may only be
+    # switched by the existing platform-admin recovery control.
+    return "scoped" if active[2] == org.pk else "managed"
+
+
 @method_decorator(never_cache, name="dispatch")
 class AnalystKiteSessionView(_ResearcherWorkspaceBaseView):
     allowed_org_roles = (Role.RoleName.RESEARCH_ANALYST,)
@@ -665,83 +603,127 @@ class AnalystKiteSessionView(_ResearcherWorkspaceBaseView):
         if not _analyst_kite_membership(request.user, self.organization):
             return HttpResponseForbidden("An active organization Research Analyst is required.")
         available = local_kite_setup_allowed(request)
+        status = _analyst_session_status(self.organization) if available else "unavailable"
         return render(request, "organization/recommendations/analyst_kite_sessions.html", {
             **self.get_context_data(), "active_nav": "org_analyst_kite",
-            "page_title": "Kite Connect",
-            "feed": session_status(org_id=self.organization.pk) if available else None,
+            "page_title": "Kite Connect", "setup_available": available,
+            "session_status": status,
+            "monitoring_active": available and paper_monitoring_active(),
         })
 
     def post(self, request, organization_slug):
-        return HttpResponseForbidden("Only Super Admin can authorize company market data.")
+        org = self.organization
+        membership = _analyst_kite_membership(request.user, org)
+        if not membership:
+            return HttpResponseForbidden("An active organization Research Analyst is required.")
+        if set(request.POST) - {"csrfmiddlewaretoken"}:
+            return HttpResponseBadRequest("Choose your organization by opening its Kite Connect page.")
+        page = reverse("org_portal:analyst_kite_sessions", kwargs={"organization_slug": org.slug})
+        if not local_kite_setup_allowed(request):
+            messages.error(request, "Local Kite setup is unavailable. Check with your administrator.")
+            return redirect(page)
+        with _kite_transition:
+            if paper_monitoring_active():
+                messages.error(request, "Wait for local paper monitoring to finish before reconnecting Kite.")
+                return redirect(page)
+            if _analyst_session_status(org) == "managed":
+                messages.error(request, "The local Kite app already has a managed session. Ask Super Admin to release or recover it.")
+                return redirect(page)
+            nonce = "v55-" + secrets.token_urlsafe(32)
+            # Immutable membership and organization IDs bind this attempt to the
+            # authorized workspace, even if its slug or membership changes.
+            request.session["analyst_v55_login"] = [
+                nonce, time.time(), str(request.user.pk), org.pk, membership.pk,
+            ]
+        with requests.Session() as session:
+            return redirect(kite_client(session).build_login_url(state=nonce))
 
 
 @method_decorator(never_cache, name="dispatch")
 class SuperAdminKiteSessionView(SuperAdminRequiredMixin, View):
-    """Only one explicitly configured organization can receive company data."""
+    """Admin-only local authorization for one organization's quote/paper feed."""
 
     def get(self, request):
         available = local_kite_setup_allowed(request)
-        owner = company_org_id()
-        org = Organization.objects.filter(pk=owner, is_active=True).first() if owner > 0 else None
+        organizations = Organization.objects.filter(is_active=True).order_by("name", "pk")
+        active = active_local_kite_session() if available else None
         return render(request, "superadmin/kite_sessions.html", {
             "active_nav": "kite_sessions",
-            "page_title": "Company market data",
+            "page_title": "Kite session oversight",
             "setup_available": available,
-            "workspace": org,
-            "feed": session_status() if available else None,
-            "monitoring_active": available and paper_monitoring_active(),
-            "connected": bool(org and available and read_local_kite_session(org_id=org.pk)),
+            "rows": [
+                (org, "shared" if active and active[2] is None else
+                 "scoped" if active and active[2] == org.pk else "none")
+                for org in organizations
+            ],
         })
 
     def post(self, request):
         if not local_kite_setup_allowed(request):
             messages.error(request, "Local Kite setup is unavailable. Check the instrument app configuration.")
             return redirect("superadmin:kite_sessions")
-        org = get_object_or_404(Organization, pk=company_org_id(), slug=request.POST.get("organization", ""), is_active=True)
-        if org.pk <= 0 or paper_monitoring_active():
-            messages.error(request, "Wait for all scanners to finish before reconnecting Kite.")
+        org = get_object_or_404(Organization, slug=request.POST.get("organization", ""), is_active=True)
+        if paper_monitoring_active():
+            messages.error(request, "Wait for all local paper monitoring to finish before reconnecting Kite.")
             return redirect("superadmin:kite_sessions")
         nonce = "v55-" + secrets.token_urlsafe(32)
-        request.session["admin_v55_login"] = [nonce, time.time(), str(request.user.pk), org.pk]
+        request.session["admin_v55_login"] = [nonce, time.time(), str(request.user.pk), org.slug]
         with requests.Session() as session:
-            response = redirect(kite_client(session).build_login_url(state=nonce))
-        response["Referrer-Policy"] = "no-referrer"
-        return response
+            return redirect(kite_client(session).build_login_url(state=nonce))
 
 
 @never_cache
 def kite_return(request):
-    if not is_valid_superadmin_user(request.user):
-        return HttpResponseForbidden("A Super Admin Kite sign-in is required.")
-    pending = request.session.get("admin_v55_login")
-    if (not pending or len(pending) != 4 or type(pending[3]) is not int
-            or pending[3] <= 0 or pending[3] != company_org_id()
+    admin = is_valid_superadmin_user(request.user)
+    session_key = "admin_v55_login" if admin else "analyst_v55_login"
+    pending = request.session.get(session_key)
+    if not admin and (not request.user.is_authenticated or not pending):
+        return HttpResponseForbidden("An authorized Kite sign-in is required.")
+    if (not pending or len(pending) != (4 if admin else 5)
             or not local_kite_setup_allowed(request)
             or str(request.user.pk) != pending[2]
             or not 0 <= time.time() - pending[1] <= 600
             or not secrets.compare_digest(request.GET.get("state", "").encode(), pending[0].encode())):
         return HttpResponseBadRequest("Invalid or expired Kite sign-in. Return to Kite Connect and reconnect.")
-    del request.session["admin_v55_login"]
-    org = get_object_or_404(Organization, pk=pending[3], is_active=True)
+    del request.session[session_key]
+    if admin:
+        org = get_object_or_404(Organization, slug=pending[3], is_active=True)
+        page = reverse("superadmin:kite_sessions")
+    else:
+        org = get_object_or_404(Organization, pk=pending[3], is_active=True)
+        membership = _analyst_kite_membership(request.user, org)
+        if not membership or membership.pk != pending[4]:
+            return HttpResponseForbidden("An active organization Research Analyst is required.")
+        page = reverse("org_portal:analyst_kite_sessions", kwargs={"organization_slug": org.slug})
     token = request.GET.get("request_token", "").strip()
     if (not token or request.GET.get("status", "success") != "success"
             or request.GET.get("error") or request.GET.get("action") == "cancel"):
         messages.warning(request, "Kite sign-in cancelled.")
     else:
         with _kite_transition:
+            if not admin:
+                membership = _analyst_kite_membership(request.user, org)
+                if not membership or membership.pk != pending[4]:
+                    return HttpResponseForbidden("An active organization Research Analyst is required.")
             if paper_monitoring_active():
-                messages.error(request, "Scanner active. Wait for all monitoring to finish before reconnecting Kite.")
+                messages.error(request, "Paper monitoring is already running. Wait for it to finish before reconnecting Kite.")
+            elif not admin and _analyst_session_status(org) == "managed":
+                messages.error(request, "The local Kite app already has a managed session. Ask Super Admin to recover it.")
             else:
                 try:
                     with requests.Session() as session:
-                        session.trust_env = False
                         result = kite_client(session).exchange_request_token(request_token=token)
-                    if not Organization.objects.filter(pk=org.pk, is_active=True).exists() or paper_monitoring_active():
-                        raise ValueError("Workspace or scanner status changed")
-                    save_local_kite_session(result.get("access_token"), org_id=org.pk)
-                    messages.success(request, "Company market data connected for the authorized organization.")
-                except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError, AttributeError):
-                    messages.error(request, "Kite sign-in failed. Check authorization and local session storage.")
-    response = redirect("superadmin:kite_sessions")
+                    access_token = result.get("access_token")
+                    if not isinstance(access_token, str) or not access_token.strip():
+                        raise ValueError("Missing access token")
+                    if not admin:
+                        membership = _analyst_kite_membership(request.user, org)
+                        if not membership or membership.pk != pending[4]:
+                            return HttpResponseForbidden("An active organization Research Analyst is required.")
+                    save_local_kite_session(access_token, org_id=org.pk)
+                    messages.success(request, "Kite connected for this organization's analyst quotes and V55 paper trading.")
+                except (BrokerIntegrationError, requests.RequestException, OSError, ValueError, KeyError):
+                    messages.error(request, "Kite sign-in failed. Try Connect Kite again.")
+    response = redirect(page)
     response["Referrer-Policy"] = "no-referrer"
     return response

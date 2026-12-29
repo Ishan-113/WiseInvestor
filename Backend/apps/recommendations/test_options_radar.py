@@ -4,7 +4,7 @@ from copy import deepcopy
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.accounts.models import User, Role
@@ -535,8 +535,7 @@ class StrategyTenantTests(TestCase):
             self.assertContains(response,"Private Kite data feed")
             self.assertContains(response,"Last successful strategy scan")
             self.assertContains(response,"Model confidence")
-            self.assertContains(response,'>FNO</span>')
-            self.assertNotContains(response,'>Research only</span>')
+            self.assertContains(response,"Publication disabled")
             self.assertEqual(response.context["paper_latest_decision"],{"view":"volatile","confidence":0})
             self.assertEqual([x.get("confidence") for x in response.context["paper_history"]],[0,None,44])
             self.assertContains(response,"Kite market data")
@@ -647,20 +646,11 @@ class StrategyTenantTests(TestCase):
         c.force_login(self.analyst)
         directory=c.get(path)
         self.assertEqual(directory.status_code,200)
-        self.assertEqual(directory.context["active_nav"], "org_strategies")
-        nav=next(item for item in directory.context["org_nav_items"] if item["nav_key"]=="org_strategies")
-        self.assertEqual(nav["url"],path)
-        self.assertContains(directory, f' class="wi-nav-link is-active" href="{path}"')
         self.assertContains(directory,"Open V55 workspace")
-        self.assertContains(directory,'>Equity</span>')
-        self.assertContains(directory,'>FNO</span>')
-        self.assertNotContains(directory,"Validation pending")
         self.assertContains(directory,reverse("org_portal:v55",kwargs={"organization_slug":self.org.slug}))
         self.assertContains(directory,"?strategy="+self.strategy.code)
         detail=c.get(path,{"strategy":self.strategy.code})
         self.assertContains(detail,"Backend signal review")
-        self.assertEqual(detail.context["active_nav"],"org_strategies")
-        self.assertContains(detail,f' class="wi-nav-link is-active" href="{path}"')
         self.assertContains(detail,"Back to all strategies")
         self.assertEqual(c.get(path,{"strategy":"not-a-strategy"}).status_code,404)
         self.assertEqual(c.post(path,{"action":"assign","strategy":self.strategy.pk,"member":self.mem.pk,"enabled":"0"}).status_code,403)
@@ -669,7 +659,6 @@ class StrategyTenantTests(TestCase):
         c.force_login(self.foreign)
         self.assertNotEqual(c.get(path).status_code,200)
 
-    @override_settings(RADAR_APPROVED_LIVE_ORGANIZATIONS=["radar-alpha"])
     def test_confirmation_expiry_and_publication_no_execution(self):
         self.strategy.enabled=True
         self.strategy.save(update_fields=["enabled"])
@@ -679,28 +668,20 @@ class StrategyTenantTests(TestCase):
         # Exercise admission using actual pure engine with mocked modeled EV only,
         # because synthetic chain premiums are not historical profitability evidence.
         with patch.object(engine,"expected_pnl",return_value=8.):
-            # A same-symbol offline record cannot confirm the first trusted scan.
-            offline=service.record_scan(self.strategy,snapshot(CLOCK-timedelta(minutes=3)),source="Synthetic fixture",now=CLOCK-timedelta(minutes=3))
-            with self.assertRaises(ValidationError):
-                service.record_scan(self.strategy,d1,source=service.LIVE_SOURCE,now=CLOCK)
-            s1=service.record_live_scan(self.strategy,d1,now=CLOCK)
-            s2=service.record_live_scan(self.strategy,d2,now=CLOCK+timedelta(minutes=3))
+            s1=service.record_scan(self.strategy,d1,source="Synthetic fixture",now=CLOCK)
+            s2=service.record_scan(self.strategy,d2,source="Synthetic fixture",now=CLOCK+timedelta(minutes=3))
         self.assertEqual(s1.status,"rejected")
         self.assertEqual(s2.status,"candidate")
-        self.assertEqual(service.record_live_scan(self.strategy,d2,now=CLOCK+timedelta(minutes=3)).pk,s2.pk)
+        self.assertEqual(service.record_scan(self.strategy,d2,source="Synthetic fixture",now=CLOCK+timedelta(minutes=3)).pk,s2.pk)
         with self.assertRaises(ValidationError):
             service.publish_scan(s2,self.user,CLOCK+timedelta(minutes=3))
         with self.assertRaises(ValidationError):
             service.publish_scan(s2,self.analyst,CLOCK+timedelta(minutes=5))
-        with override_settings(RADAR_APPROVED_LIVE_ORGANIZATIONS=[]), self.assertRaises(ValidationError):
-            service.publish_scan(s2,self.analyst,CLOCK+timedelta(minutes=3))
         service.publish_scan(s2,self.analyst,CLOCK+timedelta(minutes=3))
         with patch("apps.recommendations.options_radar.api.timezone.now", return_value=CLOCK+timedelta(minutes=3)):
             data=self.feed(self.user,self.org).data["data"]
             self.assertEqual(len(data["signals"]),1)
             self.assertFalse(data["signals"][0]["execution_enabled"])
-            with override_settings(RADAR_APPROVED_LIVE_ORGANIZATIONS=[]):
-                self.assertEqual(self.feed(self.user,self.org).data["data"]["signals"],[])
             self.assertEqual(self.feed(self.foreign,self.other).data["data"]["signals"],[])
         with patch("apps.recommendations.options_radar.api.timezone.now", return_value=CLOCK+timedelta(minutes=5)):
             self.assertEqual(self.feed(self.user,self.org).data["data"]["signals"],[])

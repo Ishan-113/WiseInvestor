@@ -6,18 +6,12 @@ DEBUG = env.bool("DJANGO_DEBUG", default=True)
 # Only direct-local development requests may see a verified private research report.
 V55_MATCHED_REPORT_LOCAL = env.bool("V55_MATCHED_REPORT_LOCAL", default=True)
 PUBLIC_FRONTEND_BASE_URL = PUBLIC_FRONTEND_BASE_URL or "http://127.0.0.1:5173"
-# Company data is restricted to one explicitly authorized local workspace.
-KITE_MARKET_DATA_ORG_ID = env.int('KITE_MARKET_DATA_ORG_ID', default=0)
+# The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
 V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
-# Explicit broker/provider permission for tenant customer-facing signals.
-RADAR_APPROVED_LIVE_ORGANIZATIONS = env.list("RADAR_APPROVED_LIVE_ORGANIZATIONS", default=[])
-# Independent, explicit local-only opt-ins. Never set as a side effect of scanner start.
-V55_AUTO_REVIEW_ORGANIZATIONS = env.list("V55_AUTO_REVIEW_ORGANIZATIONS", default=[])
-HYBRID_AUTO_PUBLISH_ORGANIZATIONS = env.list("HYBRID_AUTO_PUBLISH_ORGANIZATIONS", default=[])
-HYBRID_ASSISTED_REVIEW_ORGANIZATIONS = env.list("HYBRID_ASSISTED_REVIEW_ORGANIZATIONS", default=[])
-# Extra closures can only narrow the reviewed 2026 and 2027 NSE CM calendars.
+# 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.
+V55_NSE_CALENDAR_YEARS = env.list("V55_NSE_CALENDAR_YEARS", default=[])
 V55_NSE_EXTRA_HOLIDAYS = env.list("V55_NSE_EXTRA_HOLIDAYS", default=[])
 # No account can route orders until its assigned proxy is verified and enrolled.
 ZERODHA_LOCAL_DATABASE_EGRESS = True

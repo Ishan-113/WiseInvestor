@@ -13,24 +13,6 @@ _HOLIDAYS = frozenset(
         "05-28", "06-26", "09-14", "10-02", "10-20", "11-10", "11-24", "12-25",
     )
 )
-# NSE/CMTR/78111 (22 Dec 2026). Muhurat is not a regular opening session.
-_HOLIDAYS |= frozenset("2027-" + day for day in (
-    "01-26", "03-10", "03-22", "03-26", "04-14", "04-15", "04-19",
-    "05-17", "06-16", "10-29",
-))
-# Reconcile the reviewed weekday totals before allowing a year into history or scans.
-def _verified_years(closures):
-    from datetime import date
-
-    ready = set()
-    for year, expected in ((2026, 16), (2027, 10)):
-        dates = {date.fromisoformat(value) for value in closures if value.startswith(f"{year}-")}
-        if len(dates) == expected and all(day.weekday() < 5 for day in dates):
-            ready.add(year)
-    return frozenset(ready)
-
-
-VERIFIED_YEARS = _verified_years(_HOLIDAYS)
 _lock = threading.Lock()
 _started = False
 
@@ -41,8 +23,8 @@ def trading_day(day, *, automatic=False):
     stamp = day.isoformat()
     if stamp in _HOLIDAYS or stamp in getattr(settings, "V55_NSE_EXTRA_HOLIDAYS", ()):
         return False
-    # A year string alone is not evidence of an exchange calendar.
-    return day.year in VERIFIED_YEARS
+    known_year = day.year == 2026 or str(day.year) in getattr(settings, "V55_NSE_CALENDAR_YEARS", ())
+    return not automatic or known_year
 
 
 def scheduler_allowed(argv, environ):
