@@ -121,6 +121,7 @@ class InformationContentBlocks extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           child: Image.network(
             resolvedUri.toString(),
+            semanticLabel: block.alt,
             fit: BoxFit.contain,
             loadingBuilder: (context, child, progress) {
               if (progress == null) return child;

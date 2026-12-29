@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import redis
@@ -135,10 +136,15 @@ def create_otp(email: str, purpose: str, *, binding: str | None = None) -> tuple
     )
 
 
-def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None = None) -> bool:
+def verify_otp(
+    email: str, purpose: str, otp_code: str, *, binding: str | None = None,
+    before_consume: Callable[[], None] | None = None,
+) -> bool:
     """
     Atomically verify `otp_code` against the hashed OTP stored in Redis.
     Increments attempt counter on failure and invalidates immediately on success.
+    Optional domain validation runs only after the code matches, before consuming it.
+    A rejected password may be corrected using the same still-unexpired code.
     """
     normalized_email = email.strip().lower()
     _, expiry_seconds, max_attempts_default, _ = _get_otp_policy()
@@ -154,6 +160,7 @@ def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None =
             expiry_seconds,
             max_attempts_default,
             binding,
+            before_consume,
         )
 
     client = get_otp_redis_client()
@@ -201,6 +208,13 @@ def verify_otp(email: str, purpose: str, otp_code: str, *, binding: str | None =
                         )
 
                     if hmac.compare_digest(candidate_hash, payload["otp_hash"]):
+                        if before_consume is not None:
+                            before_consume()
+                            if pipe.pttl(otp_key) <= 0:
+                                raise ValidationError(
+                                    message="OTP has expired or was not requested.",
+                                    code="OTP_EXPIRED",
+                                )
                         pipe.multi()
                         pipe.delete(otp_key, cooldown_key)
                         pipe.execute()
@@ -270,6 +284,7 @@ def _verify_otp_django_cache(
     expiry_seconds: int,
     max_attempts_default: int,
     binding: str | None,
+    before_consume: Callable[[], None] | None = None,
 ) -> bool:
     """Django cache fallback used strictly when `OTP_USE_DJANGO_CACHE=True` in tests."""
     raw = cache.get(otp_key)
@@ -304,6 +319,13 @@ def _verify_otp_django_cache(
         )
 
     if hmac.compare_digest(candidate_hash, payload["otp_hash"]):
+        if before_consume is not None:
+            before_consume()
+            if expires_at <= time.time() or cache.get(otp_key) != raw:
+                raise ValidationError(
+                    message="OTP has expired or was not requested.",
+                    code="OTP_EXPIRED",
+                )
         cache.delete(otp_key)
         cache.delete(cooldown_key)
         return True

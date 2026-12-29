@@ -77,7 +77,7 @@ class UserDashboardScaffold extends StatefulWidget {
     this.clock,
     this.appBarActions,
     this.topBanner,
-    this.sidebarFooterLabel = 'WiseInvestor Account',
+    this.sidebarFooterLabel = 'Intuvane Account',
   }) : guestPreview = false;
 
   /// Guest data cannot be supplied by an authenticated caller or a live API.
@@ -235,6 +235,12 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     final nextOrgId = widget.organizationContext?.selectedOrganization?.id;
     if (nextOrgId == _lastOrganizationId) return;
     _lastOrganizationId = nextOrgId;
+    if (_ownsOrderRepository && widget.apiClient != null) {
+      _orderRepository.dispose();
+      _orderRepository = _newOrderRepository(widget.apiClient!)..refresh();
+    }
+    final portfolio = _portfolioRepository;
+    if (portfolio is ApiBrokerPortfolioRepository) portfolio.invalidateScope();
     _lastDashboardIdentity = _dashboardIdentity();
     _loadDecisionScope();
     setState(() {
@@ -249,6 +255,13 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     _loadInitialDashboard();
     _loadRecommendations();
   }
+
+  ApiOrderRepository _newOrderRepository(ApiClient client) =>
+      ApiOrderRepository(
+        apiClient: client,
+        organizationId: widget.organizationContext?.selectedOrganization?.id,
+        clock: widget.clock,
+      );
 
   void _initRepositories() {
     final client = widget.apiClient;
@@ -268,10 +281,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       _orderRepository = widget.orderRepository!;
       _ownsOrderRepository = false;
     } else if (client != null) {
-      _orderRepository = ApiOrderRepository(
-        apiClient: client,
-        clock: widget.clock,
-      );
+      _orderRepository = _newOrderRepository(client);
       _ownsOrderRepository = true;
     } else {
       _orderRepository = EmptyOrderRepository();
@@ -797,8 +807,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     );
 
     final brandName =
-        widget.organizationContext?.selectedOrganization?.name ??
-        'WiseInvestor';
+        widget.organizationContext?.selectedOrganization?.name ?? 'Intuvane';
     final appBar = AppBar(
       title: LayoutBuilder(
         builder: (context, constraints) {
@@ -808,19 +817,22 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: palette.interactiveContainer,
-                  borderRadius: AppRadius.smallAll,
+              if (widget.organizationContext?.selectedOrganization == null)
+                const IntuvaneMark(size: 34)
+              else
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: palette.interactiveContainer,
+                    borderRadius: AppRadius.smallAll,
+                  ),
+                  child: Icon(
+                    Icons.trending_up_rounded,
+                    size: 18,
+                    color: palette.onInteractiveContainer,
+                  ),
                 ),
-                child: Icon(
-                  Icons.trending_up_rounded,
-                  size: 18,
-                  color: palette.onInteractiveContainer,
-                ),
-              ),
               const SizedBox(width: AppSpacing.s8),
               Flexible(child: Text(brandName, overflow: TextOverflow.ellipsis)),
             ],
@@ -925,8 +937,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
       ),
     );
 
-    final sidebarFooterLabel =
-        widget.sidebarFooterLabel == 'WiseInvestor Account'
+    final sidebarFooterLabel = widget.sidebarFooterLabel == 'Intuvane Account'
         ? '$brandName Account'
         : widget.sidebarFooterLabel;
     final navFooter = sidebarFooterLabel == null
@@ -1010,6 +1021,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
     if (_selectedNavId == _navSubscription) {
       return SubscriptionScreen(
         embedded: true,
+        organizationSlug: widget.organizationContext?.selectedSlug,
         organizationName:
             widget.organizationContext?.selectedOrganization?.name,
         selectedTier: _selectedSignupTier,
@@ -1231,7 +1243,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
           ),
           const SizedBox(height: AppSpacing.s8),
           const Text(
-            'Review actionable entries by strategy. Research signals are shown separately.',
+            'Published signals appear under each strategy. Only eligible entries can be reviewed.',
           ),
           const SizedBox(height: AppSpacing.s12),
           if (_recommendationRepository

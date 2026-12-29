@@ -34,7 +34,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Payment'), findsOneWidget);
       expect(find.text('RMB'), findsWidgets);
-      expect(find.text('WiseInvestor'), findsNothing);
+      expect(find.text('Intuvane'), findsNothing);
       expect(find.text('$plan subscription'), findsOneWidget);
       expect(
         find.textContaining('Payments are not activated yet'),

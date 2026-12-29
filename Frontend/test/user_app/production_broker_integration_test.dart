@@ -2637,6 +2637,11 @@ void main() {
 
         expect(seenByEndpoint['/api/v1/brokers/accounts/'], contains('202'));
         expect(seenByEndpoint['/api/v1/portfolio/'], contains('202'));
+        for (final path in ['orders/', 'executions/', 'portfolio/pnl/']) {
+          final headers = seenByEndpoint['/api/v1/$path'];
+          expect(headers, containsAllInOrder(['101', '202']), reason: path);
+          expect(headers, isNot(contains(null)), reason: path);
+        }
       },
     );
 

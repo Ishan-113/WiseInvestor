@@ -1,4 +1,4 @@
-/// Standard screen size breakpoints for WiseInvestor responsive design.
+/// Standard screen size breakpoints for Intuvane responsive design.
 abstract final class AppBreakpoints {
   static const double mobileMax = 599.0;
   static const double tabletMin = 600.0;

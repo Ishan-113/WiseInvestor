@@ -19,6 +19,14 @@ Open **Strategies → Analyst review queue** from the researcher workspace or th
 
 The read-only preview needs the same-day scanner journal, a running local worker, a fresh observed completed candle, and a unique, pending signal from the **09:30–09:40 IST** entry window. Both the latest journal timestamp and the signal candle close must be no more than 90 seconds old. The quantity comes from the strategy's paper allocation, not an actual account balance. No preview is generated from sample prices. The account holder must personally submit any live order in their broker account; there is no WiseInvestor live-submit control or background order dispatcher for V55.
 
+## Recommendation lifecycle handoff
+
+For each unique, fresh observation accepted by the same live review queue, the scanner creates one `DRAFT` Recommendation linked to that day's `PaperCall`. It uses the in-memory scanner snapshot because the scanner invokes its callback before writing that snapshot to disk. Repeated callbacks reuse the same recommendation code. Synthetic, stale, duplicate, or otherwise non-previewable observations do not create recommendation drafts.
+
+Drafts belong to the analyst that started the worker and appear in that analyst's existing workspace under **Drafts**. The scanner never publishes them. The existing organization-controlled review/Save & Publish workflow remains the publication gate. After approval and publication, the same Recommendation appears in the standard investor Recommendations API and is linked from V55 Long in Investor Signals. The investor still reviews account-specific sizing and explicitly confirms any order; scanner and publication actions submit no broker order.
+
+If a fresh observation cannot be converted because its NSE instrument is missing or its terms fail validation, Django logs a symbol-specific draft-block warning and continues the paper scan. The paper-call workflow is unchanged; a live recommendation is not exposed without a valid draft and approval.
+
 ### Optional Zerodha hosted review
 
 Set `V55_KITE_PUBLISHER_API_KEY` locally to the public API key of a configured [Kite Publisher app](https://kite.trade/docs/connect/v3/basket/), then restart Django. Leave it unset for preview only. Do not use a secret, access token, or the instrument API credential. In **Strategies > V55**, open a fresh signal and choose **Review in Zerodha Kite**. WiseInvestor rechecks the same organization, user, signal, quantity and prices before opening the hosted review for one NSE MIS BUY limit. The account holder checks the Kite account, order and available funds and personally clicks submit in Kite. No stop or target is placed, and the handoff is not proof of an order or fill. Paper signals, exits and wallets are unchanged. No real order was used for verification.

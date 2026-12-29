@@ -54,7 +54,7 @@ class Command(BaseCommand):
         super_org = Organization.objects.filter(code__iexact="SUPERADMIN").first()
         if super_org is None:
             super_org = create_organization(
-                name="WiseInvestor SuperAdmin",
+                name="Intuvane SuperAdmin",
                 code="SUPERADMIN",
                 slug="superadmin",
                 created_by=super_admin,

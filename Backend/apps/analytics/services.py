@@ -449,6 +449,17 @@ def _execution_org_q(
     )
 
 
+def _sum_decimal_rows(queryset, *fields):
+    """Count rows and sum selected Decimal columns without hydrating model objects."""
+    count = 0
+    totals = [Decimal("0.00")] * len(fields)
+    for row in queryset.values_list(*fields).iterator(chunk_size=512):
+        count += 1
+        for index, value in enumerate(row):
+            totals[index] += value
+    return count, totals
+
+
 def get_consolidated_portfolio_summary(
     user,
     *,
@@ -503,34 +514,31 @@ def get_consolidated_portfolio_summary(
             )
         )
 
-    holdings = list(holding_qs)
-    positions = list(position_qs)
-    strategies = list(strategy_qs)
+    # Keep exact Python Decimal accumulation rather than SQL SUM (SQLite's
+    # SUM of NUMERIC columns can round binary-floating intermediates).
+    # Project only the required amounts and count rows in the same query.
+    holdings_count, (invested, current, holding_unrealized) = _sum_decimal_rows(
+        holding_qs, "investment_value", "current_value", "unrealized_pnl"
+    )
+    positions_count, (position_realized, position_unrealized) = _sum_decimal_rows(
+        position_qs, "realized_pnl", "unrealized_pnl"
+    )
+    strategies_count, (strategy_net_realized, strategy_unrealized) = _sum_decimal_rows(
+        strategy_qs, "net_realized_pnl", "unrealized_pnl"
+    )
     connected_brokers = broker_qs.count()
 
-    invested = sum((h.investment_value for h in holdings), Decimal("0.00"))
-    current = sum((h.current_value for h in holdings), Decimal("0.00"))
-    holding_unrealized = sum((h.unrealized_pnl for h in holdings), Decimal("0.00"))
-    position_realized = sum((p.realized_pnl for p in positions), Decimal("0.00"))
-    position_unrealized = sum((p.unrealized_pnl for p in positions), Decimal("0.00"))
-    strategy_net_realized = sum(
-        (s.net_realized_pnl for s in strategies), Decimal("0.00")
-    )
-    strategy_unrealized = sum(
-        (s.unrealized_pnl for s in strategies), Decimal("0.00")
-    )
-
-    realized = position_realized if positions else strategy_net_realized
+    realized = position_realized if positions_count else strategy_net_realized
     unrealized = holding_unrealized + (
-        position_unrealized if positions else strategy_unrealized
+        position_unrealized if positions_count else strategy_unrealized
     )
     total_pnl = (realized + unrealized).quantize(Decimal("0.01"))
 
     return {
         "connected_broker_count": connected_brokers,
-        "holdings_count": len(holdings),
-        "positions_count": len(positions),
-        "strategy_executions_count": len(strategies),
+        "holdings_count": holdings_count,
+        "positions_count": positions_count,
+        "strategy_executions_count": strategies_count,
         "invested_value": str(invested.quantize(Decimal("0.01"))),
         "current_value": str(current.quantize(Decimal("0.01"))),
         "realized_pnl": str(realized.quantize(Decimal("0.01"))),

@@ -1,6 +1,6 @@
-# WiseInvestor Frontend
+# Intuvane Frontend
 
-Flutter client application (`Frontend/`) for end investors on WiseInvestor, connecting to the Django REST backend (`/api/v1/`).
+Flutter client application (`Frontend/`) for end investors on Intuvane, connecting to the Django REST backend (`/api/v1/`).
 
 > For full cross-repository architecture, backend setup, and multi-tenant workflows, see the root [`../README.md`](../README.md).
 

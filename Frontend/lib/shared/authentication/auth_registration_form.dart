@@ -12,6 +12,7 @@ class AuthRegistrationForm extends StatefulWidget {
     required this.onSubmit,
     this.onSignIn,
     this.headerContent,
+    this.policyContent,
   });
 
   final Future<void> Function({
@@ -24,6 +25,7 @@ class AuthRegistrationForm extends StatefulWidget {
   onSubmit;
   final VoidCallback? onSignIn;
   final Widget? headerContent;
+  final Widget? policyContent;
 
   @override
   State<AuthRegistrationForm> createState() => _AuthRegistrationFormState();
@@ -163,6 +165,7 @@ class _AuthRegistrationFormState extends State<AuthRegistrationForm> {
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: AppSpacing.s24),
+          if (widget.policyContent != null) widget.policyContent!,
           AppButton(
             text: 'Create account',
             semanticsLabel: 'Submit registration',

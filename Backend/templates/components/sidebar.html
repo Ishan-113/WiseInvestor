@@ -1,8 +1,8 @@
 <aside id="wi-sidebar" class="wi-sidebar" aria-label="Primary Navigation">
   <div class="wi-sidebar__brand" style="position:relative;">
-    <div class="wi-sidebar__logo">W</div>
+    {% load static %}<img class="wi-sidebar__logo" src="{% static 'brand/intuvane-app-icon.svg' %}" alt="" width="32" height="32">
     <div class="wi-sidebar__brand-text" style="flex:1;min-width:0;">
-      <p class="wi-sidebar__title">WiseInvestor</p>
+      <p class="wi-sidebar__title">Intuvane</p>
       {% if portal_mode == "organization" and organization %}
         <p class="wi-sidebar__subtitle" style="overflow:hidden;text-overflow:ellipsis;">{{ organization.name }}</p>
         {% if membership %}
@@ -100,7 +100,7 @@
         </a>
         <a class="wi-nav-link {% if active_nav == 'kite_sessions' %}is-active{% endif %}" href="{% url 'superadmin:kite_sessions' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 4 6 6-8 8-6-6zM10 16l-6 4"/></svg>
-          <span class="wi-nav-label">Kite Connect</span>
+          <span class="wi-nav-label">Kite status</span>
         </a>
         <a class="wi-nav-link {% if active_nav == 'organizations' %}is-active{% endif %}" href="{% url 'superadmin:org_list' %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/></svg>
@@ -148,7 +148,7 @@
 
   <div class="wi-sidebar__footer">
     <span class="wi-sidebar__footer-text wi-text-muted" style="font-size:11px; color:#94A3B8;">
-      WiseInvestor v1.0
+      Intuvane v1.0
     </span>
   </div>
 </aside>

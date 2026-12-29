@@ -461,7 +461,7 @@ void main() {
           await tester.tap(find.text('Sign Out of Account'));
           await tester.pumpAndSettle();
 
-          expect(find.text('Sign Out of WiseInvestor'), findsOneWidget);
+          expect(find.text('Sign Out of Intuvane'), findsOneWidget);
           await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
           expect(auth.didCall('logout'), isFalse);
@@ -676,7 +676,7 @@ void main() {
 
   group('Broker Connections Integrity, Responsive Layouts, and Themes', () {
     testWidgets(
-      'preserves BrokerConnectionsSection separately from WiseInvestor account settings',
+      'preserves BrokerConnectionsSection separately from Intuvane account settings',
       (WidgetTester tester) async {
         final brokerRepo = MockBrokerRepository(
           clock: () => DateTime(2026, 12, 1, 10, 0),

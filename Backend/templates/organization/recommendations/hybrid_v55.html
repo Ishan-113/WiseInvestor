@@ -2,109 +2,248 @@
 {% load tz indian_currency %}
 {% block title %}V55 Hybrid | {{ organization.name }}{% endblock %}
 {% block extra_css %}<style>
-.sd { display:grid; gap:16px; width:100%; min-width:0; }
-.sd h2,.sd h3,.sd p { margin:0; }
-.sd-overline { font-size:10px; font-weight:750; text-transform:uppercase; letter-spacing:.12em; color:var(--wi-text-muted); }
-.sd-title { font-size:clamp(24px,3vw,34px); font-weight:750; letter-spacing:-.035em; line-height:1.18; }
-.sd-muted { color:var(--wi-text-muted); }
-.sd-header { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; }
-.sd-heading { display:flex; align-items:center; gap:14px; min-width:0; }
-.sd-icon { width:48px; height:48px; border-radius:12px; display:grid; place-items:center; flex:none; background:var(--wi-primary-soft); color:var(--wi-primary); border:1px solid var(--wi-primary-border); }
-.sd-icon svg { width:26px; height:26px; }
-.sd-actions,.sd-tags { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.sd-badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:650; padding:5px 9px; border-radius:5px; background:var(--wi-surface-elevated); color:var(--wi-text-secondary); white-space:nowrap; }
-.sd-badge--warning { background:var(--wi-warning-soft); color:var(--wi-warning); }
-.sd-badge--ok { background:var(--wi-primary-soft); color:var(--wi-primary); }
-.sd-dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex:none; }
-.sd-directory { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr)); gap:14px; }
-.sd-card { display:grid; gap:14px; padding:19px; color:var(--wi-text-primary); background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; min-width:0; }
-a.sd-card:hover { color:var(--wi-text-primary); border-color:var(--wi-primary); box-shadow:var(--wi-shadow-md); }
-.sd-card:focus-visible,.sd a:focus-visible { outline:2px solid var(--wi-primary); outline-offset:3px; }
-.sd-card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-.sd-card h3 { font-size:19px; letter-spacing:-.025em; }
-.sd-card-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--wi-border-subtle); padding-top:13px; color:var(--wi-primary); font-weight:700; }
-.sd-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
-.sd-metric { background:var(--wi-surface); border:1px solid var(--wi-border); padding:15px 17px; border-radius:8px; min-width:0; }
-.sd-metric strong { font-size:clamp(22px,2.5vw,30px); letter-spacing:-.04em; font-variant-numeric:tabular-nums; display:block; line-height:1.35; margin:6px 0 2px; }
-.sd-metric strong.sd-state { font-size:clamp(18px,2vw,23px); letter-spacing:-.025em; }
-.sd-metric small { color:var(--wi-text-muted); font-size:11px; }
-.sd-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr); gap:14px; align-items:start; }
-.sd-panel { background:var(--wi-surface); border:1px solid var(--wi-border); border-radius:10px; overflow:hidden; min-width:0; }
-.sd-panel-head { padding:17px 19px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--wi-border); }
-.sd-panel-head h3 { font-size:16px; font-weight:700; }
-.sd-panel-body { padding:18px; }
-.sd-empty { display:grid; place-items:center; text-align:center; padding:28px 14px 32px; min-height:232px; }
-.sd-empty h3 { font-size:18px; margin:12px 0 5px; }
-.sd-empty p { max-width:38ch; color:var(--wi-text-muted); }
-.sd-radar-icon { width:108px; height:108px; color:var(--wi-primary); opacity:.85; }
-.sd-steps { display:grid; gap:0; }
-.sd-step { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; align-items:start; padding:12px 0; }
-.sd-step + .sd-step { border-top:1px solid var(--wi-border-subtle); }
-.sd-step .sd-number { width:26px; height:26px; display:grid; place-items:center; border:1px solid var(--wi-border); border-radius:50%; font-weight:700; color:var(--wi-text-muted); }
-.sd-step:first-child .sd-number { color:var(--wi-primary); border-color:var(--wi-primary-border); background:var(--wi-primary-soft); }
-.sd-step strong { display:block; margin-bottom:2px; }
-.sd-step small { color:var(--wi-text-muted); }
-.sd-structures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
-.sd-structure { padding:10px; border:1px solid var(--wi-border); border-radius:6px; min-width:0; background:var(--wi-surface-alt); }
-.sd-structure svg { width:52px; height:25px; color:var(--wi-primary); display:block; margin-bottom:7px; }
-.sd-structure strong { display:block; font-size:12px; }
-.sd-structure small { color:var(--wi-text-muted); }
-.sd-review-wrap { overflow-x:auto; }
-.sd-review-wrap .wi-table { min-width:650px; }
-.sd-review-wrap .wi-table td { vertical-align:top; }
-.sd-page { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-top:1px solid var(--wi-border); color:var(--wi-text-muted); }
-.sd-history { border-top:1px solid var(--wi-border); }
-.sd-history > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 18px; list-style:none; color:var(--wi-text-primary); }
-.sd-history > summary::-webkit-details-marker { display:none; }
-.sd-history > summary:hover { background:var(--wi-surface-elevated); }
-.sd-history > summary:focus-visible { outline:2px solid var(--wi-primary); outline-offset:-2px; }
-.sd-history > summary strong,.sd-history > summary small { display:block; }
-.sd-history > summary small { color:var(--wi-text-muted); font-size:11px; margin-top:3px; }
-.sd-history-chevron { font-size:23px; line-height:1; transition:transform .15s ease; }
-.sd-history[open] .sd-history-chevron { transform:rotate(90deg); }
-.sd-history-table { border-top:1px solid var(--wi-border); }
-.sd-history-table .wi-table { min-width:580px; }
-.sd-history-page { flex-wrap:wrap; }
-@media(prefers-reduced-motion:reduce) { .sd-history-chevron { transition:none; } }
-.sd-scan-name { font-weight:700; color:var(--wi-text-primary); }
-.sd-confidence { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
-.sd-label { font-size:11px; color:var(--wi-text-muted); }
-.sd-micro { font-size:12px; }
-.sd-leg { display:block; padding-top:4px; color:var(--wi-text-secondary); }
-@media(max-width:1150px) { .sd-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .sd-grid { grid-template-columns:1fr; } }
-@media(max-width:560px) { .sd { gap:12px; } .sd-header { align-items:flex-start; } .sd-heading { align-items:flex-start; } .sd-icon { width:40px; height:40px; } .sd-metric { padding:12px; } .sd-panel-head,.sd-panel-body { padding:12px; } .sd-empty { min-height:205px; } .sd-card { padding:15px; } }
-</style>
-<style>.hy-green{color:var(--wi-success,var(--wi-primary))}.hy-red{color:var(--wi-danger)}.hy-footer{display:flex;gap:8px;flex-wrap:wrap}</style>{% endblock %}
+.v55{box-sizing:border-box;width:100%;min-width:0;container-type:inline-size;max-width:none;margin:0 auto;padding-block:2px 24px;font:inherit;color:inherit}
+.v55 h1,.v55 h2,.v55 h3,.v55 p{margin:0 0 8px}
+.v55 h1{font-size:clamp(1.55rem,3vw,2rem);letter-spacing:-.035em}.v55 h2{font-size:1.125rem}.v55 h3{font-size:1rem}
+.v55 small,.v55 .muted{display:block;color:var(--wi-text-muted,inherit);font-size:.875rem}
+.v55 .desk-heading,.v55 .stock-head,.v55 .v55-actions,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.v55 .desk-heading{margin-bottom:16px}.v55 .v55-actions form{margin:0}
+.v55 section{min-width:0;overflow-wrap:anywhere;padding:clamp(14px,1.6cqi,19px);border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:var(--wi-surface,transparent)}
+.v55 .desk-status{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px;background:transparent;border:0;padding:0;box-shadow:none}
+.v55 .desk-status h2{margin-bottom:4px}.v55 .desk-status p{margin-bottom:0;max-inline-size:68ch}
+.v55 .desk-grid,.v55 .desk-stack{display:grid;gap:14px;min-width:0;align-content:start}
+.v55 .desk-grid{grid-template-columns:minmax(0,1fr);align-items:start}
+@container (min-width:52rem){.v55 .desk-grid{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:16px}}
+.v55 .pill{color:var(--wi-primary);background:var(--wi-primary-soft);display:inline-flex;align-items:center;font-weight:750;font-size:.70rem;letter-spacing:.055em;border-radius:6px;padding:4px 8px;white-space:normal}
+.v55 .warning{color:var(--wi-warning);background:var(--wi-warning-soft)}
+.v55 button,.v55 .action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;background:var(--wi-primary);color:var(--wi-on-primary);border:0;border-radius:8px;font:650 14px system-ui;padding:8px 14px;text-decoration:none;cursor:pointer}
+.v55 button:disabled{opacity:.5;cursor:default}
+.v55 .row{padding:10px 0;border-top:1px solid var(--wi-border,#8797ad44);font-variant-numeric:tabular-nums}
+.v55 summary{cursor:pointer;font-weight:650;min-height:44px;padding-block:10px;box-sizing:border-box}
+.v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:8px 12px;width:100%;margin:8px 0;font-variant-numeric:tabular-nums}
+.v55 .evidence dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}.v55 .evidence dd{margin:0;font-weight:650}
+.v55 .empty-state{display:flex;align-items:center;gap:12px;border:1px solid var(--wi-border);border-radius:8px;padding:15px;margin-top:11px;background:var(--wi-surface-alt)}
+.v55 .empty-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:8px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .empty-icon svg{width:20px;height:20px}
+.v55 .empty-state strong{display:block;color:var(--wi-text-primary);margin-bottom:2px}
+.v55 .page-heading{display:flex;align-items:center;gap:14px}
+.v55 .page-heading h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:3px 0}
+.v55 .overline{font-size:10px;color:var(--wi-text-muted);font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.v55 .visual-icon{width:48px;height:48px;display:grid;place-items:center;flex:none;border:1px solid var(--wi-primary-border);border-radius:12px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .visual-icon svg{width:26px;height:26px}
+.v55 .status-tile{min-width:0;background:var(--wi-surface);border:1px solid var(--wi-border);border-radius:8px;padding:15px 16px}
+.v55 .status-tile .metric-value{font-size:clamp(22px,2.5cqi,30px);letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.35;display:block;margin:5px 0 1px}
+.v55 .status-tile h2{font-size:clamp(18px,2cqi,22px);letter-spacing:-.025em;line-height:1.35;margin:5px 0 2px}
+.v55 .status-tile p,.v55 .status-tile small{font-size:11px;color:var(--wi-text-muted);overflow-wrap:anywhere}
+.v55 .nav-action{background:transparent;border:1px solid var(--wi-border);border-radius:7px;min-height:38px;padding:8px 13px;display:inline-flex;align-items:center;color:var(--wi-text-primary);font-weight:650;text-decoration:none}
+.v55 .nav-action:hover{border-color:var(--wi-primary);color:var(--wi-primary)}
+.v55 .backtest-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.v55 .backtest-metrics div{padding:12px;border:1px solid var(--wi-border);border-radius:8px;background:var(--wi-surface-alt)}
+.v55 .backtest-metrics dd{margin:3px 0 0;font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums}
+.v55 .backtest-metrics dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}
+.v55 .pnl-positive,.hy-green{color:var(--wi-success,var(--wi-primary))}.hy-red{color:var(--wi-danger)}
+.v55 .sd-review-wrap{overflow-x:auto}.v55 .sd-review-wrap .wi-table{min-width:580px}
+.v55 .sd-page{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0 0;color:var(--wi-text-muted)}
+.v55 .sd-steps{display:grid;gap:0}.v55 .sd-step{display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0}.v55 .sd-step+.sd-step{border-top:1px solid var(--wi-border-subtle)}
+.v55 .sd-step .sd-number{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--wi-border);border-radius:50%;font-weight:700;color:var(--wi-text-muted)}
+.v55 .sd-step:first-child .sd-number{color:var(--wi-primary);border-color:var(--wi-primary-border);background:var(--wi-primary-soft)}
+.v55 .sd-structures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.v55 .sd-structure{padding:10px;border:1px solid var(--wi-border);border-radius:6px;background:var(--wi-surface-alt)}
+.v55 .desk-footnote{margin-top:14px}
+@container(max-width:750px){.v55 .desk-status{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:420px){.v55 .page-heading{gap:10px}.v55 .visual-icon{width:38px;height:38px}.v55 .status-tile{padding:12px}.v55 .nav-action{font-size:12px}}
+</style>{% endblock %}
 {% block content %}{% timezone "Asia/Kolkata" %}
-<div class="sd">
-  <header class="sd-header">
-    <div class="sd-heading">
-      <div class="sd-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div>
-      <div><p class="sd-overline">Research &amp; analysis / Strategy desk</p><h2 class="sd-title">V55 Hybrid</h2><p class="sd-muted">NSE equity &middot; V55-first + Risky fallback + Compression breakout</p></div>
+<div class="v55">
+  <header class="desk-heading">
+    <div class="page-heading">
+      <div class="visual-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 18l6-6 4 4L21 6M15 6h6v6"/></svg></div>
+      <div>
+        <span class="overline">Research &amp; analysis / Scan session</span>
+        <h1>V55 Hybrid</h1>
+        <small>V55-first + Weighted Risky fallback + Compression breakout</small>
+        <small>09:30&ndash;09:41 IST &middot; 0.5% risk per trade &middot; Up to 3 entries</small>
+      </div>
     </div>
-    <div class="sd-actions"><span class="sd-badge sd-badge--warning"><span class="sd-dot"></span>Research only</span><a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; Back to all strategies</a><a class="wi-btn wi-btn--ghost" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}">Refresh</a></div>
+    <div class="v55-actions">
+      <span class="pill {% if not hybrid_live_enabled %}warning{% endif %}">{% if hybrid_live_enabled %}LIVE ELIGIBLE{% else %}Paper validation &middot; Forward validation pending{% endif %}</span>
+      <a class="nav-action" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; All strategies</a>
+      <a class="nav-action" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}">Refresh</a>
+      {% if forward_controls %}
+        {% if forward_state.status == 'running' or forward_state.status == 'stopping' %}
+          <form method="post">{% csrf_token %}<button type="submit" name="action" value="stop_paper">Stop scan</button></form>
+        {% elif forward_state.status == 'not_started' or forward_state.retryable %}
+          <form method="post">{% csrf_token %}<input type="hidden" name="capital" value="{{ wallet|default:'100000' }}"><button type="submit" name="action" value="run_paper">Start scan</button></form>
+        {% endif %}
+      {% endif %}
+    </div>
   </header>
-  {% if run %}
+
   {% include "organization/recommendations/v55_comparison.html" %}
-  <div class="sd-grid">
-    <section class="sd-panel"><header class="sd-panel-head"><div><h3>Replay evidence</h3><p class="sd-label">{{ run.version }} &middot; Stored {{ run.created_at|date:"m/d/y H:i" }} IST</p></div><span class="sd-badge">Offline simulation</span></header>
-      <div class="sd-panel-body"><div class="sd-tags">{% if run.summary.comparison_manifest_checked %}<span class="sd-badge">{{ run.summary.baseline_manifest_sessions }} sessions in baseline calendar; trade dates checked</span>{% else %}<span class="sd-badge">Calendar cross-check not recorded</span>{% endif %}<span class="sd-badge">Stress net {{ run.summary.stress_net|inr:True }} (0.10% slippage / side; {% if run.summary.stress_ledger_verified %}ledger checked{% else %}reported summary, ledger not checked{% endif %})</span><span class="sd-badge">{{ run.summary.pending }} unresolved exits</span>{% for arm,count in counts.items %}<span class="sd-badge">{{ arm }}: {{ count }}</span>{% endfor %}</div><p class="sd-label" style="margin-top:12px">{{ caution }}</p></div>
-      <details class="sd-history" id="hybrid-history"{% if trades.number > 1 %} open{% endif %}>
-        <summary><span><strong>Simulated trade history</strong><small>{{ trades.paginator.count }} stored trades &middot; 10 per page</small></span><span aria-hidden="true" class="sd-history-chevron">&#8250;</span></summary>
-        <div class="sd-review-wrap sd-history-table"><table class="wi-table"><thead><tr><th>Stock / date</th><th>Entry / exit IST</th><th>Strategy arm</th><th>Shares</th><th>Entry / SL / TP</th><th>Net / exit</th></tr></thead><tbody>
-        {% for t in trades %}<tr><td><span class="sd-scan-name">{{ t.ticker }}</span><br><span class="sd-label">{{ t.display_date|date:"m/d/y" }}</span></td><td>{{ t.entry_time }} / {{ t.exit_time }}</td><td>{{ t.arm }}</td><td>{{ t.shares }}</td><td>{{ t.entry|inr }} / {{ t.stop|inr }} / {{ t.target|inr }}</td><td><strong class="{% if t.net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ t.net|inr:True }}</strong><br><span class="sd-label">{{ t.reason }}</span></td></tr>{% empty %}<tr><td colspan="6">No simulated trades.</td></tr>{% endfor %}</tbody></table></div>
-        <div class="sd-page sd-history-page"><span>Page {{ trades.number }} of {{ trades.paginator.num_pages }}</span><div class="sd-actions">{% if trades.has_previous %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.previous_page_number }}#hybrid-history">Previous</a>{% endif %}{% if trades.has_next %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.next_page_number }}#hybrid-history">Next</a>{% endif %}</div></div>
-      </details>
-    </section>
-    <aside class="sd-panel"><header class="sd-panel-head"><h3>Strategy workflow</h3><span class="sd-badge">Frozen rules</span></header>
-      <div class="sd-panel-body"><div class="sd-steps">
-        <div class="sd-step"><span class="sd-number">1</span><div><strong>Original V55</strong><small>First priority during the opening window.</small></div></div>
-        <div class="sd-step"><span class="sd-number">2</span><div><strong>Weighted Risky fallback</strong><small>No original signal; estimated opening turnover at least &#8377;100 crore.</small></div></div>
-        <div class="sd-step"><span class="sd-number">3</span><div><strong>Compression breakout</strong><small>Three consolidated 5-minute candles; &#8377;75 crore estimated opening turnover; target up to 4R.</small></div></div>
-      </div><div class="sd-structures"><div class="sd-structure"><strong>0.5%</strong><small>Risk per trade</small></div><div class="sd-structure"><strong>&#8377;1 lakh</strong><small>Daily entry cap</small></div><div class="sd-structure"><strong>3</strong><small>Max daily entries</small></div><div class="sd-structure"><strong>15:14</strong><small>Compression exit IST</small></div></div><details style="margin-top:14px"><summary class="sd-label">Full rules</summary><ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul></details></div>
+
+  <section class="desk-status" aria-labelledby="hybrid-forward-title">
+    <div class="status-tile">
+      <span class="overline">Scan session</span>
+      <h2 id="hybrid-forward-title">{% if forward_state.status == 'not_started' %}Not started{% elif forward_state.status == 'running' %}Running{% elif forward_state.status == 'complete' %}Completed{% else %}{{ forward_state.status|title }}{% endif %}</h2>
+      <p id="hybrid-forward-status">{{ today_date|date:"d M Y" }} &middot; {% if forward_state.updated_at %}Updated {{ forward_state.updated_at }} IST{% else %}No scan started{% endif %}</p>
+      {% if forward_state.status == 'blocked' and forward_state.reason %}<p id="hybrid-forward-blockers" style="color:var(--wi-warning);margin-top:4px">{{ forward_state.reason }}</p>{% endif %}
+    </div>
+    <div class="status-tile">
+      <span class="overline">Universe scanned</span>
+      <strong class="metric-value">{% if forward_state.counts.mapped %}{{ forward_state.counts.mapped }}{% else %}&mdash;{% endif %}</strong>
+      <small>{% if forward_state.counts.mapped %}NSE EQ mapped (907 pilot){% else %}No scan started{% endif %}</small>
+    </div>
+    <div class="status-tile">
+      <span class="overline">Shortlisted</span>
+      <strong class="metric-value">{% if forward_state.status == 'not_started' %}&mdash;{% else %}{{ forward_shortlist.paginator.count }}{% endif %}</strong>
+      <small>Opening filter checks</small>
+    </div>
+    <div class="status-tile">
+      <span class="overline">Review queue</span>
+      <strong class="metric-value">{% if forward_state.status == 'not_started' %}&mdash;{% else %}{{ forward_state.entries|length }}{% endif %}</strong>
+      <small>{% if forward_state.status == 'not_started' %}No scan started{% else %}Qualified candidates{% endif %}</small>
+    </div>
+  </section>
+
+  <div class="desk-grid">
+    <div class="desk-stack" role="region" aria-label="Today's Hybrid scanner signals">
+      <section id="shortlist" aria-labelledby="hybrid-shortlist-title">
+        <div class="stock-head">
+          <h2 id="hybrid-shortlist-title">Today's shortlisted stocks</h2>
+          <span class="pill">{{ forward_shortlist.paginator.count }} OPENING CHECK{{ forward_shortlist.paginator.count|pluralize|upper }}</span>
+        </div>
+        <small>Preliminary opening readiness checks (distinct from qualified Hybrid candidates).</small>
+        <div id="hybrid-opening-list">
+          {% if forward_shortlist.object_list %}
+          <div class="sd-review-wrap" style="margin-top:10px">
+            <table class="wi-table">
+              <thead><tr><th>Symbol</th><th>Setup / outcome</th></tr></thead>
+              <tbody>{% for row in forward_shortlist %}<tr><td><strong>{{ row.symbol }}</strong></td><td>{{ row.outcome }}</td></tr>{% endfor %}</tbody>
+            </table>
+          </div>
+          {% elif forward_state.status == 'not_started' %}
+          <div class="empty-state"><span class="empty-icon" aria-hidden="true">&#9678;</span><div><strong>No scan started</strong><small>No completed opening screening outcomes recorded today. Start a scan before 09:40 IST.</small></div></div>
+          {% else %}
+          <div class="empty-state"><span class="empty-icon" aria-hidden="true">&#9678;</span><div><strong>No qualifying stocks</strong><small>No completed opening screening outcomes recorded today.</small></div></div>
+          {% endif %}
+        </div>
+        {% if forward_shortlist.paginator.num_pages > 1 %}
+        <div class="sd-page"><span>Page {{ forward_shortlist.number }} of {{ forward_shortlist.paginator.num_pages }}</span><div class="v55-actions">{% if forward_shortlist.has_previous %}<a class="nav-action" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;forward_page={{ forward_shortlist.previous_page_number }}#hybrid-opening-list">Previous</a>{% endif %}{% if forward_shortlist.has_next %}<a class="nav-action" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;forward_page={{ forward_shortlist.next_page_number }}#hybrid-opening-list">Next</a>{% endif %}</div></div>
+        {% endif %}
+      </section>
+
+      <section id="queue" aria-labelledby="hybrid-queue-title">
+        <div class="stock-head">
+          <h2 id="hybrid-queue-title">Analyst review queue</h2>
+          <span class="pill">{{ forward_state.entries|length }} CANDIDATE{{ forward_state.entries|length|pluralize|upper }}</span>
+        </div>
+        <small>Qualified Hybrid candidates observed today. Theoretical entry projections only; not broker fills.</small>
+        {% if forward_state.publication_errors %}
+        <div class="empty-state" role="alert"><span class="empty-icon" aria-hidden="true">!</span><div><strong>Draft / publication error</strong><small>{% for failure in forward_state.publication_errors %}{{ failure.ticker }} &middot; {{ failure.at }} &middot; Check the analyst log before retrying.{% if not forloop.last %}; {% endif %}{% endfor %}</small></div></div>
+        {% endif %}
+        {% if forward_state.entries %}
+        <div class="sd-review-wrap" style="margin-top:10px">
+          <table class="wi-table">
+            <thead><tr><th>Symbol / arm</th><th>Entry / SL / TP</th><th>Shares</th><th>Observed IST</th></tr></thead>
+            <tbody>{% for t in forward_state.entries %}<tr><td><strong>{{ t.ticker }}</strong><br><small>{{ t.arm }}</small></td><td>{{ t.entry|inr }} / {{ t.stop|inr }} / {{ t.target|inr }}</td><td>{{ t.shares }}</td><td>{{ t.observed_at }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><span class="empty-icon" aria-hidden="true">&#9633;</span><div><strong>Review queue</strong><small>{% if forward_state.status == 'not_started' %}No scan started. No qualified paper entry observations recorded.{% elif forward_state.status == 'blocked' %}Session blocked before candidate evaluation. No qualified paper entry observations recorded.{% else %}No qualified paper entry observations recorded.{% endif %}</small></div></div>
+        {% endif %}
+      </section>
+
+      <section id="published" aria-labelledby="hybrid-published-title">
+        <div class="stock-head">
+          <h2 id="hybrid-published-title">Published today</h2>
+          <span class="pill {% if hybrid_auto_status == 'active' %}{% else %}warning{% endif %}">{% if hybrid_auto_status == 'active' %}Auto-publish active{% elif hybrid_auto_status == 'manual' %}Manual RA review{% else %}Publication disabled{% endif %}</span>
+        </div>
+        {% if published_calls %}
+          {% for call in published_calls %}<div class="row"><strong>{{ call.underlying_symbol }}</strong> <span>{{ call.recommendation_code }} &middot; {{ call.status }}</span></div>{% endfor %}
+        {% else %}
+        <div class="empty-state"><span class="empty-icon" aria-hidden="true">&#10148;</span><div><strong>No published signals</strong><small>No Hybrid customer signals are published; only authorized, published Recommendation records appear here.</small></div></div>
+        {% endif %}
+      </section>
+
+      <section id="scanner" aria-labelledby="hybrid-scanner-title">
+        <details>
+          <summary id="hybrid-scanner-title">Scanner Report &middot; {{ forward_state.status|title }}</summary>
+          {% if forward_state.counts %}
+          <dl class="evidence">
+            <div><dt>Mapped NSE EQ</dt><dd>{{ forward_state.counts.mapped|default:"2470" }}</dd></div>
+            <div><dt>Strict pilot</dt><dd>907</dd></div>
+            {% for name,value in forward_state.counts.items %}<div><dt>{{ name|title }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+          </dl>
+          {% else %}
+          <small>No recorded scan coverage or counters yet.</small>
+          {% endif %}
+          {% if forward_arm_counts %}<div class="v55-actions">{% for arm,count in forward_arm_counts.items %}<span class="pill">{{ arm }}: {{ count }}</span>{% endfor %}</div>{% endif %}
+          {% if forward_state.reason %}<small>{{ forward_state.reason }}</small>{% endif %}
+        </details>
+      </section>
+    </div>
+
+    <aside class="desk-stack" aria-label="Backtest ledger, replay and rules">
+      {% if run %}
+      <section aria-labelledby="hybrid-replay-title">
+        <div class="stock-head">
+          <h2 id="hybrid-replay-title">Replay evidence</h2>
+          <span class="pill">OFFLINE SIMULATION</span>
+        </div>
+        <small>{{ run.version }} &middot; Stored {{ run.created_at|date:"m/d/y H:i" }} IST</small>
+        <dl class="backtest-metrics">
+          <div><dt>Stress net</dt><dd class="{% if run.summary.stress_net < 0 %}hy-red{% else %}pnl-positive{% endif %}">{{ run.summary.stress_net|inr:True }}</dd></div>
+          <div><dt>Unresolved exits</dt><dd>{{ run.summary.pending }}</dd></div>
+          <div><dt>Calendar sessions</dt><dd>{% if run.summary.comparison_manifest_checked %}{{ run.summary.baseline_manifest_sessions }}{% else %}&mdash;{% endif %}</dd></div>
+          <div><dt>Strategy arms</dt><dd>{{ counts|length }}</dd></div>
+        </dl>
+        <details id="hybrid-history"{% if trades.number > 1 %} open{% endif %}>
+          <summary>Simulated trade history ({{ trades.paginator.count }} trades)</summary>
+          <div class="sd-review-wrap">
+            <table class="wi-table">
+              <thead><tr><th>Stock / date</th><th>Arm</th><th>Entry / SL / TP</th><th>Net</th></tr></thead>
+              <tbody>{% for t in trades %}<tr><td><strong>{{ t.ticker }}</strong><br><small>{{ t.display_date|date:"m/d/y" }}</small></td><td>{{ t.arm }}</td><td>{{ t.entry|inr }} / {{ t.stop|inr }} / {{ t.target|inr }}</td><td><strong class="{% if t.net < 0 %}hy-red{% else %}hy-green{% endif %}">{{ t.net|inr:True }}</strong></td></tr>{% empty %}<tr><td colspan="4">No simulated trades.</td></tr>{% endfor %}</tbody>
+            </table>
+          </div>
+          <div class="sd-page"><span>Page {{ trades.number }} of {{ trades.paginator.num_pages }}</span><div class="v55-actions">{% if trades.has_previous %}<a class="nav-action" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.previous_page_number }}#hybrid-history">Previous</a>{% endif %}{% if trades.has_next %}<a class="nav-action" href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;page={{ trades.next_page_number }}#hybrid-history">Next</a>{% endif %}</div></div>
+        </details>
+      </section>
+      {% else %}
+      <section><div class="empty-state"><div><strong>No published research replay</strong><small>No validated result for this source and reference capital.</small></div></div></section>
+      {% endif %}
+
+      <section aria-labelledby="hybrid-20k-title">
+        <details{% if replay_day %} open{% endif %}>
+          <summary id="hybrid-20k-title">₹20k virtual budget replay</summary>
+          <small>No verified complete Hybrid session ledger for today's ₹20,000 replay.</small>
+          <form method="get" class="v55-actions" style="margin-top:8px">
+            <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="wallet" value="20000">
+            <input id="hybrid-archived-day" type="date" name="replay_day" value="{{ replay_day }}"{% if run %} min="{{ run.start|date:'Y-m-d' }}" max="{{ run.end|date:'Y-m-d' }}"{% endif %} required class="wi-input">
+            <button type="submit">View day</button>
+          </form>
+          {% if archived_replay %}<small style="margin-top:8px">Verified historical simulation &middot; {{ archived_replay.day|date:"m/d/y" }}</small><p style="margin-top:4px"><strong>{{ archived_replay.net|inr:True }}</strong> net ({{ archived_replay.trades|length }} trades)</p>
+          {% elif replay_day %}<small>No verified ₹20k replay rows for {{ replay_day }}; no net inferred.</small>{% endif %}
+        </details>
+      </section>
+
+      <section aria-labelledby="hybrid-rules-title">
+        <h2 id="hybrid-rules-title">Strategy workflow</h2>
+        <div class="sd-steps">
+          <div class="sd-step"><span class="sd-number">1</span><div><strong>Original V55</strong><small>First priority during the 09:30&ndash;09:40 opening window.</small></div></div>
+          <div class="sd-step"><span class="sd-number">2</span><div><strong>Weighted Risky fallback</strong><small>No original signal; &#8377;100 crore opening turnover gate.</small></div></div>
+          <div class="sd-step"><span class="sd-number">3</span><div><strong>Compression breakout</strong><small>Three 5-minute candles; &#8377;75 crore opening turnover; up to 4R.</small></div></div>
+        </div>
+        <div class="sd-structures">
+          <div class="sd-structure"><strong>0.5%</strong><small>Risk per trade</small></div>
+          <div class="sd-structure"><strong>&#8377;1 lakh</strong><small>Daily entry cap</small></div>
+          <div class="sd-structure"><strong>3</strong><small>Max entries</small></div>
+          <div class="sd-structure"><strong>15:14</strong><small>Exit IST</small></div>
+        </div>
+        <details><summary>Full rules</summary><ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul></details>
+      </section>
     </aside>
   </div>
-  {% else %}<section class="sd-panel"><div class="sd-empty"><h3>No published research replay</h3><p>Import the local audited historical report to display results for this tenant.</p></div></section>{% endif %}
+
+  <small class="desk-footnote">Restricted paper-validation mode (907 strictly validated equities). Historical trade counts are not forward scan counts. Actual investor publication and broker orders remain disabled until production gates are approved.</small>
 </div>
 {% endtimezone %}{% endblock %}
-

@@ -73,7 +73,9 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.lockedOrganization?.name ?? 'WiseInvestor'),
+        title: widget.lockedOrganization == null
+            ? const IntuvaneBrandTitle()
+            : Text(widget.lockedOrganization!.name),
       ),
       body: SafeArea(
         child: Column(
@@ -153,7 +155,9 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           CircleAvatar(
             backgroundColor: colorScheme.primaryContainer,
             foregroundColor: colorScheme.onPrimaryContainer,
-            child: const Icon(Icons.trending_up_outlined),
+            child: widget.lockedOrganization == null
+                ? const IntuvaneMark(size: 32)
+                : const Icon(Icons.trending_up_outlined),
           ),
           const SizedBox(width: AppSpacing.s12),
           Expanded(
@@ -182,7 +186,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           ),
           const SizedBox(height: AppSpacing.s8),
           Text(
-            'Access your portfolio, research and recommendations with your ${widget.lockedOrganization?.name ?? 'WiseInvestor'} account.',
+            'Access your portfolio, research and recommendations with your ${widget.lockedOrganization?.name ?? 'Intuvane'} account.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),

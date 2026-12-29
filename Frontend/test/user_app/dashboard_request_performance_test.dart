@@ -56,7 +56,7 @@ void main() {
         apiClient: client,
         organizationId: 42,
       );
-      final orders = ApiOrderRepository(apiClient: client);
+      final orders = ApiOrderRepository(apiClient: client, organizationId: 42);
       final sw = Stopwatch()..start();
       await Future.wait<dynamic>([
         broker.refresh().then((_) => brokerTimes.add(sw.elapsedMilliseconds)),

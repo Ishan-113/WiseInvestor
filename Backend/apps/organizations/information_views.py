@@ -38,6 +38,8 @@ ORG_PORTAL_INFORMATION_PAGE_CATALOG = (
     ("terms-and-conditions", "Terms & Conditions"),
     ("refund-cancellation-policy", "Refund & Cancellation Policy"),
     ("privacy-policy", "Privacy Policy"),
+    ("cookie-policy", "Cookie & Browser Storage Policy"),
+    ("investor-charter", "Investor Charter"),
     ("disclaimer", "Disclaimer"),
     ("grievance-redressal", "Grievance Redressal"),
     ("help-support", "Help & Support"),
@@ -164,7 +166,7 @@ class InformationPortalMixin(OrganizationPortalMixin):
 
     @property
     def scope_name(self):
-        return "WiseInvestor" if self.platform_scope else self.organization.name
+        return "Intuvane" if self.platform_scope else self.organization.name
 
     @property
     def public_query(self):

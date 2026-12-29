@@ -66,6 +66,15 @@ class _OrdersAndActivityWorkspaceState
 
   late ActivityWorkspaceTab _activeTab;
   String _query = '';
+  Route<void>? _orderDialog;
+  void _closeOrderDialog() {
+    final route = _orderDialog;
+    _orderDialog = null;
+    if (route == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
   OrderDateFilter _dateFilter = OrderDateFilter.all;
 
   @override
@@ -84,6 +93,7 @@ class _OrdersAndActivityWorkspaceState
   @override
   void didUpdateWidget(covariant OrdersAndActivityWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.orderRepository != widget.orderRepository) _closeOrderDialog();
     if (widget.initialTab != oldWidget.initialTab) {
       _activeTab = widget.initialTab;
     }
@@ -91,6 +101,7 @@ class _OrdersAndActivityWorkspaceState
 
   @override
   void dispose() {
+    _closeOrderDialog();
     _searchController.dispose();
     super.dispose();
   }
@@ -205,18 +216,22 @@ class _OrdersAndActivityWorkspaceState
     BuildContext context,
     SimulatedOrderRecord initialOrder,
   ) async {
+    final repository = widget.orderRepository;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        _orderDialog = ModalRoute.of<void>(dialogContext);
         return ListenableBuilder(
-          listenable: widget.orderRepository,
+          listenable: repository,
           builder: (context, _) {
-            final current = widget.orderRepository.orders.firstWhere(
-              (o) => o.id == initialOrder.id,
-              orElse: () => initialOrder,
-            );
+            final current = repository.orders.where((o) => o.id == initialOrder.id).firstOrNull;
+            if (!mounted || widget.orderRepository != repository || current == null) {
+              return AlertDialog(title: const Text('Order unavailable'), actions: [
+                TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Close')),
+              ]);
+            }
             final isDemoItem =
-                widget.orderRepository.isSimulatedMode || current.isDemo;
+                repository.isSimulatedMode || current.isDemo;
             final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
               240.0,
               480.0,
@@ -336,9 +351,11 @@ class _OrdersAndActivityWorkspaceState
                   AppButton(
                     text: 'Cancel Order',
                     variant: AppButtonVariant.outlined,
-                    enabled: !widget.orderRepository.isLoading,
+                    enabled: !repository.isLoading,
                     onPressed: () {
-                      widget.orderRepository.cancelOrderAsync(current.id);
+                      if (mounted && widget.orderRepository == repository) {
+                        repository.cancelOrderAsync(current.id);
+                      }
                     },
                   ),
                 AppButton(

@@ -5,7 +5,7 @@ import '../../themes/app_semantic_colors.dart';
 import '../../themes/app_spacing.dart';
 import '../form/app_field_label.dart';
 
-/// Reusable, theme-aware text input field for WiseInvestor applications.
+/// Reusable, theme-aware text input field for Intuvane applications.
 ///
 /// Handles labels, hint text, helper/error text, required fields, prefix/suffix
 /// elements, disabled state, and keyboard/focus configuration.

@@ -13,9 +13,12 @@ interface is intentionally offline/explicit. One JSON object per symbol/expiry:
 - symbol (NIFTY initially), observed_at (ISO 8601 with offset), expiry (YYYY-MM-DD),
   spot and verified contract lot_size
 - daily_closes: completed previous daily closes, oldest to newest (at least 50);
-  intraday_open and intraday_closes: completed 5-minute records with close and
-  completed_at (ISO timestamps, chronological, at least six)
-- monthly_atm_iv (positive), chain: rows with strike, CE and PE, each carrying
+  intraday_open and intraday_closes: at least six consecutive records with positive
+  close and timezone-aware completed_at. Use exact five-minute close boundaries
+  from 09:20 IST onward in the current session, ending at the latest completed
+  boundary at observed_at. Missing bars are never filled or interpolated.
+- monthly_expiry (YYYY-MM-DD, strictly later than expiry), monthly_atm_iv (positive)
+- chain: rows with strike, CE and PE, each carrying
   contract (exact provider instrument identifier), bid, ask, iv, oi, oi_change,
   and observed_at. Only valid, positive two-sided prices with OI and no more
   than 15% relative spread can construct a leg. No stale LTP fallback.

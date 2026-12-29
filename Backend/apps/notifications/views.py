@@ -6,6 +6,7 @@ from rest_framework import serializers
 from rest_framework.views import APIView
 
 from apps.notifications.models import Notification, NotificationPreference
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsVerifiedUser
@@ -35,7 +36,10 @@ class NotificationPreferenceSerializer(serializers.ModelSerializer):
 class NotificationListView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Notifications"], summary="List user notifications")
+    @extend_schema(
+        tags=["Notifications"], summary="List user notifications",
+        responses={200: schema.page(NotificationSerializer)},
+    )
     def get(self, request):
         qs = Notification.objects.filter(user=request.user)
         paginator = StandardPageNumberPagination()
@@ -48,7 +52,11 @@ class NotificationListView(APIView):
 class NotificationMarkReadView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Notifications"], summary="Mark notification as read")
+    @extend_schema(
+        tags=["Notifications"], summary="Mark notification as read",
+        request=None,
+        responses={200: schema.success("NotificationRead", NotificationSerializer())},
+    )
     def post(self, request, notification_id: int):
         notif = Notification.objects.filter(
             id=notification_id, user=request.user
@@ -64,14 +72,20 @@ class NotificationMarkReadView(APIView):
 class NotificationPreferenceListUpdateView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Notifications"], summary="List notification preferences")
+    @extend_schema(
+        tags=["Notifications"], summary="List notification preferences",
+        responses={200: schema.success("NotificationPreferenceList", NotificationPreferenceSerializer(many=True))},
+    )
     def get(self, request):
         prefs = NotificationPreference.objects.filter(user=request.user)
         return success_response(
             data=NotificationPreferenceSerializer(prefs, many=True).data
         )
 
-    @extend_schema(tags=["Notifications"], summary="Upsert notification preference", request=NotificationPreferenceSerializer)
+    @extend_schema(
+        tags=["Notifications"], summary="Upsert notification preference", request=NotificationPreferenceSerializer,
+        responses={200: schema.success("NotificationPreferenceSaved", NotificationPreferenceSerializer())},
+    )
     def put(self, request):
         serializer = NotificationPreferenceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

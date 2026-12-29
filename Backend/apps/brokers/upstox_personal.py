@@ -1,4 +1,5 @@
 """Private local account-owner OAuth, separate from approved hosted Upstox."""
+from drf_spectacular.utils import extend_schema, inline_serializer, PolymorphicProxySerializer
 import hashlib
 import json
 import secrets
@@ -18,6 +19,7 @@ from apps.brokers import services
 from apps.brokers.models import BrokerAuthSession, BrokerConnectionEvent, UserBrokerAccount
 from apps.brokers.serializers import UserBrokerAccountSerializer
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import PermissionDeniedError, ValidationError
 from common.middleware import local_pilot_request
 from common.permissions import IsVerifiedUser
@@ -73,6 +75,17 @@ def _existing_account(user, org, broker, data, *, lock=False):
 class UpstoxPersonalView(APIView):
     permission_classes=[IsVerifiedUser]
 
+    @extend_schema(
+        request=schema.staged_request(PersonalCredentials, PersonalFinish),
+        responses={200: PolymorphicProxySerializer(component_name="UpstoxStageResponse",
+            serializers=[schema.success("UpstoxStartResult", inline_serializer(name="UpstoxStart", fields={
+            "attempt_id": serializers.CharField(),
+            "login_url": serializers.CharField(),
+            "state": serializers.CharField(),
+        })),
+                         schema.success("UpstoxConnected", UserBrokerAccountSerializer())], resource_type_field_name=None)},
+        description="Start with credentials. Finish with the same credentials plus attempt_id, state and code.",
+    )
     @sensitive_variables()
     def post(self,request,stage):
         if stage not in {"start","finish"}: raise NotFound()

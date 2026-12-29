@@ -1,6 +1,6 @@
-# WiseInvestor
+# Intuvane
 
-WiseInvestor is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track their portfolio, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
+Intuvane is a **multi-tenant investment advisory and trade-recommendation platform** built with a **Django REST Framework backend** (`Backend/`) and a **Flutter client application** (`Frontend/`). It enables advisory organizations to publish structured research and trade recommendations while end investors browse recommendations, track their portfolio, connect broker accounts via backend-mediated adapters, and confirm trade executions explicitly.
 
 > **Documentation Scope & Verification:** This README reflects the current repository source code as the source of truth and explicitly distinguishes implemented capabilities from simulated/mocked adapters and planned features.
 
@@ -39,8 +39,8 @@ WiseInvestor is a **multi-tenant investment advisory and trade-recommendation pl
 
 ## 1. Project Introduction
 
-### What WiseInvestor Is
-WiseInvestor is a multi-tenant platform separating **advisory research publishing** from **investor trade execution**. Multiple independent advisory organizations operate on a shared platform while maintaining strict tenant boundaries for members, analysts, instruments, recommendations, disclosures, public information pages, and audit logs.
+### What Intuvane Is
+Intuvane is a multi-tenant platform separating **advisory research publishing** from **investor trade execution**. Multiple independent advisory organizations operate on a shared platform while maintaining strict tenant boundaries for members, analysts, instruments, recommendations, disclosures, public information pages, and audit logs.
 
 ### Problem It Solves
 - **Multi-tenant advisory isolation:** Advisory organizations need dedicated spaces to manage research analysts, compliance pages, risk disclosures, and trade calls without exposing drafts or tenant records across organizations.
@@ -690,7 +690,7 @@ See the [detailed bug log](docs/bug-log-2026-12-20.md) for regression coverage a
 
 ### Two independent publishing workflows
 
-- **V55 paper feed.** Once the analyst connects Kite and starts the local worker, V55 publishes fresh, pending signals during the 09:30–09:40 IST entry window. It validates prices and prevents duplicate calls for the same organization, symbol and day. Subscribers still choose **Place paper trade**. No broker order is sent.
+- **V55 paper feed.** Once the analyst connects Kite and starts the local worker, V55 publishes fresh, pending signals during the 09:30–09:40 IST entry window. It validates prices and prevents duplicate calls for the same organization, symbol and day. A unique, fresh Kite observation also creates an idempotent draft in the canonical Recommendation lifecycle; the scanner does not publish it. Existing review/Save & Publish approval and investor order confirmation remain required. Subscribers still choose **Place paper trade** for the separate simulation. No broker order is sent by the scanner.
 - **Live recommendations.** Organization admins with settings access can enable **Auto-publish recommendations** in Organisation Settings. It defaults to off. When on, analysts can use **Save & Publish** or **Publish now** without a separate review. Publication is recorded in version history. Saving a draft, submitting historical records or enabling the switch does not publish existing items. A previously opened review form still submits for review.
 - The switch uses the existing organization settings table. No new migration is required. AiNextech enabled it locally. Git does not transfer this setting or demo records to other environments.
 

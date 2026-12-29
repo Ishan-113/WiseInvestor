@@ -14,6 +14,12 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   final old = Completer<List<Map<String, dynamic>>>();
   double? scenarioNet;
   int reads = 0;
+  int archiveReads = 0;
+  bool v55Available = true;
+  bool? v55DetailsAvailable;
+  bool useVersionedMetadata = false;
+  @override
+  Object get strategyReadScope => 1;
   int orders = 0;
   Object? selected;
   final row = <String, dynamic>{
@@ -77,6 +83,7 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 
   @override
   Future<Map<String, dynamic>> v55Ledger(String kind) async {
+    archiveReads++;
     final archive = jsonDecode(
       File("../Backend/apps/recommendations/v55/v55_sma9_backtest.json")
           .readAsStringSync(),
@@ -87,6 +94,14 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
         [0, 10000000],
         [1, 10000000 + (scenarioNet! * 100).round()],
       ];
+    }
+    if (useVersionedMetadata) {
+      archive['report_version'] = 'fixture-v2';
+      archive['cost_model'] = 'Fixture tariff + 0.05% slip per side';
+      archive['limitations'] = ['Fixture historical simulation only.'];
+      archive['trade_count'] = (archive['trades'] as List).length;
+      archive.remove('modeled_cost_pct');
+      archive.remove('kite_comparison');
     }
     return archive;
   }
@@ -101,6 +116,29 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
 
   @override
   Future<Map<String, dynamic>> assignedStrategySignals() async => {
+    'catalog': [
+      {
+        'code': 'v55-long',
+        'name': 'V55 Long',
+        'available': v55Available,
+        'details_available': v55DetailsAvailable ?? v55Available,
+        'status': v55Available
+            ? 'Available'
+            : 'Not available in this workspace',
+      },
+      {
+        'code': 'v55-hybrid',
+        'name': 'V55 Hybrid',
+        'available': false,
+        'status': 'Not available for execution',
+      },
+      {
+        'code': 'options-radar',
+        'name': 'Options Radar',
+        'available': false,
+        'status': 'Not available for execution',
+      },
+    ],
     'strategies': [
       {'code': 'options-radar', 'name': 'Options Radar', 'enabled': false},
     ],
@@ -132,33 +170,123 @@ class _PaperRepo extends Fake implements ApiRecommendationRepository {
   }
 }
 
+Future<void> openV55(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('V55 Long'));
+  await tester.tap(find.text('V55 Long'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('research strategy belongs only in the separated Signals page', (
-    tester,
-  ) async {
-    final repo = _PaperRepo();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PaperCalls(repo: repo)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Options Radar'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-    repo.reads = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PaperCalls(repo: repo, signalsOnly: true)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('V55 Long | Actionable signals'), findsOneWidget);
-    expect(find.text('Other strategy signals'), findsOneWidget);
-    expect(find.text('Options Radar'), findsOneWidget);
-    expect(find.text('Strategy not available for execution.'), findsOneWidget);
-    expect(find.text('Review & place trade'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'all catalog strategies are named on both pages, details load on expansion',
+    (tester) async {
+      final repo = _PaperRepo();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Options Radar'), findsOneWidget);
+      expect(find.text('V55 Hybrid'), findsOneWidget);
+      expect(find.text('Historical backtest'), findsNothing);
+      expect(repo.reads, 0);
+      expect(repo.archiveReads, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      repo.reads = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo, signalsOnly: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('V55 Long'), findsOneWidget);
+      expect(find.text('Other strategy signals'), findsNothing);
+      expect(find.text('V55 Hybrid'), findsOneWidget);
+      expect(find.text('Options Radar'), findsOneWidget);
+      expect(find.text('Not available for execution'), findsNWidgets(2));
+      expect(find.text('Review & place trade'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'unselected V55 only shows metadata and never loads evidence or calls',
+    (tester) async {
+      final repo = _PaperRepo()..v55Available = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openV55(tester);
+      expect(find.text('Not available in this workspace'), findsOneWidget);
+      expect(find.text('Historical backtest'), findsNothing);
+      expect(repo.archiveReads, 0);
+      expect(repo.reads, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'standalone historical archive does not load or expose tenant calls',
+    (tester) async {
+      final repo = _PaperRepo()
+        ..v55Available = false
+        ..v55DetailsAvailable = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openV55(tester);
+      expect(find.text('Historical backtest'), findsOneWidget);
+      expect(
+        find.text('Historical backtest only; no organization selected.'),
+        findsOneWidget,
+      );
+      expect(repo.archiveReads, 1);
+      expect(repo.reads, 0);
+      expect(find.text('Review live order'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo, signalsOnly: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(repo.reads, 0);
+      expect(find.text('V55 Long'), findsOneWidget);
+      expect(find.text('Historical backtest'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'new report labels use API cost and limitation metadata, not flat-cost fallback',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _PaperRepo()..useVersionedMetadata = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PaperCalls(repo: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openV55(tester);
+      expect(find.text('Fixture tariff + 0.05% slip per side'), findsOneWidget);
+      expect(find.text('Modeled charges and slippage'), findsOneWidget);
+      expect(find.text('Fixture historical simulation only.'), findsOneWidget);
+      expect(find.text('Report: fixture-v2'), findsOneWidget);
+      expect(find.text('0.20%'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   for (final (net, expectedText) in [
     (204875.13, '+₹2,04,875.13'),
@@ -180,6 +308,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await openV55(tester);
       final result = find.byKey(const Key('strategy-net-result'));
       expect(tester.widget<Text>(result).data, expectedText);
       final colors = Theme.of(tester.element(result)).colorScheme;
@@ -214,6 +343,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openV55(tester);
     await tester.ensureVisible(find.text('Review live order'));
     await tester.tap(find.text('Review live order'));
     await tester.pumpAndSettle();
@@ -266,83 +396,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Only the investor Strategies tab loads the V55 paper feed', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 900);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final repo = _PaperRepo();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: UserHomeScreen(
-          environmentLabel: 'test',
-          repository: const MockUserDashboardRepository(),
-          recommendationRepository: repo,
+  testWidgets(
+    'Strategy navigation is lazy; V55 expansion loads the paper feed',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _PaperRepo();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UserHomeScreen(
+            environmentLabel: 'test',
+            repository: const MockUserDashboardRepository(),
+            recommendationRepository: repo,
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Recommendations').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(PaperCalls), findsNothing);
-    expect(repo.reads, 0);
-    await tester.tap(find.text('Strategies'));
-    await tester.pumpAndSettle();
-    expect(find.text('V55 Long'), findsOneWidget);
-    expect(find.text('DEMO'), findsOneWidget);
-    expect(find.text('View all 690 historical trades'), findsNothing);
-    expect(find.text('Daily performance'), findsOneWidget);
-    expect(find.text('SFCTECH'), findsNothing);
-    expect(find.text('IREDA'), findsNothing);
-    expect(find.text('NATCOPHARM'), findsNothing);
-    expect(find.text('Trade details'), findsOneWidget);
-    expect(repo.reads, 1);
-    final backtest = find.text('Historical backtest');
-    final signals = find.textContaining('s signals');
-    expect(
-      tester.getTopLeft(backtest).dx,
-      greaterThan(tester.getTopLeft(signals).dx),
-    );
-    expect(find.text('Test details'), findsNothing);
-    await tester.ensureVisible(find.text('Coverage & methodology'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('not forward-tested'), findsOneWidget);
-    expect(find.text('285 wins'), findsOneWidget);
-    expect(find.text('405 losses'), findsOneWidget);
-    expect(find.text('520 / 1195'), findsOneWidget);
-    final winBar = tester.getSize(find.byKey(const Key('backtest-wins-bar')));
-    final lossBar = tester.getSize(
-      find.byKey(const Key('backtest-losses-bar')),
-    );
-    expect(winBar.height, 8);
-    expect(lossBar.height, 8);
-    expect(
-      winBar.width / (winBar.width + lossBar.width),
-      closeTo(285 / 690, .001),
-    );
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recommendations').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(PaperCalls), findsNothing);
+      expect(repo.reads, 0);
+      await tester.tap(find.text('Strategies'));
+      await tester.pumpAndSettle();
+      expect(find.text('V55 Long'), findsOneWidget);
+      expect(find.text('V55 Hybrid'), findsOneWidget);
+      expect(repo.reads, 0);
+      expect(repo.archiveReads, 0);
+      await openV55(tester);
+      expect(find.text('DEMO'), findsOneWidget);
+      expect(find.text('View all 690 historical trades'), findsNothing);
+      expect(find.text('Daily performance'), findsOneWidget);
+      expect(find.text('SFCTECH'), findsNothing);
+      expect(find.text('IREDA'), findsNothing);
+      expect(find.text('NATCOPHARM'), findsNothing);
+      expect(find.text('Trade details'), findsOneWidget);
+      expect(repo.reads, 1);
+      final backtest = find.text('Historical backtest');
+      final signals = find.textContaining('s signals');
+      expect(
+        tester.getTopLeft(backtest).dx,
+        greaterThan(tester.getTopLeft(signals).dx),
+      );
+      expect(find.text('Test details'), findsNothing);
+      await tester.ensureVisible(find.text('Coverage & methodology'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Retrospective in-sample archive'),
+        findsOneWidget,
+      );
+      expect(find.text('285 wins'), findsOneWidget);
+      expect(find.text('405 losses'), findsOneWidget);
+      expect(find.text('520 / 1195'), findsOneWidget);
+      final winBar = tester.getSize(find.byKey(const Key('backtest-wins-bar')));
+      final lossBar = tester.getSize(
+        find.byKey(const Key('backtest-losses-bar')),
+      );
+      expect(winBar.height, 8);
+      expect(lossBar.height, 8);
+      expect(
+        winBar.width / (winBar.width + lossBar.width),
+        closeTo(285 / 690, .001),
+      );
 
-    final heading = find.byKey(const Key('investor-strategies-heading'));
-    await tester.ensureVisible(heading);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(heading).dy, lessThan(140));
-    await tester.tap(find.text('V55 Long'));
-    await tester.pumpAndSettle();
-    expect(find.text('Historical backtest'), findsNothing);
-    expect(tester.getTopLeft(heading).dy, lessThan(140));
-    expect(repo.orders, 0);
-    repo.old.complete([
-      {...repo.row, 'live_review_id': 42},
-    ]);
-    await tester.tap(find.text('Signals').first);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('investor-signals-heading')), findsOneWidget);
-    expect(find.text('Review & place trade'), findsOneWidget);
-    expect(find.text('Historical backtest'), findsNothing);
-    expect(repo.orders, 0);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      final heading = find.byKey(const Key('investor-strategies-heading'));
+      await tester.ensureVisible(heading);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(heading).dy, lessThan(140));
+      await tester.tap(find.text('V55 Long'));
+      await tester.pumpAndSettle();
+      expect(find.text('Historical backtest'), findsNothing);
+      expect(tester.getTopLeft(heading).dy, lessThan(140));
+      expect(repo.orders, 0);
+      repo.old.complete([
+        {...repo.row, 'live_review_id': 42},
+      ]);
+      await tester.tap(find.text('Signals').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('investor-signals-heading')), findsOneWidget);
+      expect(find.text('Review & place trade'), findsOneWidget);
+      expect(find.text('Historical backtest'), findsNothing);
+      expect(repo.orders, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'One tap sends all four virtual wallets and displays net results',
@@ -367,6 +505,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await openV55(tester);
       await tester.ensureVisible(find.text('Simulate entry in 4 wallets'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Simulate entry in 4 wallets'));
@@ -412,6 +551,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openV55(tester);
     expect(find.textContaining('8 @ ₹103.00'), findsOneWidget);
     expect(find.textContaining('2 shares'), findsOneWidget);
     expect(find.text('Simulate entry'), findsNothing);
@@ -451,6 +591,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await openV55(tester);
     await tester.pump(const Duration(seconds: 16));
     expect(repo.reads, 2);
     repo.old.completeError(StateError('Temporary network error'));
@@ -479,6 +620,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openV55(tester);
     expect(find.text('Historical backtest').hitTestable(), findsOneWidget);
     expect(
       find.byKey(const Key('v55-equity-curve')).hitTestable(),
@@ -490,7 +632,7 @@ void main() {
     await tester.ensureVisible(find.text('Coverage & methodology'));
     await tester.pumpAndSettle();
     expect(find.text('285 wins'), findsOneWidget);
-    expect(find.text('0.20%'), findsOneWidget);
+    expect(find.text('0.20% of entry notional'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(find.text('Simulate entry'));
@@ -528,6 +670,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openV55(tester);
     final dynamic feed = tester.state(find.byType(PaperCalls));
     final pending = feed.refresh() as Future<void>;
     await tester.ensureVisible(find.text('Simulate entry'));

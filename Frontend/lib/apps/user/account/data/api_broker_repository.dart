@@ -13,7 +13,7 @@ class _BrokerScope {
       : <String, String>{'X-Organization-ID': '$organizationId'};
 }
 
-/// Production broker connection repository backed by WiseInvestor Django APIs:
+/// Production broker connection repository backed by Intuvane Django APIs:
 /// - `GET brokers/?include_inactive=true`
 /// - `GET brokers/accounts/`
 /// - `GET brokers/limits/`
@@ -1202,6 +1202,7 @@ class ApiBrokerConnectionRepository extends BrokerConnectionRepository {
       availableMargin: ApiParsing.toNullableDouble(map['available_margin']),
       availableDemoMargin: 0.0,
       supportsOrders: supportsOrders,
+      manualOrderReviewAllowed: map['manual_order_review_allowed'] == true,
       supportsAmo: capabilities['amo'] == true,
       isSimulated: brokerCode.toUpperCase() == 'MOCK',
       isPrimary: map['is_primary'] == true,

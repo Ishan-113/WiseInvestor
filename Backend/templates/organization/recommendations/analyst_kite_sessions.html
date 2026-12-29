@@ -1,0 +1,34 @@
+{% extends "base/organization_base.html" %}
+{% block title %}Kite Connect - {{ organization.name }}{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head">
+    <div>
+      <h2 class="wi-section-title">Kite Connect</h2>
+      <p class="wi-text-muted">Daily market data for {{ organization.name }}.</p>
+    </div>
+    <a class="wi-btn wi-btn--ghost wi-btn--sm" href="{% url 'org_portal:researcher_workspace' organization_slug=organization.slug %}">Researcher Workspace</a>
+  </div>
+  <p class="wi-text-muted">Connect after 06:00 IST and before the trading session to refresh analyst quotes and the local V55 paper scanner. This is separate from investors' broker accounts and does not send orders.</p>
+  <div class="wi-status-strip">
+    <div class="wi-status-card wi-status-card--neutral">
+      <span class="wi-status-card__label">Quote session</span>
+      <div>{% if session_status == "scoped" %}Organization login saved{% elif session_status == "managed" %}Managed session active{% elif session_status == "none" %}Not connected{% else %}Setup unavailable{% endif %}</div>
+    </div>
+  </div>
+  {% if not setup_available %}
+    <p class="wi-alert wi-alert--warning">Setup requires the configured local instrument app. Contact your administrator if unavailable.</p>
+  {% elif monitoring_active %}
+    <p class="wi-alert wi-alert--warning">Wait for local paper monitoring to finish before reconnecting.</p>
+  {% elif session_status == "managed" %}
+    <p class="wi-alert wi-alert--warning">The platform supports one local login at a time. Ask Super Admin to recover the managed session before connecting your organization.</p>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" class="wi-btn wi-btn--primary">
+        {% if session_status == "scoped" %}Reconnect Kite{% else %}Connect Kite{% endif %}
+      </button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

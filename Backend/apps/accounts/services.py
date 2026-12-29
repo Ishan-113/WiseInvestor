@@ -841,17 +841,24 @@ def confirm_password_reset(*, email: str, otp: str, new_password: str, request=N
     """
     normalized_email = _normalize_email(email)
     org = resolve_auth_organization(request=request)
-    user = find_identity(organization=org, email__iexact=normalized_email)
-    if user is None or not user.is_verified or not user.is_active:
-        raise ValidationError(
-            message="Invalid or expired OTP.",
-            code="INVALID_OTP",
-        )
-
-    validate_password(new_password, user=user)
-    verify_otp(otp_identity(user), OTPPurpose.PASSWORD_RESET, otp)
-
     with transaction.atomic():
+        user = find_identity(
+            organization=org,
+            queryset=User.objects.select_for_update(),
+            email__iexact=normalized_email,
+        )
+        if user is None or not user.is_verified or not user.is_active:
+            raise ValidationError(
+                message="Invalid or expired OTP.",
+                code="INVALID_OTP",
+            )
+
+        # Never disclose account-specific password validation before OTP proof.
+        # If the policy rejects the password, leave the valid OTP unconsumed.
+        verify_otp(
+            otp_identity(user), OTPPurpose.PASSWORD_RESET, otp,
+            before_consume=lambda: validate_password(new_password, user=user),
+        )
         user.set_password(new_password)
         user.save(update_fields=["password", "updated_at"])
         blacklist_all_user_tokens(user)

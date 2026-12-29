@@ -374,7 +374,7 @@ class OrganisationAdminAccessAndPermissionsTests(TestCase):
                     reverse("org_portal:dashboard", kwargs={"organization_slug": org.slug})
                 ).content.decode("utf-8")
                 self.assertIn('data-theme="dark"', dash_html)
-                self.assertIn('<p class="wi-sidebar__title">WiseInvestor</p>', dash_html)
+                self.assertIn('<p class="wi-sidebar__title">Intuvane</p>', dash_html)
                 self.assertNotIn("Status Overview", dash_html)
                 self.assertIn("Recent Activity", dash_html)
                 self.assertIn("Researcher Workspace", dash_html)

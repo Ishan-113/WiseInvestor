@@ -549,7 +549,7 @@ class MultiTenantInformationTests(TestCase):
         self.client = APIClient()
         self.web_client = Client()
         self.platform_org = Organization.objects.create(
-            name="WiseInvestor Platform",
+            name="Intuvane Platform",
             slug="wiseinvestor-platform",
             code="PLATFORM",
             is_platform_org=True,

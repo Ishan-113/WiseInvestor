@@ -605,7 +605,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Each WiseInvestor user connects with their own Kite Connect API Key and API Secret. WiseInvestor encrypts your credentials on the backend and connects in read-only portfolio sync mode.',
+                              'Each Intuvane user connects with their own Kite Connect API Key and API Secret. Intuvane encrypts your credentials on the backend and connects in read-only portfolio sync mode.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: palette.textSecondary,
                               ),
@@ -700,7 +700,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                 title: 'Callback URL Not Configured',
                                 message: setup.callbackUrlError.isNotEmpty
                                     ? setup.callbackUrlError
-                                    : 'The WiseInvestor backend has not configured a trusted Zerodha callback URL yet.',
+                                    : 'The Intuvane backend has not configured a trusted Zerodha callback URL yet.',
                                 variant: AppFeedbackVariant.warning,
                               ),
                               const SizedBox(height: AppSpacing.s12),
@@ -753,7 +753,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Step 3 — Enter Credentials',
-                          subtitle: 'Saved per account and encrypted at rest on the WiseInvestor backend',
+                          subtitle: 'Saved per account and encrypted at rest on the Intuvane backend',
                           trailing: AppStatusBadge(
                             label: hasCredentials
                                 ? 'Credentials Configured'
@@ -784,7 +784,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                               isOptional: true,
                               hintText: 'e.g. Primary Equity, Family Account',
                               helperText:
-                                  'Friendly label used across WiseInvestor.',
+                                  'Friendly label used across Intuvane.',
                               enabled: !_isBusy,
                             ),
                             const SizedBox(height: AppSpacing.s12),
@@ -916,7 +916,7 @@ class _ZerodhaSetupScreenState extends State<ZerodhaSetupScreen>
                                     ? 'Waiting for Zerodha Callback'
                                     : 'Complete Zerodha Login',
                                 message: _browserLaunched
-                                    ? 'Finish signing in via Zerodha. WiseInvestor will capture the callback automatically, or you can paste the callback URL / request_token below.'
+                                    ? 'Finish signing in via Zerodha. Intuvane will capture the callback automatically, or you can paste the callback URL / request_token below.'
                                     : 'Open the authorization URL below in your browser, then paste the redirected callback URL or request_token to complete verification.',
                                 useBrandColors: true,
                                 variant: AppFeedbackVariant.info,

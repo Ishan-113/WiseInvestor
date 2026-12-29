@@ -5,27 +5,27 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="WiseInvestor - a data-dense investment workspace for portfolio, recommendations and research.">
+  <meta name="description" content="Intuvane - a data-dense investment workspace for portfolio, recommendations and research.">
   <meta name="theme-color" content="#172522">
   <meta name="wiseinvestor-api-base" content="">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="WiseInvestor">
+  <meta name="apple-mobile-web-app-title" content="Intuvane">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>WiseInvestor</title>
+  <title>Intuvane</title>
   <script>
     // Tenant routes know their slug before Flutter or the organization API loads.
     // Never display another brand while that exact tenant's identity is loading.
     (() => {
       const candidate = location.hash.startsWith('#/') ? location.hash.slice(1) : location.pathname;
       const match = candidate.match(/^\/p\/([a-zA-Z0-9_-]+)(?:\/|$)/);
-      const name = match ? match[1].replace(/[-_]+/g, ' ').toUpperCase() : 'WiseInvestor';
+      const name = match ? match[1].replace(/[-_]+/g, ' ').toUpperCase() : 'Intuvane';
       window.wiseInvestorSplashName = name;
       window.wiseInvestorSplashSlug = match ? match[1] : null;
       document.title = name;
@@ -84,7 +84,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(145deg, #006B60, #238C7E);
+      background: #081B36;
       box-shadow: 0 16px 40px rgba(2, 8, 23, 0.45);
     }
 
@@ -147,10 +147,7 @@
   <div id="app-splash" role="status" aria-live="polite">
     <div class="splash-card">
       <div class="splash-mark" id="splash-mark" aria-hidden="true">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M3 17.5L9 11.5L13 15.5L21 7.5" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M15.5 7.5H21V13" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
+        <img src="brand/intuvane-mark-dark.svg" width="48" height="24" alt="">
       </div>
       <img id="splash-logo" alt="" hidden referrerpolicy="no-referrer">
       <h1 class="splash-title" id="splash-title"></h1>

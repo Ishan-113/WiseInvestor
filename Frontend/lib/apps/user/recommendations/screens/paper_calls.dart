@@ -37,15 +37,19 @@ class _PaperCallsState extends State<PaperCalls> {
   bool loading = false, placing = false, failed = false;
   bool loaded = false;
   int _revision = 0;
-  late Future<Map<String, dynamic>> archive;
+  Future<Map<String, dynamic>>? archive;
+  bool _v55Available = false, _v55DetailsAvailable = false;
+  bool _v55Expanded = false;
+  late Object _scope;
+  int _exitRevision = 0;
   Future<Map<String, dynamic>> loadOperations(String? date) async =>
       widget.repo.v55Operations(date);
 
   @override
   void initState() {
     super.initState();
-    if (!widget.signalsOnly) archive = widget.repo.v55Ledger("archive");
-    refresh();
+    _scope = widget.repo.strategyReadScope;
+    widget.repo.addListener(_scopeChanged);
     if (widget.onReviewOrder != null) {
       refreshExits();
       exitTimer = Timer.periodic(
@@ -72,8 +76,95 @@ class _PaperCallsState extends State<PaperCalls> {
     });
   }
 
+  void _scopeChanged() {
+    if (!mounted || _scope == widget.repo.strategyReadScope) return;
+    _scope = widget.repo.strategyReadScope;
+    _exitRevision++;
+    exitLoading = false;
+    _revision++;
+    loading = false;
+    placing = false;
+    setState(() {
+      _v55Available = false;
+      _v55DetailsAvailable = false;
+      _v55Expanded = false;
+      calls = [];
+      monitored = [];
+      announced.clear();
+      exitUnavailable = false;
+      failed = false;
+      loaded = false;
+      archive = null;
+    });
+    if (widget.onReviewOrder != null) refreshExits();
+  }
+
+  void _availabilityChanged(bool available, bool details) {
+    if (!mounted ||
+        (available == _v55Available && details == _v55DetailsAvailable))
+      return;
+    _revision++;
+    loading = false;
+    setState(() {
+      _v55Available = available;
+      _v55DetailsAvailable = details;
+      _v55Expanded = false;
+      calls = [];
+      loaded = false;
+      failed = false;
+      archive = null;
+    });
+    if (available && widget.signalsOnly) refresh();
+  }
+
+  void _setV55Expanded(bool expanded) {
+    if (!_v55DetailsAvailable || expanded == _v55Expanded) return;
+    setState(() {
+      _v55Expanded = expanded;
+      if (expanded) archive ??= _loadArchive();
+    });
+    if (expanded && _v55Available && !loaded) refresh();
+  }
+
+  // Validate evidence before completing the Future. A malformed HTTP 200 must
+  // become a retryable error, never an ErrorWidget in the expanded card.
+  Future<Map<String, dynamic>> _loadArchive() async {
+    final a = await widget.repo.v55Ledger('archive');
+    bool number(Object? value) => value is num && value.isFinite;
+    final count = a['trade_count'];
+    final points = a['equity_points'];
+    if ((count == null ? a['trades'] is! List : !number(count)) ||
+        [
+          'wins',
+          'losses',
+          'traded_sessions',
+          'archive_sessions',
+        ].any((k) => a[k] is! int) ||
+        [
+          'strategy',
+          'archive_start',
+          'archive_end',
+        ].any((k) => a[k] is! String) ||
+        [
+          'net_inr',
+          'max_drawdown_inr',
+          'starting_capital_inr',
+        ].any((k) => !number(a[k])) ||
+        (a['cost_model'] is! String && !number(a['modeled_cost_pct'])) ||
+        (a['report_version'] != null && a['report_version'] is! String) ||
+        (a['kite_comparison'] != null && a['kite_comparison'] is! Map) ||
+        points is! List ||
+        points.any(
+          (r) => r is! List || r.length < 2 || !number(r[0]) || !number(r[1]),
+        )) {
+      throw const FormatException('Invalid historical backtest report');
+    }
+    return a;
+  }
+
   @override
   void dispose() {
+    widget.repo.removeListener(_scopeChanged);
     timer?.cancel();
     exitTimer?.cancel();
     super.dispose();
@@ -82,9 +173,15 @@ class _PaperCallsState extends State<PaperCalls> {
   Future<void> refreshExits() async {
     if (exitLoading) return;
     exitLoading = true;
+    final revision = ++_exitRevision;
+    final scope = _scope;
+    bool current() =>
+        mounted &&
+        revision == _exitRevision &&
+        scope == widget.repo.strategyReadScope;
     try {
       final state = await widget.repo.v55ExitAlerts();
-      if (!mounted) return;
+      if (!current()) return;
       final rows = (state['positions'] as List).whereType<Map>().toList();
       final newAlerts = <String>[];
       for (final row in rows) {
@@ -108,25 +205,32 @@ class _PaperCallsState extends State<PaperCalls> {
         );
       }
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           monitored = [];
           exitUnavailable = true;
         });
       }
     } finally {
-      exitLoading = false;
+      if (revision == _exitRevision) exitLoading = false;
     }
   }
 
   Future<void> refresh() async {
-    if (loading) return;
+    if (loading || !_v55Available || (!widget.signalsOnly && !_v55Expanded))
+      return;
     loading = true;
     if (widget.signalsOnly && mounted) setState(() {});
     final revision = ++_revision;
+    final scope = _scope;
+    bool current() =>
+        mounted &&
+        revision == _revision &&
+        scope == widget.repo.strategyReadScope &&
+        _v55Available;
     try {
       final rows = await widget.repo.paperCalls();
-      if (mounted && revision == _revision) {
+      if (current()) {
         setState(() {
           calls = rows;
           failed = false;
@@ -134,7 +238,7 @@ class _PaperCallsState extends State<PaperCalls> {
         });
       }
     } catch (_) {
-      if (mounted && revision == _revision) {
+      if (current()) {
         setState(() => failed = true);
       }
     } finally {
@@ -146,7 +250,8 @@ class _PaperCallsState extends State<PaperCalls> {
   }
 
   Future<void> place(int id, [Object wallet = 100000]) async {
-    if (placing || failed) return;
+    if (placing || failed || !_v55Available) return;
+    final scope = _scope;
     // Discard any background response started before the placement.
     _revision++;
     loading = false;
@@ -154,7 +259,7 @@ class _PaperCallsState extends State<PaperCalls> {
     try {
       await widget.repo.placePaper(id, wallet: wallet);
     } catch (_) {
-      if (mounted) {
+      if (mounted && scope == widget.repo.strategyReadScope) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -164,112 +269,142 @@ class _PaperCallsState extends State<PaperCalls> {
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && scope == widget.repo.strategyReadScope) {
         await refresh();
-        if (mounted) setState(() => placing = false);
+        if (mounted && scope == widget.repo.strategyReadScope)
+          setState(() => placing = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final content = widget.signalsOnly
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildLiveSignals(context),
-              AssignedStrategySignals(repo: widget.repo),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              StrategyCard(
-                title: 'V55 Long',
-                subtitle: 'NSE cash equity · Intraday',
-                backtest: null,
-                evidenceOverride: FutureBuilder<Map<String, dynamic>>(
-                  future: archive,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Column(
-                        children: [
-                          const Text('Historical backtest unavailable'),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              archive = widget.repo.v55Ledger('archive');
-                            }),
-                            child: const Text('Retry'),
-                          ),
-                          StrategyPerformanceButton(
-                            load: widget.repo.strategyPerformance,
-                            loadPage: widget.repo.strategyPerformance,
-                            exportPdf: widget.repo.exportPerformancePdf,
-                          ),
-                          V55DailyLedgerButton(
-                            load: widget.repo.v55Ledger,
-                            loadPage: widget.repo.v55LedgerPage,
-                          ),
-                        ],
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final a = snapshot.data!;
-                    final count = (a['trades'] as List).length;
-                    final wins = a['wins'] as int;
-                    final points = (a['equity_points'] as List)
-                        .map(
-                          (r) => ((r[0] as num).toInt(), (r[1] as num).toInt()),
-                        )
-                        .toList();
-                    return StrategyBacktest(
-                      variant: a['strategy'] as String,
-                      period: "${a['archive_start']} - ${a['archive_end']}",
-                      net: a['net_inr'] as num,
-                      winRate: "${(100 * wins / count).toStringAsFixed(1)}%",
-                      trades: count.toString(),
-                      chart: V55EquityCurve(
-                        points: points,
-                        start: a["archive_start"] as String,
-                      ),
-                      ledger: Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          StrategyPerformanceButton(
-                            load: widget.repo.strategyPerformance,
-                            loadPage: widget.repo.strategyPerformance,
-                            exportPdf: widget.repo.exportPerformancePdf,
-                          ),
-                          V55DailyLedgerButton(
-                            load: widget.repo.v55Ledger,
-                            loadPage: widget.repo.v55LedgerPage,
-                          ),
-                        ],
-                      ),
-                      drawdown: strategyInr(a['max_drawdown_inr']),
-                      details: BacktestBreakdown(
-                        wins: wins,
-                        losses: a['losses'] as int,
-                        tradedSessions: a['traded_sessions'] as int,
-                        archiveSessions: a['archive_sessions'] as int,
-                        startingCapital: strategyInr(
-                          a['starting_capital_inr'],
-                          decimals: 0,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ..._exitAlertCards(context),
+        AssignedStrategySignals(
+          key: ValueKey(_scope),
+          repo: widget.repo,
+          showDetails: !widget.signalsOnly,
+          onV55Availability: _availabilityChanged,
+          v55Builder: (context) => widget.signalsOnly
+              ? _buildLiveSignals(context)
+              : StrategyCard(
+                  title: 'V55 Long',
+                  subtitle: 'NSE cash equity · Intraday',
+                  backtest: null,
+                  onExpansionChanged: _setV55Expanded,
+                  evidenceOverride: FutureBuilder<Map<String, dynamic>>(
+                    future: archive,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return const _ArchiveStatus(loading: true);
+                      }
+                      if (snapshot.hasError || !snapshot.hasData) {
+                        return Column(
+                          children: [
+                            const _ArchiveStatus(loading: false),
+                            TextButton(
+                              onPressed: () => setState(() {
+                                archive = _loadArchive();
+                              }),
+                              child: const Text('Retry'),
+                            ),
+                            if (_v55Available)
+                              StrategyPerformanceButton(
+                                load: widget.repo.strategyPerformance,
+                                loadPage: widget.repo.strategyPerformance,
+                                exportPdf: widget.repo.exportPerformancePdf,
+                              ),
+                            if (_v55Available)
+                              V55DailyLedgerButton(
+                                load: widget.repo.v55Ledger,
+                                loadPage: widget.repo.v55LedgerPage,
+                              ),
+                          ],
+                        );
+                      }
+                      final a = snapshot.data!;
+                      final count =
+                          (a['trade_count'] as num?)?.toInt() ??
+                          (a['trades'] as List).length;
+                      final wins = a['wins'] as int;
+                      final points = (a['equity_points'] as List)
+                          .map(
+                            (r) =>
+                                ((r[0] as num).toInt(), (r[1] as num).toInt()),
+                          )
+                          .toList();
+                      return StrategyBacktest(
+                        variant: a['strategy'] as String,
+                        period: "${a['archive_start']} - ${a['archive_end']}",
+                        net: a['net_inr'] as num,
+                        winRate:
+                            "${(count == 0 ? 0.0 : 100 * wins / count).toStringAsFixed(1)}%",
+                        trades: count.toString(),
+                        chart: V55EquityCurve(
+                          points: points,
+                          start: a["archive_start"] as String,
                         ),
-                        modeledCost:
-                            '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
-                        kiteComparison: a['kite_comparison'] as Map?,
-                      ),
-                    );
-                  },
+                        ledger: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (_v55Available)
+                              StrategyPerformanceButton(
+                                load: widget.repo.strategyPerformance,
+                                loadPage: widget.repo.strategyPerformance,
+                                exportPdf: widget.repo.exportPerformancePdf,
+                              ),
+                            if (_v55Available)
+                              V55DailyLedgerButton(
+                                load: widget.repo.v55Ledger,
+                                loadPage: widget.repo.v55LedgerPage,
+                              ),
+                          ],
+                        ),
+                        drawdown: strategyInr(a['max_drawdown_inr']),
+                        methodologyNote: a['report_version'] == null
+                            ? null
+                            : 'Historical simulation only. Not live returns.',
+                        details: BacktestBreakdown(
+                          wins: wins,
+                          losses: a['losses'] as int,
+                          tradedSessions: a['traded_sessions'] as int,
+                          archiveSessions: a['archive_sessions'] as int,
+                          startingCapital: strategyInr(
+                            a['starting_capital_inr'],
+                            decimals: 0,
+                          ),
+                          modeledCost: a['cost_model'] is String
+                              ? a['cost_model'] as String
+                              : '${(a['modeled_cost_pct'] as num).toStringAsFixed(2)}%',
+                          costLabel:
+                              a['report_version'] != null &&
+                                  a['cost_model'] is String
+                              ? 'Modeled charges and slippage'
+                              : null,
+                          reportVersion: a['report_version'] as String?,
+                          caveat:
+                              _reportLimitations(a['limitations']) ??
+                              (a['report_version'] != null
+                                  ? 'Historical modeled result. No live returns claimed.'
+                                  : null),
+                          kiteComparison: a['kite_comparison'] as Map?,
+                        ),
+                      );
+                    },
+                  ),
+                  signals: _v55Available
+                      ? _buildSignals(context)
+                      : const Text(
+                          'Historical backtest only; no organization selected.',
+                        ),
                 ),
-                signals: _buildSignals(context),
-              ),
-            ],
-          );
+        ),
+      ],
+    );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
           ? SingleChildScrollView(child: content)
@@ -328,16 +463,12 @@ class _PaperCallsState extends State<PaperCalls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ..._exitAlertCards(context),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12,
           children: [
-            Text(
-              'V55 Long | Actionable signals',
-              style: theme.textTheme.titleLarge,
-            ),
+            Text('V55 Long', style: theme.textTheme.titleLarge),
             TextButton.icon(
               onPressed: loading ? null : refresh,
               icon: Icon(failed ? Icons.warning_amber : Icons.refresh),
@@ -487,7 +618,6 @@ class _PaperCallsState extends State<PaperCalls> {
   Widget _buildSignals(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      ..._exitAlertCards(context),
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -639,6 +769,79 @@ class _PaperCallsState extends State<PaperCalls> {
         ),
     ],
   );
+}
+
+/// Compact, theme-aware state instead of a bare spinner or gray error surface.
+class _ArchiveStatus extends StatelessWidget {
+  const _ArchiveStatus({required this.loading});
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      key: const Key('v55-archive-status'),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (loading)
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                color: colors.primary,
+                strokeWidth: 2,
+              ),
+            )
+          else
+            Icon(Icons.warning_amber_outlined, color: colors.error, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    loading
+                        ? 'Loading historical backtest…'
+                        : 'Historical backtest unavailable',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    loading
+                        ? 'Retrieving the verified historical report. Signals load separately.'
+                        : 'The report could not be loaded. Try again.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String? _reportLimitations(Object? value) {
+  if (value is String && value.trim().isNotEmpty) return value;
+  if (value is List) {
+    final text = value
+        .whereType<String>()
+        .where((s) => s.trim().isNotEmpty)
+        .join(' ');
+    if (text.isNotEmpty) return text;
+  }
+  return null;
 }
 
 class _Price extends StatelessWidget {

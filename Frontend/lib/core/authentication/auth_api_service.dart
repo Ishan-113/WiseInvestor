@@ -243,10 +243,11 @@ class AuthApiService {
   }
 
   /// Logout and blacklist refresh token.
-  Future<void> logout({required String refreshToken}) async {
+  Future<void> logout({required String refreshToken, String? accessToken}) async {
     final body = <String, dynamic>{'refresh': refreshToken};
     await apiClient.post(
       '/auth/logout/',
+      headers: accessToken == null ? null : {'Authorization': 'Bearer $accessToken'},
       body: body,
       includeAuth: true,
       allowAuthRetry: false,

@@ -1,4 +1,4 @@
-"""Root URL configuration for WiseInvestor API."""
+"""Root URL configuration for Intuvane API."""
 from django.conf import settings
 from django.contrib import admin
 from django.db import connections
@@ -35,6 +35,10 @@ def health_check_view(request):
         status=status_code,
     )
 
+
+admin.site.site_header = "Intuvane administration"
+admin.site.site_title = "Intuvane Admin"
+admin.site.index_title = "Platform administration"
 
 urlpatterns = [
     path("", RootEntryView.as_view(), name="api-root"),

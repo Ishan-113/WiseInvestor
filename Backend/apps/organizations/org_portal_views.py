@@ -337,8 +337,6 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
 
     def get(self, request, organization_slug: str):
         members_qs = OrganizationMembership.objects.filter(organization=self.organization)
-        total_members = members_qs.count()
-        active_members = members_qs.filter(is_active=True).count()
         org_brokers = Broker.objects.filter(organization=self.organization, is_active=True)
         org_plans = SubscriptionPlan.objects.filter(organization=self.organization, is_active=True)
         org_recs = Recommendation.objects.filter(organization=self.organization)
@@ -410,6 +408,14 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
             )
             response["Cache-Control"] = "no-store"
             return response
+
+        member_counts = members_qs.aggregate(
+            total=Count("id"), active=Count("id", filter=Q(is_active=True))
+        )
+        total_members = member_counts["total"]
+        active_members = member_counts["active"]
+        broker_count = org_brokers.count()
+        plan_count = org_plans.count()
 
         if ctx["is_org_admin"] and ctx["can_toggle_broker"]:
             ctx["pending_static_ip_requests"] = pending_static_ip_requests(self.organization)
@@ -524,6 +530,12 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 format_org_activity_log(log) for log in analyst_logs_qs
             ]
 
+        # Member dashboard access does not grant internal audit register access.
+        can_view_recent_activity = user_has_any_perm(
+            request.user, ("audit.view_adminauditlog",), membership=ctx.get("membership")
+        )
+        if not can_view_recent_activity:
+            recent_logs = []
         formatted_recent_logs = [
             format_org_activity_log(log) for log in recent_logs
         ]
@@ -539,8 +551,8 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 "org_stats": {
                     "total_members": total_members,
                     "active_members": active_members,
-                    "broker_count": org_brokers.count(),
-                    "plan_count": org_plans.count(),
+                    "broker_count": broker_count,
+                    "plan_count": plan_count,
                     "recommendation_count": org_recs.count(),
                     "research_count": org_articles.count(),
                     "published_articles_count": published_articles_count,
@@ -554,11 +566,12 @@ class OrganizationDashboardView(OrganizationPortalMixin, View):
                 "status_total_calls": sum(rec_raw_counts.values()),
                 "status_summary_badges": [
                     {"label": "Active Members", "value": active_members, "tone": "success"},
-                    {"label": "Active Brokers", "value": org_brokers.count(), "tone": "success"},
+                    {"label": "Active Brokers", "value": broker_count, "tone": "success"},
                     {"label": "Published Articles", "value": published_articles_count, "tone": "info"},
-                    {"label": "Active Plans", "value": org_plans.count(), "tone": "neutral"},
+                    {"label": "Active Plans", "value": plan_count, "tone": "neutral"},
                 ],
                 "show_recent_activity": show_recent_activity,
+                "can_view_recent_activity": can_view_recent_activity,
                 "recent_members": members_qs.select_related("user", "role").order_by("-created_at")[:6],
                 "recent_logs": recent_logs,
                 "formatted_recent_logs": formatted_recent_logs,

@@ -216,7 +216,7 @@ class UserSuggestionDecision {
   }
 }
 
-/// Single leg within a WiseInvestor research suggestion, aligned with
+/// Single leg within a Intuvane research suggestion, aligned with
 /// Backend `RecommendationLegSerializer`.
 @immutable
 class RecommendationLegModel {

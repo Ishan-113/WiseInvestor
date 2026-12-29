@@ -78,7 +78,7 @@ class AppPaletteScope extends ThemeExtension<AppPaletteScope> {
       other == null || t < .5 ? this : other;
 }
 
-/// Centralized brand and neutral color tokens for WiseInvestor.
+/// Centralized brand and neutral color tokens for Intuvane.
 abstract final class AppColors {
   /// Primary brand anchor: deep graphite.
   static const Color deepGraphite = Color(0xFF172522);

@@ -2,7 +2,10 @@
 import json
 import os
 import threading
-from collections import defaultdict
+import hashlib
+import logging
+from collections import OrderedDict, defaultdict
+from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -11,6 +14,11 @@ from .schema import IST, MODES, STRATEGY, validate_daily, validate_trade
 from .summary import daily_summary, deduplicate, summarize
 
 LOCK = threading.RLock()
+_CACHE_LOCK = threading.RLock()
+LOG = logging.getLogger(__name__)
+_BACKTEST_CACHE = OrderedDict()
+_BACKTEST_CACHE_MAX = 4
+_PACK_NAME = "validated_days_cache.json"
 
 
 def _encode_json(payload):
@@ -90,13 +98,108 @@ def _read_day(path,strategy,mode):
     return doc
 
 
-def read_days(base,strategy,mode,start=None,end=None):
+def _read_days_strict(base,strategy,mode,start=None,end=None):
     docs=[]
     for path in sorted((base/"daily").glob("*.json")):
         if (start and path.stem < start) or (end and path.stem > end):
             continue
         docs.append(_read_day(path,strategy,mode))
     return docs
+
+
+def _daily_manifest(base):
+    """Fingerprint the current date-file inventory without opening every file.
+
+    The archive writer replaces date files atomically. Size, mtime and ctime
+    invalidate normal replacement/edit/add/remove operations. This cache is an
+    optimization, not a cryptographic attestation of the underlying filesystem.
+    """
+    try:
+        with os.scandir(base/"daily") as entries:
+            result=[]
+            for entry in entries:
+                if not (entry.name.lower() if os.name=="nt" else entry.name).endswith(".json"):
+                    continue
+                stat=entry.stat()
+                result.append([entry.name,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns])
+            return sorted(result)
+    except FileNotFoundError:
+        return []
+
+
+def _cache_key(base,strategy):
+    return (str(base.resolve()),strategy)
+
+
+def _remember_backtest(key,manifest,docs):
+    _BACKTEST_CACHE[key]=(manifest,deepcopy(docs))
+    _BACKTEST_CACHE.move_to_end(key)
+    while len(_BACKTEST_CACHE)>_BACKTEST_CACHE_MAX:
+        _BACKTEST_CACHE.popitem(last=False)
+
+
+def _validate_pack(base,strategy,manifest):
+    pack=json.loads((base/_PACK_NAME).read_text(encoding="utf-8"))
+    if pack.get("version")!=1 or pack.get("strategy")!=strategy or pack.get("manifest")!=manifest:
+        return None
+    docs=pack["docs"]
+    if pack.get("digest")!=hashlib.sha256(_encode_json(docs)).hexdigest():
+        return None
+    if [f"{doc['date']}.json" for doc in docs]!=[item[0] for item in manifest]:
+        return None
+    for doc in docs:
+        validate_daily(doc)
+        if doc["strategy"]!=strategy or doc["mode"]!="backtest" or doc["summary"]!=daily_summary(doc["trades"]):
+            return None
+    return docs
+
+
+def _write_backtest_cache(base,strategy,manifest,docs):
+    # The cache is expendable. The daily files and summary remain the authority.
+    # Do not make a successful export/read fail because a cache cannot be written.
+    if not manifest or [f"{doc['date']}.json" for doc in docs]!=[item[0] for item in manifest]:
+        return
+    try:
+        atomic_json(base/_PACK_NAME,dict(version=1,strategy=strategy,manifest=manifest,
+            digest=hashlib.sha256(_encode_json(docs)).hexdigest(),docs=docs))
+    except (OSError,TypeError,ValueError):
+        LOG.warning("Historical performance cache could not be saved")
+
+
+def read_days(base,strategy,mode,start=None,end=None):
+    if mode!="backtest":
+        # Forward records are private and reconciled on every read.
+        return _read_days_strict(base,strategy,mode,start,end)
+    with _CACHE_LOCK:
+        try:
+            manifest=_daily_manifest(base)
+            key=_cache_key(base,strategy)
+            cached=_BACKTEST_CACHE.get(key)
+            if cached and cached[0]==manifest:
+                _BACKTEST_CACHE.move_to_end(key)
+                docs=cached[1]
+            else:
+                _BACKTEST_CACHE.pop(key,None)
+                try:
+                    docs=_validate_pack(base,strategy,manifest)
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,ArithmeticError):
+                    docs=None
+                if docs is not None and _daily_manifest(base)==manifest:
+                    _remember_backtest(key,manifest,docs)
+                else:
+                    # A range request continues to validate only its selected
+                    # dates, as before, when no complete cache exists.
+                    docs=_read_days_strict(base,strategy,mode,start,end)
+                    if start or end or _daily_manifest(base)!=manifest:
+                        return docs
+                    _remember_backtest(key,manifest,docs)
+                    _write_backtest_cache(base,strategy,manifest,docs)
+                    return docs
+            # Never expose cached mutable docs to callers; comparison adds a
+            # date-range-dependent running_total to them on every request.
+            return deepcopy([doc for doc in docs if not ((start and doc["date"]<start) or (end and doc["date"]>end))])
+        except OSError:
+            return _read_days_strict(base,strategy,mode,start,end)
 
 
 def _snapshot_summary(strategy,mode,docs,starting_capital=None,expected_days=None,known_no_trade=()):
@@ -147,4 +250,14 @@ def write_backtest(base,strategy,rows,starting_capital=None,expected_days=None):
         for day,payload in encoded.items():
             _commit_day(base,day,payload)
         _atomic_json_bytes(base/"summary.json",encoded_summary)
+        try:
+            # Re-read the actual written files with a stable inventory before
+            # associating a packed copy with their metadata. Export is an
+            # explicit, infrequent operation; GET remains fast afterwards.
+            manifest=_daily_manifest(base)
+            verified=_read_days_strict(base,strategy,"backtest")
+            if _daily_manifest(base)==manifest:
+                _write_backtest_cache(base,strategy,manifest,verified)
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,ArithmeticError):
+            LOG.warning("Historical performance cache could not be prepared")
         return summary

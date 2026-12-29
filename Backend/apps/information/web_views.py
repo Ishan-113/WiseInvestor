@@ -18,6 +18,8 @@ INFORMATION_PAGE_CATALOG = (
     ("contact-us", "Contact Us"),
     ("terms-and-conditions", "Terms & Conditions"),
     ("privacy-policy", "Privacy Policy"),
+    ("cookie-policy", "Cookie & Browser Storage Policy"),
+    ("investor-charter", "Investor Charter"),
     ("disclaimer", "Disclaimer"),
     ("refund-cancellation-policy", "Refund & Cancellation Policy"),
     ("grievance-redressal", "Grievance Redressal"),

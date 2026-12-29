@@ -1,4 +1,5 @@
 """DRF API views for broker orders, order sync, and cancellation."""
+from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
@@ -8,6 +9,7 @@ from apps.executions.services import reconcile_execution
 from apps.orders.models import BrokerOrder, BrokerOrderEvent
 from apps.orders.serializers import BrokerOrderSerializer
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsVerifiedUser, is_platform_super_admin
@@ -83,7 +85,8 @@ class BrokerOrderCancelView(APIView):
     @extend_schema(
         tags=["Orders"],
         summary="Cancel an open broker order",
-        responses={200: BrokerOrderSerializer},
+        responses={200: schema.success("BrokerOrderCancel", BrokerOrderSerializer())},
+        request=None,
     )
     def post(self, request, order_id: int):
         order = (
@@ -110,18 +113,17 @@ class BrokerOrderCancelView(APIView):
             resp = adapter.cancel_order(order.broker_order_id, after_market=True)
         else:
             resp = adapter.cancel_order(order.broker_order_id)
-        prev = order.order_status
-        order.order_status = resp.order_status
-        order.pending_quantity = resp.pending_quantity
-        order.rejection_reason = resp.rejection_reason
-        order.save()
-        BrokerOrderEvent.objects.create(
-            broker_order=order,
-            event_type="ORDER_CANCEL_REQUESTED",
-            previous_status=prev,
-            new_status=resp.order_status,
-            raw_response=resp.raw_response,
-        )
+        with transaction.atomic():
+            fresh = BrokerOrder.objects.select_for_update().get(pk=order.pk)
+            prev = fresh.order_status
+            # A cancel acknowledgement is not a fill or cancellation report.
+            BrokerOrderEvent.objects.create(
+                broker_order=fresh,
+                event_type="ORDER_CANCEL_REQUESTED",
+                previous_status=prev,
+                new_status=fresh.order_status,
+                raw_response=resp.raw_response,
+            )
         reconcile_execution(execution=order.trade_execution_leg.trade_execution)
         order.refresh_from_db()
         return success_response(

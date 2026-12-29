@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../navigation/user_routes.dart';
 import '../../../core/organizations/organization_model.dart';
 import '../../../shared/themes/app_colors.dart';
+import '../../../shared/components/display/intuvane_brand.dart';
 
 const _ink = Color(0xff081312);
 const _panel = Color(0xff102523);
@@ -89,20 +90,20 @@ class UserLandingScreen extends StatelessWidget {
                                         width: 32,
                                         height: 32,
                                         fit: BoxFit.contain,
+                                        excludeFromSemantics: true,
                                         errorBuilder: (_, _, _) =>
                                             const SizedBox.shrink(),
                                       )
                                     else if (organization == null)
-                                      Icon(
-                                        Icons.insights_rounded,
-                                        color: skin.accent,
-                                        size: 25,
+                                      const IntuvaneMark(
+                                        size: 38,
+                                        onDark: true,
                                       ),
                                     if (organization == null ||
                                         organization!.logoUrl.isNotEmpty)
                                       const SizedBox(width: 9),
                                     Text(
-                                      organization?.name ?? 'WiseInvestor',
+                                      organization?.name ?? 'Intuvane',
                                       style: const TextStyle(
                                         color: _white,
                                         fontSize: 20,
@@ -149,7 +150,11 @@ class UserLandingScreen extends StatelessWidget {
                                           ),
                                         ),
                                         const SizedBox(width: 44),
-                                        Expanded(child: _DemoCard(skin: skin)),
+                                        Expanded(
+                                          child: organization?.slug == 'rmb'
+                                              ? _WorkspaceCard(skin: skin)
+                                              : _DemoCard(skin: skin),
+                                        ),
                                       ],
                                     )
                                   : Column(
@@ -161,7 +166,9 @@ class UserLandingScreen extends StatelessWidget {
                                           organization: organization,
                                         ),
                                         const SizedBox(height: 32),
-                                        _DemoCard(skin: skin),
+                                        organization?.slug == 'rmb'
+                                            ? _WorkspaceCard(skin: skin)
+                                            : _DemoCard(skin: skin),
                                       ],
                                     ),
                             ),
@@ -214,14 +221,14 @@ class UserLandingScreen extends StatelessWidget {
                                     Icons.science_outlined,
                                     organization?.landingText(
                                           'strategies_title',
-                                          'Live strategies',
+                                          'Strategy signals',
                                         ) ??
-                                        'Live strategies',
+                                        'Strategy signals',
                                     organization?.landingText(
                                           'strategies_text',
-                                          'Review eligible live signals and explore simulated strategies.',
+                                          'Review available published signals and explore simulated strategies.',
                                         ) ??
-                                        'Review eligible live signals and explore simulated strategies.',
+                                        'Review available published signals and explore simulated strategies.',
                                   ),
                                   (
                                     Icons.rate_review_outlined,
@@ -345,6 +352,12 @@ class LandingFooter extends StatelessWidget {
         [
           ('Privacy policy', UserRoutes.informationPage, 'privacy-policy'),
           (
+            'Cookie & browser storage policy',
+            UserRoutes.informationPage,
+            'cookie-policy',
+          ),
+          ('Investor Charter', UserRoutes.informationPage, 'investor-charter'),
+          (
             'Terms & conditions',
             UserRoutes.informationPage,
             'terms-and-conditions',
@@ -410,21 +423,18 @@ class LandingFooter extends StatelessWidget {
                                       width: 28,
                                       height: 28,
                                       fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
                                       errorBuilder: (_, _, _) =>
                                           const SizedBox.shrink(),
                                     )
                                   else if (organization == null)
-                                    Icon(
-                                      Icons.insights_rounded,
-                                      color: skin.accent,
-                                      size: 22,
-                                    ),
+                                    const IntuvaneMark(size: 32, onDark: true),
                                   if (organization == null ||
                                       organization!.logoUrl.isNotEmpty)
                                     const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      organization?.name ?? 'WiseInvestor',
+                                      organization?.name ?? 'Intuvane',
                                       style: const TextStyle(
                                         color: _white,
                                         fontSize: 22,
@@ -442,9 +452,9 @@ class LandingFooter extends StatelessWidget {
                                             'footer_text',
                                             organization!.description.isNotEmpty
                                                 ? organization!.description
-                                                : 'A workspace for your portfolio, analyst research, and live strategy signals.',
+                                                : 'A workspace for your portfolio, analyst research, and published strategy signals.',
                                           ) ??
-                                          'A workspace for your portfolio, analyst research, and live strategy signals.',
+                                          'A workspace for your portfolio, analyst research, and published strategy signals.',
                                 style: const TextStyle(
                                   color: _muted,
                                   height: 1.5,
@@ -548,15 +558,16 @@ class LandingFooter extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         Text(
-                          '2026 ${organization?.name ?? 'WiseInvestor'}',
+                          '2026 ${organization?.name ?? 'Intuvane'}',
                           style: const TextStyle(color: _muted, fontSize: 12),
                         ),
-                        Text(
-                          organizationPage
-                              ? 'Organization onboarding is subject to review.'
-                              : 'Dashboard preview uses demo data.',
-                          style: const TextStyle(color: _muted, fontSize: 12),
-                        ),
+                        if (organization?.slug != 'rmb')
+                          Text(
+                            organizationPage
+                                ? 'Organization onboarding is subject to review.'
+                                : 'Dashboard preview uses demo data.',
+                            style: const TextStyle(color: _muted, fontSize: 12),
+                          ),
                       ],
                     ),
                   ],
@@ -613,7 +624,7 @@ class _Intro extends StatelessWidget {
               ? organization!.welcomeMessage
               : organization?.description.isNotEmpty == true
               ? organization!.description
-              : 'See your portfolio, read analyst recommendations, and review live strategy signals in one workspace.',
+              : 'See your portfolio, read analyst recommendations, and review published strategy signals in one workspace.',
           style: TextStyle(color: _muted, fontSize: 17, height: 1.5),
         ),
         const SizedBox(height: 24),
@@ -673,6 +684,81 @@ BoxDecoration _surface(_LandingSkin skin, {bool hero = false}) => BoxDecoration(
         )
       : null,
 );
+
+class _WorkspaceCard extends StatelessWidget {
+  const _WorkspaceCard({required this.skin});
+  final _LandingSkin skin;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(22),
+    decoration: _surface(skin, hero: true),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Your investing workspace',
+          style: TextStyle(
+            color: _white,
+            fontWeight: FontWeight.w700,
+            fontSize: 22,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Review information before making investment decisions.',
+          style: TextStyle(color: _muted, height: 1.4),
+        ),
+        const SizedBox(height: 18),
+        for (final (icon, title, subtitle) in [
+          (
+            Icons.account_balance_wallet_outlined,
+            'Portfolio',
+            'View holdings from supported broker connections.',
+          ),
+          (
+            Icons.analytics_outlined,
+            'Research',
+            'Explore published recommendations and disclosures.',
+          ),
+          (
+            Icons.fact_check_outlined,
+            'Your decisions',
+            'Review order details and confirm individually.',
+          ),
+        ]) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: skin.accent, size: 25),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: _white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(color: _muted, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+      ],
+    ),
+  );
+}
 
 class _DemoCard extends StatelessWidget {
   const _DemoCard({required this.skin});

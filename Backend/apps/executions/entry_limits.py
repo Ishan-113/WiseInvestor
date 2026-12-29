@@ -1,7 +1,8 @@
 """Entry-only reservations. Never submit orders here or restrict verified exits.
 
 The cap measures authorized gross entry value, not a refundable cash balance.
-A reservation stays charged for that IST day, including cancelled/rejected
+Only a provably unclaimed batch may release its reservation before dispatch.
+Once claimed, it stays charged for that IST day, including cancelled/rejected
 submissions; existing filled turnover, unresolved older entries and higher
 verified fills are taken into account conservatively.
 """

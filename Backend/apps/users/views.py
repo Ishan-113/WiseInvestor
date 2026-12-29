@@ -1,5 +1,6 @@
 """Views for user profile self-service and multi-org admin user management."""
-from drf_spectacular.utils import extend_schema
+from rest_framework import serializers
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
@@ -8,6 +9,7 @@ from apps.audit.services import log_admin_action
 from apps.organizations.models import OrganizationMembership
 from apps.users.models import UserProfile
 from apps.users.serializers import UserProfileSerializer
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import (
@@ -92,7 +94,13 @@ class AdminUserToggleActiveView(APIView):
 
     permission_classes = [IsAdminRole]
 
-    @extend_schema(tags=["Admin - Users"], summary="Toggle user or org membership active status")
+    @extend_schema(
+        tags=["Admin - Users"], summary="Toggle user or org membership active status",
+        request=inline_serializer(name="ActivationChange", fields={
+            "is_active": serializers.BooleanField(required=False),
+        }),
+        responses={200: schema.success("UserActive", UserSerializer())},
+    )
     def post(self, request, user_id: int):
         org = getattr(request, "organization", None)
         super_admin = is_platform_super_admin(request.user)

@@ -24,7 +24,7 @@ void main() {
     Widget buildScaffold() => const MaterialApp(
       home: Scaffold(
         body: AuthScreenScaffold(
-          appBarTitle: 'WiseInvestor',
+          appBarTitle: 'Intuvane',
           eyebrow: 'Secure access',
           headline: 'Responsive authentication',
           description: 'Layout follows the shared breakpoints.',
@@ -64,7 +64,7 @@ void main() {
           theme: AppThemeFoundation.dark,
           home: Scaffold(
             body: AuthScreenScaffold(
-              appBarTitle: 'WiseInvestor',
+              appBarTitle: 'Intuvane',
               eyebrow: 'Secure access',
               headline: 'Accessible sign in',
               description:

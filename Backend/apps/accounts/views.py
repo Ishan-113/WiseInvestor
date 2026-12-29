@@ -4,7 +4,7 @@ import json
 from django.http import JsonResponse
 from django.views import View
 from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -31,6 +31,7 @@ from apps.accounts.serializers import (
     UserSerializer,
     VerifyOTPSerializer,
 )
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.permissions import IsAdminRole, IsPlatformSuperAdmin, IsVerifiedUser
 from common.utilities import mask_email, success_response
@@ -198,6 +199,11 @@ class LoginOTPStatusView(APIView):
     permission_classes = [AllowAny]
     throttle_scope = "otp_delivery_status"
 
+    @extend_schema(
+        request=LoginOTPRequestSerializer,
+        responses={200: schema.success("LoginDelivery",
+            delivery_status=serializers.CharField())},
+    )
     def post(self, request):
         serializer = LoginOTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

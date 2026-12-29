@@ -43,14 +43,19 @@ class AfterMarketDispatchTests(TestCase):
     def setUp(self):
         user = User.objects.create_user(email="amo-test@example.com", is_verified=True, is_active=True)
         broker = Broker.objects.get(broker_code="ZERODHA", organization=None)
-        account = UserBrokerAccount.objects.create(user=user, broker=broker)
+        account = UserBrokerAccount(user=user, broker=broker)
+        account.mark_connected(access_token="fixture-only", refresh_token=None, expires_at=None)
+        account.save()
         exchange, _ = Exchange.objects.get_or_create(exchange_code="NSE", defaults={"exchange_name": "NSE"})
         instrument = Instrument.objects.create(exchange=exchange, instrument_token="mock", trading_symbol="TEST",
                                                instrument_type="EQ")
         rec = Recommendation.objects.create(title="Mock AMO", recommendation_code="REC-AMO-MOCK",
-                                            underlying_symbol="TEST", exchange=exchange, created_by=user)
+                                            underlying_symbol="TEST", exchange=exchange, status=Recommendation.Status.PUBLISHED, created_by=user)
         self.execution = TradeExecution.objects.create(user=user, recommendation=rec, user_broker_account=account,
-            execution_code="EXE-AMO-MOCK", idempotency_key="amo-mock", recommendation_snapshot={"order_session": "AMO"})
+            execution_code="EXE-AMO-MOCK", idempotency_key="amo-mock", recommendation_snapshot={
+                "order_session": "AMO", "version": rec.version, "broker_id": broker.pk,
+                "broker_account_id": account.pk, "broker_credential_version": account.credential_version,
+            })
         rec_leg = RecommendationLeg.objects.create(recommendation=rec, instrument=instrument, leg_number=1,
                                                    transaction_type="BUY", recommended_quantity=1)
         self.leg = TradeExecutionLeg.objects.create(trade_execution=self.execution, instrument=instrument,

@@ -11,8 +11,9 @@ def wait(start,k):
     while (remaining:=(deadline-now()).total_seconds())>0:
         time.sleep(min(remaining, 15))
 
-def connect(org_id, *, require_scoped=False):
+def connect(org_id, *, require_scoped=False, hub=None):
     from apps.marketdata.local_kite_quotes import active_local_kite_session, read_local_kite_session
+    from ..shared_market_data import SHARED_HUB, session_fingerprint
     if require_scoped:
         active = active_local_kite_session()
         auth = active[:2] if active and active[2] == org_id else None
@@ -22,24 +23,36 @@ def connect(org_id, *, require_scoped=False):
     key,token=auth
     headers={'X-Kite-Version':'3'}
     headers['Authorization']='token '+key+':'+token
-    last={}
+    active_hub = hub or SHARED_HUB
+    sess_fp = session_fingerprint(key, token)
+    scope = f"{org_id}:{sess_fp}"
     def read(path, *, _retry_deadline=None, **params):
         kind=path.split('/')[0]
         if path not in ('quote','instruments/NSE') and not path.startswith('instruments/historical/'):
             raise ValueError('Market data only')
-        delay=max(0,last.get(kind,0)+(1.1 if kind=='quote' else .36)-time.monotonic())
-        if _retry_deadline is not None and (_retry_deadline-now()).total_seconds() < delay+1:
-            raise TimeoutError("Quote retry budget exhausted")
-        time.sleep(delay)
-        timeout=12
-        if _retry_deadline is not None:
-            remaining=(_retry_deadline-now()).total_seconds()
-            if remaining<1:raise TimeoutError("Quote retry budget exhausted")
-            timeout=(min(2,remaining/2),min(4,remaining/2))
-        last[kind]=time.monotonic()
-        res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=timeout,allow_redirects=False)
-        if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
-        return res.content.decode('utf-8-sig') if path=='instruments/NSE' else res.json()['data']
+        def _do_fetch():
+            active_hub.rate_limiter.acquire(scope, kind, now_fn=now, retry_deadline=_retry_deadline)
+            timeout=12
+            if _retry_deadline is not None:
+                remaining=(_retry_deadline-now()).total_seconds()
+                if remaining<1:raise TimeoutError("Quote retry budget exhausted")
+                timeout=(min(2,remaining/2),min(4,remaining/2))
+            res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=timeout,allow_redirects=False)
+            if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
+            return res.content.decode('utf-8-sig') if path=='instruments/NSE' else res.json()['data']
+        cacheable = path == 'instruments/NSE' or path.startswith('instruments/historical/')
+        return active_hub.get_or_fetch(
+            org_id=org_id,
+            session_fp=sess_fp,
+            day=now().date(),
+            path=path,
+            params=params,
+            fetcher=_do_fetch,
+            cacheable=cacheable,
+        )
+    read._shared_hub = active_hub
+    read._shared_org_id = org_id
+    read._shared_session_fp = sess_fp
     return read
 
 def candles(read,token,start,limit,step=1):
@@ -156,6 +169,17 @@ def collect_opening_quotes(read, symbols, start, progress):
     Never change the 90-second timestamp gate or use later quotes after the retry cutoff.
     Initial broker request errors propagate as before: do not publish a fake scan.
     """
+    hub = getattr(read, "_shared_hub", None)
+    org_id = getattr(read, "_shared_org_id", None)
+    sess_fp = getattr(read, "_shared_session_fp", None)
+    if hub is not None and org_id is not None and sess_fp is not None:
+        cached = hub.get_opening_snapshot(org_id, sess_fp, start.date())
+        if cached is not None:
+            sym_set = set(symbols)
+            if sym_set <= (set(cached["quotes"]) | set(cached["gaps"])):
+                quotes = {s: cached["quotes"][s] for s in symbols if s in cached["quotes"]}
+                gaps = {s: cached["gaps"][s] for s in symbols if s in cached["gaps"]}
+                return quotes, gaps, cached["diagnostics"]
     valid, failed, batches = {}, {}, []
     first_issues = {}
     attempted = set()
@@ -230,6 +254,16 @@ def collect_opening_quotes(read, symbols, start, progress):
                           retry_attempted=s in attempted, late_retry=s in late)
                     for s,reason in first_issues.items()},
         batches=batches, retry_deadline=retry_deadline.isoformat())
+    if hub is not None and org_id is not None and sess_fp is not None:
+        hub.publish_opening_snapshot(
+            org_id=org_id,
+            session_fp=sess_fp,
+            day=start.date(),
+            quotes=valid,
+            gaps=failed,
+            diagnostics=diagnostics,
+            attempted=len(symbols),
+        )
     return valid, failed, diagnostics
 
 

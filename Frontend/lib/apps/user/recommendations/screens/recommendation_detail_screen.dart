@@ -3,19 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_colors.dart';
 import '../../../../shared/themes/app_spacing.dart';
+import '../../account/data/api_broker_repository.dart';
 import '../../account/screens/broker_connections_screen.dart';
 import '../../dashboard/utils/inr_formatter.dart';
 import '../../shared/api_parsing.dart';
 import '../../shared/broker_boundary.dart';
+import '../../shared/manual_broker_portal.dart';
 import '../../trading/data/api_order_repository.dart';
 import '../../trading/data/order_repository.dart';
 import '../../trading/models/trading_models.dart';
 import '../../trading/widgets/broker_account_selector.dart';
+import '../data/api_recommendation_repository.dart';
 import '../data/recommendation_repository.dart';
 import '../data/suggestion_decision_repository.dart';
 import '../models/recommendation_models.dart';
 
-/// Read-only Recommendation Details screen enforcing the WiseInvestor workflow:
+/// Read-only Recommendation Details screen enforcing the Intuvane workflow:
 /// 1. User reviews complete researcher-defined strategy & expandable leg details.
 /// 2. User selects an eligible connected broker account (when required) and
 ///    explicitly confirms `Place All` to submit eligible strategy legs, or taps
@@ -60,9 +63,13 @@ class _RecommendationDetailScreenState
   bool _hasExplicitSelection = false;
   bool _showClearedNotice = false;
   String? _accountError;
+  String? _manualAccountId;
+  Object? _manualDetailScope;
+  bool _isCheckingManual = false;
+  String? _manualError;
 
   bool _isReconcilingFailedAttempt = false;
-  bool _verifiedPriorFailure = false;
+  (OrderRepository, String)? _verifiedPriorFailure;
 
   bool _isPlacingAll = false;
   bool _isSizingV55 = false;
@@ -90,13 +97,17 @@ class _RecommendationDetailScreenState
   void didUpdateWidget(covariant RecommendationDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.brokerRepository != oldWidget.brokerRepository) {
+      _manualAccountId = null;
       oldWidget.brokerRepository?.removeListener(_onBrokerRepoChanged);
       widget.brokerRepository?.addListener(_onBrokerRepoChanged);
       _syncBrokerSelection(notifyState: false);
     }
     if (widget.recommendation.id != oldWidget.recommendation.id) {
       _recommendation = widget.recommendation;
-      _verifiedPriorFailure = false;
+      _manualAccountId = null;
+      _manualDetailScope = null;
+      _manualError = null;
+      _verifiedPriorFailure = null;
       _isPlacingAll = false;
       _executionError = null;
       _executionResult = null;
@@ -109,6 +120,7 @@ class _RecommendationDetailScreenState
       _fetchDetailIfAvailable();
     } else if (widget.recommendationRepository !=
         oldWidget.recommendationRepository) {
+      _manualAccountId = null;
       _fetchDetailIfAvailable();
     }
   }
@@ -129,6 +141,10 @@ class _RecommendationDetailScreenState
     final request = ++_detailRequest;
     final repo = widget.recommendationRepository;
     final id = _recommendation.id;
+    final readScope = repo is ApiRecommendationRepository
+        ? repo.strategyReadScope
+        : null;
+    _manualDetailScope = null;
     if (repo == null || _recommendation.isSimulatedDemo) {
       _isLoadingDetail = false;
       _detailError = null;
@@ -145,6 +161,11 @@ class _RecommendationDetailScreenState
       setState(() {
         if (fetched?.id == id) {
           _recommendation = fetched!;
+          if (repo is ApiRecommendationRepository &&
+              repo == widget.recommendationRepository &&
+              readScope == repo.strategyReadScope) {
+            _manualDetailScope = readScope;
+          }
         }
         _isLoadingDetail = false;
       });
@@ -223,6 +244,11 @@ class _RecommendationDetailScreenState
     }
   }
 
+  bool _requiresVerification(SuggestionExecutionStatusCheck check) =>
+      check.requiresFailureVerification &&
+      _verifiedPriorFailure !=
+          (widget.orderRepository, check.failedExecutions.first.id);
+
   Future<void> _verifyFailedAttempt(
     List<SimulatedStrategyExecution> failedExecutions,
   ) async {
@@ -231,11 +257,18 @@ class _RecommendationDetailScreenState
 
     setState(() => _isReconcilingFailedAttempt = true);
     try {
-      await orderRepo.reconcileExecution(failedExecutions.first.id);
+      final checked = await orderRepo.reconcileExecution(
+        failedExecutions.first.id,
+      );
       if (!mounted) return;
       setState(() {
         _isReconcilingFailedAttempt = false;
-        _verifiedPriorFailure = true;
+        _verifiedPriorFailure =
+            widget.orderRepository == orderRepo &&
+                checked?.id == failedExecutions.first.id &&
+                checked?.status == StrategyExecutionStatus.failed
+            ? (orderRepo, failedExecutions.first.id)
+            : null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -258,6 +291,7 @@ class _RecommendationDetailScreenState
     final orderRepo = widget.orderRepository;
     if (orderRepo == null ||
         _isPlacingAll ||
+        _isCheckingManual ||
         _isSizingV55 ||
         _executionResult != null ||
         !_recommendation.isActionableAt(now) ||
@@ -305,7 +339,9 @@ class _RecommendationDetailScreenState
         (reviewedLegs.isEmpty ||
             reviewedLegs.any((leg) => entryLimit(leg) == null));
 
-    final isV55 = reviewed.recommendationCode.startsWith('V55-SIGNAL-');
+    final isV55 =
+        reviewed.recommendationCode.startsWith('V55-SIGNAL-') ||
+        reviewed.recommendationCode.startsWith('HYBRID-SIGNAL-');
     Map<String, dynamic>? size;
     if (isV55) {
       if (orderRepo is! ApiOrderRepository || !kiteEquity || missingLimit) {
@@ -373,6 +409,10 @@ class _RecommendationDetailScreenState
                 AppInfoRow(label: 'Eligible legs', value: '$legCount'),
                 const AppDivider(),
                 if (v55Size != null) ...[
+                  const Text(
+                    'Sizing expires after 35 seconds or when the signal closes, whichever comes first. Review again if needed.',
+                  ),
+                  const SizedBox(height: AppSpacing.s8),
                   AppInfoRow(
                     label: 'Kite cash used for sizing',
                     value: InrFormatter.format(
@@ -575,7 +615,13 @@ class _RecommendationDetailScreenState
     );
     if (confirmed != true || !mounted) return;
     // Never attach a new recommendation version or account to an old review.
-    if (!identical(_recommendation, reviewed) ||
+    final current = SuggestionExecutionStatusCheck.evaluate(
+      recommendationId: reviewed.id,
+      executions: orderRepo.strategyExecutions,
+    );
+    if (current.hasBlockingExecution ||
+        _requiresVerification(current) ||
+        !identical(_recommendation, reviewed) ||
         widget.orderRepository != orderRepo ||
         _selectedAccountId != selectedAccount.id ||
         _idempotencyKey != reviewedIdempotencyKey ||
@@ -640,6 +686,315 @@ class _RecommendationDetailScreenState
         );
       });
     }
+  }
+
+  // Manual review is a separate read-only path. Only a fresh, tenant-scoped
+  // API response and explicit server account eligibility can open this path.
+  bool _manualRecommendationEligible(WiseRecommendation rec, DateTime now) {
+    final code = rec.recommendationCode.toUpperCase();
+    if (rec.isSimulatedDemo ||
+        rec.isLocked ||
+        !rec.isActionableAt(now) ||
+        rec.publishedAt.isAfter(now) ||
+        (rec.entryStart?.isAfter(now) ?? false) ||
+        code.startsWith('V55') ||
+        code.startsWith('HYBRID-') ||
+        code.startsWith('RADAR-') ||
+        rec.legs.isEmpty ||
+        (rec.legCount != null && rec.legs.length != rec.legCount)) {
+      return false;
+    }
+    // Never present a partial basket or a potentially already filled leg as a
+    // fresh manual order. The reviewed quantities must be analyst-published.
+    return rec.legs.every((leg) {
+      final status = rec.resolveLegStatus(leg, now);
+      final price = [
+        leg.entryPriceMin,
+        leg.entryPriceMax,
+      ].any((value) => value != null && value.isFinite && value > 0);
+      return (status == ResolvedLegStatus.active ||
+              status == ResolvedLegStatus.pending) &&
+          leg.tradingSymbol.trim().isNotEmpty &&
+          leg.exchangeCode.trim().isNotEmpty &&
+          const {'BUY', 'SELL'}.contains(leg.transactionType.toUpperCase()) &&
+          const {'UNITS', 'LOTS'}.contains(leg.quantityType.toUpperCase()) &&
+          leg.recommendedQuantity > 0 &&
+          leg.lotSize > 0 &&
+          price;
+    });
+  }
+
+  bool _manualOrderHistoryClear(WiseRecommendation rec) {
+    final repo = widget.orderRepository;
+    if (repo is! ApiOrderRepository ||
+        repo.isLoading ||
+        !repo.hasLoaded ||
+        repo.errorMessage != null ||
+        _executionResult != null) {
+      return false;
+    }
+    final check = SuggestionExecutionStatusCheck.evaluate(
+      recommendationId: rec.id,
+      executions: repo.strategyExecutions,
+    );
+    return !check.hasBlockingExecution && !_requiresVerification(check);
+  }
+
+  List<ConnectedBrokerAccount> _manualAccounts(
+    WiseRecommendation rec,
+    DateTime now,
+  ) {
+    final recRepo = widget.recommendationRepository;
+    final brokerRepo = widget.brokerRepository;
+    final orderRepo = widget.orderRepository;
+    if (recRepo is! ApiRecommendationRepository ||
+        brokerRepo is! ApiBrokerConnectionRepository ||
+        orderRepo is! ApiOrderRepository ||
+        recRepo.organizationId == null ||
+        recRepo.organizationId != brokerRepo.activeOrganizationId ||
+        recRepo.organizationId != orderRepo.organizationId ||
+        _manualDetailScope == null ||
+        _manualDetailScope != recRepo.strategyReadScope ||
+        _isLoadingDetail ||
+        _detailError != null ||
+        brokerRepo.isLoading ||
+        !brokerRepo.hasLoaded ||
+        brokerRepo.errorMessage != null ||
+        !_manualRecommendationEligible(rec, now) ||
+        !_manualOrderHistoryClear(rec)) {
+      return const [];
+    }
+    return brokerRepo.accounts
+        .where(
+          (account) =>
+              account.organizationId == recRepo.organizationId &&
+              account.status == BrokerAccountStatus.connected &&
+              !account.isSimulated &&
+              !account.supportsOrders &&
+              account.manualOrderReviewAllowed &&
+              !account.hasPendingClientId &&
+              account.displayClientId.isNotEmpty &&
+              (account.tokenExpiry?.isAfter(now) ?? true) &&
+              manualBrokerPortalUri(account.brokerCode) != null,
+        )
+        .toList(growable: false);
+  }
+
+  // Re-fetch both sources before displaying and again before opening the URL.
+  // Any tenant, account, recommendation, expiry or pause change fails closed.
+  Future<ConnectedBrokerAccount?> _recheckManualReview(
+    WiseRecommendation reviewed,
+    ConnectedBrokerAccount selected,
+  ) async {
+    final recRepo = widget.recommendationRepository;
+    final brokerRepo = widget.brokerRepository;
+    final orderRepo = widget.orderRepository;
+    if (recRepo is! ApiRecommendationRepository ||
+        brokerRepo is! ApiBrokerConnectionRepository ||
+        orderRepo is! ApiOrderRepository) {
+      return null;
+    }
+    final scope = recRepo.strategyReadScope;
+    final fingerprint = reviewed.parameterFingerprint;
+    final exchanges = reviewed.legs.map((leg) => leg.exchangeCode).join('|');
+    try {
+      await orderRepo
+          .refresh(); // GET-only duplicate/failed-order history refresh.
+      final fetched = await recRepo.fetchById(reviewed.id);
+      await brokerRepo.refresh();
+      if (!mounted ||
+          widget.recommendationRepository != recRepo ||
+          widget.brokerRepository != brokerRepo ||
+          widget.orderRepository != orderRepo ||
+          recRepo.strategyReadScope != scope ||
+          _manualAccountId != selected.id ||
+          _isPlacingAll ||
+          _isSizingV55 ||
+          _recommendation.id != reviewed.id ||
+          fetched?.id != reviewed.id) {
+        return null;
+      }
+      final latest = fetched!;
+      setState(() {
+        _recommendation = latest;
+        _manualDetailScope = scope;
+      });
+      if (latest.parameterFingerprint != fingerprint ||
+          latest.legs.map((leg) => leg.exchangeCode).join('|') != exchanges ||
+          latest.entryStart != reviewed.entryStart ||
+          latest.status != reviewed.status)
+        return null;
+      final accounts = _manualAccounts(
+        latest,
+        (widget.clock ?? DateTime.now)(),
+      );
+      for (final account in accounts) {
+        if (account.id == selected.id &&
+            account.brokerCode == selected.brokerCode &&
+            account.displayClientId == selected.displayClientId &&
+            account.organizationId == selected.organizationId) {
+          return account;
+        }
+      }
+    } catch (_) {
+      // A failed refresh must not open a stale or unverified order review.
+    }
+    return null;
+  }
+
+  Future<void> _handleManualReview(ConnectedBrokerAccount selected) async {
+    if (_isCheckingManual || _isPlacingAll || _isSizingV55) return;
+    final reviewed = _recommendation;
+    setState(() {
+      _isCheckingManual = true;
+      _manualError = null;
+    });
+    try {
+      final account = await _recheckManualReview(reviewed, selected);
+      if (!mounted) return;
+      if (account == null) {
+        setState(
+          () => _manualError = 'Review unavailable. The recommendation or broker account changed.',
+        );
+        return;
+      }
+      final current = _recommendation;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: const Text('Manual order review'),
+          content: SizedBox(
+            width: 500,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(current.displayTitle),
+                AppInfoRow(
+                  label: 'Selected broker account',
+                  value: _manualAccountLabel(account),
+                ),
+                const AppDivider(),
+                for (final leg in current.legs) ...[
+                  AppInfoRow(
+                    label: '${leg.transactionType} ${leg.tradingSymbol}',
+                    value: '${leg.exchangeCode} / ${leg.productType}',
+                  ),
+                  AppInfoRow(
+                    label: 'Published quantity',
+                    value: leg.quantityType.toUpperCase() == 'LOTS'
+                        ? '${leg.recommendedQuantity} lots (${leg.recommendedQuantity * leg.lotSize} units)'
+                        : '${leg.recommendedQuantity} units',
+                  ),
+                  AppInfoRow(
+                    label: 'Published entry range (reference)',
+                    value: _formatLegEntryRangeValue(leg),
+                  ),
+                  const AppDivider(),
+                ],
+                const Text(
+                  'Review the current price, quantity, account and risk in the broker portal. '
+                  'You must enter and confirm each order yourself there. '
+                  'No order has been sent, and Intuvane cannot confirm or track '
+                  'a manually submitted order here. Check your broker order book before repeating.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            AppButton(
+              text: 'Cancel',
+              variant: AppButtonVariant.outlined,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            AppButton(
+              text: 'Open official broker portal',
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final verified = await _recheckManualReview(current, account);
+      if (!mounted) return;
+      if (verified == null) {
+        setState(
+          () => _manualError = 'Review unavailable. The recommendation or broker account changed.',
+        );
+        return;
+      }
+      final opened = await openManualBrokerPortal(verified.brokerCode);
+      if (!mounted) return;
+      if (!opened) {
+        setState(
+          () => _manualError =
+              'Unable to open the broker portal. No order was sent.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCheckingManual = false);
+    }
+  }
+
+  String _manualAccountLabel(ConnectedBrokerAccount account) {
+    final alias = account.accountAlias.trim();
+    final client = account.displayClientId;
+    final masked = client.length > 4
+        ? '••••${client.substring(client.length - 4)}'
+        : '••••';
+    return '${account.brokerName}${alias.isEmpty ? '' : ' / $alias'} ($masked)';
+  }
+
+  Widget _buildManualReviewCard(List<ConnectedBrokerAccount> accounts) {
+    final selected = accounts
+        .where((a) => a.id == _manualAccountId)
+        .firstOrNull;
+    return AppCard(
+      header: const AppSectionHeader(
+        title: 'Manual broker review',
+        subtitle: 'Direct placement is unavailable for these connected accounts. Review only, then submit manually with your broker.',
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppDropdown<String?>(
+            label: 'Manual broker account',
+            isRequired: true,
+            hintText: 'Choose a manual broker account',
+            value: selected?.id,
+            items: [
+              for (final account in accounts)
+                DropdownMenuItem<String?>(
+                  value: account.id,
+                  child: Text(_manualAccountLabel(account)),
+                ),
+            ],
+            onChanged: _isCheckingManual
+                ? null
+                : (id) => setState(() {
+                    _manualAccountId = id;
+                    _manualError = null;
+                  }),
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          AppButton(
+            text: _isCheckingManual
+                ? 'Checking review...'
+                : 'Review for manual order',
+            variant: AppButtonVariant.outlined,
+            enabled:
+                selected != null &&
+                !_isCheckingManual &&
+                !_isPlacingAll &&
+                !_isSizingV55,
+            onPressed: selected == null
+                ? null
+                : () => _handleManualReview(selected),
+          ),
+        ],
+      ),
+    );
   }
 
   String _legRejectionMessage(String? remarks) {
@@ -746,6 +1101,7 @@ class _RecommendationDetailScreenState
                 const <SimulatedStrategyExecution>[],
           );
 
+          final requiresVerification = _requiresVerification(executionCheck);
           final selectionState = _computeSelectionState();
           final selectedAccount = selectionState.selectedAccount;
           final eligibleBroker =
@@ -764,6 +1120,8 @@ class _RecommendationDetailScreenState
           final hasEligibleLegs = rec.legs.isEmpty
               ? rec.resolvedLegCount > 0
               : eligibleLegs.isNotEmpty;
+
+          final manualAccounts = _manualAccounts(rec, now);
 
           final strategyParamRows = <Widget>[
             if (rec.entryStart != null || rec.entryEnd != null)
@@ -1147,7 +1505,7 @@ class _RecommendationDetailScreenState
                     AppCard(
                       header: const AppSectionHeader(
                         title: 'Researcher-Defined Strategy Parameters',
-                        subtitle: 'Read-only parameters published by WiseInvestor researchers',
+                        subtitle: 'Read-only parameters published by Intuvane researchers',
                       ),
                       child: Column(
                         children: [
@@ -1331,8 +1689,7 @@ class _RecommendationDetailScreenState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (executionCheck.requiresFailureVerification &&
-                                !_verifiedPriorFailure) ...[
+                            if (requiresVerification) ...[
                               AppFeedbackBanner(
                                 title: 'Prior Execution Failed / Rejected',
                                 message:
@@ -1415,12 +1772,11 @@ class _RecommendationDetailScreenState
                                   isLoading: _isPlacingAll,
                                   enabled:
                                       !_isPlacingAll &&
+                                      !_isCheckingManual &&
                                       widget.orderRepository != null &&
                                       eligibleBroker &&
                                       hasEligibleLegs &&
-                                      (!executionCheck
-                                              .requiresFailureVerification ||
-                                          _verifiedPriorFailure),
+                                      !requiresVerification,
                                   onPressed: eligibleBroker
                                       ? () => _handlePlaceAllTap(
                                           now,
@@ -1441,6 +1797,18 @@ class _RecommendationDetailScreenState
                           ],
                         ),
                       ),
+                      if (_manualError != null) ...[
+                        const SizedBox(height: AppSpacing.s12),
+                        AppFeedbackBanner(
+                          title: 'Manual review notice',
+                          message: _manualError!,
+                          variant: AppFeedbackVariant.warning,
+                        ),
+                      ],
+                      if (manualAccounts.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.s16),
+                        _buildManualReviewCard(manualAccounts),
+                      ],
                     ],
                   ],
                 ),

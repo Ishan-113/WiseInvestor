@@ -13,6 +13,7 @@ export 'selection/app_switch.dart';
 // Part 4B: Layout and Information Components
 export 'display/app_financial_value.dart';
 export 'display/app_info_row.dart';
+export 'display/intuvane_brand.dart';
 export 'display/app_status_badge.dart';
 export 'display/app_tooltip.dart';
 export 'display/compact_stat_widget.dart';

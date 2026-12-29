@@ -1,4 +1,5 @@
 import datetime as dt
+from operator import itemgetter
 from .engine import exit_trade, minute, signal
 import statistics as st
 PAPER_COST = .002
@@ -216,8 +217,14 @@ def sample_replay():
 def piv(b):
     a=[x[1] for x in b]
     return [a[i] for i in range(2,len(a)-2) if a[i]==max(a[i-2:i+3])]
+_high = itemgetter(1)
+_low = itemgetter(2)
+_volume = itemgetter(4)
+
 def bar(b):
-    return b[0][0],max(x[1] for x in b),min(x[2] for x in b),b[-1][3],sum(x[4] for x in b)
+    # Keep max/min traversal and built-in sum order exactly as before.
+    # Native index getters remove Python generator overhead in the scanner.
+    return b[0][0],max(map(_high,b)),min(map(_low,b)),b[-1][3],sum(map(_volume,b))
 def screen(s,day,b,hours,days,closes,prev,highs=False,decisions=None,resistance_details=None):
     def reject(reason, stage="Opening range"):
         if decisions is not None:

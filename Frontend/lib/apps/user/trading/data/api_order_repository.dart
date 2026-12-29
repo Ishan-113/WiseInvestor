@@ -12,28 +12,53 @@ import 'order_repository.dart';
 /// - `POST recommendations/<id>/execute/`
 /// - `GET portfolio/pnl/` (`StrategyPnLSerializer` for actual execution P&L)
 class ApiOrderRepository extends OrderRepository {
-  ApiOrderRepository({required this._apiClient, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now {
+  ApiOrderRepository({
+    required this._apiClient,
+    this.organizationId,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
     _lastSessionGeneration = _apiClient.authService.sessionGeneration;
     _lastSession = _apiClient.authService.session;
     _apiClient.authService.addListener(_sessionChanged);
   }
 
   final ApiClient _apiClient;
+  final int? organizationId;
+  Map<String, String>? get _headers =>
+      organizationId == null ? null : {'X-Organization-ID': '$organizationId'};
+
+  bool _stale(int generation) =>
+      _disposed || generation != _apiClient.authService.sessionGeneration;
+
+  void _checkSession(int generation) {
+    if (_stale(generation)) {
+      throw StateError(
+        'Order session changed. Check the order book before retrying.',
+      );
+    }
+  }
 
   Future<String> previewKiteExits(int id) async {
+    final generation = _apiClient.authService.sessionGeneration;
+    _checkSession(generation);
     final result = await _apiClient.get(
       'recommendations/$id/',
+      headers: _headers,
       queryParameters: {'preview': 'kite-exits'},
     );
+    _checkSession(generation);
     return ApiParsing.asMap(result)['preview'] as String;
   }
 
   Future<Map<String, dynamic>> previewV55Size(int id, String accountId) async {
+    final generation = _apiClient.authService.sessionGeneration;
+    _checkSession(generation);
     final result = await _apiClient.get(
       'recommendations/$id/',
+      headers: _headers,
       queryParameters: {'preview': 'v55-size', 'account_id': accountId},
     );
+    _checkSession(generation);
     return ApiParsing.asMap(result);
   }
 
@@ -73,6 +98,9 @@ class ApiOrderRepository extends OrderRepository {
 
   @override
   void dispose() {
+    _orders.clear();
+    _executions.clear();
+    _trades.clear();
     _disposed = true;
     _refreshEpoch++;
     _apiClient.authService.removeListener(_sessionChanged);
@@ -121,6 +149,7 @@ class ApiOrderRepository extends OrderRepository {
 
   @override
   Future<void> refresh() async {
+    if (_disposed) return;
     final generation = _apiClient.authService.sessionGeneration;
     final epoch = ++_refreshEpoch;
     final reuseInFlight = _pendingRefreshes++ == 0;
@@ -135,8 +164,12 @@ class ApiOrderRepository extends OrderRepository {
     try {
       if (!current()) return;
       final results = await Future.wait<dynamic>(<Future<dynamic>>[
-        _apiClient.get('orders/', reuseInFlight: reuseInFlight),
-        _apiClient.get('executions/'),
+        _apiClient.get(
+          'orders/',
+          headers: _headers,
+          reuseInFlight: reuseInFlight,
+        ),
+        _apiClient.get('executions/', headers: _headers),
         _fetchStrategyPnl(),
       ]);
 
@@ -230,7 +263,7 @@ class ApiOrderRepository extends OrderRepository {
   Future<Map<String, Map<String, dynamic>>> _fetchStrategyPnl() async {
     final pnlByExecutionId = <String, Map<String, dynamic>>{};
     try {
-      final pnlRaw = await _apiClient.get('portfolio/pnl/');
+      final pnlRaw = await _apiClient.get('portfolio/pnl/', headers: _headers);
       final pnlMap = ApiParsing.asMap(pnlRaw);
       for (final s in ApiParsing.extractList(pnlMap['strategies'])) {
         final execId = ApiParsing.nonEmptyString(s['trade_execution']);
@@ -264,12 +297,15 @@ class ApiOrderRepository extends OrderRepository {
     Map<int, String>? limitPrices,
     String? v55SizeTicket,
   }) async {
+    final generation = _apiClient.authService.sessionGeneration;
+    _checkSession(generation);
     _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
+      _checkSession(generation);
       final body = <String, dynamic>{
         'execution_mode': executionMode,
         'lots': lots,
@@ -317,11 +353,16 @@ class ApiOrderRepository extends OrderRepository {
       final raw = await _apiClient.post(
         'recommendations/$recommendationId/execute/',
         body: body,
+        headers: _headers,
+        retryStillValid: () => !_disposed,
       );
       final execution = _mapExecution(ApiParsing.asMap(raw));
+      _checkSession(generation);
       await refresh();
+      _checkSession(generation);
       return execution;
     } catch (error) {
+      _checkSession(generation);
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to execute recommendation on backend.',
@@ -334,16 +375,26 @@ class ApiOrderRepository extends OrderRepository {
 
   @override
   Future<bool> cancelOrderAsync(String orderId) async {
+    final generation = _apiClient.authService.sessionGeneration;
+    if (_stale(generation)) return false;
     _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      await _apiClient.post('orders/$orderId/cancel/');
+      if (_stale(generation)) return false;
+      await _apiClient.post(
+        'orders/$orderId/cancel/',
+        headers: _headers,
+        retryStillValid: () => !_disposed,
+      );
+      if (_stale(generation)) return false;
       await refresh();
+      if (_stale(generation)) return false;
       return true;
     } catch (error) {
+      if (_stale(generation)) return false;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to cancel order on backend.',
@@ -358,17 +409,27 @@ class ApiOrderRepository extends OrderRepository {
   Future<SimulatedStrategyExecution?> reconcileExecution(
     String executionId,
   ) async {
+    final generation = _apiClient.authService.sessionGeneration;
+    if (_stale(generation)) return null;
     _refreshEpoch++;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final raw = await _apiClient.post('executions/$executionId/reconcile/');
+      if (_stale(generation)) return null;
+      final raw = await _apiClient.post(
+        'executions/$executionId/reconcile/',
+        headers: _headers,
+        retryStillValid: () => !_disposed,
+      );
       final mapped = _mapExecution(ApiParsing.asMap(raw));
+      if (_stale(generation)) return null;
       await refresh();
+      if (_stale(generation)) return null;
       return mapped;
     } catch (error) {
+      if (_stale(generation)) return null;
       _errorMessage = ApiParsing.friendlyError(
         error,
         fallback: 'Unable to reconcile execution status.',

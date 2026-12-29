@@ -1,4 +1,6 @@
 """Read-only strategy history; simulated and broker records remain separate."""
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers
 import json
 from datetime import date
 from pathlib import Path
@@ -7,6 +9,7 @@ from django.db.models import Q
 
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, PermissionDenied
+from common import api_schema as schema
 from common.permissions import IsVerifiedUser
 from common.utilities import success_response
 from apps.subscriptions.strategy_access import HasStrategyPlan
@@ -15,6 +18,9 @@ from apps.organizations.models import OrganizationMembership
 from apps.orders.models import BrokerOrderFill
 from ..models import PaperFill
 from . import paper, portal, review
+from ..performance import matched_report
+from ..performance.v55 import root as performance_root
+from ..options_radar.paper_report import private_report_allowed
 
 ARCHIVE = Path(__file__).with_name("v55_sma9_backtest.json")
 TRADE_FIELDS = ("ticker", "slot", "entry_time", "entry", "stop", "target",
@@ -116,11 +122,28 @@ def forward_fills(user, org, page=None, search=""):
 class V55Ledger(APIView):
     permission_classes = [IsVerifiedUser, HasStrategyPlan]
 
+    @extend_schema(
+        responses={200: schema.success("V55Ledger",
+            kind=serializers.CharField(required=False),
+            sessions=serializers.ListField(child=serializers.DictField(), required=False),
+            trades=serializers.ListField(child=serializers.DictField(), required=False),
+            fills=serializers.ListField(child=serializers.DictField(), required=False),
+            pagination=serializers.DictField(required=False))},
+    )
     def get(self, request):
         kind = request.query_params.get("kind", "archive")
         if kind == "archive":
-            data = json.loads(ARCHIVE.read_text(encoding="utf-8"))
-            data["kite_comparison"] = json.loads(ARCHIVE.with_name("v55_kite_comparison.json").read_text(encoding="utf-8"))
+            try:
+                data = (matched_report.original_archive(performance_root())
+                        if private_report_allowed(request) else None)
+                if data is None:
+                    data = json.loads(ARCHIVE.read_text(encoding="utf-8"))
+                    data["report_version"] = matched_report.LEGACY_VERSION
+                    data["cost_model"] = matched_report.LEGACY_COST_MODEL
+                    data["trade_count"] = len(data["trades"])
+                    data["kite_comparison"] = json.loads(ARCHIVE.with_name("v55_kite_comparison.json").read_text(encoding="utf-8"))
+            except (ValueError, KeyError, OSError) as exc:
+                raise ValidationError("Historical report unavailable or invalid.") from exc
         elif kind in ("daily", "forward", "broker"):
             org = resolve_request_organization(request, required=True)
             if not OrganizationMembership.objects.filter(

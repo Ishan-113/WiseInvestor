@@ -24,7 +24,7 @@ def _seed_defaults(sender, **kwargs):
     RiskDisclosure.objects.get_or_create(
         version="1.0",
         defaults={
-            "title": "SEBI Standard Market & F&O Risk Disclosure",
+            "title": "General Market & F&O Risk Disclosure",
             "content": (
                 "Trading in equities, futures, and options involves substantial risk of loss "
                 "and is not suitable for every investor. Past performance is not indicative "

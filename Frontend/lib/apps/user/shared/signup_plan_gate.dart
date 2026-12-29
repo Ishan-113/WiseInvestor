@@ -40,6 +40,7 @@ class SignupPlanGate extends StatelessWidget {
         final slug = membership['organization_slug'] as String;
         return SubscriptionScreen(
           key: ValueKey('signup-plan-$slug'),
+          organizationSlug: slug,
           organizationName: membership['organization_name']?.toString(),
           onSignOut: onSignOut ?? authService.logout,
           onSelectTier: (tier) =>
@@ -97,6 +98,7 @@ class StrategyOnboardingGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final membership = activeSignupMembership(authService, organizationContext);
     if (membership?['strategy_onboarding_required'] != true ||
+        membership?['strategy_broker_required'] == true ||
         apiClient == null)
       return builder(context);
     final slug = membership!['organization_slug'] as String;

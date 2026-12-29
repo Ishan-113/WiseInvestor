@@ -1,4 +1,4 @@
-"""Celery asynchronous email tasks for WiseInvestor authentication."""
+"""Celery asynchronous email tasks for Intuvane authentication."""
 import logging
 import smtplib
 
@@ -14,19 +14,19 @@ logger = logging.getLogger(__name__)
 
 _PURPOSE_COPY = {
     OTPPurpose.REGISTER_VERIFY: {
-        "subject": "Verify your WiseInvestor account",
+        "subject": "Verify your Intuvane account",
         "heading": "Verify your email address",
-        "action": "complete your WiseInvestor registration",
+        "action": "complete your Intuvane registration",
     },
     OTPPurpose.LOGIN_OTP: {
-        "subject": "Your WiseInvestor sign-in OTP",
+        "subject": "Your Intuvane sign-in OTP",
         "heading": "Sign-in verification code",
-        "action": "sign in to your WiseInvestor account",
+        "action": "sign in to your Intuvane account",
     },
     OTPPurpose.PASSWORD_RESET: {
-        "subject": "Reset your WiseInvestor password",
+        "subject": "Reset your Intuvane password",
         "heading": "Password reset verification code",
-        "action": "reset your WiseInvestor account password",
+        "action": "reset your Intuvane account password",
     },
 }
 
@@ -75,7 +75,7 @@ def send_otp_email_task(
     copy = _PURPOSE_COPY.get(
         purpose,
         {
-            "subject": "Your WiseInvestor verification code",
+            "subject": "Your Intuvane verification code",
             "heading": "Verification code",
             "action": "verify your request",
         },

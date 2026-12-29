@@ -1,8 +1,8 @@
 """DRF API views for market indices, quotes, candles, watchlists, and price alerts."""
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.views import APIView
 
 from apps.brokers.models import UserBrokerAccount
@@ -16,6 +16,7 @@ from apps.marketdata.serializers import (
     WatchlistInstrumentSerializer,
 )
 from apps.organizations.context import resolve_organization_scope
+from common import api_schema as schema
 from common.exceptions import (
     BrokerIntegrationError,
     NotFoundError,
@@ -96,7 +97,19 @@ def _quote_payload(quote):
 class MarketIndicesView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Market Data"], summary="Get major market indices")
+    @extend_schema(
+        tags=["Market Data"], summary="Get major market indices",
+        responses={200: schema.success("MarketIndexRowList", inline_serializer(name="MarketIndexRow", fields={
+            "symbol": serializers.CharField(),
+            "name": serializers.CharField(),
+            "exchange_code": serializers.CharField(),
+            "last_value": serializers.CharField(),
+            "change": serializers.CharField(),
+            "change_percent": serializers.CharField(),
+            "updated_at": serializers.DateTimeField(),
+            "provider": serializers.CharField(),
+        }, many=True))},
+    )
     def get(self, request):
         organization, _ = resolve_organization_scope(request)
         account = _zerodha_quote_account(request, organization)
@@ -151,7 +164,16 @@ class MarketIndicesView(APIView):
 class MarketQuotesView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Market Data"], summary="Get instrument market quotes")
+    @extend_schema(
+        tags=["Market Data"], summary="Get instrument market quotes",
+        responses={200: schema.success("MarketQuoteRowList", inline_serializer(name="MarketQuoteRow", fields={
+            "instrument_id": serializers.IntegerField(),
+            "exchange_code": serializers.CharField(),
+            "trading_symbol": serializers.CharField(),
+            "last_price": serializers.CharField(),
+            "quote_timestamp": serializers.DateTimeField(),
+        }, many=True))},
+    )
     def get(self, request):
         ids_param = request.query_params.get("instruments", "")
         symbols_param = request.query_params.get("symbols", "")
@@ -214,7 +236,15 @@ class MarketQuotesView(APIView):
 class MarketCandlesView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Market Data"], summary="Get OHLCV candles and indicators")
+    @extend_schema(
+        tags=["Market Data"], summary="Get OHLCV candles and indicators",
+        responses={200: schema.success("MarketCandles",
+            instrument_id=serializers.IntegerField(),
+            trading_symbol=serializers.CharField(),
+            timeframe=serializers.CharField(),
+            indicators=serializers.DictField(),
+            candles=serializers.ListField(child=serializers.DictField()))},
+    )
     def get(self, request):
         inst_id = request.query_params.get("instrument_id")
         if not inst_id or not inst_id.isdigit():
@@ -238,17 +268,36 @@ class MarketCandlesView(APIView):
         )
 
 
+def _watchlist_instruments(request):
+    # Watchlists belong to users. Instruments follow the same shared catalog
+    # and active workspace as quotes, including when a user changes workspace.
+    organization, _ = resolve_organization_scope(request)
+    scope = Q(organization__isnull=True)
+    if organization is not None:
+        scope |= Q(organization=organization)
+    return Instrument.objects.filter(scope)
+
+
 class WatchlistListCreateView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Market Data"], summary="List user watchlists", responses={200: UserWatchlistSerializer(many=True)})
+    @extend_schema(
+        tags=["Market Data"], summary="List user watchlists",
+        responses={200: schema.success("Watchlists", UserWatchlistSerializer(many=True))},
+    )
     def get(self, request):
+        items = WatchlistInstrument.objects.filter(
+            instrument__in=_watchlist_instruments(request)
+        ).select_related("instrument__exchange")
         qs = UserWatchlist.objects.filter(user=request.user).prefetch_related(
-            "items__instrument__exchange"
+            Prefetch("items", queryset=items)
         )
         return success_response(data=UserWatchlistSerializer(qs, many=True).data)
 
-    @extend_schema(tags=["Market Data"], summary="Create watchlist", request=UserWatchlistSerializer, responses={201: UserWatchlistSerializer})
+    @extend_schema(
+        tags=["Market Data"], summary="Create watchlist", request=UserWatchlistSerializer,
+        responses={201: schema.success("WatchlistCreated", UserWatchlistSerializer())},
+    )
     def post(self, request):
         serializer = UserWatchlistSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -264,12 +313,16 @@ class WatchlistListCreateView(APIView):
 class WatchlistInstrumentView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Market Data"], summary="Add instrument to watchlist", request=WatchlistInstrumentSerializer)
+    @extend_schema(
+        tags=["Market Data"], summary="Add instrument to watchlist", request=WatchlistInstrumentSerializer,
+        responses={201: schema.success("WatchlistItem", WatchlistInstrumentSerializer())},
+    )
     def post(self, request, watchlist_id: int):
         wl = UserWatchlist.objects.filter(id=watchlist_id, user=request.user).first()
         if wl is None:
             raise NotFoundError("Watchlist not found.", code="WATCHLIST_NOT_FOUND")
         serializer = WatchlistInstrumentSerializer(data=request.data)
+        serializer.fields["instrument"].queryset = _watchlist_instruments(request).filter(is_active=True)
         serializer.is_valid(raise_exception=True)
         item, _ = WatchlistInstrument.objects.get_or_create(
             watchlist=wl,
@@ -281,11 +334,16 @@ class WatchlistInstrumentView(APIView):
             status_code=status.HTTP_201_CREATED,
         )
 
-    @extend_schema(tags=["Market Data"], summary="Remove instrument from watchlist")
+    @extend_schema(
+        tags=["Market Data"], summary="Remove instrument from watchlist",
+        responses={200: schema.success("WatchlistRemoval",
+            removed=serializers.BooleanField())},
+    )
     def delete(self, request, watchlist_id: int, instrument_id: int):
         item = WatchlistInstrument.objects.filter(
             watchlist_id=watchlist_id,
             watchlist__user=request.user,
+            instrument__in=_watchlist_instruments(request),
             instrument_id=instrument_id,
         ).first()
         if item is None:

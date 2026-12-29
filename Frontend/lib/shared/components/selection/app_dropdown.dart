@@ -5,7 +5,7 @@ import '../../themes/app_semantic_colors.dart';
 import '../../themes/app_spacing.dart';
 import '../form/app_field_label.dart';
 
-/// Single-selection dropdown component adhering to WiseInvestor design system standards.
+/// Single-selection dropdown component adhering to Intuvane design system standards.
 class AppDropdown<T> extends StatelessWidget {
   const AppDropdown({
     super.key,

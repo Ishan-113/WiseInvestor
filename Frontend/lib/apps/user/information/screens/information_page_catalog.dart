@@ -28,6 +28,11 @@ const informationPageCatalog = <InformationPageCatalogEntry>[
     title: 'Terms & Conditions',
   ),
   InformationPageCatalogEntry(slug: 'privacy-policy', title: 'Privacy Policy'),
+  InformationPageCatalogEntry(
+    slug: 'cookie-policy',
+    title: 'Cookie & Browser Storage Policy',
+  ),
+  InformationPageCatalogEntry(slug: 'investor-charter', title: 'Investor Charter'),
   InformationPageCatalogEntry(slug: 'disclaimer', title: 'Disclaimer'),
   InformationPageCatalogEntry(
     slug: 'refund-cancellation-policy',

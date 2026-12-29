@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../themes/app_colors.dart';
 import '../../themes/app_spacing.dart';
 
-/// Professional, theme-aware card container for WiseInvestor.
+/// Professional, theme-aware card container for Intuvane.
 ///
 /// Supports internal padding, optional header/footer sections, custom borders,
 /// and optional interactive tap/long-press callbacks.

@@ -1,11 +1,11 @@
 {
-    "name": "wise_investor",
-    "short_name": "wise_investor",
+    "name": "Intuvane",
+    "short_name": "Intuvane",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#172522",
     "theme_color": "#172522",
-    "description": "A new Flutter project.",
+    "description": "Investment research and portfolio workspace.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

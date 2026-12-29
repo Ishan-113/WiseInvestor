@@ -39,15 +39,15 @@ class PublicOrganizationSerializer(serializers.ModelSerializer):
     brand_color = serializers.SerializerMethodField()
 
     @staticmethod
-    def get_brand_color(obj):
+    def get_brand_color(obj) -> str:
         return public_brand_color(obj)
 
     @staticmethod
-    def get_landing_copy(obj):
+    def get_landing_copy(obj) -> dict[str, str]:
         return public_landing_copy(obj)
 
     @staticmethod
-    def get_logo_url(obj):
+    def get_logo_url(obj) -> str:
         uploaded = uploaded_logo_url(obj)
         if uploaded:
             return uploaded
@@ -69,7 +69,7 @@ class PublicOrganizationSerializer(serializers.ModelSerializer):
         return ""
 
     @staticmethod
-    def get_welcome_message(obj):
+    def get_welcome_message(obj) -> str:
         branding = obj.settings if isinstance(obj.settings, dict) else {}
         message = branding.get("welcome_message", "")
         return message.strip()[:250] if isinstance(message, str) else ""

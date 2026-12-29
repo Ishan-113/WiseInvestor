@@ -1,5 +1,5 @@
 """
-Base Django settings for WiseInvestor.
+Base Django settings for Intuvane.
 
 All environment-specific overrides belong in config/settings/dev.py or
 config/settings/prod.py.
@@ -112,6 +112,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "common.portal_login_throttle.PortalLoginThrottleMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -138,6 +139,12 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # ------------------------------------------------------------------------------
+# Native HTML login POST protection (DRF throttles do not cover these routes).
+PORTAL_LOGIN_ATTEMPTS = env.int("PORTAL_LOGIN_ATTEMPTS", default=10)
+PORTAL_LOGIN_WINDOW_SECONDS = env.int("PORTAL_LOGIN_WINDOW_SECONDS", default=60)
+# Opt-in only for verified direct clients; do not interpret arbitrary X-Forwarded-For.
+PORTAL_LOGIN_DIRECT_PEER_ATTEMPTS = env.int("PORTAL_LOGIN_DIRECT_PEER_ATTEMPTS", default=0)
+
 # Database (SQLite by default for local ease; PostgreSQL via DATABASE_URL or DB_ENGINE=postgresql)
 # ------------------------------------------------------------------------------
 DB_ENGINE = env("DB_ENGINE", default="sqlite3").lower()
@@ -207,6 +214,7 @@ CHANNEL_LAYERS = {
 # Password Validation & Internationalization
 # ------------------------------------------------------------------------------
 AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "apps.accounts.password_validators.CurrentPasswordReuseValidator"},
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
     },
@@ -319,7 +327,14 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "WiseInvestor API",
+    "ENUM_NAME_OVERRIDES": {
+        "PaidTierEnum": ["SILVER", "GOLD", "PLATINUM"],
+        "RecommendationStatusEnum": "apps.recommendations.models.Recommendation.Status",
+        "RecommendationVisibilityEnum": "apps.recommendations.models.Recommendation.Visibility",
+        "ArticleStatusEnum": "apps.research.models.ResearchArticle.Status",
+        "ArticleVisibilityEnum": "apps.research.models.ResearchArticle.Visibility",
+    },
+    "TITLE": "Intuvane API",
     "DESCRIPTION": (
         "Multi-broker stock trading recommendation, execution, and portfolio analytics platform."
     ),
@@ -360,11 +375,14 @@ EMAIL_HOST_PASSWORD = (
 DEFAULT_FROM_EMAIL = (
     env(
         "DEFAULT_FROM_EMAIL",
-        default=EMAIL_HOST_USER or "WiseInvestor <noreply@wiseinvestor.in>",
+        default=EMAIL_HOST_USER or "Intuvane <noreply@wiseinvestor.in>",
     ).strip()
     or EMAIL_HOST_USER
-    or "WiseInvestor <noreply@wiseinvestor.in>"
+    or "Intuvane <noreply@wiseinvestor.in>"
 )
+# Keep the configured sender address; update only the legacy display name.
+if DEFAULT_FROM_EMAIL.startswith("WiseInvestor <"):
+    DEFAULT_FROM_EMAIL = "Intuvane" + DEFAULT_FROM_EMAIL[len("WiseInvestor"):]
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 
 # ------------------------------------------------------------------------------

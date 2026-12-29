@@ -2,9 +2,10 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="{% if request.user.is_authenticated %}{{ request.user.theme_preference|default:'dark' }}{% else %}dark{% endif %}"{% if request.user.is_authenticated %} data-user-id="{{ request.user.pk }}" data-user-theme="{{ request.user.theme_preference|default:'dark' }}" data-theme-save-url="{% url 'user-theme-preference' %}"{% endif %}>
 <head>
+  <link rel="icon" type="image/png" href="{% static 'brand/favicon.png' %}">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ page_title|default:"WiseInvestor" }}{% endblock %}</title>
+  <title>{% block title %}{{ page_title|default:"Intuvane" }}{% endblock %}</title>
   <script>
     (function () {
       try {
@@ -36,9 +37,9 @@
     <div style="min-height:100vh;display:flex;flex-direction:column;">
       <header class="wi-topbar">
         <div class="wi-topbar__left">
-          <div class="wi-sidebar__logo" style="width:34px;height:34px;font-size:14px;">W</div>
+          {% if organization %}<div class="wi-sidebar__logo" aria-hidden="true">{{ organization.name|slice:":1" }}</div>{% else %}<img class="wi-sidebar__logo" src="{% static 'brand/intuvane-app-icon.svg' %}" alt="" width="34" height="34">{% endif %}
           <h1 class="wi-topbar__heading">
-            {% if organization %}{{ organization.name }} — Research Analysts{% else %}WiseInvestor — Research Analysts{% endif %}
+            {% if organization %}{{ organization.name }} — Research Analysts{% else %}Intuvane — Research Analysts{% endif %}
           </h1>
           {% if organization %}
             <span class="wi-badge wi-badge--info">{{ organization.code }}</span>

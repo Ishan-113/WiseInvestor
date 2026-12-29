@@ -29,7 +29,8 @@ class UserRegistrationOtpScreen extends StatelessWidget {
     final orgContext = organizationContext;
 
     return AuthScreenScaffold(
-      appBarTitle: lockedOrganization?.name ?? 'WiseInvestor',
+      appBarTitle: lockedOrganization?.name ?? 'Intuvane',
+      showPlatformMark: lockedOrganization == null,
       eyebrow: 'Verify your account',
       headline: 'Confirm your email',
       description:

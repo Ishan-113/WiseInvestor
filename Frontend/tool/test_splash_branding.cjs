@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+test('platform startup uses the approved scalable vane artwork', () => {
+  assert.match(html, /brand\/intuvane-mark-dark\.svg/);
+  assert.ok(fs.existsSync(path.join(__dirname, '../web/brand/intuvane-mark-dark.svg')));
+});
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1]);
 async function startup(href, organizations, {fail = false, meta = ''} = {}) {
   const location = new URL(href);
@@ -34,7 +38,7 @@ test('no tenant logo never shows platform or different tenant mark',async()=>{
 test('unknown or unavailable tenant stays neutral; root keeps platform mark',async()=>{
  const x=await startup('http://127.0.0.1:5173/p/unknown/landing',[alpha]); assert.equal(x.mark.hidden,true); assert.equal(x.logo.hidden,true);
  const y=await startup('http://127.0.0.1:5173/p/ainextech/landing',[],{fail:true}); assert.equal(y.mark.hidden,true); assert.equal(y.logo.hidden,true);
- const z=await startup('http://127.0.0.1:5173/',[alpha]); assert.equal(z.mark.hidden,false); assert.equal(z.calls.length,0);
+ const z=await startup('http://127.0.0.1:5173/',[alpha]); assert.equal(z.mark.hidden,false); assert.equal(z.calls.length,0); assert.equal(z.doc.title,'Intuvane');
 });
 test('production configuration resolves relative uploaded logo against the API origin',async()=>{
  const x=await startup('https://portal.example/p/ainextech/landing',[alpha],{meta:'https://api.example/api/v1'});

@@ -5,7 +5,7 @@ import '../../shared/api_parsing.dart';
 import '../models/market_models.dart';
 import 'market_repository.dart';
 
-/// Production market-data repository wired to WiseInvestor Django endpoints:
+/// Production market-data repository wired to Intuvane Django endpoints:
 /// - `GET instruments/`
 /// - `GET market/candles/?instrument_id=&timeframe=&limit=`
 class ApiMarketRepository extends ChangeNotifier implements MarketRepository {

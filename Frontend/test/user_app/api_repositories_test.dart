@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -194,6 +195,7 @@ void main() {
                 },
                 'account_alias': 'Primary Equity',
                 'broker_client_id': 'ZD1001',
+                'capabilities': {'orders': true},
                 'is_connected': !disconnected,
                 'is_token_expired': false,
                 'last_authenticated_at': '2026-12-01T09:15:00Z',
@@ -296,6 +298,10 @@ void main() {
       expect(connected.id, '13');
       expect(connected.status, BrokerAccountStatus.connected);
       expect(connected.isSimulated, isFalse);
+      // A connected callback without an order grant remains read-only.
+      expect(connected.supportsOrders, isFalse);
+      expect(connected.isUsableForOrders, isFalse);
+      expect(repo.usableAccounts.single.id, '11');
       expect(repo.accounts.length, 3);
 
       await repo.disconnectAccount('11');
@@ -377,6 +383,59 @@ void main() {
     });
   });
 
+  test(
+    'disposed tenant cannot reload or retry an in-flight cancellation',
+    () async {
+      final sent = Completer<void>();
+      final reply = Completer<http.Response>();
+      final headers = <String?>[];
+      final client = _makeApiClient((request) async {
+        headers.add(request.headers['X-Organization-ID']);
+        sent.complete();
+        return reply.future;
+      });
+      final repo = ApiOrderRepository(apiClient: client, organizationId: 101);
+      final pending = repo.cancelOrderAsync('21');
+      await sent.future;
+      repo.dispose();
+      reply.complete(_jsonResponse({}));
+      expect(await pending, isFalse);
+      expect(await repo.reconcileExecution('21'), isNull);
+      expect(headers, ['101']);
+    },
+  );
+
+  test(
+    'dashboard rejects stale same-ID funds fanout on session switch',
+    () async {
+      final auth = FakeAuthService(
+        initialSession: FakeAuthService.authenticatedSession(),
+      );
+      var org = 101;
+      final seen = <String>[];
+      final client = _makeApiClient((r) async {
+        seen.add(r.url.path);
+        if (r.url.path.endsWith('/brokers/accounts/')) {
+          org = 202;
+          auth.updateSession(
+            FakeAuthService.authenticatedSession(email: 'other@example.test'),
+          );
+          return _jsonResponse([
+            {'id': 21, 'is_connected': true},
+          ]);
+        }
+        return _jsonResponse({});
+      }, authService: auth);
+      final repo = ApiUserDashboardRepository(
+        apiClient: client,
+        organizationIdProvider: () => org,
+      );
+      await expectLater(repo.fetchDashboard(), throwsStateError);
+      expect(seen.any((s) => s.endsWith('/funds/')), isFalse);
+      expect(repo.getInitialSnapshot(), isNull);
+    },
+  );
+
   group('ApiBrokerPortfolioRepository', () {
     final account = ConnectedBrokerAccount(
       id: '21',
@@ -389,6 +448,131 @@ void main() {
       lastSyncAt: DateTime(2026, 12, 1, 9, 5),
       isSimulated: false,
     );
+
+    for (final sync in [false, true]) {
+      test(
+        'tenant switch during ${sync ? "sync" : "fetch"} rejects stale result',
+        () async {
+          var org = 1;
+          final requests = <String>[];
+          final client = _makeApiClient((request) async {
+            requests.add(
+              '${request.method} ${request.headers['X-Organization-ID']}',
+            );
+            org = 2;
+            return _jsonResponse({'results': []});
+          });
+          final repo = ApiBrokerPortfolioRepository(
+            apiClient: client,
+            organizationIdProvider: () => org,
+          );
+          await expectLater(
+            sync
+                ? repo.syncPortfolioForAccount(account)
+                : repo.fetchPortfolioForAccount(account),
+            throwsA(isA<ApiException>()),
+          );
+          expect(requests, sync ? ['POST 1'] : ['GET 1', 'GET 1', 'GET 1']);
+          expect(repo.getSnapshotForAccount(account), isNull);
+          org = 1;
+          expect(repo.getSnapshotForAccount(account), isNull);
+        },
+      );
+    }
+
+    test('switch away and back while syncing still cancels reload', () async {
+      late ApiBrokerPortfolioRepository repo;
+      var requests = 0;
+      final client = _makeApiClient((request) async {
+        requests++;
+        repo.invalidateScope();
+        repo.invalidateScope();
+        return _jsonResponse({'results': []});
+      });
+      repo = ApiBrokerPortfolioRepository(apiClient: client, organizationId: 1);
+      await expectLater(
+        repo.syncPortfolioForAccount(account),
+        throwsA(isA<ApiException>()),
+      );
+      expect(requests, 1);
+      expect(repo.getSnapshotForAccount(account), isNull);
+    });
+
+    test('a slow pre-sync read cannot replace the synced cache', () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final client = _makeApiClient((request) async {
+        if (request.url.path.endsWith('/funds/') && !started.isCompleted) {
+          started.complete();
+          await release.future;
+          return _jsonResponse({'available_cash': '10'});
+        }
+        return _jsonResponse({'results': [], 'available_cash': '20'});
+      });
+      final repo = ApiBrokerPortfolioRepository(
+        apiClient: client,
+        organizationId: 1,
+      );
+      final early = repo.fetchPortfolioForAccount(account);
+      await started.future;
+      final fresh = await repo.syncPortfolioForAccount(account);
+      release.complete();
+      await expectLater(early, throwsA(isA<ApiException>()));
+      expect(repo.getSnapshotForAccount(account), same(fresh));
+      expect(fresh.funds.availableBalance, 20);
+    });
+
+    test('session replacement blocks delivery and cache reuse', () async {
+      final auth = FakeAuthService(
+        initialSession: FakeAuthService.authenticatedSession(),
+      );
+      var replace = false;
+      final client = _makeApiClient((request) async {
+        if (replace)
+          auth.updateSession(
+            FakeAuthService.authenticatedSession(email: 'other@example.test'),
+          );
+        return _jsonResponse({'results': []});
+      }, authService: auth);
+      final repo = ApiBrokerPortfolioRepository(
+        apiClient: client,
+        organizationId: 1,
+      );
+      final saved = await repo.fetchPortfolioForAccount(account);
+      expect(repo.getSnapshotForAccount(account), same(saved));
+      expect(
+        repo.getSnapshotForAccount(account.copyWith(credentialVersion: 2)),
+        isNull,
+      );
+      replace = true;
+      await expectLater(
+        repo.fetchPortfolioForAccount(account),
+        throwsA(isA<ApiException>()),
+      );
+      expect(repo.getSnapshotForAccount(account), isNull);
+    });
+
+    test('explicit foreign account never reaches sync or reads', () async {
+      var requests = 0;
+      final client = _makeApiClient((request) async {
+        requests++;
+        return _jsonResponse({'results': []});
+      });
+      final repo = ApiBrokerPortfolioRepository(
+        apiClient: client,
+        organizationId: 1,
+      );
+      final foreign = account.copyWith(organizationId: 2);
+      await expectLater(
+        repo.syncPortfolioForAccount(foreign),
+        throwsA(isA<ApiException>()),
+      );
+      await expectLater(
+        repo.fetchPortfolioForAccount(foreign),
+        throwsA(isA<ApiException>()),
+      );
+      expect(requests, 0);
+    });
 
     test(
       'parses holdings, positions, and funds with string decimals',

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../themes/app_theme_foundation.dart';
 import '../components.dart';
 
-/// Development-only component gallery showcasing the complete WiseInvestor shared UI component library.
+/// Development-only component gallery showcasing the complete Intuvane shared UI component library.
 class ComponentGalleryScreen extends StatefulWidget {
   const ComponentGalleryScreen({super.key});
 
@@ -42,7 +42,7 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
     ];
 
     return MaterialApp(
-      title: 'WiseInvestor Component Gallery',
+      title: 'Intuvane Component Gallery',
       theme: theme,
       debugShowCheckedModeBanner: false,
       home: AppResponsiveNav(
@@ -53,10 +53,10 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
           padding: const EdgeInsets.all(16.0),
           child: Row(
             children: [
-              const Icon(Icons.show_chart, color: Color(0xFF2563EB)),
+              IntuvaneMark(size: 30, onDark: _isDark),
               const SizedBox(width: 8),
               Text(
-                'WiseInvestor',
+                'Intuvane',
                 style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
             ],
@@ -89,7 +89,7 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
             children: [
               const AppPageHeader(
                 title: 'Design System Gallery',
-                subtitle: 'Comprehensive showcase of WiseInvestor shared UI components',
+                subtitle: 'Comprehensive showcase of Intuvane shared UI components',
               ),
               const AppDivider(),
               const SizedBox(height: 16),

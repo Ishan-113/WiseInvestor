@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.views import APIView
@@ -27,6 +27,7 @@ from apps.recommendations.serializers import (
 )
 from apps.subscriptions.services import user_has_entitlement
 from apps.subscriptions.strategy_access import restricted_strategy_memberships
+from common import api_schema as schema
 from common.exceptions import NotFoundError, SubscriptionRequiredError, ValidationError
 from common.pagination import StandardPageNumberPagination
 from common.permissions import IsAdminOrResearchAnalyst, IsVerifiedUser, get_user_roles, is_platform_super_admin
@@ -73,9 +74,24 @@ def _get_subscriber_recommendations_qs(request):
         .prefetch_related("legs")
     )
     from .v55.review import PREFIX
+    from .hybrid_v55.review import HYBRID_PREFIX
+    strategy = Q(recommendation_code__startswith=PREFIX) | Q(recommendation_code__istartswith=HYBRID_PREFIX)
     if not is_platform_super_admin(request.user):
         restricted_orgs = restricted_strategy_memberships(request.user).values("organization_id")
-        qs = qs.exclude(recommendation_code__startswith=PREFIX, organization_id__in=restricted_orgs)
+        qs = qs.exclude(strategy, organization_id__in=restricted_orgs)
+        from django.db.models import F
+        from .strategy_models import StrategyAssignment
+        hybrid_orgs = StrategyAssignment.objects.filter(
+            membership__user=request.user, membership__is_active=True, enabled=True,
+            strategy__enabled=True, strategy__code="v55-hybrid",
+            strategy__organization_id=F("membership__organization_id"),
+        ).filter(
+            Q(membership__strategypreference__isnull=True) |
+            (Q(membership__strategypreference__completed=True) &
+             (Q(membership__strategypreference__codes__0="v55-hybrid") |
+              Q(membership__strategypreference__codes__1="v55-hybrid")))
+        ).values("membership__organization_id")
+        qs = qs.filter(~Q(recommendation_code__istartswith=HYBRID_PREFIX) | Q(organization_id__in=hybrid_orgs))
     org, _ = resolve_organization_scope(request)
     if org is not None:
         return qs.filter(organization=org)
@@ -84,7 +100,7 @@ def _get_subscriber_recommendations_qs(request):
         user=request.user, is_active=True, organization__is_active=True,
     ).values("organization_id")
     return qs.filter(Q(organization__is_active=True) | Q(organization__isnull=True)).filter(
-        ~Q(recommendation_code__startswith=PREFIX) | Q(organization_id__in=member_orgs)
+        ~strategy | Q(organization_id__in=member_orgs)
     )
 
 
@@ -464,6 +480,12 @@ class AdminHistoricalBulkImportView(APIView):
     @extend_schema(
         tags=["Admin - Recommendations"],
         summary="Bulk import historical recommendations from CSV or XLSX",
+        request=inline_serializer(name="HistoricalFile", fields={
+            "file": serializers.FileField(),
+        }),
+        responses={201: schema.success("HistoricalImport",
+            imported_count=serializers.IntegerField(),
+            recommendation_codes=serializers.ListField(child=serializers.CharField()))},
     )
     def post(self, request):
         uploaded_file = request.FILES.get("file")

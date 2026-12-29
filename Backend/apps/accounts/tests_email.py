@@ -34,7 +34,7 @@ class SMTPConfigLoadingTests(SimpleTestCase):
                         "EMAIL_USE_SSL=False",
                         "EMAIL_HOST_USER=new-sender@example.com",
                         "EMAIL_HOST_PASSWORD=abcd efgh ijkl mnop",
-                        "DEFAULT_FROM_EMAIL=WiseInvestor <new-sender@example.com>",
+                        "DEFAULT_FROM_EMAIL=Intuvane <new-sender@example.com>",
                         "EMAIL_TIMEOUT=15",
                     ]
                 ),
@@ -49,7 +49,7 @@ class SMTPConfigLoadingTests(SimpleTestCase):
                 "EMAIL_USE_SSL": "False",
                 "EMAIL_HOST_USER": "new-sender@example.com",
                 "EMAIL_HOST_PASSWORD": "abcd efgh ijkl mnop",
-                "DEFAULT_FROM_EMAIL": "WiseInvestor <new-sender@example.com>",
+                "DEFAULT_FROM_EMAIL": "Intuvane <new-sender@example.com>",
                 "EMAIL_TIMEOUT": "15",
             }
             with patch.dict(os.environ, env_override, clear=False):
@@ -69,7 +69,7 @@ class SMTPConfigLoadingTests(SimpleTestCase):
                     self.assertEqual(reloaded.EMAIL_HOST_PASSWORD, "abcdefghijklmnop")
                     self.assertEqual(
                         reloaded.DEFAULT_FROM_EMAIL,
-                        "WiseInvestor <new-sender@example.com>",
+                        "Intuvane <new-sender@example.com>",
                     )
                     self.assertEqual(reloaded.EMAIL_TIMEOUT, 15)
                 finally:
@@ -121,7 +121,7 @@ class SMTPConfigLoadingTests(SimpleTestCase):
     EMAIL_USE_SSL=False,
     EMAIL_HOST_USER="otp-sender@example.com",
     EMAIL_HOST_PASSWORD="testapppassword1",
-    DEFAULT_FROM_EMAIL="WiseInvestor <otp-sender@example.com>",
+    DEFAULT_FROM_EMAIL="Intuvane <otp-sender@example.com>",
 )
 class OTPEmailTaskTests(SimpleTestCase):
     """Verify OTP email rendering, sender selection, and SMTP failure propagation."""
@@ -139,7 +139,7 @@ class OTPEmailTaskTests(SimpleTestCase):
         self.assertEqual(result, {"delivered": True, "purpose": OTPPurpose.LOGIN_OTP})
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(
-            mail.outbox[0].from_email, "WiseInvestor <otp-sender@example.com>"
+            mail.outbox[0].from_email, "Intuvane <otp-sender@example.com>"
         )
 
         with override_settings(
@@ -157,9 +157,9 @@ class OTPEmailTaskTests(SimpleTestCase):
 
     def test_otp_email_delivery_success_across_purposes_never_logs_otp_or_password(self):
         purposes = [
-            (OTPPurpose.REGISTER_VERIFY, "Verify your WiseInvestor account"),
-            (OTPPurpose.LOGIN_OTP, "Your WiseInvestor sign-in OTP"),
-            (OTPPurpose.PASSWORD_RESET, "Reset your WiseInvestor password"),
+            (OTPPurpose.REGISTER_VERIFY, "Verify your Intuvane account"),
+            (OTPPurpose.LOGIN_OTP, "Your Intuvane sign-in OTP"),
+            (OTPPurpose.PASSWORD_RESET, "Reset your Intuvane password"),
         ]
         for idx, (purpose, expected_subject) in enumerate(purposes):
             otp_code = f"48291{idx}"
@@ -176,7 +176,7 @@ class OTPEmailTaskTests(SimpleTestCase):
                 msg = mail.outbox[-1]
                 self.assertEqual(msg.subject, expected_subject)
                 self.assertEqual(msg.to, ["investor.user@example.com"])
-                self.assertEqual(msg.from_email, "WiseInvestor <otp-sender@example.com>")
+                self.assertEqual(msg.from_email, "Intuvane <otp-sender@example.com>")
                 self.assertIn(otp_code, msg.body)
                 self.assertTrue(msg.alternatives)
                 self.assertEqual(msg.alternatives[0][1], "text/html")
@@ -266,7 +266,7 @@ class OTPEmailTaskTests(SimpleTestCase):
     EMAIL_USE_SSL=False,
     EMAIL_HOST_USER="configured-sender@example.com",
     EMAIL_HOST_PASSWORD="testapppassword1",
-    DEFAULT_FROM_EMAIL="WiseInvestor <configured-sender@example.com>",
+    DEFAULT_FROM_EMAIL="Intuvane <configured-sender@example.com>",
 )
 class OTPEmailWorkflowRegressionTests(TestCase):
     """End-to-end regression tests for registration, login, resend, and password-reset OTP emails."""
@@ -310,7 +310,7 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(
             mail.outbox[0].from_email,
-            "WiseInvestor <configured-sender@example.com>",
+            "Intuvane <configured-sender@example.com>",
         )
 
         # Clear cooldown cache and test resend-otp before verifying registration
@@ -330,7 +330,7 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         self.assertEqual(len(mail.outbox), 2)
         self.assertEqual(
             mail.outbox[1].from_email,
-            "WiseInvestor <configured-sender@example.com>",
+            "Intuvane <configured-sender@example.com>",
         )
 
         reg_otp = self._extract_otp(mail.outbox[1])
@@ -352,7 +352,7 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         self.assertEqual(len(mail.outbox), 3)
         self.assertEqual(
             mail.outbox[2].from_email,
-            "WiseInvestor <configured-sender@example.com>",
+            "Intuvane <configured-sender@example.com>",
         )
 
         login_otp = self._extract_otp(mail.outbox[2])
@@ -375,7 +375,7 @@ class OTPEmailWorkflowRegressionTests(TestCase):
         self.assertEqual(len(mail.outbox), 4)
         self.assertEqual(
             mail.outbox[3].from_email,
-            "WiseInvestor <configured-sender@example.com>",
+            "Intuvane <configured-sender@example.com>",
         )
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")

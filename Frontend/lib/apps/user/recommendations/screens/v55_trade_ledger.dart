@@ -136,7 +136,7 @@ class _V55DailyLedgerState extends State<V55DailyLedger> {
                     ? 'Daily scanner records, not broker executions. Missing or incomplete sessions are not zero-trade days.'
                     : kind == 'forward'
                     ? 'Your recorded virtual-wallet fills, not actual broker trades.'
-                    : 'Only fills synced to your account through WiseInvestor. External/manual exits may be absent.',
+                    : 'Only fills synced to your account through Intuvane. External/manual exits may be absent.',
               ),
               TextField(
                 decoration: InputDecoration(

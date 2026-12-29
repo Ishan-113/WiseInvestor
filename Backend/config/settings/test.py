@@ -1,5 +1,5 @@
 """
-Isolated test settings for WiseInvestor.
+Isolated test settings for Intuvane.
 
 Uses in-memory SQLite, LocMemCache, and eager Celery execution so automated
 tests can run without external PostgreSQL or Redis services.
@@ -30,6 +30,9 @@ CACHES = {
     }
 }
 
+# Targeted test-only isolation of portal throttle counters between test cases.
+TEST_RUNNER = "common.test_runner.PortalCacheIsolatedRunner"
+
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels.layers.InMemoryChannelLayer",
@@ -46,7 +49,7 @@ EMAIL_USE_TLS = True
 EMAIL_USE_SSL = False
 EMAIL_HOST_USER = "otp-sender@wiseinvestor.test"
 EMAIL_HOST_PASSWORD = "testapppassword1"
-DEFAULT_FROM_EMAIL = "WiseInvestor <otp-sender@wiseinvestor.test>"
+DEFAULT_FROM_EMAIL = "Intuvane <otp-sender@wiseinvestor.test>"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 GOOGLE_OAUTH_CLIENT_IDS = ["test-client-id.apps.googleusercontent.com"]
 

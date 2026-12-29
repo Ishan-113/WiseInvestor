@@ -59,27 +59,39 @@ class UserSerializer(serializers.ModelSerializer):
         return is_platform_super_admin(obj)
 
     def get_organizations(self, obj: User) -> list[dict]:
+        from django.db.models import BooleanField, Case, Exists, F, OuterRef, Value, When
+        from apps.organizations.models import OrganizationMembership
+        from apps.organizations.landing_content import public_brand_color
+        from apps.recommendations.preferences import usable_broker_accounts
+
+        # A single response snapshot; never cache membership or broker state across requests.
+        # The nullable one-to-one completion flag distinguishes legacy (no row) from pending.
+        # Reuse the exact broker predicate used by the guarded onboarding endpoints.
+        usable = usable_broker_accounts(
+            user_id=OuterRef("user_id"), organization_id=OuterRef("organization_id"),
+        )
         memberships = (
             obj.organization_memberships.filter(
                 is_active=True, organization__is_active=True
             )
             .select_related("organization", "role")
+            .annotate(
+                onboarding_completed=F("strategypreference__completed"),
+                onboarding_broker_required=Case(
+                    When(strategypreference__completed=False, then=~Exists(usable)),
+                    default=Value(False),
+                    output_field=BooleanField(),
+                ),
+            )
             .order_by("-is_default", "organization__name")
         )
-        from apps.organizations.models import OrganizationMembership
-        from apps.organizations.landing_content import public_brand_color
-
-        from apps.recommendations.strategy_models import StrategyPreference
-        from apps.recommendations.preferences import broker_required
-        preferences = dict(StrategyPreference.objects.filter(membership__in=memberships).values_list("membership_id", "completed"))
-        pending_ids = {pk for pk, completed in preferences.items() if not completed}
         pending = OrganizationMembership.SignupPlan.PENDING
         return [
             {
                 "signup_plan_required": m.signup_plan == pending,
-                "strategy_onboarding_required": m.pk in pending_ids,
-                "strategy_onboarding_completed": preferences.get(m.pk, False),
-                "strategy_broker_required": m.pk in pending_ids and broker_required(m),
+                "strategy_onboarding_required": m.onboarding_completed is False,
+                "strategy_onboarding_completed": m.onboarding_completed is True,
+                "strategy_broker_required": m.onboarding_broker_required,
                 "signup_plan_tier": m.signup_plan if m.signup_plan and m.signup_plan != pending else None,
                 "organization_id": m.organization_id,
                 "organization_name": m.organization.name,

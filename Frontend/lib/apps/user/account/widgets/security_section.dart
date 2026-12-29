@@ -47,12 +47,12 @@ class SecuritySection extends StatelessWidget {
           420.0,
         );
         return AlertDialog(
-          title: const Text('Sign Out of WiseInvestor'),
+          title: const Text('Sign Out of Intuvane'),
           content: SizedBox(
             width: dialogWidth,
             child: const SingleChildScrollView(
               child: Text(
-                'Sign out of your WiseInvestor account on this device? Any local-only profile draft edits in this session will be cleared.',
+                'Sign out of your Intuvane account on this device? Any local-only profile draft edits in this session will be cleared.',
               ),
             ),
           ),
@@ -161,7 +161,7 @@ class SecuritySection extends StatelessWidget {
             subtitle: !isAuthenticated
                 ? 'Sign in to change your password.'
                 : (auth.hasAuthApi
-                      ? 'Update your WiseInvestor account password.'
+                      ? 'Update your Intuvane account password.'
                       : 'Backend auth client is not connected in this session; opening shows deferred status.'),
             palette: palette,
             action: AppButton(
@@ -182,11 +182,11 @@ class SecuritySection extends StatelessWidget {
             const SizedBox(height: AppSpacing.s12),
             _ActionRow(
               title: 'Sign Out',
-              subtitle: 'Sign out of your WiseInvestor session on this device.',
+              subtitle: 'Sign out of your Intuvane session on this device.',
               palette: palette,
               action: AppButton(
                 text: 'Sign Out of Account',
-                semanticsLabel: 'Sign out of WiseInvestor account',
+                semanticsLabel: 'Sign out of Intuvane account',
                 size: AppButtonSize.small,
                 icon: const Icon(Icons.logout_rounded),
                 onPressed: () => _confirmSignOut(context, auth),

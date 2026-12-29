@@ -17,6 +17,7 @@ from apps.information.serializers import (
     PublicAnnouncementSerializer,
     PublicRiskDisclosureSerializer,
 )
+from common import api_schema as schema
 from common.pagination import StandardPageNumberPagination
 from common.utilities import success_response
 
@@ -24,7 +25,11 @@ from common.utilities import success_response
 class InformationPageListView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="List published information pages")
+    @extend_schema(
+        tags=["Public Information"], summary="List published information pages",
+        operation_id="information_pages_list",
+        responses={200: schema.page(InformationPageSummarySerializer)},
+    )
     def get(self, request):
         organization = resolve_public_organization(request, required=False)
         paginator = StandardPageNumberPagination()
@@ -39,7 +44,10 @@ class InformationPageListView(APIView):
 class InformationPageDetailView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="Read a published information page")
+    @extend_schema(
+        tags=["Public Information"], summary="Read a published information page",
+        responses={200: schema.success("InformationPage", InformationPageSerializer())},
+    )
     def get(self, request, slug: str):
         organization = resolve_public_organization(request, required=False)
         page = (
@@ -55,7 +63,10 @@ class InformationPageDetailView(APIView):
 class InformationFAQListView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="List published FAQs")
+    @extend_schema(
+        tags=["Public Information"], summary="List published FAQs",
+        responses={200: schema.page(InformationFAQSerializer)},
+    )
     def get(self, request):
         organization = resolve_public_organization(request, required=False)
         faqs = public_faqs(organization=organization)
@@ -72,7 +83,10 @@ class InformationFAQListView(APIView):
 class PublicAnnouncementListView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="List current public announcements")
+    @extend_schema(
+        tags=["Public Information"], summary="List current public announcements",
+        responses={200: schema.page(PublicAnnouncementSerializer)},
+    )
     def get(self, request):
         organization = resolve_public_organization(request, required=False)
         paginator = StandardPageNumberPagination()
@@ -87,7 +101,10 @@ class PublicAnnouncementListView(APIView):
 class PublicRiskDisclosureListView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(tags=["Public Information"], summary="List active risk disclosures")
+    @extend_schema(
+        tags=["Public Information"], summary="List active risk disclosures",
+        responses={200: schema.success("PublicDisclosures", PublicRiskDisclosureSerializer(many=True))},
+    )
     def get(self, request):
         organization = resolve_public_organization(request, required=False)
         disclosures = public_risk_disclosures(organization=organization)

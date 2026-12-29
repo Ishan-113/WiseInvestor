@@ -19,6 +19,7 @@ CLOCK=datetime(2026,12,24,10,0,tzinfo=engine.IST)
 
 def snapshot(clock=CLOCK):
     spot=10000
+    last=clock.replace(minute=clock.minute//5*5,second=0,microsecond=0)
     prices=[]
     for k in range(9500,10501,50):
         # Positive bid/ask and verified timestamps; synthetic quotes only.
@@ -32,8 +33,8 @@ def snapshot(clock=CLOCK):
         prices.append(row)
     return {"symbol":"NIFTY","observed_at":clock.isoformat(),"expiry":"2026-12-31",
             "spot":spot,"lot_size":65,"daily_closes":[10000.]*70,
-            "intraday_open":10000,"monthly_atm_iv":18,
-            "intraday_closes":[{"close":10000+(-1)**i*10,"completed_at":(clock-timedelta(minutes=5*(6-i))).isoformat()} for i in range(6)],
+            "intraday_open":10000,"monthly_atm_iv":18,"monthly_expiry":"2027-01-28",
+            "intraday_closes":[{"close":10000+(-1)**i*10,"completed_at":(last-timedelta(minutes=5*(5-i))).isoformat()} for i in range(6)],
             "chain":prices}
 
 
@@ -157,9 +158,39 @@ class RadarObserverPolicyTests(SimpleTestCase):
         from datetime import date
         from .options_radar.observer_policy import select_expiries
         exp=["2026-12-29","2027-01-05","2027-01-12","2027-01-25"]
-        self.assertEqual(select_expiries(exp,date(2026,12,24)),("2026-12-29","2027-01-25"))
-        self.assertEqual(select_expiries(exp,date(2026,12,22)),("2026-12-29","2027-01-25"))
+        rows = [dict(expiry=exp[-1], tradingsymbol="NIFTY27JAN25000"+side,
+                     strike="25000", instrument_type=side) for side in ("CE","PE")]
+        with self.assertRaisesRegex(RuntimeError, "Unverified monthly expiry"):
+            select_expiries(exp[:-1], date(2026,12,24))
+        self.assertEqual(select_expiries(exp,date(2026,12,24),contracts=rows),("2026-12-29","2027-01-25"))
+        self.assertEqual(select_expiries(exp,date(2026,12,22),contracts=rows),("2026-12-29","2027-01-25"))
         with self.assertRaises(RuntimeError):select_expiries(["2026-12-29"],date(2026,12,22))
+
+    def test_truncated_master_cannot_promote_a_weekly_to_monthly(self):
+        from .options_radar import private_observer as observer
+        nse = "tradingsymbol,exchange,instrument_token\nNIFTY 50,NSE,1\n"
+        header = "name,instrument_type,expiry,tradingsymbol,strike,lot_size\n"
+        def pair(expiry, code):
+            return "".join(f"NIFTY,{side},{expiry},NIFTY{code}25000{side},25000,65\n"
+                           for side in ("CE", "PE"))
+        base = header + pair("2026-12-29", "26DEC") + pair("2027-01-05", "27105")
+        monthly = pair("2027-01-25", "27JAN")
+        duplicate = monthly.splitlines(keepends=True)[0].replace("25000", "24200")
+        for tail in (monthly + duplicate * 2, "", pair("2027-01-12", "27112"), pair("2027-01-19", "27119"),
+                     monthly.splitlines()[0], monthly.replace("27JAN", "27FEB"),
+                     monthly.replace(",25000,65", ",25000.5,65")):
+            with self.subTest(tail=tail), patch.object(observer, "DATE", CLOCK.date()), \
+                    patch.object(observer.Data, "get", side_effect=[nse, base + tail]) as get:
+                with self.assertRaisesRegex(RuntimeError, "Unverified monthly expiry"):
+                    object.__new__(observer.Data).init()
+                self.assertEqual(get.call_count, 2)
+        monthly = monthly.replace(",25000,65", ",25000.00,65")
+        history = {"candles": [["2026-12-23", 0, 0, 0, 10000]] * 50}
+        with patch.object(observer, "DATE", CLOCK.date()), patch.object(observer, "log"), \
+                patch.object(observer.Data, "get", side_effect=[nse, base + monthly, history]):
+            data = object.__new__(observer.Data)
+            data.init()
+            self.assertEqual((data.near, data.monthly), ("2026-12-29", "2027-01-25"))
 
     def test_monthly_missing_data_diagnostics(self):
         from .options_radar.observer_policy import monthly_iv_issue
@@ -205,6 +236,75 @@ class RadarObserverPolicyTests(SimpleTestCase):
         self.assertEqual(reason_label("Kite market-data HTTP 504",data_error=True),"Kite gateway timeout (504)")
 
 class RadarMathTests(SimpleTestCase):
+    def assert_rejected(self, data, reason, *, clock=CLOCK):
+        result=engine.analyze(data,clock)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["reason"],reason)
+        self.assertNotIn("best",result)
+
+    def test_expiry_provenance_required(self):
+        for field, label in (("expiry","Contract expiry"), ("monthly_expiry","Monthly expiry")):
+            for value in (None, "", "2026-12-32", "2027-1-2", 123):
+                with self.subTest(field=field,value=value):
+                    data=snapshot()
+                    data[field]=value
+                    self.assert_rejected(data,label+" required in YYYY-MM-DD format")
+            with self.subTest(missing=field):
+                data=snapshot()
+                del data[field]
+                self.assert_rejected(data,label+" required in YYYY-MM-DD format")
+        data=snapshot()
+        data["monthly_expiry"]="2026-12-28"
+        self.assert_rejected(data,"Distinct later monthly expiry required")
+
+    def test_only_completed_contiguous_session_bars(self):
+        for delta, reason in (
+            (-5, "Gap or duplicate in five-minute candles"),
+            (5, "Gap or duplicate in five-minute candles"),
+            (1, "Intraday close is not on a five-minute boundary"),
+            (-20, "Intraday close outside the current trading session"),
+        ):
+            with self.subTest(delta=delta):
+                data=snapshot()
+                first=data["intraday_closes"][0]
+                first["completed_at"]=(datetime.fromisoformat(first["completed_at"])+timedelta(minutes=delta)).isoformat()
+                self.assert_rejected(data,reason)
+        data=snapshot()
+        data["intraday_closes"][-1]["completed_at"]=(CLOCK+timedelta(minutes=5)).isoformat()
+        self.assert_rejected(data,"Intraday candle not yet completed")
+        data=snapshot()
+        for bar in data["intraday_closes"]:
+            bar["completed_at"]=(datetime.fromisoformat(bar["completed_at"])-timedelta(minutes=5)).isoformat()
+        self.assert_rejected(data,"Latest completed five-minute candle missing")
+
+    def test_intraday_close_and_timestamp_required(self):
+        for field,value,reason in (
+            ("completed_at",None,"Missing or invalid intraday completion timestamp"),
+            ("completed_at","2026-12-24T09:35:00","Missing or invalid intraday completion timestamp"),
+            ("close",None,"Missing or invalid intraday closing price"),
+            ("close",0,"Missing or invalid intraday closing price"),
+        ):
+            with self.subTest(field=field,value=value):
+                data=snapshot()
+                bar=data["intraday_closes"][0]
+                if value is None:
+                    del bar[field]
+                else:
+                    bar[field]=value
+                self.assert_rejected(data,reason)
+        data=snapshot()
+        data["intraday_closes"].pop()
+        self.assert_rejected(data,"Waiting for six completed five-minute candles")
+        del data["intraday_closes"]
+        self.assert_rejected(data,"Missing intraday candles")
+
+    def test_earliest_six_closes_and_nonboundary_observation(self):
+        for at in (CLOCK.replace(hour=9,minute=45), CLOCK.replace(minute=4,second=59)):
+            data=snapshot(at)
+            self.assertTrue(engine.analyze(data,at)["eligible"])
+        early=CLOCK.replace(hour=9,minute=40)
+        self.assert_rejected(snapshot(early),"Intraday close outside the current trading session",clock=early)
+
     def test_analysis_after_entry_cutoff_is_real_but_cannot_be_eligible(self):
         before=CLOCK.replace(hour=14,minute=29)
         after=CLOCK.replace(hour=14,minute=31)

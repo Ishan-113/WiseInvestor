@@ -132,7 +132,7 @@ class BrokerAccountSelectorCard extends StatelessWidget {
     this.errorText,
     this.showClearedNotice = false,
     this.headerLabel = 'Execution Broker Account',
-    this.noAccountsMessage = 'Broker connection is optional for browsing WiseInvestor, but an active connected account is required to submit equity or strategy orders.',
+    this.noAccountsMessage = 'Broker connection is optional for browsing Intuvane, but an active connected account is required to submit equity or strategy orders.',
     this.reconnectMessage = 'Your connected broker session has expired. Reconnect your broker account before reviewing or submitting orders.',
     this.multipleBannerMessage = 'Multiple connected accounts are active. Choose which account should execute this order.',
     this.dropdownHintText = 'Choose an execution broker account',

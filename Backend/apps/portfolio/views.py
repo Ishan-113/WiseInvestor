@@ -1,6 +1,7 @@
 """DRF API views for portfolio summary, positions, holdings, P&L, and broker sync."""
+from rest_framework import serializers
 from django.db.models import Q
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework.views import APIView
 
 from apps.analytics import services as analytics_services
@@ -14,6 +15,7 @@ from apps.portfolio.serializers import (
     PositionSerializer,
     StrategyPnLSerializer,
 )
+from common import api_schema as schema
 from common.exceptions import BrokerIntegrationError, NotFoundError, ValidationError
 from common.permissions import IsVerifiedUser, is_platform_super_admin
 from common.utilities import success_response
@@ -41,7 +43,10 @@ def _filter_optional_account(qs, request):
 class PortfolioSummaryView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Portfolio"], summary="Consolidated portfolio summary")
+    @extend_schema(
+        tags=["Portfolio"], summary="Consolidated portfolio summary",
+        responses={200: schema.PORTFOLIO_SUMMARY},
+    )
     def get(self, request):
         org, include_unscoped = resolve_organization_scope(request)
         summary = analytics_services.get_consolidated_portfolio_summary(
@@ -110,7 +115,12 @@ class PortfolioHoldingsView(APIView):
 class PortfolioPnLView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Portfolio"], summary="Portfolio and strategy-level P&L breakdown")
+    @extend_schema(
+        tags=["Portfolio"], summary="Portfolio and strategy-level P&L breakdown",
+        responses={200: schema.success("PortfolioPnL",
+            portfolio=schema.PortfolioTotals(),
+            strategies=StrategyPnLSerializer(many=True))},
+    )
     def get(self, request):
         org, include_unscoped = resolve_organization_scope(request)
         standalone_only = _standalone_only(request, org)
@@ -143,7 +153,16 @@ class PortfolioPnLView(APIView):
 class PortfolioSyncView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Portfolio"], summary="Synchronize positions & holdings from connected brokers")
+    @extend_schema(
+        tags=["Portfolio"], summary="Synchronize positions & holdings from connected brokers",
+        request=inline_serializer(name="PortfolioSyncSelection", fields={
+            "user_broker_account_id": serializers.IntegerField(required=False),
+        }),
+        responses={200: schema.success("PortfolioSync",
+            synced_accounts=serializers.ListField(child=serializers.DictField()),
+            skipped_account_ids=serializers.ListField(child=serializers.IntegerField()),
+            failed_accounts=serializers.ListField(child=serializers.DictField()))},
+    )
     def post(self, request):
         organization, include_unscoped = resolve_organization_scope(request)
         standalone_only = _standalone_only(request, organization)

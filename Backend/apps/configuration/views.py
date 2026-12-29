@@ -12,6 +12,7 @@ from apps.configuration.models import (
 )
 from apps.organizations.context import resolve_request_organization
 from apps.organizations.models import OrganizationMembership
+from common import api_schema as schema
 from common.exceptions import NotFoundError
 from common.permissions import IsAdminRole, IsVerifiedUser
 from common.utilities import get_client_ip, success_response
@@ -72,10 +73,20 @@ def _get_scoped_disclosures(request):
     return RiskDisclosure.objects.filter(organization__isnull=True, is_active=True)
 
 
+class DisclosureWithAcceptance(RiskDisclosureSerializer):
+    accepted = serializers.BooleanField()
+
+    class Meta(RiskDisclosureSerializer.Meta):
+        fields = [*RiskDisclosureSerializer.Meta.fields, "accepted"]
+
+
 class ActiveDisclosureListView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Configuration"], summary="List active risk disclosures")
+    @extend_schema(
+        tags=["Configuration"], summary="List active risk disclosures",
+        responses={200: schema.success("ActiveDisclosures", DisclosureWithAcceptance(many=True))},
+    )
     def get(self, request):
         disclosures = _get_scoped_disclosures(request)
         accepted_ids = set(
@@ -96,7 +107,13 @@ class ActiveDisclosureListView(APIView):
 class AcceptDisclosureView(APIView):
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(tags=["Configuration"], summary="Accept a risk disclosure")
+    @extend_schema(
+        tags=["Configuration"], summary="Accept a risk disclosure",
+        request=None,
+        responses={200: schema.success("DisclosureAcceptance",
+            disclosure_id=serializers.IntegerField(),
+            accepted_at=serializers.DateTimeField())},
+    )
     def post(self, request, disclosure_id: int):
         disclosure = _get_scoped_disclosures(request).filter(id=disclosure_id).first()
         if disclosure is None:
@@ -120,7 +137,10 @@ class AcceptDisclosureView(APIView):
 class AdminSystemSettingsView(APIView):
     permission_classes = [IsAdminRole]
 
-    @extend_schema(tags=["Admin - Configuration"], summary="List system settings")
+    @extend_schema(
+        tags=["Admin - Configuration"], summary="List system settings",
+        responses={200: schema.success("SystemSettingList", SystemSettingSerializer(many=True))},
+    )
     def get(self, request):
         org = getattr(request, "organization", None)
         if org is not None:
@@ -141,6 +161,7 @@ class AdminSystemSettingsView(APIView):
         tags=["Admin - Configuration"],
         summary="Upsert system setting",
         request=SystemSettingSerializer,
+        responses={200: schema.success("SystemSettingSaved", SystemSettingSerializer())},
     )
     def put(self, request):
         serializer = SystemSettingSerializer(data=request.data)
