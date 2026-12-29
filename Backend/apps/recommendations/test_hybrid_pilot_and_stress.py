@@ -97,39 +97,56 @@ class HybridPilotAndStressTests(TestCase):
             self.assertEqual(attempts["n"], 2)
             self.assertEqual(set(completed), {15, 16})
 
-    def test_pilot_907_rejects_unverified_and_future_bars_and_never_publishes(self):
-        manifest = {
-            "pilot_label": "RESTRICTED_907_PILOT_PAPER_ONLY",
-            "validated_as_of": "2026-12-29",
-            "total_mapped_universe": 2470,
-            "validated_symbols": {"PILOTSYM": 12345},
-        }
-        with self.assertRaisesRegex(ValueError, "Unverified non-pilot"):
-            pilot.run_restricted_pilot_dry_run(
+    def test_full_universe_2470_evaluation_accounts_for_all_symbols_and_never_publishes(self):
+        expected = [f"SYM{i:04d}" for i in range(1, 2471)]
+        per_status = {}
+        for idx, sym in enumerate(expected):
+            if idx < 1200:
+                per_status[sym] = "eligible"
+            elif idx < 1567:
+                per_status[sym] = "ineligible"
+            else:
+                per_status[sym] = "missing_data"
+        eligible_syms = [s for s in expected if per_status[s] == "eligible"]
+        with self.assertRaisesRegex(ValueError, "Unexpected non-eligible"):
+            pilot.run_full_universe_dry_run(
                 day="2026-12-29",
                 last_minute=25,
-                manifest=manifest,
-                original_inputs={"OTHER": None},
-                fallback_inputs={"PILOTSYM": None},
+                expected_symbols=expected,
+                original_inputs={"SYM2000": None},
+                fallback_inputs={},
+                per_symbol_status=per_status,
                 pilot_journal_dir=Path(self.tmp.name),
             )
         with self.assertRaisesRegex(ValueError, "Future bar leakage"):
-            pilot.run_restricted_pilot_dry_run(
+            pilot.run_full_universe_dry_run(
                 day="2026-12-29",
                 last_minute=25,
-                manifest=manifest,
-                original_inputs={"PILOTSYM": None},
-                fallback_inputs={"PILOTSYM": {"s": "PILOTSYM", "d": "2026-12-29", "bars": {26: [1, 2, 1, 2, 10]}}},
+                expected_symbols=expected,
+                original_inputs={s: None for s in eligible_syms},
+                fallback_inputs={**{s: None for s in eligible_syms}, "SYM0001": {"s": "SYM0001", "d": "2026-12-29", "bars": {26: [1, 2, 1, 2, 10]}}},
+                per_symbol_status=per_status,
                 pilot_journal_dir=Path(self.tmp.name),
             )
-        res = pilot.run_restricted_pilot_dry_run(
+        res = pilot.run_full_universe_dry_run(
             day="2026-12-29",
             last_minute=25,
-            manifest=manifest,
-            original_inputs={"PILOTSYM": None},
-            fallback_inputs={"PILOTSYM": None},
+            expected_symbols=expected,
+            original_inputs={s: None for s in eligible_syms},
+            fallback_inputs={s: None for s in eligible_syms},
+            per_symbol_status=per_status,
             pilot_journal_dir=Path(self.tmp.name),
+            recovered_count=293,
         )
+        self.assertEqual(res["counts"]["mapped"], 2470)
+        self.assertEqual(res["counts"]["evaluated"], 2470)
+        self.assertEqual(res["counts"]["eligible"], 1200)
+        self.assertEqual(res["counts"]["ineligible"], 367)
+        self.assertEqual(res["counts"]["missing_data"], 903)
+        self.assertEqual(res["counts"]["no_signal"], 1200)
+        self.assertEqual(res["counts"]["signals"], 0)
+        self.assertEqual(res["counts"]["recovered_to_eligible"], 293)
+        self.assertEqual(len(res["per_symbol_outcomes"]), 2470)
         self.assertFalse(res["publication_capable"])
         self.assertFalse(res["order_capable"])
         self.assertFalse(res["sparse_372_enabled"])

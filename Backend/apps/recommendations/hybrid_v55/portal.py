@@ -105,13 +105,26 @@ class HybridResearchDesk(_ResearcherWorkspaceBaseView):
                     if rows and all(t["reason"]!="pending" for t in rows):
                         archived_replay=dict(day=selected_day,trades=rows,net=round(fsum(t["net"] for t in rows),2))
             except (ValueError,TypeError,KeyError,OverflowError):pass
+        import json
         from django.conf import settings
         from ..models import Recommendation
         from ..v55.review import auto_publication_status
+        from . import features
         from .review import HYBRID_PREFIX
         today = paper.now().date()
         hybrid_live_enabled = bool(getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False))
         hybrid_auto_status = auto_publication_status(self.organization, "hybrid")
+        strict_eligible_count = total_mapped_count = ineligible_count = None
+        manifest_file = features.cache_root() / f"strict_eligible_{today.isoformat()}.json"
+        try:
+            data = json.loads(manifest_file.read_text(encoding="utf8"))
+            eligible, total = data["strict_validated_count"], data["total_mapped_universe"]
+            if (data["validated_as_of"] == today.isoformat() and data["manifest_label"] == "STRICT_ELIGIBLE_V55_HYBRID"
+                    and type(eligible) is int and type(total) is int and 0 <= eligible <= total
+                    and isinstance(data["validated_symbols"], dict) and len(data["validated_symbols"]) == eligible):
+                strict_eligible_count, total_mapped_count, ineligible_count = eligible, total, total - eligible
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
         published_calls = list(
             Recommendation.objects.filter(
                 organization=self.organization,
@@ -131,6 +144,7 @@ class HybridResearchDesk(_ResearcherWorkspaceBaseView):
             "forward_state": forward_state, "forward_shortlist": forward_shortlist,
             "forward_arm_counts": dict(forward_arm_counts), "archived_replay": archived_replay, "replay_day": replay_day,
             "hybrid_live_enabled": hybrid_live_enabled, "hybrid_auto_status": hybrid_auto_status,
+            "total_mapped_count": total_mapped_count, "strict_eligible_count": strict_eligible_count, "ineligible_count": ineligible_count,
             "published_calls": published_calls, "today_date": today, "kite_connected": kite_connected,
             "forward_controls": bool(_analyst_kite_membership(request.user, self.organization))})
         response["Cache-Control"]="private, no-store"

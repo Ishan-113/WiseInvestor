@@ -1,5 +1,6 @@
 """Offline coverage checks for the Hybrid historical cache validator."""
 import datetime as dt
+import json
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -55,6 +56,15 @@ class HybridCacheCoverageTests(TestCase):
         self.validate()
         self.assertFalse(features.validate_symbol_cache(123, self.day))
 
+    def test_recovery_requires_verified_listing(self):
+        self.assertTrue(self.validate())
+        with patch.object(features, "fetch_symbol_history") as fetch:
+            result = features.validate_and_recover_symbol(
+                object(), "SYM", 123, self.day, None, self.sessions
+            )
+        self.assertEqual(result, (False, "missing_data", None, False))
+        fetch.assert_not_called()
+
     def test_listing_date_excludes_prelisting_sessions(self):
         listing = sorted(self.sessions)[30]
         self.daily = {d: v for d, v in self.daily.items() if d >= listing}
@@ -84,6 +94,50 @@ class HybridCacheCoverageTests(TestCase):
                 with self.assertRaises(ValueError):
                     features.fetch_symbol_history(lambda *args, **kwargs: {"candles": rows}, 123, self.day,
                                                   use_cache=False, daily_start=self.day)
+
+    def test_full_universe_session_recovers_missing_history_and_updates_manifest(self):
+        from .hybrid_v55 import pilot
+        from .v55 import paper
+
+        # SYM1 already valid, SYM2 missing tail until recovered, SYM3 genuinely ineligible (<200 sessions)
+        old_listing = sorted(self.sessions)[0]
+        new_listing = sorted(self.sessions)[-50]
+        features._save_symbol_cache(123, self.daily, self.bars)
+        # SYM2 has partial cache missing the latest session
+        latest = max(self.daily)
+        features._save_symbol_cache(456, {d: v for d, v in self.daily.items() if d != latest}, {d: v for d, v in self.bars.items() if d != latest})
+
+        universe = {
+            "mapped": {"SYM1": 123, "SYM2": 456, "SYM3": 789},
+            "listing_dates": {"SYM1": old_listing, "SYM2": old_listing, "SYM3": new_listing},
+        }
+        quotes = {
+            "SYM1": {"ohlc": {"close": 100.0, "high": 101.0}, "volume": 50000},
+            "SYM2": {"ohlc": {"close": 100.0, "high": 101.0}, "volume": 50000},
+            "SYM3": {"ohlc": {"close": 100.0, "high": 101.0}, "volume": 50000},
+        }
+
+        def fake_fetch(read, token, day, use_cache=True, **kwargs):
+            if token == 456:
+                features._save_symbol_cache(456, self.daily, self.bars)
+
+        with patch.object(features, "reconcile_nse_eq_universe", return_value=universe), \
+                patch.object(features, "fetch_symbol_history", side_effect=fake_fetch), \
+                patch("apps.recommendations.hybrid_v55.sessions.historical_sessions", return_value=self.sessions), \
+                patch.object(paper, "collect_opening_quotes", return_value=(quotes, {}, {"recovered_count": 0})):
+            out = pilot.run_full_universe_session(read=object(), day=self.day, last_minute=25, pilot_journal_dir=Path(self.tmp.name))
+
+        self.assertEqual(out["counts"]["mapped"], 3)
+        self.assertEqual(out["counts"]["evaluated"], 3)
+        self.assertEqual(out["counts"]["eligible"], 2)
+        self.assertEqual(out["counts"]["ineligible"], 1)
+        self.assertEqual(out["counts"]["missing_data"], 0)
+        self.assertEqual(out["counts"]["no_signal"], 2)
+        self.assertEqual(out["counts"]["recovered_to_eligible"], 1)
+        self.assertEqual(out["per_symbol_outcomes"], {"SYM1": "no_signal", "SYM2": "no_signal", "SYM3": "ineligible"})
+        manifest = json.loads((Path(self.tmp.name) / f"strict_eligible_{self.day.isoformat()}.json").read_text(encoding="utf8"))
+        self.assertEqual(manifest["strict_validated_count"], 2)
+        self.assertEqual(sorted(manifest["validated_symbols"]), ["SYM1", "SYM2"])
 
     def test_daily_chunk_and_duplicate_checks(self):
         day = self.day - dt.timedelta(days=1)
@@ -120,6 +174,15 @@ class HybridCacheCoverageTests(TestCase):
         self.sessions = self.sessions | {old_gap, old_keep}
         self.daily[old_keep] = 100.0
         self.assertTrue(self.validate())
+
+    def test_prelisting_close_cannot_supply_ema_seed(self):
+        listing = sorted(self.sessions)[-199]
+        self.bars = {d: v for d, v in self.bars.items() if d >= listing}
+        features._save_symbol_cache(123, self.daily, self.bars)
+        self.assertFalse(features.validate_symbol_cache(123, self.day, expected_sessions=self.sessions, listing_date=listing))
+        daily, _ = features.listed_history(123, listing)
+        self.assertEqual(len(daily), 199)
+        self.assertIsNone(features.daily_ema200(daily))
 
     def test_pre_listing_daily_closes_on_same_token_accepted(self):
         listing = sorted(self.sessions)[30]

@@ -167,28 +167,57 @@ def _save_symbol_cache(token: int, daily: dict[dt.date, float], hist5m: dict[dt.
     _atomic_write_json(p, payload)
 
 
+def _chunks(start, end, span):
+    while start <= end:
+        last = min(end, start + dt.timedelta(days=span))
+        yield start, last
+        start = last + dt.timedelta(days=1)
+
+
+def _candles(read, path, start, end):
+    data = read(path, **{"from": start, "to": end})
+    if not isinstance(data, dict) or not isinstance(data.get("candles"), list):
+        raise ValueError("Malformed historical response")
+    for row in data["candles"]:
+        if not isinstance(row, list) or len(row) not in (6, 7) or not isinstance(row[0], str):
+            raise ValueError("Malformed historical row")
+        yield row
+
+
 def fetch_symbol_history(
     read,
     token: int,
     day: dt.date,
     *,
     use_cache: bool = True,
+    recovery=None,
     daily_start: dt.date = dt.date(2015, 1, 1),
 ) -> tuple[dict[dt.date, float], dict[dt.date, dict[int, list[float]]]]:
     """Fetch or incrementally update daily closes (from listing) and 365d 5m history strictly < `day`."""
     daily, hist5m = _load_symbol_cache(token) if use_cache else ({}, {})
     prev_day = day - dt.timedelta(days=1)
 
-    # 1. Incremental daily closes (needed from listing for EMA200)
-    cached_daily_before = [d for d in daily if d < day]
-    d_cursor = (max(cached_daily_before) + dt.timedelta(days=1)) if cached_daily_before else daily_start
+    from .sessions import expected_bars
+
+    cutoff_5m = day - dt.timedelta(days=365)
     updated = False
-    while d_cursor <= prev_day:
-        d_end = min(prev_day, d_cursor + dt.timedelta(days=1500))
-        candles = read(
-            f"instruments/historical/{int(token)}/day",
-            **{"from": d_cursor.strftime("%Y-%m-%d 00:00:00"), "to": d_end.strftime("%Y-%m-%d 23:59:59")},
-        )["candles"]
+    if recovery is not None:
+        # One request per affected interval/day, never a cold scan backfill.
+        days, slots = recovery
+        daily_ranges = [(d, d) for d in days]
+        minute_ranges = [(d, d) for d in slots]
+    else:
+        start = max((d for d in daily if d < day), default=daily_start - dt.timedelta(days=1))
+        daily_ranges = _chunks(start + dt.timedelta(days=1), prev_day, 1500)
+        window = [d for d in hist5m if cutoff_5m <= d < day]
+        first = cutoff_5m
+        if window and min(window) <= cutoff_5m + dt.timedelta(days=10):
+            first = max(window) + dt.timedelta(days=1)
+        minute_ranges = _chunks(first, prev_day, 59)
+
+    for d_cursor, d_end in daily_ranges:
+        candles = _candles(read, f"instruments/historical/{int(token)}/day",
+                           f"{d_cursor} 00:00:00", f"{d_end} 23:59:59")
         previous = None
         for row in candles:
             stamp = dt.datetime.fromisoformat(row[0])
@@ -202,21 +231,10 @@ def fetch_symbol_history(
             previous = cd
             daily[cd] = float(row[4])
             updated = True
-        d_cursor = d_end + dt.timedelta(days=1)
 
-    # 2. Incremental 365-day 5m history (backfill if cache starts after cutoff_5m)
-    cutoff_5m = day - dt.timedelta(days=365)
-    in_window = {d: bars for d, bars in hist5m.items() if cutoff_5m <= d < day}
-    if in_window and min(in_window) <= cutoff_5m + dt.timedelta(days=10):
-        m_cursor = max(in_window) + dt.timedelta(days=1)
-    else:
-        m_cursor = cutoff_5m
-    while m_cursor <= prev_day:
-        m_end = min(prev_day, m_cursor + dt.timedelta(days=59))
-        candles = read(
-            f"instruments/historical/{int(token)}/5minute",
-            **{"from": m_cursor.strftime("%Y-%m-%d 09:15:00"), "to": m_end.strftime("%Y-%m-%d 15:29:59")},
-        )["candles"]
+    for m_cursor, m_end in minute_ranges:
+        candles = _candles(read, f"instruments/historical/{int(token)}/5minute",
+                           f"{m_cursor} 09:15:00", f"{m_end} 15:29:59")
         previous_stamp = None
         for row in candles:
             t = dt.datetime.fromisoformat(row[0])
@@ -232,9 +250,13 @@ def fetch_symbol_history(
             bar = row[1:6]
             if not _valid_bar(bar):
                 raise ValueError("Invalid historical OHLCV")
+            if recovery is not None:
+                if k // 5 not in expected_bars(token, t.date()):
+                    raise ValueError("Outside expected session")
+                if k // 5 not in slots[t.date()]:
+                    continue
             hist5m.setdefault(t.date(), {})[k // 5] = bar
             updated = True
-        m_cursor = m_end + dt.timedelta(days=1)
 
     if use_cache and updated:
         _save_symbol_cache(token, daily, hist5m)
@@ -264,7 +286,7 @@ def validate_symbol_cache(token: int, day: dt.date | None = None, *, expected_se
 def _valid_history(token, day, daily, hist5m, expected_sessions, listing_date):
     from .sessions import expected_bars
 
-    closes = {d: v for d, v in daily.items() if d < day}
+    closes = {d: v for d, v in daily.items() if d < day and (listing_date is None or d >= listing_date)}
     if len(closes) < 200 or not hist5m or expected_sessions is None:
         return False
     if any(not math.isfinite(v) or v <= 0 for v in closes.values()):
@@ -333,6 +355,12 @@ def reconcile_nse_eq_universe(read) -> dict:
     }
 
 
+def listed_history(token, listing_date):
+    """A token can retain prices from a predecessor listing."""
+    daily, bars = _load_symbol_cache(token)
+    return {d: v for d, v in daily.items() if d >= listing_date}, bars
+
+
 def cache_checker(universe: dict, day: dt.date):
     """Bind both validation passes to the same exchange calendar and master."""
     from .sessions import historical_sessions
@@ -352,19 +380,25 @@ def cache_checker(universe: dict, day: dt.date):
     return valid
 
 
-def prewarm_universe(read, symbols_to_tokens: dict[str, int], day: dt.date, *, guard=None) -> dict[str, int]:
-    """Incrementally prewarm daily+5m cache for given symbols, respecting rate limits and optional guard."""
-    warmed = 0
-    failed = 0
+def prewarm_universe(read, symbols_to_tokens, day, *, listing_dates, guard=None):
+    """One bounded pass. Count only revalidated histories and stop on provider failures."""
+    from .sessions import historical_sessions
+
+    sessions = historical_sessions(day)
+    outcomes = {}
     for sym, tok in sorted(symbols_to_tokens.items()):
         if guard is not None:
             guard()
-        try:
-            fetch_symbol_history(read, tok, day, use_cache=True)
-            warmed += 1
-        except Exception:
-            failed += 1
-    return {"warmed": warmed, "failed": failed}
+        evidence = {}
+        validate_and_recover_symbol(read, sym, tok, day, listing_dates.get(sym), sessions,
+                                    prewarm=True, evidence=evidence)
+        outcomes[sym] = evidence
+        if evidence["reason"] in {"authentication", "rate_limit", "network", "upstream_5xx",
+                                  "provider_error", "malformed_payload", "cache_io"}:
+            break
+    warmed = sum(item["reason"] == "eligible" for item in outcomes.values())
+    return {"warmed": warmed, "failed": len(outcomes) - warmed, "outcomes": outcomes,
+            "not_attempted": len(symbols_to_tokens) - len(outcomes)}
 
 
 def build_original_snapshot(symbol, day, prev_close, opening, history, daily, completed, *, token=None):
@@ -479,3 +513,129 @@ def build_fallback_snapshot(
         "hist": cl[-19:] + [c],
         "ema9": ema9,
     }
+
+
+def update_strict_eligible_manifest(
+    day: dt.date,
+    total_mapped: int,
+    validated_symbols: dict[str, int],
+    *,
+    root: Path | None = None,
+) -> Path:
+    """Atomically write/update the strict-eligible manifest whenever validation passes."""
+    target = (root or cache_root()) / f"strict_eligible_{day.isoformat()}.json"
+    payload = {
+        "manifest_label": "STRICT_ELIGIBLE_V55_HYBRID",
+        "validated_as_of": day.isoformat(),
+        "total_mapped_universe": int(total_mapped),
+        "strict_validated_count": len(validated_symbols),
+        "sparse_372_enabled": False,
+        "validated_symbols": {s: int(validated_symbols[s]) for s in sorted(validated_symbols)},
+    }
+    _atomic_write_json(target, payload)
+    return target
+
+
+def validate_and_recover_symbol(
+    read,
+    symbol: str,
+    token: int,
+    day: dt.date,
+    listing_date: dt.date | None,
+    expected_sessions,
+    *,
+    recover: bool = True,
+    evidence: dict | None = None,
+    prewarm: bool = False,
+) -> tuple[bool, str, tuple[dict[dt.date, float], dict[dt.date, dict[int, list[float]]]] | None, bool]:
+    """Dynamically validate a symbol's history and incrementally recover missing history if permitted.
+
+    Returns (is_eligible, outcome_bucket, history_or_none, was_recovered).
+    outcome_bucket is one of: 'eligible', 'ineligible', 'missing_data'.
+    """
+    from .sessions import expected_bars
+
+    def result(reason, history=None, repaired=False):
+        if evidence is not None:
+            evidence["reason"] = reason
+        bucket = reason if reason in ("eligible", "ineligible") else "missing_data"
+        return history is not None, bucket, history, repaired
+
+    if evidence is not None:
+        evidence.clear()
+    if type(listing_date) is not dt.date:
+        return result("missing_listing")
+    if expected_sessions is None:
+        return result("missing_calendar")
+    sessions = {d for d in expected_sessions if listing_date <= d < day}
+    if listing_date >= day:
+        return result("ineligible")
+    if not sessions or (day - max(sessions)).days > 7:
+        return result("missing_calendar")
+    if len(sessions) < 200:
+        return result("ineligible")
+    cutoff = day - dt.timedelta(days=365)
+
+    def snapshot():
+        closes, bars = listed_history(token, listing_date)
+        return ({d: v for d, v in closes.items() if d < day},
+                {d: b for d, b in bars.items() if cutoff <= d < day})
+
+    daily, hist5m = snapshot()
+    if evidence is not None:
+        evidence["older_daily_gaps"] = sorted(str(d) for d in sessions - daily.keys() if d < cutoff)
+        evidence["extra_daily"] = sorted(map(str, daily.keys() - sessions))
+    if _valid_history(token, day, daily, hist5m, sessions, listing_date):
+        return result("eligible", (daily, hist5m))
+    if not recover or read is None:
+        return result("missing_data")
+    # Preserve the existing 365-day completeness rule and 200-close seed minimum.
+    days = sorted((d for d in sessions if (d >= cutoff or len(daily) < 200 or d in daily)
+                   and (not math.isfinite(daily.get(d, 0)) or daily.get(d, 0) <= 0)), reverse=True)
+    slots = {}
+    for d in sorted(sessions, reverse=True):
+        if d < cutoff:
+            break
+        bars = hist5m.get(d, {})
+        missing = [i for i in expected_bars(token, d) if not _valid_bar(bars.get(i))]
+        if missing:
+            slots[d] = missing
+    if evidence is not None:
+        evidence.update(source="kite_history", token=token, daily=list(map(str, days)),
+                        missing_slots={str(d): v for d, v in slots.items()})
+    if not days and not slots:
+        return result("invalid_cache")
+    if len(days) + len(slots) > 4:
+        if not prewarm:
+            return result("prewarm_required")
+        days = days[:2] if slots else days[:4]
+        slots = dict(list(slots.items())[:4 - len(days)])
+    try:
+        fetch_symbol_history(read, token, day, recovery=(days, slots))
+    except (requests.Timeout, requests.ConnectionError, TimeoutError, ConnectionError):
+        return result("network")
+    except (requests.HTTPError, RuntimeError) as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status is None and str(exc).startswith("Kite data HTTP "):
+            status = str(exc).removeprefix("Kite data HTTP ")
+        if str(status) in ("401", "403"):
+            return result("authentication")
+        if str(status) == "429":
+            return result("rate_limit")
+        if str(status).isdigit() and 500 <= int(status) < 600:
+            return result("upstream_5xx")
+        return result("provider_error")
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return result("malformed_payload")
+    except requests.RequestException:
+        return result("provider_error")
+    except OSError:
+        return result("cache_io")
+    daily, hist5m = snapshot()
+    if evidence is not None:
+        evidence["merged_daily"] = [str(d) for d in days if 0 < daily.get(d, 0) < math.inf]
+        evidence["merged_slots"] = {str(d): [i for i in indices if _valid_bar(hist5m.get(d, {}).get(i))]
+                                    for d, indices in slots.items()}
+    if _valid_history(token, day, daily, hist5m, sessions, listing_date):
+        return result("eligible", (daily, hist5m), True)
+    return result("missing_data")

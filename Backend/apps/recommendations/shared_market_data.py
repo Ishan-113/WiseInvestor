@@ -36,13 +36,42 @@ def _atomic_write_json(target: Path, payload: dict[str, Any]) -> None:
         tmp = Path(fp.name)
     try:
         tmp.write_text(json.dumps(payload, allow_nan=False), encoding="utf8")
-        tmp.replace(target)
+        for attempt in range(8):
+            try:
+                tmp.replace(target)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 7:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
 
 
+def _acquire_file_lock(lock_path: Path, *, stale_seconds: float = 10.0, wait_timeout: float = 10.0) -> None:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait_timeout
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+            os.close(fd)
+            return
+        except FileExistsError:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+                if age > stale_seconds:
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Cross-process rate lock timeout")
+            time.sleep(0.01)
+
+
 class SharedRateLimiter:
-    """Thread-safe + cross-process Kite request pacer (1.1s quote, 0.36s instruments)."""
+    """Thread-safe + cross-process Kite request pacer (1.05s quote, 0.36s historical/instruments)."""
 
     def __init__(self, cache_dir: Path | None = None) -> None:
         self._lock = threading.Lock()
@@ -57,28 +86,35 @@ class SharedRateLimiter:
         now_fn: Callable[[], dt.datetime],
         retry_deadline: dt.datetime | None = None,
     ) -> float:
-        interval = 1.1 if kind == "quote" else 0.36
+        interval = 1.05 if kind == "quote" else 0.36
         safe_scope = hashlib.sha256(f"{scope}:{kind}".encode("utf8")).hexdigest()[:16]
         with self._lock:
-            now_wall = time.time()
-            now_mono = time.monotonic()
-            prev_mono = self._last.get((scope, kind), 0.0)
-            delay = max(0.0, prev_mono + interval - now_mono)
+            lock_path = (self.cache_dir / f"rate_{safe_scope}.lock") if self.cache_dir else None
             stamp_file = (self.cache_dir / f"rate_{safe_scope}.json") if self.cache_dir else None
-            if stamp_file is not None and stamp_file.exists():
-                try:
-                    prev_wall = float(json.loads(stamp_file.read_text(encoding="utf8"))["at"])
-                    delay = max(delay, prev_wall + interval - now_wall)
-                except (OSError, ValueError, KeyError, TypeError):
-                    pass
-            if retry_deadline is not None and (retry_deadline - now_fn()).total_seconds() < delay + 1:
-                raise TimeoutError("Quote retry budget exhausted")
-            if delay > 0:
-                time.sleep(delay)
-            self._last[(scope, kind)] = time.monotonic()
-            if stamp_file is not None:
-                _atomic_write_json(stamp_file, {"at": time.time()})
-            return delay
+            if lock_path is not None:
+                _acquire_file_lock(lock_path, stale_seconds=10.0, wait_timeout=10.0)
+            try:
+                now_wall = time.time()
+                prev_wall = self._last.get((scope, kind), 0.0)
+                if stamp_file is not None and stamp_file.exists():
+                    try:
+                        saved = json.loads(stamp_file.read_text(encoding="utf8"))
+                        prev_wall = max(prev_wall, float(saved.get("next_at", saved.get("at", 0.0))))
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass
+                slot_at = max(now_wall, prev_wall + interval) if prev_wall > 0 else now_wall
+                delay = max(0.0, slot_at - now_wall)
+                if retry_deadline is not None and (retry_deadline - now_fn()).total_seconds() < delay + 1:
+                    raise TimeoutError("Quote retry budget exhausted")
+                self._last[(scope, kind)] = slot_at
+                if stamp_file is not None:
+                    _atomic_write_json(stamp_file, {"next_at": slot_at, "at": slot_at})
+            finally:
+                if lock_path is not None:
+                    lock_path.unlink(missing_ok=True)
+        if delay > 0:
+            time.sleep(delay)
+        return delay
 
     def reset(self) -> None:
         with self._lock:
@@ -119,6 +155,20 @@ class MarketDataHub:
             return None
         return self.cache_dir / f"opening_{int(org_id)}_{session_fp}_{day.isoformat()}.json"
 
+    @staticmethod
+    def _has_final_minute(path, params, payload):
+        # A late last candle must be fetched again under the same request key.
+        if not path.endswith("/minute") or "to" not in params:
+            return True
+        try:
+            end = dt.datetime.fromisoformat(params["to"])
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=IST)
+            last = dt.datetime.fromisoformat(payload["candles"][-1][0])
+            return last == end.replace(second=0, microsecond=0)
+        except (IndexError, KeyError, TypeError, ValueError):
+            return False
+
     def get_or_fetch(
         self,
         *,
@@ -140,7 +190,7 @@ class MarketDataHub:
                 if disk_path is not None and disk_path.exists():
                     try:
                         saved = json.loads(disk_path.read_text(encoding="utf8"))
-                        if saved.get("org_id") == int(org_id) and saved.get("session_fp") == session_fp and saved.get("day") == day.isoformat():
+                        if saved.get("org_id") == int(org_id) and saved.get("session_fp") == session_fp and saved.get("day") == day.isoformat() and self._has_final_minute(path, params, saved["payload"]):
                             self._snapshots[key] = saved
                             self._stats["disk_hits"] += 1
                             return copy.deepcopy(saved["payload"])
@@ -160,8 +210,31 @@ class MarketDataHub:
                     return copy.deepcopy(self._snapshots[key]["payload"])
 
         if owner:
+            inflight_lock = (disk_path.with_suffix(".lock") if cacheable and disk_path is not None else None)
+            acquired_disk_lock = False
             try:
+                if inflight_lock is not None:
+                    try:
+                        _acquire_file_lock(inflight_lock, stale_seconds=30.0, wait_timeout=30.0)
+                        acquired_disk_lock = True
+                    except TimeoutError:
+                        pass
+                    if disk_path.exists():
+                        try:
+                            saved = json.loads(disk_path.read_text(encoding="utf8"))
+                            if saved.get("org_id") == int(org_id) and saved.get("session_fp") == session_fp and saved.get("day") == day.isoformat() and self._has_final_minute(path, params, saved["payload"]):
+                                with self._lock:
+                                    self._snapshots[key] = saved
+                                    self._stats["disk_hits"] += 1
+                                return copy.deepcopy(saved["payload"])
+                        except (OSError, ValueError, KeyError):
+                            pass
                 payload = fetcher()
+                if path.startswith("instruments/historical/") and (not isinstance(payload, dict) or not isinstance(payload.get("candles"), list)):
+                    raise ValueError("Malformed historical response")
+                if path == "quote" and not isinstance(payload, dict):
+                    raise ValueError("Malformed quote response")
+                cacheable = cacheable and self._has_final_minute(path, params, payload)
                 entry = {
                     "org_id": int(org_id),
                     "session_fp": session_fp,
@@ -177,6 +250,8 @@ class MarketDataHub:
                     _atomic_write_json(disk_path, entry)
                 return copy.deepcopy(payload)
             finally:
+                if acquired_disk_lock and inflight_lock is not None:
+                    inflight_lock.unlink(missing_ok=True)
                 with self._lock:
                     ev = self._inflight.pop(key, None)
                     if ev is not None:

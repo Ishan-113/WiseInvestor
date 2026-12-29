@@ -172,15 +172,51 @@ def kite_observations(org_id, start, progress, guard):
     provider_guard()
     opening_phase = False
     yield from _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch,
-                                          features.cache_checker(universe, start.date()))
+                                          features.cache_checker(universe, start.date()), universe["listing_dates"])
 
 
-def _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch, valid):
+def _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch, valid, listing_dates):
     """Yield verified point-in-time Kite observations after opening quote & candle checks pass."""
     from . import features
+    from .sessions import historical_sessions
 
     day = start.date()
-    progress("Loading incremental Hybrid history for shortlist", shortlist_count=len(watch))
+    sessions = historical_sessions(day)
+    validated_symbols = {}
+    ineligible_symbols = set()
+    missing_data_symbols = set()
+    recovered_count = 0
+    for sym in symbols:
+        guard()
+        is_elig, bucket, hist, was_recovered = features.validate_and_recover_symbol(
+            read,
+            sym,
+            stocks[sym],
+            day,
+            listing_dates.get(sym),
+            sessions,
+            recover=(sym in watch),
+        )
+        if was_recovered:
+            recovered_count += 1
+        if is_elig:
+            validated_symbols[sym] = stocks[sym]
+        elif bucket == "ineligible":
+            ineligible_symbols.add(sym)
+        else:
+            missing_data_symbols.add(sym)
+
+    features.update_strict_eligible_manifest(day, len(symbols), validated_symbols)
+    progress(
+        "Loading incremental Hybrid history for shortlist",
+        shortlist_count=len(watch),
+        eligible=len(validated_symbols),
+        ineligible=len(ineligible_symbols),
+        missing_data=len(missing_data_symbols),
+        recovered_to_eligible=recovered_count,
+    )
+    if missing_data_symbols.intersection(watch):
+        raise Blocked("Missing watched history prevents Long priority verification.")
     original_inputs = {s: None for s in symbols}
     fallback_inputs = {s: None for s in symbols}
     opening_bars = {}
@@ -189,15 +225,15 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
 
     for sym in sorted(watch):
         guard()
+        if sym not in validated_symbols:
+            continue
         tok = stocks[sym]
         m1_open = paper.candles(read, tok, start, 15, 1).get(day, {})
         if set(m1_open) != set(range(15)):
-            raise Blocked(f"Incomplete opening 1-minute bars for {sym}; no fallback permitted.")
+            progress("Incomplete watched opening", missing_data=len(missing_data_symbols) + 1)
+            raise Blocked(f"Incomplete opening minute bars for {sym}.")
         opening_bars[sym] = m1_open
-        history = features._load_symbol_cache(tok)
-        if not valid(sym, history):
-            raise Blocked(f"Unverified historical coverage for {sym}; no fallback permitted.")
-        daily_cache[sym], history_cache[sym] = history
+        daily_cache[sym], history_cache[sym] = features.listed_history(tok, listing_dates[sym])
 
     last_yielded = 14
     while True:
@@ -211,6 +247,8 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
             continue
         for sym in sorted(watch):
             guard()
+            if sym not in opening_bars:
+                continue
             m1_day = {}
             completed = {}
             retry_until = min(start + dt.timedelta(minutes=last + 1, seconds=12), paper.now() + dt.timedelta(seconds=6))
@@ -322,6 +360,8 @@ def worker(org,user,p,capital,source=None):
                 state["last_completed"]=last
                 state.update(reason="Completed-minute paper entry projections",updated_at=now.isoformat())
                 state["counts"].update(observations=state["counts"].get("observations",0)+1,projected_entries=len(seen))
+                if "eligible" in state["counts"]:
+                    state["counts"]["no_signal"]=max(0,state["counts"]["eligible"]-len(seen))
                 _save(p,state)
         guard()
         if not state["counts"].get("observations"):

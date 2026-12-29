@@ -35,10 +35,6 @@ def prepare_hybrid_draft(org, analyst, entry_row: dict, clock: dt.datetime):
         raise ValueError("Hybrid draft requires a current-session observation.")
 
     code = hybrid_code_for(day, symbol)
-    existing = Recommendation.objects.filter(recommendation_code=code, organization=org).first()
-    if existing:
-        return existing, False
-
     instrument = (
         Instrument.objects.select_related("exchange")
         .filter(
@@ -67,11 +63,32 @@ def prepare_hybrid_draft(org, analyst, entry_row: dict, clock: dt.datetime):
         raise ValueError("Hybrid share quantity outside allowed bounds.")
 
     observed_raw = entry_row.get("observed_at")
-    observed = dt.datetime.fromisoformat(observed_raw) if observed_raw else clock
+    if not isinstance(observed_raw, str):
+        raise ValueError("Hybrid draft requires an observation timestamp.")
+    observed = dt.datetime.fromisoformat(observed_raw)
+    if (observed.utcoffset() is None or clock.utcoffset() is None or observed > clock
+            or observed.astimezone(paper.IST).date() != day):
+        raise ValueError("Invalid Hybrid observation time.")
     session_close = clock.replace(hour=15, minute=15, second=0, microsecond=0)
     end = min(session_close, observed + dt.timedelta(seconds=90))
     if clock >= end:
         raise ValueError("This Hybrid signal expired. No draft created.")
+
+    # A retry can reuse the same live terms, never extend the original window.
+    existing = Recommendation.objects.select_for_update().filter(
+        recommendation_code=code, organization=org,
+    ).first()
+    if existing:
+        if not existing.entry_end or clock >= existing.entry_end or existing.entry_end != end:
+            raise ValueError("Hybrid retry has an expired or changed entry window.")
+        terms = existing.legs.values_list(
+            "instrument_id", "transaction_type", "product_type", "recommended_quantity",
+            "entry_price_min", "entry_price_max", "stop_loss_price", "target_price",
+        )
+        if (list(terms) != [(instrument.pk, "BUY", "MIS", quantity, entry, entry, stop, target)]
+                or existing.stop_loss_value != stop or existing.target_value != target):
+            raise ValueError("Hybrid retry does not match the existing recommendation terms.")
+        return existing, False
 
     rec = create_recommendation(
         created_by=analyst,

@@ -31,15 +31,30 @@ def connect(org_id, *, require_scoped=False, hub=None):
         if path not in ('quote','instruments/NSE') and not path.startswith('instruments/historical/'):
             raise ValueError('Market data only')
         def _do_fetch():
-            active_hub.rate_limiter.acquire(scope, kind, now_fn=now, retry_deadline=_retry_deadline)
-            timeout=12
-            if _retry_deadline is not None:
-                remaining=(_retry_deadline-now()).total_seconds()
-                if remaining<1:raise TimeoutError("Quote retry budget exhausted")
-                timeout=(min(2,remaining/2),min(4,remaining/2))
-            res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=timeout,allow_redirects=False)
-            if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
-            return res.content.decode('utf-8-sig') if path=='instruments/NSE' else res.json()['data']
+            for attempt in range(3):
+                active_hub.rate_limiter.acquire(scope, kind, now_fn=now, retry_deadline=_retry_deadline)
+                timeout=12
+                if _retry_deadline is not None:
+                    remaining=(_retry_deadline-now()).total_seconds()
+                    if remaining<1:raise TimeoutError("Quote retry budget exhausted")
+                    timeout=(min(2,remaining/2),min(4,remaining/2))
+                try:
+                    res=requests.get('https://api.kite.trade/'+path,params=params,headers=headers,timeout=timeout,allow_redirects=False)
+                except (requests.Timeout, requests.ConnectionError):
+                    if attempt == 2 or (_retry_deadline is not None and (_retry_deadline - now()).total_seconds() < 1.5):
+                        raise
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                if res.status_code in (429, 502, 503, 504) and attempt < 2 and (_retry_deadline is None or (_retry_deadline - now()).total_seconds() >= 1.5):
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                if res.status_code!=200:raise RuntimeError('Kite data HTTP '+str(res.status_code))
+                if path=='instruments/NSE':
+                    return res.content.decode('utf-8-sig')
+                body = res.json()
+                if not isinstance(body, dict) or body.get('status') not in (None, 'success') or 'data' not in body:
+                    raise ValueError('Malformed Kite JSON envelope')
+                return body['data']
         cacheable = path == 'instruments/NSE' or path.startswith('instruments/historical/')
         return active_hub.get_or_fetch(
             org_id=org_id,
@@ -267,6 +282,22 @@ def collect_opening_quotes(read, symbols, start, progress):
     return valid, failed, diagnostics
 
 
+def _atomic_replace(tmp: Path, target: Path, attempts: int = 8) -> None:
+    """Retry atomic replace on Windows NTFS transient sharing/access violations."""
+    for i in range(attempts):
+        try:
+            tmp.replace(target)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.02 * (i + 1))
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32) or i == attempts - 1:
+                raise
+            time.sleep(0.02 * (i + 1))
+
+
 def prior_session_balance(folder, date):
     prior = []
     for path in folder.glob('*.json'):
@@ -276,15 +307,19 @@ def prior_session_balance(folder, date):
             continue  # Audit sidecars and unrelated JSON are not day journals.
         if path.stem == day.isoformat() and day < date:
             prior.append((day, path))
-    if not prior:
-        return 100000
-    snapshot = json.loads(max(prior)[1].read_text())
-    if not isinstance(snapshot, dict) or snapshot.get('complete') is not True:
-        raise ValueError('Previous session incomplete. Review journal.')
-    balance = snapshot.get('balance')
-    if type(balance) not in (int, float) or not math.isfinite(balance):
-        raise ValueError('Previous session balance invalid. Review journal.')
-    return balance
+    for _day, path in sorted(prior, reverse=True):
+        try:
+            snapshot = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(snapshot, dict) or snapshot.get('complete') is not True:
+            # Preserve incomplete prior-day journal on disk; fall back to last completed session.
+            continue
+        balance = snapshot.get('balance')
+        if type(balance) not in (int, float) or not math.isfinite(balance):
+            raise ValueError('Previous session balance invalid. Review journal.')
+        return balance
+    return 100000
 
 
 def main(folder, on_snapshot=None, *, require_scoped=False):
@@ -300,7 +335,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         # Separate from the journal: a partial scan is not a completed observation.
         tmp=path.with_suffix('.progress.tmp')
         tmp.write_text(json.dumps({"message":message,"at":now().isoformat(timespec="seconds"),**telemetry}))
-        tmp.replace(path.with_suffix('.progress'))
+        _atomic_replace(tmp, path.with_suffix('.progress'))
 
     progress("Loading NSE universe")
     org_id = int(folder.name)
@@ -393,9 +428,17 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     for limit in range(16,362):
         if pool:wait(start,limit)
         for s,event in pool.items():
-            data=candles(read,stocks[s],start,limit)[date]
+            retry_until = min(start + dt.timedelta(minutes=limit, seconds=12), now() + dt.timedelta(seconds=6))
+            data = {}
+            for attempt in range(4):
+                data = candles(read, stocks[s], start, limit).get(date, {})
+                missing_mins = [k for k in range(15, limit) if k not in data]
+                if not missing_mins:
+                    break
+                if missing_mins != [limit - 1] or attempt == 3 or now() >= retry_until:
+                    raise ValueError(f'{s} missing minute {missing_mins[0]}. Session incomplete')
+                time.sleep(1.5)
             for k in range(15,limit):
-                if k not in data:raise ValueError(f'{s} missing minute {k}. Session incomplete')
                 event['bars'].setdefault(k,data[k][:4])
         first_by_symbol = {}
         selected = []
@@ -436,7 +479,7 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         }
         tmp=path.with_suffix('.tmp')
         tmp.write_text(json.dumps(state,indent=2))
-        tmp.replace(path)
+        _atomic_replace(tmp, path)
         if complete:
             print('Paper trades',n,'net INR',net,path)
             return

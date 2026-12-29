@@ -280,6 +280,24 @@ class ForwardWorkflowTests(TestCase):
         self.assertEqual(forward.read_state(self.org.pk,DAY)["status"],"not_started")
 
 class KiteReadinessTests(SimpleTestCase):
+    def test_missing_watched_inputs_block_before_routing(self):
+        from .hybrid_v55 import features
+
+        for eligible in (False, True):
+            history = ({}, {}) if eligible else None
+            outcome = (eligible, "eligible" if eligible else "missing_data", history, False)
+            with (self.subTest(eligible=eligible),
+                  patch.object(features, "validate_and_recover_symbol", return_value=outcome),
+                  patch.object(features, "update_strict_eligible_manifest"),
+                  patch.object(paper, "now", return_value=OPEN + dt.timedelta(minutes=26)),
+                  patch.object(paper, "candles", return_value={DAY: {}})):
+                source = forward._kite_feature_observations(
+                    1, OPEN, Mock(), Mock(), Mock(), {"ABC": 123}, ["ABC"],
+                    {"ABC": {"ohlc": {"close": 99}}}, {"ABC": 99}, Mock(), {"ABC": DAY},
+                )
+                with self.assertRaises(forward.Blocked):
+                    next(source)
+
     def make_source(self,missing=False,unmapped=False):
         symbols=[f"STOCK{i}" for i in range(1000)]
         stamp=OPEN+dt.timedelta(minutes=15,seconds=5)

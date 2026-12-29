@@ -1,8 +1,14 @@
-"""Isolated restricted-universe (907-stock) paper-only pilot for V55 Hybrid.
+"""Dynamically validated full-universe paper-only evaluation pipeline for V55 Hybrid.
 
-This module is strictly a paper/dry-run pilot on the validated 907-stock cohort.
-It never creates Recommendation drafts, never publishes to Investor Signals,
-never places broker orders, and never writes to production V55/Hybrid journals.
+Accounts for every mapped NSE equity symbol (e.g. 2,470/2,470), consumes shared
+raw market data across the entire universe, incrementally recovers missing
+legitimate history, updates strict_eligible_<day>.json whenever a symbol meets
+the unchanged historical requirements, and independently runs Hybrid's strategy
+on every eligible stock.
+
+Publication and execution safeguards remain strictly enforced: this module never
+creates Recommendation drafts, never publishes to Investor Signals, never places
+broker orders, and never writes to production V55/Hybrid journals.
 """
 from __future__ import annotations
 
@@ -14,38 +20,40 @@ from . import features
 from .forward_decisions import inspect_prefix
 
 
-def load_pilot_manifest(manifest_path: Path | None = None) -> dict:
-    path = manifest_path or (features.cache_root() / "pilot_907_2026-12-29.json")
-    data = json.loads(Path(path).read_text(encoding="utf8"))
-    if data.get("pilot_label") != "RESTRICTED_907_PILOT_PAPER_ONLY":
-        raise ValueError("Invalid pilot manifest label")
-    symbols = data.get("validated_symbols") or {}
-    if not isinstance(symbols, dict) or not symbols:
-        raise ValueError("Empty pilot cohort")
-    return data
-
-
-def run_restricted_pilot_dry_run(
+def run_full_universe_dry_run(
     *,
     day: str,
     last_minute: int,
-    manifest: dict,
+    expected_symbols: list[str] | set[str],
     original_inputs: dict,
     fallback_inputs: dict,
+    per_symbol_status: dict[str, str],
     pilot_journal_dir: Path,
     capital: int = 100000,
+    recovered_count: int = 0,
+    manifest_path: Path | None = None,
 ) -> dict:
-    """Run causal inspect_prefix strictly on the verified pilot cohort.
+    """Run causal inspect_prefix across all dynamically validated eligible symbols.
 
+    Accounts for 100% of expected_symbols with explicit per-symbol outcomes
+    ('signal', 'no_signal', 'ineligible', 'missing_data') and explicit counts.
     No Recommendation drafts, Investor Signals publications, or broker orders
     are permitted from this entry point.
     """
-    cohort = manifest["validated_symbols"]
-    expected = sorted(cohort)
-    if set(original_inputs) - set(expected) or set(fallback_inputs) - set(expected):
-        raise ValueError("Unverified non-pilot symbol passed to restricted pilot")
-    if set(original_inputs) != set(expected) or set(fallback_inputs) != set(expected):
-        raise ValueError("Incomplete pilot universe inputs")
+    expected = sorted(expected_symbols)
+    expected_set = set(expected)
+    if not expected or len(expected) != len(expected_set):
+        raise ValueError("Invalid expected universe")
+    if set(per_symbol_status) != expected_set:
+        raise ValueError("Incomplete per-symbol status accounting")
+    allowed_pre = {"eligible", "ineligible", "missing_data"}
+    if any(v not in allowed_pre for v in per_symbol_status.values()):
+        raise ValueError("Invalid per-symbol pre-evaluation status")
+
+    eligible_symbols = [s for s in expected if per_symbol_status[s] == "eligible"]
+    eligible_set = set(eligible_symbols)
+    if set(original_inputs) - eligible_set or set(fallback_inputs) - eligible_set:
+        raise ValueError("Unexpected non-eligible symbol in strategy inputs")
 
     # Enforce causal completed-bar boundary: no bar > last_minute may be present.
     for mapping in (original_inputs, fallback_inputs):
@@ -56,86 +64,135 @@ def run_restricted_pilot_dry_run(
             if any(type(k) is not int or k > last_minute for k in bars):
                 raise ValueError(f"Future bar leakage detected for {sym} beyond minute {last_minute}")
 
-    result = inspect_prefix(
-        day,
-        last_minute,
-        expected,
-        original_inputs,
-        fallback_inputs,
-        capital=capital,
-    )
+    if eligible_symbols:
+        elig_orig = {s: original_inputs.get(s) for s in eligible_symbols}
+        elig_fall = {s: fallback_inputs.get(s) for s in eligible_symbols}
+        result = inspect_prefix(
+            day,
+            last_minute,
+            eligible_symbols,
+            elig_orig,
+            elig_fall,
+            capital=capital,
+        )
+    else:
+        result = {"status": "ok", "day": day, "last_minute": last_minute, "entries": []}
+
+    signal_tickers = {t["ticker"] for t in result.get("entries", [])}
+    per_symbol_outcomes = {}
+    for sym in expected:
+        if sym in signal_tickers:
+            per_symbol_outcomes[sym] = "signal"
+        elif per_symbol_status[sym] == "eligible":
+            per_symbol_outcomes[sym] = "no_signal"
+        else:
+            per_symbol_outcomes[sym] = per_symbol_status[sym]
+
+    counts = {
+        "mapped": len(expected),
+        "evaluated": len(per_symbol_outcomes),
+        "eligible": len(eligible_symbols),
+        "ineligible": sum(1 for v in per_symbol_outcomes.values() if v == "ineligible"),
+        "missing_data": sum(1 for v in per_symbol_outcomes.values() if v == "missing_data"),
+        "no_signal": sum(1 for v in per_symbol_outcomes.values() if v == "no_signal"),
+        "signals": sum(1 for v in per_symbol_outcomes.values() if v == "signal"),
+        "recovered_to_eligible": int(recovered_count),
+    }
+
     pilot_journal_dir = Path(pilot_journal_dir)
     pilot_journal_dir.mkdir(parents=True, exist_ok=True)
     record = {
-        "pilot_label": manifest["pilot_label"],
-        "validated_as_of": manifest["validated_as_of"],
-        "total_mapped_universe": manifest["total_mapped_universe"],
-        "pilot_cohort_size": len(expected),
-        "sparse_372_enabled": False,
+        "pipeline_label": "DYNAMIC_FULL_UNIVERSE_V55_HYBRID_PAPER",
         "day": day,
         "observed_through_minute": last_minute,
+        "sparse_372_enabled": False,
         "publication_capable": False,
         "order_capable": False,
+        "manifest_path": str(manifest_path) if manifest_path is not None else None,
+        "counts": counts,
+        "per_symbol_outcomes": per_symbol_outcomes,
         "result": result,
     }
-    features._atomic_write_json(pilot_journal_dir / f"pilot_{day}_m{last_minute}.json", record)
+    features._atomic_write_json(pilot_journal_dir / f"full_universe_{day}_m{last_minute}.json", record)
     return record
 
 
-def run_restricted_pilot_session(
+def run_full_universe_session(
     *,
     read,
     day: dt.date,
     last_minute: int,
     pilot_journal_dir: Path,
-    manifest_path: Path | None = None,
     capital: int = 100000,
+    recover_history: bool = True,
 ) -> dict:
-    """Evaluate the restricted 907-stock pilot using the shared market-data reader.
+    """Evaluate the full mapped NSE EQ universe using the shared market-data reader.
 
-    Consumes shared opening quotes & completed 1m bars without restricting Hybrid
-    to V55 Long's shortlist. Fails closed on incomplete quotes, unverified cache,
-    or missing completed bars. Never publishes recommendations or places orders.
+    Consumes shared opening quotes & completed 1m bars for the entire mapped
+    universe, incrementally recovers missing legitimate history, updates
+    strict_eligible_<day>.json, and runs Hybrid's strategy independently on every
+    eligible stock while accounting for 100% of mapped symbols.
     """
     from ..v55 import paper
+    from .sessions import historical_sessions
 
-    manifest = load_pilot_manifest(manifest_path)
-    cohort = manifest["validated_symbols"]
-    symbols = sorted(cohort)
+    universe = features.reconcile_nse_eq_universe(read)
+    stocks = universe["mapped"]
+    symbols = sorted(stocks)
+    listings = universe["listing_dates"]
+    sessions = historical_sessions(day)
     start = dt.datetime.combine(day, dt.time(9, 15), tzinfo=paper.IST)
 
     quotes, gaps, _diag = paper.collect_opening_quotes(read, symbols, start, lambda *a, **k: None)
-    if gaps:
-        return {
-            "pilot_label": manifest["pilot_label"],
-            "status": "blocked",
-            "reason": f"Missing or stale quotes in pilot cohort ({len(gaps)} gaps)",
-            "publication_capable": False,
-            "order_capable": False,
-        }
+
+    per_symbol_status: dict[str, str] = {}
+    validated_symbols: dict[str, int] = {}
+    histories: dict[str, tuple] = {}
+    recovered_count = 0
+
+    for sym in symbols:
+        tok = stocks[sym]
+        is_elig, bucket, hist, was_recovered = features.validate_and_recover_symbol(
+            read,
+            sym,
+            tok,
+            day,
+            listings.get(sym),
+            sessions,
+            recover=recover_history,
+        )
+        if was_recovered:
+            recovered_count += 1
+        if is_elig:
+            validated_symbols[sym] = tok
+            histories[sym] = hist
+            per_symbol_status[sym] = "missing_data" if sym in gaps else "eligible"
+        else:
+            per_symbol_status[sym] = bucket
+
+    manifest_path = features.update_strict_eligible_manifest(day, len(symbols), validated_symbols)
 
     watch = {
         s: q["ohlc"]["close"]
         for s, q in quotes.items()
-        if q["ohlc"]["high"] >= max(100, 1.04 * q["ohlc"]["close"]) and q["volume"] > 100000
+        if per_symbol_status.get(s) == "eligible"
+        and q["ohlc"]["high"] >= max(100, 1.04 * q["ohlc"]["close"])
+        and q["volume"] > 100000
     }
-    original_inputs = {s: None for s in symbols}
-    fallback_inputs = {s: None for s in symbols}
+    original_inputs = {s: None for s in validated_symbols if per_symbol_status[s] == "eligible"}
+    fallback_inputs = {s: None for s in validated_symbols if per_symbol_status[s] == "eligible"}
 
     for sym in sorted(watch):
-        tok = cohort[sym]
+        tok = stocks[sym]
         m1 = paper.candles(read, tok, start, last_minute + 1, 1).get(day, {})
         if set(range(15)) - m1.keys() or set(range(15, last_minute + 1)) - m1.keys():
-            return {
-                "pilot_label": manifest["pilot_label"],
-                "status": "blocked",
-                "reason": f"Incomplete completed 1-minute bars through minute {last_minute} for {sym}",
-                "publication_capable": False,
-                "order_capable": False,
-            }
+            per_symbol_status[sym] = "missing_data"
+            original_inputs.pop(sym, None)
+            fallback_inputs.pop(sym, None)
+            continue
         opening = {k: m1[k] for k in range(15)}
         completed = {k: m1[k] for k in range(15, last_minute + 1)}
-        daily, hist = features._load_symbol_cache(tok)
+        daily, hist = histories[sym]
         prev_close = quotes[sym]["ohlc"]["close"]
         original_inputs[sym] = features.build_original_snapshot(
             sym, day, prev_close, opening, hist, daily, completed, token=tok
@@ -144,14 +201,17 @@ def run_restricted_pilot_session(
             sym, day, prev_close, opening, hist, daily, completed
         )
 
-    return run_restricted_pilot_dry_run(
+    return run_full_universe_dry_run(
         day=day.isoformat(),
         last_minute=last_minute,
-        manifest=manifest,
+        expected_symbols=symbols,
         original_inputs=original_inputs,
         fallback_inputs=fallback_inputs,
+        per_symbol_status=per_symbol_status,
         pilot_journal_dir=pilot_journal_dir,
         capital=capital,
+        recovered_count=recovered_count,
+        manifest_path=manifest_path,
     )
 
 
@@ -167,21 +227,21 @@ if __name__ == "__main__":
     django.setup()
     from ..v55 import paper
 
-    parser = argparse.ArgumentParser(description="Run restricted 907-stock V55 Hybrid paper-only pilot.")
+    parser = argparse.ArgumentParser(description="Run dynamically validated full-universe V55 Hybrid paper evaluation.")
     parser.add_argument("--org-id", type=int, default=8)
     parser.add_argument("--day", required=True, help="YYYY-MM-DD")
     parser.add_argument("--last-minute", type=int, default=25)
-    parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--journal-dir", type=Path, required=True)
+    parser.add_argument("--no-recover", action="store_true")
     args = parser.parse_args()
 
     day_val = dt.date.fromisoformat(args.day)
     reader = paper.connect(args.org_id, require_scoped=True)
-    out = run_restricted_pilot_session(
+    out = run_full_universe_session(
         read=reader,
         day=day_val,
         last_minute=args.last_minute,
         pilot_journal_dir=args.journal_dir,
-        manifest_path=args.manifest,
+        recover_history=not args.no_recover,
     )
-    print(json.dumps(out, indent=2))
+    print(json.dumps(out["counts"], indent=2))

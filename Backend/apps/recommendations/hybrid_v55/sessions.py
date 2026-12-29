@@ -28,8 +28,8 @@ _WEEKEND = {
 def historical_sessions(day: dt.date) -> frozenset[dt.date]:
     """All sessions since the daily seed, including shortened and weekend sessions."""
     start = dt.date(2015, 1, 1)
-    if not start < day <= dt.date(2026, 12, 29):
-        raise ValueError("NSE history verified only through 2026-12-28")
+    if not start < day <= dt.date(2026, 12, 30):
+        raise ValueError("NSE history verified only through 2026-12-29")
     closed = {dt.date.fromisoformat(s) for s in _HOLIDAYS}
     for year, stamps in _CLOSED.items():
         closed.update(dt.date(year, int(s[:2]), int(s[2:])) for s in stamps.split())

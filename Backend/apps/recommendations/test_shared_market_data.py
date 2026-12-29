@@ -16,6 +16,30 @@ class SharedMarketDataTests(TestCase):
         self.limiter = SharedRateLimiter()
         self.hub = MarketDataHub(self.limiter)
 
+    def test_delayed_minute_is_refetched_then_shared_across_hubs(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        start = dt.datetime(2026, 12, 29, 9, 15, tzinfo=paper.IST)
+        attempts = []
+
+        def fetch():
+            attempts.append(1)
+            return {"candles": [[(start + dt.timedelta(minutes=i)).isoformat(), 100, 101, 99, 100, 10]
+                                for i in range(16 if len(attempts) == 1 else 17)]}
+
+        def read(path, **params):
+            return hub.get_or_fetch(org_id=1, session_fp="fixture", day=start.date(),
+                                    path=path, params=params, fetcher=fetch)
+
+        with TemporaryDirectory() as root:
+            hub = MarketDataHub(cache_dir=Path(root))
+            self.assertNotIn(16, paper.candles(read, 123, start, 17, 1)[start.date()])
+            self.assertIn(16, paper.candles(read, 123, start, 17, 1)[start.date()])
+            hub = MarketDataHub(cache_dir=Path(root))
+            self.assertIn(16, paper.candles(read, 123, start, 17, 1)[start.date()])
+            self.assertEqual(len(attempts), 2)
+
     def test_single_flight_deduplicates_concurrent_and_sequential_requests(self):
         day = dt.date(2026, 12, 29)
         t0 = dt.datetime(2026, 12, 29, 9, 30, 5, tzinfo=paper.IST)
@@ -177,3 +201,54 @@ print("CROSS_PROCESS_OK")
             r1 = subprocess.run([sys.executable, "-B", "-c", p1_code], capture_output=True, text=True, check=True)
             r2 = subprocess.run([sys.executable, "-B", "-c", p2_code], capture_output=True, text=True, check=True)
             self.assertIn("CROSS_PROCESS_OK", r2.stdout)
+
+    def test_cross_process_rate_limiter_reservation_and_stale_lock_recovery(self):
+        import hashlib, os, subprocess, sys, tempfile, time
+        from pathlib import Path
+        from apps.recommendations.shared_market_data import IST, SharedRateLimiter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            shared_dir = Path(tmp)
+            # Plant a stale lock file (>10s old) and verify acquire() cleans it up.
+            safe_scope = hashlib.sha256("8:fp1:instruments".encode("utf8")).hexdigest()[:16]
+            stale_lock = shared_dir / f"rate_{safe_scope}.lock"
+            stale_lock.write_text("99999", encoding="utf8")
+            old = time.time() - 30
+            os.utime(stale_lock, (old, old))
+
+            limiter = SharedRateLimiter(shared_dir)
+            limiter.acquire("8:fp1", "instruments", now_fn=lambda: dt.datetime.now(IST))
+            self.assertFalse(stale_lock.exists())
+
+            # Launch two concurrent subprocesses reserving historical/instruments slots.
+            code = f"""
+import datetime as dt, time
+from pathlib import Path
+from apps.recommendations.shared_market_data import IST, SharedRateLimiter
+lim = SharedRateLimiter(Path(r'{tmp}'))
+lim.acquire('8:fp1', 'instruments', now_fn=lambda: dt.datetime.now(IST))
+print(f"{{time.time():.4f}}")
+"""
+            p1 = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True)
+            p2 = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True)
+            t1 = float(p1.communicate(timeout=15)[0].strip())
+            t2 = float(p2.communicate(timeout=15)[0].strip())
+            self.assertGreaterEqual(abs(t2 - t1), 0.30)
+
+    def test_malformed_envelope_rejected_and_empty_candles_accepted(self):
+        from apps.recommendations.shared_market_data import IST, MarketDataHub, SharedRateLimiter
+
+        hub = MarketDataHub(SharedRateLimiter())
+        day = dt.date(2026, 12, 30)
+        with self.assertRaisesRegex(ValueError, "Malformed historical response"):
+            hub.get_or_fetch(
+                org_id=8, session_fp="fp", day=day,
+                path="instruments/historical/101/day", params={"from": "2026-12-29 00:00:00"},
+                fetcher=lambda: {"unexpected": 1}, cacheable=True,
+            )
+        empty = hub.get_or_fetch(
+            org_id=8, session_fp="fp", day=day,
+            path="instruments/historical/101/5minute", params={"from": "2026-12-29 09:15:00"},
+            fetcher=lambda: {"candles": []}, cacheable=True,
+        )
+        self.assertEqual(empty, {"candles": []})

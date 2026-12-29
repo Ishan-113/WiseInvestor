@@ -91,7 +91,7 @@
     <div class="status-tile">
       <span class="overline">Universe scanned</span>
       <strong class="metric-value">{% if forward_state.counts.mapped %}{{ forward_state.counts.mapped }}{% else %}&mdash;{% endif %}</strong>
-      <small>{% if forward_state.counts.mapped %}NSE EQ mapped (907 pilot){% else %}No scan started{% endif %}</small>
+      <small>{% if forward_state.counts.mapped %}NSE EQ mapped{% else %}No scan started{% endif %}</small>
     </div>
     <div class="status-tile">
       <span class="overline">Shortlisted</span>
@@ -170,9 +170,15 @@
           <summary id="hybrid-scanner-title">Scanner Report &middot; {{ forward_state.status|title }}</summary>
           {% if forward_state.counts %}
           <dl class="evidence">
-            <div><dt>Mapped NSE EQ</dt><dd>{{ forward_state.counts.mapped|default:"2470" }}</dd></div>
-            <div><dt>Strict pilot</dt><dd>907</dd></div>
-            {% for name,value in forward_state.counts.items %}<div><dt>{{ name|title }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+            <div><dt>Mapped</dt><dd>{% firstof forward_state.counts.mapped total_mapped_count "—" %}</dd></div>
+            <div><dt>Validated / eligible</dt><dd>{% if forward_state.counts.eligible != None %}{{ forward_state.counts.eligible }}{% else %}{{ strict_eligible_count|default_if_none:"—" }}{% endif %}</dd></div>
+            <div><dt>Scanned</dt><dd>{{ forward_state.counts.fresh_quotes|default:"0" }}</dd></div>
+            <div><dt>Missing / stale</dt><dd>{{ forward_state.counts.quote_gaps|default:"0" }}</dd></div>
+            <div><dt>Ineligible</dt><dd>{% if forward_state.counts.ineligible != None %}{{ forward_state.counts.ineligible }}{% else %}{{ ineligible_count|default_if_none:"—" }}{% endif %}</dd></div>
+            <div><dt>Missing data</dt><dd>{{ forward_state.counts.missing_data|default:"0" }}</dd></div>
+            <div><dt>No signal</dt><dd>{{ forward_state.counts.no_signal|default:"0" }}</dd></div>
+            <div><dt>Shortlisted</dt><dd>{{ forward_shortlist.paginator.count }}</dd></div>
+            <div><dt>Qualified</dt><dd>{{ forward_state.entries|length }}</dd></div>
           </dl>
           {% else %}
           <small>No recorded scan coverage or counters yet.</small>
@@ -244,6 +250,6 @@
     </aside>
   </div>
 
-  <small class="desk-footnote">Restricted paper-validation mode (907 strictly validated equities). Historical trade counts are not forward scan counts. Actual investor publication and broker orders remain disabled until production gates are approved.</small>
+  <small class="desk-footnote">Restricted paper-validation mode. Historical trade counts are not forward scan counts. Actual investor publication and broker orders remain disabled until production gates are approved.</small>
 </div>
 {% endtimezone %}{% endblock %}

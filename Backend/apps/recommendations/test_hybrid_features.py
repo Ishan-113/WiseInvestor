@@ -143,6 +143,36 @@ class HybridFeatureAndDraftTests(TestCase):
         self.assertEqual(z_aligned[0][3], 3)
         self.assertEqual(z_outside[0][3], 2)
 
+    def test_hybrid_retry_checks_terms_and_expiry(self):
+        clock = dt.datetime(2026, 12, 29, 9, 52, tzinfo=paper.IST)
+        row = dict(date=str(clock.date()), ticker="HYTEST", minute=35, arm="new compression",
+                   entry=105.02, stop=102, target=117, shares=10, observed_at=clock.isoformat())
+        draft, created = review.prepare_hybrid_draft(self.org, self.analyst, row, clock)
+        self.assertTrue(created)
+        self.assertEqual(review.prepare_hybrid_draft(self.org, self.analyst, row, clock), (draft, False))
+        for field, value in (("entry", 106), ("shares", 11), ("stop", 101), ("target", 118)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                review.prepare_hybrid_draft(self.org, self.analyst, {**row, field: value}, clock)
+        with self.assertRaises(ValueError):
+            review.prepare_hybrid_draft(self.org, self.analyst, row, draft.entry_end)
+        with self.assertRaises(ValueError):
+            review.prepare_hybrid_draft(self.org, self.analyst,
+                                        dict(row, observed_at=draft.entry_end.isoformat()), draft.entry_end)
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, Recommendation.Status.DRAFT)
+        self.assertEqual(draft.legs.get().recommended_quantity, 10)
+        self.assertEqual(Recommendation.objects.filter(organization=self.org).count(), 1)
+
+    def test_hybrid_draft_rejects_invalid_observation_time(self):
+        clock = dt.datetime(2026, 12, 29, 9, 52, tzinfo=paper.IST)
+        row = dict(date=str(clock.date()), ticker="HYTEST", minute=35, arm="new compression",
+                   entry=105.02, stop=102, target=117, shares=10)
+        for timestamp in (None, clock.replace(tzinfo=None).isoformat(),
+                          (clock + dt.timedelta(seconds=1)).isoformat()):
+            with self.subTest(timestamp=timestamp), self.assertRaises(ValueError):
+                review.prepare_hybrid_draft(self.org, self.analyst, dict(row, observed_at=timestamp), clock)
+        self.assertFalse(Recommendation.objects.filter(organization=self.org).exists())
+
     def test_hybrid_independent_draft_idempotent_and_baseline_rejected(self):
         clock = dt.datetime(2026, 12, 29, 9, 45, 0, tzinfo=paper.IST)
         # Inherited baseline must be rejected to prevent duplicate Long + Hybrid drafts
@@ -394,8 +424,9 @@ class HistoricalSessionTests(TestCase):
             self.assertIn(dt.date.fromisoformat(stamp), days)
         for stamp in ("2025-04-26", "2026-01-15", "2026-11-10", "2026-12-25"):
             self.assertNotIn(dt.date.fromisoformat(stamp), days)
+        self.assertIn(dt.date(2026, 12, 29), historical_sessions(dt.date(2026, 12, 30)))
         with self.assertRaises(ValueError):
-            historical_sessions(dt.date(2026, 12, 30))
+            historical_sessions(dt.date(2026, 12, 31))
 
     def test_prewarm_requires_listing_and_uses_exact_sessions(self):
         from .hybrid_v55.sessions import historical_sessions
