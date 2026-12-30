@@ -5,6 +5,7 @@
 
 {% block content %}
   {% privacy_toggle %}
+  {% if can_review_qr %}<a class="wi-btn wi-btn--primary" href="{% url 'org_portal:qr_review' organization.slug %}">Review QR payments</a>{% endif %}
   {% if is_org_admin %}<p><a class="wi-btn wi-btn--primary wi-btn--sm" href="#payment-register">Subscription Payment Register</a></p>{% endif %}
   <section class="wi-glass-card">
     <div class="wi-section-head">

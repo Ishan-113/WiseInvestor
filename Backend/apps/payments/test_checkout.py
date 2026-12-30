@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role
 from apps.organizations.models import Organization, OrganizationMembership, OrganizationEgressAssignment
-from apps.payments.models import SubscriptionPaymentRegister
+from apps.payments.models import PaymentWebhookEvent, SubscriptionPaymentRegister
 
 @override_settings(DEBUG=True, SETTINGS_MODULE="config.settings.test", PAYMENT_CHECKOUT_MODE="RAZORPAY_TEST", RAZORPAY_KEY_ID="rzp_test_fixture", RAZORPAY_KEY_SECRET="fixture", RAZORPAY_WEBHOOK_SECRET="fixture-signing-key", RAZORPAY_ACCOUNT_ID="acc_fixture")
 class CheckoutTests(APITestCase):
@@ -28,7 +28,7 @@ class CheckoutTests(APITestCase):
 
     @override_settings(PAYMENT_CHECKOUT_MODE="DISABLED")
     def test_unconfigured_checkout_does_not_activate(self):
-        self.assertEqual(self.start().status_code, 403)
+        self.assertEqual(self.start().status_code, 409)
         self.member.refresh_from_db()
         self.assertEqual(self.member.signup_plan, "PENDING")
         self.assertFalse(SubscriptionPaymentRegister.objects.exists())
@@ -51,6 +51,9 @@ class CheckoutTests(APITestCase):
             signature = hmac.new(b"fixture-signing-key", raw, hashlib.sha256).hexdigest()
             return self.client.post(self.webhook, raw, content_type="application/json", HTTP_X_RAZORPAY_SIGNATURE=signature)
         self.assertEqual(self.client.post(self.webhook, json.dumps(payload), content_type="application/json").status_code, 401)
+        raw = json.dumps(payload).encode()
+        self.assertEqual(self.client.post(self.webhook, raw, content_type="application/json",
+            HTTP_X_RAZORPAY_SIGNATURE="0" * 64).status_code, 401)
         payload["payload"]["payment"]["entity"]["amount"] = 1
         self.assertEqual(deliver().status_code, 400)
         self.member.refresh_from_db()
@@ -58,6 +61,7 @@ class CheckoutTests(APITestCase):
         payload["payload"]["payment"]["entity"]["amount"] = 100000
         self.assertEqual(deliver().status_code, 200)
         self.assertEqual(deliver().status_code, 200)
+        self.assertEqual(PaymentWebhookEvent.objects.filter(gateway="RAZORPAY_TEST").count(), 1)
         self.member.refresh_from_db()
         self.assertEqual(self.member.signup_plan, "GOLD")
         self.assertEqual(SubscriptionPaymentRegister.objects.get(pk=row.pk).status, "CAPTURED")
@@ -90,7 +94,7 @@ class CheckoutTests(APITestCase):
 
     @override_settings(RAZORPAY_KEY_SECRET="")
     def test_missing_credentials_disables_gateway(self):
-        self.assertEqual(self.start().status_code, 403)
+        self.assertEqual(self.start().status_code, 409)
         self.assertFalse(SubscriptionPaymentRegister.objects.exists())
 
 
@@ -122,3 +126,53 @@ class CheckoutTests(APITestCase):
             post.assert_not_called()
         self.member.refresh_from_db()
         self.assertEqual(self.member.signup_plan, "GOLD")
+
+    def test_cancelled_expired_and_failed_events_never_activate_paid_access(self):
+        for event, provider_status, expected_status in (
+            ("payment_link.cancelled", "cancelled", "CANCELLED"),
+            ("payment_link.expired", "expired", "EXPIRED"),
+            ("payment.failed", "created", "PENDING"),
+        ):
+            with self.subTest(event=event):
+                row = SubscriptionPaymentRegister.objects.create(
+                    membership=self.member, tier="GOLD", amount="1000.00",
+                    gateway="RAZORPAY_TEST", status="PENDING",
+                    provider_link_id=f"plink_{event.replace('.', '_')}",
+                    checkout_url="https://rzp.io/i/fixture",
+                )
+                payload = {"account_id":"acc_fixture", "event":event, "payload":{
+                    "payment_link":{"entity":{"id":row.provider_link_id,
+                        "reference_id":row.reference.hex, "status":provider_status,
+                        "amount":100000, "amount_paid":0, "currency":"INR"}},
+                    "payment":{"entity":{"status":"failed","amount":100000,"currency":"INR"}},
+                }}
+                raw = json.dumps(payload).encode()
+                signature = hmac.new(b"fixture-signing-key", raw, hashlib.sha256).hexdigest()
+                response = self.client.post(self.webhook, raw, content_type="application/json",
+                    HTTP_X_RAZORPAY_SIGNATURE=signature)
+                self.assertEqual(response.status_code, 200, response.data)
+                row.refresh_from_db()
+                self.assertEqual(row.status, expected_status)
+                self.member.refresh_from_db()
+                self.assertEqual(self.member.signup_plan, "PENDING")
+                self.assertFalse(OrganizationEgressAssignment.objects.filter(membership=self.member).exists())
+
+    def test_refunded_capture_cannot_activate_paid_access(self):
+        row = SubscriptionPaymentRegister.objects.create(membership=self.member, tier="GOLD", amount="1000.00",
+            gateway="RAZORPAY_TEST", status="PENDING", provider_link_id="plink_refunded", checkout_url="https://rzp.io/i/fixture")
+        payload = {"account_id":"acc_fixture", "event":"payment_link.paid", "payload":{
+            "payment_link":{"entity":{"id":"plink_refunded", "reference_id":row.reference.hex,
+                "status":"paid", "amount":100000, "amount_paid":100000, "currency":"INR"}},
+            "payment":{"entity":{"id":"pay_refunded", "status":"refunded", "amount":100000,
+                "amount_refunded":100000, "currency":"INR"}},
+        }}
+        raw = json.dumps(payload).encode()
+        signature = hmac.new(b"fixture-signing-key", raw, hashlib.sha256).hexdigest()
+        response = self.client.post(self.webhook, raw, content_type="application/json",
+            HTTP_X_RAZORPAY_SIGNATURE=signature)
+        self.assertEqual(response.status_code, 400, response.data)
+        self.member.refresh_from_db()
+        row.refresh_from_db()
+        self.assertEqual(self.member.signup_plan, "PENDING")
+        self.assertEqual(row.status, "PENDING")
+        self.assertFalse(OrganizationEgressAssignment.objects.filter(membership=self.member).exists())

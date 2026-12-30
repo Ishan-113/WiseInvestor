@@ -47,3 +47,17 @@ The tenant-branded checkout activates the paid subscription first. A first-time 
 Local DEMO path: Make payment -> payment summary -> Demo payment -> simulated gateway -> choose UPI/Card/Net banking -> Complete demo payment. The method is a UI simulation only, not payment data or a real provider transaction. The existing backend receipt is written only on final confirmation.
 
 After selecting a simulated method, Continue to payment details opens its sample-only form. Use sample details fills non-sensitive placeholders. Complete demo payment is enabled only then; no real details can be typed, transmitted, or logged.
+
+## Manual QR checkout
+
+28 December 2026 · MayankGupta2310 · Local candidate only
+
+Keep the existing checkout mode and leave `MANUAL_QR_OWNERS` empty. Before any rollout the owner must approve the receiving account, QR destination and exact beneficiary, authorized reconciler for each tenant, prices, 15-minute display window, credit matching procedure, proof retention and access, support contact, rejected or disputed payments, refunds and subscription terms. Verify private database and backup protection, shared rate-limit cache, request size limits, HTTPS and concurrent approvals on the intended database. Resolve outstanding gateway checkouts before switching modes.
+
+**Configuration after approval**. Payments migrations 0004 and 0005 add the private records and late review state. The server recognizes PAYMENT_CHECKOUT_MODE=MANUAL_QR with MANUAL_QR_OWNERS set to comma-separated organization-ID=user-ID pairs. Only an active, verified, designated tenant administrator may configure the beneficiary through authenticated multipart POST to /api/v1/payments/manual-qr/configure/ with organization_slug, payee, qr and verified=true. Independently check the QR destination before attesting. Upload validation checks the image format, not the destination. Rotation preserves earlier instructions for reconciliation.
+
+**Customer**. Choose a paid plan, confirm the exact INR amount and payee, then submit a 12-digit UTR and a private PNG or JPEG receipt (2 MiB maximum before and after conversion, 4 million pixels). Track the reference in payment history. Expiry hides the QR but cannot stop a bank transfer. If already paid, never pay again. Submit proof against the original reference even after expiry. Close as unpaid only if no transfer was made.
+
+**Reconciler**. Open the organization subscription register and select Review QR payments. Compare the original request and private proof with the credited entry in the approved receiving ledger. Enter amount, UTR, payee, unique ledger reference and decision reason, then attest and approve. Reject with a reason only after resolving discrepancies. Leave uncertain or delayed credits pending for support. Review decisions in Decision history. The app does not read bank statements or send refunds.
+
+Approval upgrades only the original membership through existing one-time signup tiers. It cannot lower a higher tier or extend a dated subscription. Same-tier renewals, prorating, exception handling after a final rejection and refund policy need owner decisions. Disabling QR stops new submissions and reviews. Preserve pending records and arrange support coverage before any switch.

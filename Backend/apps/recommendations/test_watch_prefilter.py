@@ -386,9 +386,11 @@ class WatchPrefilterTests(SimpleTestCase):
         symbols = ["WATCH"]
         tokens = {"WATCH": 101}
         hist_calls = []
+        quote_calls = []
 
         def raw_read(path, **params):
             if path == "quote":
+                quote_calls.append(path)
                 return {
                     "NSE:WATCH": {
                         "timestamp": after_confirm_deadline.isoformat(),
@@ -418,7 +420,8 @@ class WatchPrefilterTests(SimpleTestCase):
                      HYBRID_KITE_PIPELINE_ENABLED=False,
                      HYBRID_TRADE_REVIEW_ENABLED=False,
                  ):
-                list(forward._opening_observations(
+                with self.assertRaisesRegex(TimeoutError, "Opening quote acquisition deadline expired"):
+                    list(forward._opening_observations(
                     8,
                     start,
                     lambda msg, **kw: hyb_progress.append((msg, kw)),
@@ -434,8 +437,7 @@ class WatchPrefilterTests(SimpleTestCase):
                     None,
                 ))
             self.assertEqual(hist_calls, [])
-            readiness_msg = next(kw for msg, kw in hyb_progress if msg == "Opening momentum readiness checked")
-            self.assertEqual(readiness_msg["opening_gaps"], 1)
+            self.assertEqual(quote_calls, [])
         q._cache.clear()
 
     def test_bounded_refresh_829_budget_accounting(self):
@@ -584,3 +586,225 @@ class WatchPrefilterTests(SimpleTestCase):
         second = q.confirm_opening(fail_then_ok, ["RETRY"], {"RETRY": 55}, start, org_id=8, session_fp="sess-dec31", deadline=dl)
         self.assertTrue(second["complete"])
         self.assertEqual(attempt[0], 2)
+
+    def test_iter_quote_batches_caps_at_500_and_url_limit_without_drops_or_dups(self):
+        from urllib.parse import urlencode
+        from .hybrid_v55.watch_prefilter import KITE_QUOTE_MAX_BATCH, MAX_QUOTE_URL_BYTES, iter_quote_batches
+
+        # Mix of realistic short & long NSE symbols (up to 16 chars)
+        symbols = [f"LONGEXSYM{i:04d}" if i % 3 == 0 else f"SYM{i:04d}" for i in range(2473)]
+        batches = iter_quote_batches(symbols, batch_size=999)  # clamped to 500
+        flat = [s for b in batches for s in b]
+        self.assertEqual(flat, symbols)  # exact order, zero drops, zero duplicates
+        for b in batches:
+            self.assertLessEqual(len(b), KITE_QUOTE_MAX_BATCH)
+            url = "https://api.kite.trade/quote?" + urlencode([("i", "NSE:" + s) for s in b])
+            self.assertLessEqual(len(url), MAX_QUOTE_URL_BYTES)
+        # 2,473 symbols must need fewer than the old 9 batches
+        self.assertLessEqual(len(batches), 6)
+
+    def test_refresh_500_attempts_all_829_and_keeps_sets_disjoint(self):
+        from .hybrid_v55.watch_prefilter import KITE_QUOTE_MAX_BATCH, bounded_post_opening_refresh
+
+        oe = dt.datetime(2026, 12, 30, 9, 30, tzinfo=paper.IST)
+        clock = oe + dt.timedelta(seconds=20)
+        deadline = oe + dt.timedelta(seconds=55)
+        quotes, gaps = {}, {}
+        for i in range(19):
+            quotes[f"W{i:03d}"] = {"timestamp": clock.isoformat(), "last_price": 106.0, "volume": 200000, "ohlc": {"close": 100.0, "high": 107.0, "low": 100.0}}
+        for i in range(1625):
+            quotes[f"R{i:04d}"] = {"timestamp": clock.isoformat(), "last_price": 50.0, "volume": 50000, "ohlc": {"close": 100.0, "high": 55.0, "low": 49.0}}
+        for i in range(650):
+            quotes[f"P{i:03d}"] = {"timestamp": (oe - dt.timedelta(seconds=15)).isoformat(), "last_price": 102.0, "volume": 50000, "ohlc": {"close": 100.0, "high": 103.0, "low": 100.0}}
+        for i in range(177):
+            gaps[f"S{i:03d}"] = "Quote older than 90 seconds"
+        for i in range(2):
+            gaps[f"I{i:03d}"] = "invalid_quote_values"
+
+        recover_set = {f"P{i:03d}" for i in range(120)} | {f"S{i:03d}" for i in range(15)}
+        batch_sizes_seen = []
+
+        def fake_read(which, i=None, **kw):
+            batch_sizes_seen.append(len(i))
+            out = {}
+            for name in i:
+                s = name[4:]
+                if s in recover_set:
+                    out[name] = {"timestamp": clock.isoformat(), "last_price": 106.0, "volume": 200000, "ohlc": {"close": 100.0, "high": 107.0, "low": 100.0}}
+                elif s.startswith("P"):
+                    out[name] = quotes[s]
+                elif s.startswith("S"):
+                    out[name] = {"timestamp": (clock - dt.timedelta(seconds=180)).isoformat(), "last_price": 100.0, "volume": 100, "ohlc": {"close": 100.0, "high": 100.0, "low": 100.0}}
+                else:
+                    out[name] = {"timestamp": clock.isoformat(), "last_price": -1.0, "volume": -1, "ohlc": {"close": 0.0, "high": 0.0, "low": 0.0}}
+            return out
+
+        res = bounded_post_opening_refresh(
+            fake_read, quotes, gaps, oe, deadline=deadline, max_batches=2, batch_size=KITE_QUOTE_MAX_BATCH, now_fn=lambda: clock
+        )
+        self.assertEqual(len(batch_sizes_seen), 2)
+        self.assertTrue(all(n <= KITE_QUOTE_MAX_BATCH for n in batch_sizes_seen))
+        self.assertEqual(len(res["attempted"]), 829)
+        self.assertEqual(res["not_attempted"], [])
+        self.assertEqual(len(res["recovered"]), 135)
+        w = set(res["prefilter"]["watch"])
+        r = set(res["prefilter"]["rejected"])
+        m = set(res["prefilter"]["missing_or_stale"])
+        all_syms = set(quotes) | set(gaps)
+        self.assertEqual(w | r | m, all_syms)
+        self.assertEqual(w & r, set())
+        self.assertEqual(w & m, set())
+        self.assertEqual(r & m, set())
+
+    def test_500_batch_falls_back_once_to_300_on_provider_error(self):
+        from .hybrid_v55.watch_prefilter import KITE_QUOTE_MAX_BATCH, QUOTE_FALLBACK_BATCH, bounded_post_opening_refresh
+
+        oe = dt.datetime(2026, 12, 30, 9, 30, tzinfo=paper.IST)
+        clock = oe + dt.timedelta(seconds=15)
+        deadline = oe + dt.timedelta(seconds=55)
+        quotes = {
+            f"SYM{i:03d}": {"timestamp": (oe - dt.timedelta(seconds=10)).isoformat(), "last_price": 106.0, "volume": 200000, "ohlc": {"close": 100.0, "high": 107.0, "low": 100.0}}
+            for i in range(420)
+        }
+        seen_sizes = []
+
+        def flaky_read(which, i=None, **kw):
+            seen_sizes.append(len(i))
+            if len(i) > QUOTE_FALLBACK_BATCH:
+                raise RuntimeError("HTTP 414 URI Too Long")
+            return {
+                name: {"timestamp": clock.isoformat(), "last_price": 106.0, "volume": 200000, "ohlc": {"close": 100.0, "high": 107.0, "low": 100.0}}
+                for name in i
+            }
+
+        res = bounded_post_opening_refresh(
+            flaky_read, quotes, {}, oe, deadline=deadline, max_batches=1, batch_size=KITE_QUOTE_MAX_BATCH, now_fn=lambda: clock
+        )
+        self.assertEqual(seen_sizes, [420, 300, 120])
+        self.assertEqual(res["fallbacks_used"], 1)
+        self.assertEqual(len(res["recovered"]), 420)
+        self.assertEqual(res["prefilter"]["missing_or_stale"], {})
+        self.assertEqual(res["not_attempted"], [])
+
+
+    def test_independent_expired_and_failed_refresh_accounting(self):
+        from .hybrid_v55.watch_prefilter import bounded_post_opening_refresh
+        oe = dt.datetime(2026,12,30,9,30,tzinfo=paper.IST)
+        deadline = oe + dt.timedelta(seconds=55)
+        candidates = {f"S{i:03d}": "missing" for i in range(420)}
+        calls=[]
+        clock=[deadline]
+        def read(path, i=None, **kw):
+            calls.append(len(i))
+            raise RuntimeError("Kite data HTTP 414" if len(calls)==1 else "Kite data HTTP 429")
+        r=bounded_post_opening_refresh(read, {}, candidates, oe, deadline=deadline,max_batches=1,now_fn=lambda:clock[0])
+        self.assertEqual(calls,[])
+        self.assertEqual(set(r["not_attempted"]),set(candidates))
+        clock[0]=oe+dt.timedelta(seconds=10)
+        r=bounded_post_opening_refresh(read, {}, candidates, oe, deadline=deadline,max_batches=1,now_fn=lambda:clock[0])
+        self.assertEqual(calls,[420,300])
+        self.assertEqual(set(r["attempted"]),set(candidates))
+        self.assertEqual(r["not_attempted"],[])
+        self.assertEqual(set(r["prefilter"]["missing_or_stale"]),set(candidates))
+
+    def test_independent_non_size_errors_never_split_initial_or_refresh(self):
+        import requests
+        from unittest.mock import patch
+        from .hybrid_v55.watch_prefilter import bounded_post_opening_refresh
+        start=dt.datetime(2026,12,30,9,15,tzinfo=paper.IST)
+        oe=start+dt.timedelta(minutes=15)
+        clock=oe+dt.timedelta(seconds=5)
+        symbols=[f"S{i:03d}" for i in range(420)]
+        for err in (RuntimeError("Kite data HTTP 403"),RuntimeError("Kite data HTTP 429"),requests.Timeout("timeout"),ValueError("Malformed envelope")):
+            calls=[]
+            def read(path,i=None,**kw):
+                calls.append(len(i))
+                raise err
+            with self.subTest(type=type(err).__name__,error=str(err)):
+                with patch.object(paper,"now",return_value=clock), self.assertRaises(type(err)):
+                    paper.collect_opening_quotes(read,symbols,start,lambda *a,**kw:None)
+                self.assertEqual(calls,[420])
+                calls.clear()
+                r=bounded_post_opening_refresh(read, {}, {s:"missing" for s in symbols}, oe, deadline=oe+dt.timedelta(seconds=55),max_batches=1,now_fn=lambda:clock)
+                self.assertEqual(calls,[420])
+                self.assertEqual(r["fallbacks_used"],0)
+
+    def test_independent_late_initial_and_oversize_url_block(self):
+        from unittest.mock import patch
+        from .hybrid_v55.watch_prefilter import iter_quote_batches
+        start=dt.datetime(2026,12,30,9,15,tzinfo=paper.IST)
+        clock=[start+dt.timedelta(minutes=15,seconds=5)]
+        calls=[]
+        def read(path,i=None,**kw):
+            calls.append(kw["_retry_deadline"])
+            clock[0]=start+dt.timedelta(minutes=16,seconds=1)
+            return {"NSE:S":{"timestamp":clock[0].isoformat(),"last_price":106.,"volume":200000,"ohlc":{"close":100.,"high":107.,"low":100.}}}
+        with patch.object(paper,"now",side_effect=lambda:clock[0]), self.assertRaisesRegex(TimeoutError,"response arrived after deadline"):
+            paper.collect_opening_quotes(read,["S"],start,lambda *a,**kw:None)
+        self.assertEqual(calls,[start+dt.timedelta(minutes=16)])
+        with self.assertRaisesRegex(ValueError,"Single instrument"):
+            iter_quote_batches(["x"*9000])
+        with self.assertRaisesRegex(ValueError,"Single instrument"):
+            iter_quote_batches(["x"*200],max_url_bytes=80)
+
+    def test_independent_fallback_physical_budget_and_partition(self):
+        from .hybrid_v55.watch_prefilter import bounded_post_opening_refresh
+        oe=dt.datetime(2026,12,30,9,30,tzinfo=paper.IST)
+        clock=oe+dt.timedelta(seconds=5)
+        calls=[]
+        names=[f"S{i:04d}" for i in range(1000)]
+        def read(path,i=None,**kw):
+            calls.append(len(i))
+            if len(i)>300:
+                raise RuntimeError("Kite data HTTP 414")
+            return {s:{"timestamp":clock.isoformat(),"last_price":106.,"volume":200000,"ohlc":{"close":100.,"high":107.,"low":100.}} for s in i}
+        r=bounded_post_opening_refresh(read,{}, {s:"missing" for s in names},oe,deadline=oe+dt.timedelta(seconds=55),max_batches=2,now_fn=lambda:clock)
+        self.assertEqual(calls,[500,300,200,300])
+        a=set(r["attempted"]);n=set(r["not_attempted"])
+        self.assertFalse(a&n)
+        self.assertEqual(a|n,set(names))
+        self.assertEqual(len(n),200)
+        self.assertEqual(len(r["recovered"]),800)
+
+    def test_independent_actual_reader_429_retry_not_multiplied_and_full_success(self):
+        from unittest.mock import patch
+        from .shared_market_data import MarketDataHub
+        from urllib.parse import urlencode
+        start=dt.datetime(2026,12,30,9,15,tzinfo=paper.IST)
+        clock=start+dt.timedelta(minutes=15,seconds=5)
+        names=[f"LONGEXSYM{i:04d}" if i%3==0 else f"SYM{i:04d}" for i in range(2473)]
+        requests_seen=[]
+        class MockLimiter:
+            def acquire(self,*args,**kw):
+                assert kw["retry_deadline"] == start+dt.timedelta(minutes=16)
+        class Response:
+            def __init__(self, code, symbols):
+                self.status_code=code
+                self.symbols=symbols
+            def json(self):
+                return {"status":"success","data":{s:{"timestamp":clock.isoformat(),"last_price":106.,"volume":200000,"ohlc":{"close":100.,"high":107.,"low":100.}} for s in self.symbols}}
+        status=[429]
+        def fetch(url, **kw):
+            self.assertEqual(url,"https://api.kite.trade/quote")
+            self.assertFalse(kw["allow_redirects"])
+            batch=kw["params"]["i"]
+            requests_seen.append(batch)
+            self.assertLessEqual(len(url+"?"+urlencode([("i",s) for s in batch])),8000)
+            return Response(status[0],batch)
+        with patch("apps.marketdata.local_kite_quotes.read_local_kite_session",return_value=("mock-key","mock-token")), patch.object(paper.requests,"get",side_effect=fetch), patch.object(paper,"now",return_value=clock), patch.object(paper.time,"sleep"):
+            hub=MarketDataHub(rate_limiter=MockLimiter())
+            read=paper.connect(8,hub=hub)
+            with self.assertRaisesRegex(RuntimeError,"Kite data HTTP 429"):
+                paper.collect_opening_quotes(read,names[:420],start,lambda *a,**kw:None)
+            self.assertEqual([len(x) for x in requests_seen],[420,420,420])
+            requests_seen.clear()
+            status[0]=200
+            v,g,d=paper.collect_opening_quotes(read,names,start,lambda *a,**kw:None)
+            self.assertLessEqual(len(requests_seen),6)
+            self.assertEqual([s[4:] for b in requests_seen for s in b],names)
+            self.assertEqual(set(v),set(names))
+            self.assertEqual(g,{})
+            # Reuse through the very same shared acquisition entry point, no duplicate provider read.
+            count=len(requests_seen)
+            paper.collect_opening_quotes(read,names,start,lambda *a,**kw:None)
+            self.assertEqual(len(requests_seen),count)

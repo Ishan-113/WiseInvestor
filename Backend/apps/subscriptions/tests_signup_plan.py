@@ -33,7 +33,7 @@ class SignupPlanTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.data["data"]
 
-    def test_signup_requires_plan_resume_and_no_charge(self):
+    def test_signup_requires_plan_resume_and_payment_setup(self):
         data = self.signup()
         self.assertTrue(data["user"]["organizations"][0]["signup_plan_required"])
         self.assertIsNone(data["user"]["organizations"][0]["signup_plan_tier"])
@@ -55,54 +55,25 @@ class SignupPlanTests(APITestCase):
         self.assertEqual(self.client.post(self.endpoint, {
             "tier": "UNKNOWN", "organization_slug": self.org.slug,
         }, format="json").status_code, 400)
-        selection = {"tier": "GOLD", "organization_slug": self.org.slug, "confirmed": True}
-        for _ in range(2):
-            result = self.client.post(self.endpoint + "demo-payment/", selection, format="json", HTTP_HOST="127.0.0.1")
-            self.assertEqual(result.status_code, 200, result.data)
-            self.assertTrue(result.data["data"]["strategy_onboarding_required"])
-            self.assertTrue(result.data["data"]["strategy_broker_required"])
-        self.assertEqual(self.client.post(self.endpoint, {
-            **selection, "tier": "PLATINUM",
-        }, format="json").status_code, 409)
+        status = self.client.get(self.endpoint + "checkout/", {
+            "tier": "GOLD", "organization_slug": self.org.slug,
+        }, HTTP_HOST="127.0.0.1")
+        self.assertEqual(status.status_code, 200, status.data)
+        self.assertEqual(status.data["data"]["mode"], "DISABLED")
+        self.assertTrue(status.data["data"]["payment_setup_pending"])
+        selection = {"tier": "GOLD", "organization_slug": self.org.slug}
+        blocked = self.client.post(self.endpoint + "checkout/", selection, format="json", HTTP_HOST="127.0.0.1")
+        self.assertEqual(blocked.status_code, 409, blocked.data)
+        self.assertEqual(blocked.data["error"]["code"], "PAYMENT_SETUP_PENDING")
         self.assertEqual(self.client.post(self.endpoint + "demo-payment/", {
-            **selection, "tier": "SILVER",
-        }, format="json", HTTP_HOST="127.0.0.1").status_code, 409)
+            **selection, "confirmed": True,
+        }, format="json", HTTP_HOST="127.0.0.1").status_code, 403)
         me = self.client.get("/api/v1/auth/me/").data["data"]
         membership = me["organizations"][0]
-        self.assertFalse(membership["signup_plan_required"])
-        self.assertEqual(membership["signup_plan_tier"], "GOLD")
-        self.assertTrue(membership["strategy_onboarding_required"])
-        from apps.recommendations.preferences import v55_selected
-        user=User.objects.get(email=self.email)
-        self.assertFalse(v55_selected(user,self.org.pk))
-        path="/api/v1/recommendations/strategy-preferences/"
-        answers={"experience":"new","capital":"limited","loss":"avoid","market":["unsure"],"availability":"limited"}
-        submission={"action":"confirm","questionnaire_version":3,"answers":answers,"match_code":None}
-        headers={"HTTP_X_ORGANIZATION_ID":str(self.org.pk)}
-        self.assertTrue(self.client.get(path, **headers).data["data"]["broker_required"])
-        self.assertEqual(self.client.post(path,submission,format="json",**headers).status_code,403)
-        from apps.brokers.models import Broker, UserBrokerAccount
-        from django.utils import timezone
-        from datetime import timedelta
-        broker=Broker.objects.create(broker_code="FIXTURE-CONNECT",broker_name="Fixture broker")
-        account=UserBrokerAccount.objects.create(user=user,organization=self.other,broker=broker,broker_client_id="FIXTURE",
-            is_connected=True,status=UserBrokerAccount.Status.CONNECTED, token_expiry=timezone.now()+timedelta(hours=1))
-        self.assertEqual(self.client.post(path,submission,format="json",**headers).status_code,403)
-        account.organization=self.org
-        account.token_expiry=timezone.now()-timedelta(minutes=1)
-        account.save(update_fields=["organization","token_expiry"])
-        self.assertTrue(self.client.get(path,**headers).data["data"]["broker_required"])
-        account.token_expiry=timezone.now()+timedelta(hours=1)
-        account.save(update_fields=["token_expiry"])
-        self.assertFalse(self.client.get(path,**headers).data["data"]["broker_required"])
-        result=self.client.post(path,submission,format="json",**headers)
-        self.assertEqual(result.status_code,200,result.data)
-        self.assertTrue(result.data["data"]["completed"])
-        completed_membership=self.client.get("/api/v1/auth/me/").data["data"]["organizations"][0]
-        self.assertFalse(completed_membership["strategy_onboarding_required"])
-        self.assertTrue(completed_membership["strategy_onboarding_completed"])
-        self.assertFalse(completed_membership["strategy_broker_required"])
-        self.assertFalse(UserSubscription.objects.filter(user__email=self.email).exists())
+        self.assertTrue(membership["signup_plan_required"])
+        self.assertIsNone(membership["signup_plan_tier"])
+        from apps.payments.models import SubscriptionPaymentRegister
+        self.assertFalse(SubscriptionPaymentRegister.objects.exists())
 
     def test_selection_requires_authentication(self):
         response = self.client.post(self.endpoint, {

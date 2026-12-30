@@ -59,13 +59,3 @@ class SignupPlanSerializer(serializers.Serializer):
         OrganizationMembership.SignupPlan.GOLD,
         OrganizationMembership.SignupPlan.PLATINUM,
     ])
-
-
-class DemoSignupPaymentSerializer(SignupPlanSerializer):
-    tier = serializers.ChoiceField(choices=["SILVER", "GOLD", "PLATINUM"])
-    confirmed = serializers.BooleanField(required=True)
-
-    def validate_confirmed(self, value):
-        if value is not True:
-            raise serializers.ValidationError("Confirm the demo payment before continuing.")
-        return value

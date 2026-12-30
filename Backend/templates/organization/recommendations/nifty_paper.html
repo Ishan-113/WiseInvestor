@@ -104,17 +104,36 @@
   <header class="desk-heading">
     <div class="page-heading">
       <div class="visual-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 19v-5m4 5V9m4 10v-7m4 7V5m4 14V8M3 4h18"/></svg></div>
-      <div><span class="overline">Research &amp; analysis / Options strategy</span><h1>V55 Nifty</h1><small>NIFTY option premium buying &middot; {{ version }}</small><small>09:15&ndash;09:30 IST opening range &middot; ITM, ATM and OTM &middot; Paper only</small></div>
+      <div><span class="overline">Research &amp; analysis / Options strategy</span><h1>V55 Nifty</h1><small>NIFTY option premium buying &middot; {{ version }}</small><small>09:15&ndash;09:30 IST opening range &middot; 09:35&ndash;14:25 entries &middot; 14:30 square-off &middot; Paper only</small></div>
     </div>
     <div class="v55-actions"><span class="pill">PAPER ONLY</span><a class="nav-action" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; All strategies</a></div>
   </header>
   <section class="backtest-panel" aria-label="Historical strategy backtest">
-    <div class="section-heading"><div><span class="overline">Historical simulation</span><h2>Historical backtest</h2></div><span class="pill">Awaiting validated results</span></div>
-    <p class="backtest-note">Nifty options require their own historical contracts and decision-time bid/ask evidence. No verified historical performance has been recorded for this strategy.</p>
+    <div class="section-heading"><div><span class="overline">Historical simulation</span><h2>Historical backtest</h2></div><span class="pill">{{ historical_report.status }}</span></div>
+    <p class="backtest-note">{{ historical_report.note }}</p>
     <dl class="backtest-metrics">
-      <div><dt>Net P&amp;L</dt><dd>&mdash;</dd></div><div><dt>Trades</dt><dd>&mdash;</dd></div><div><dt>Win rate</dt><dd>&mdash;</dd></div><div><dt>Max drawdown</dt><dd>&mdash;</dd></div><div><dt>Expectancy</dt><dd>&mdash;</dd></div>
+      <div><dt>Evaluable days</dt><dd>{{ historical_report.evaluable_days }}</dd></div>
+      <div><dt>Data unavailable</dt><dd>{{ historical_report.data_unavailable_days }}</dd></div>
+      <div><dt>Structural confirmations</dt><dd>{{ historical_report.structural_confirmations }}</dd></div>
+      <div><dt>Rejected (&gt;2.5% stop)</dt><dd>{{ historical_report.rejected_by_stop_cap }}</dd></div>
+      <div><dt>Modeled entries</dt><dd>{{ historical_report.modeled_entries }}</dd></div>
+      <div><dt>Net P&amp;L</dt><dd>{% if historical_report.net_pnl is not None %}&#8377;{{ historical_report.net_pnl }}{% else %}&mdash;{% endif %}</dd></div>
+      <div><dt>Win rate</dt><dd>{% if historical_report.win_rate is not None %}{{ historical_report.win_rate }}%{% else %}&mdash;{% endif %}</dd></div>
+      <div><dt>Max drawdown</dt><dd>{% if historical_report.max_drawdown is not None %}&#8377;{{ historical_report.max_drawdown }}{% else %}&mdash;{% endif %}</dd></div>
+      <div><dt>Expectancy</dt><dd>{% if historical_report.expectancy is not None %}&#8377;{{ historical_report.expectancy }}{% else %}&mdash;{% endif %}</dd></div>
     </dl>
-    <small>Historical simulation is separate from today's prospective paper session.</small>
+    <details style="margin-top:8px">
+      <summary>Import reproducible historical JSON report</summary>
+      <form method="post" enctype="multipart/form-data" style="margin-top:8px">
+        {% csrf_token %}
+        <div class="fields">
+          <label>JSON file<input type="file" name="report_file" accept=".json,application/json"></label>
+          <label>Or paste JSON<textarea name="report_json" rows="3" placeholder='{"evaluable_days":4,"data_unavailable_days":1,"structural_confirmations":31,"rejected_by_stop_cap":31,"modeled_entries":0}'></textarea></label>
+        </div>
+        <button type="submit" name="action" value="import_history">Import Report</button>
+      </form>
+    </details>
+    <small>{{ historical_report.source }} &middot; {{ historical_report.entry_window }} &middot; Square-off {{ historical_report.square_off }}. Historical simulation is separate from today's prospective paper session.</small>
   </section>
   <section class="desk-status" aria-label="Paper session metrics">
     <div class="status-tile"><span class="overline">Session status</span><h2>{{ status }}</h2><p>{% if session %}{{ session.day|date:"d M Y" }}{% else %}Start during the opening range{% endif %}</p></div>

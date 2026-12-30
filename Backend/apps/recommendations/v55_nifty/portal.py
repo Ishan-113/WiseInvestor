@@ -1,6 +1,7 @@
 """Private analyst desk. Browser polling is a CSRF-protected write."""
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+import json
 import logging
 
 import requests
@@ -14,7 +15,7 @@ from ..options_radar.paper_report import private_report_allowed
 from ..v55 import paper
 from ..v55.portal import _analyst_kite_membership
 from ..v55.scheduler import trading_day
-from . import engine, market
+from . import engine, market, research
 from .models import NiftyPaperSession
 
 logger = logging.getLogger(__name__)
@@ -116,17 +117,21 @@ class NiftyPaperDesk(_ResearcherWorkspaceBaseView):
                 return HttpResponse(status=400)
             session = self.sessions().filter(day=day).first()
         state = session.state if session else {}
+        session_version = state.get("version", engine.VERSION)
+        _, _, time_exit_minute, _ = engine.version_rules(session_version)
         status = state.get("status", "Ready")
         if session and not session.active and not status.startswith("Closed"):
             status = "Stopped"
         if session and session.active and (session.day < now.date() or paper.offset(now) >= 375):
             status = "Session ended"
-        if status in ("Stopped", "Closed", "Session ended") and any(
+        past_exit = session and (session.day < now.date() or paper.offset(now) >= time_exit_minute)
+        if (status in ("Stopped", "Closed", "Session ended") or past_exit) and any(
             "exit_at" not in t for t in state.get("trades", [])
         ):
             status += " · open positions unresolved"
         if status == "Monitoring PAPER" and not engine.fresh(state.get("observed_at"), now, 45):
             status = "PAPER observation stale · waiting for fresh quotes"
+        historical_report = state.get("historical_report") or research.DEFAULT_HISTORICAL_REPORT
         if request.GET.get("export") == "json" and session:
             response = JsonResponse(dict(strategy="V55 Nifty", mode="PAPER", day=session.day.isoformat(), active=session.active,
                                          **dict(state, status=status)))
@@ -144,7 +149,10 @@ class NiftyPaperDesk(_ResearcherWorkspaceBaseView):
             **self.get_context_data(), "active_nav": "org_strategy_desk", "page_title": "V55 Nifty",
             "config": cfg, "state": state, "status": status,
             "session": session, "rows": rows, "closed": closed, "positions": open_positions,
-            "balance": cfg["capital"] + net, "net": net, "version": engine.VERSION,
+            "balance": cfg["capital"] + net, "net": net, "version": session_version,
+            "historical_report": historical_report,
+            "v1_v2_comparison": research.v1_v2_comparison(),
+            "research_variants": research.RESEARCH_VARIANTS,
             "days": self.sessions().order_by("-day").values_list("day", flat=True)[:30],
             "can_poll": bool(session and session.active and session.day == now.date()
                              and session.analyst_id == request.user.pk and paper.offset(now) < 375),
@@ -165,17 +173,54 @@ class NiftyPaperDesk(_ResearcherWorkspaceBaseView):
                 ):
                     raise ValueError("Start during the regular NSE opening range, 09:15–09:30 IST")
                 if session:
-                    if session.analyst_id != request.user.pk or session.state.get("config") != cfg:
+                    if not session.state.get("contracts") and not session.active:
+                        new_state = dict(session.state, config=cfg, version=engine.VERSION,
+                                         status="Selecting contracts", poll_in_progress=False, requested_at=None)
+                        self.sessions().filter(pk=session.pk, active=False, revision=session.revision).update(
+                            active=True, revision=F("revision") + 1, state=new_state)
+                    elif session.analyst_id != request.user.pk or session.state.get("config") != cfg:
                         raise ValueError("Session owner and frozen configuration are required to resume")
-                    self.sessions().filter(pk=session.pk, active=False, revision=session.revision).update(
-                        active=True, revision=F("revision") + 1,
-                        state=dict(session.state, status="Resumed", poll_in_progress=False, requested_at=None))
+                    else:
+                        self.sessions().filter(pk=session.pk, active=False, revision=session.revision).update(
+                            active=True, revision=F("revision") + 1,
+                            state=dict(session.state, status="Resumed", poll_in_progress=False, requested_at=None))
                 else:
                     self.sessions().get_or_create(day=now.date(), defaults={"organization": self.organization,
                         "analyst": request.user, "state": dict(config=cfg, version=engine.VERSION,
                                                                status="Selecting contracts")})
             except ValueError as exc:
                 messages.error(request, str(exc))
+        elif action == "import_history":
+            try:
+                upload = request.FILES.get("report_file")
+                if upload is not None:
+                    if upload.size is not None and upload.size > 200000:
+                        raise ValueError("Historical report exceeds 200 KB limit")
+                    raw_bytes = upload.read(200001)
+                    if len(raw_bytes) > 200000:
+                        raise ValueError("Historical report exceeds 200 KB limit")
+                    raw = raw_bytes.decode("utf-8")
+                else:
+                    raw = request.POST.get("report_json", "")
+                    if len(raw.encode("utf-8")) > 200000:
+                        raise ValueError("Historical report exceeds 200 KB limit")
+                payload = json.loads(raw)
+                report = research.validate_historical_report(payload)
+                target_session = self.sessions().order_by("-day").first()
+                if target_session:
+                    updated = dict(target_session.state, historical_report=report)
+                    self.sessions().filter(pk=target_session.pk, revision=target_session.revision).update(
+                        revision=F("revision") + 1, state=updated)
+                else:
+                    self.sessions().create(
+                        organization=self.organization, analyst=request.user,
+                        day=now.date(), active=False,
+                        state=dict(config=dict(engine.DEFAULTS), version=engine.VERSION,
+                                   status="Ready", historical_report=report),
+                    )
+                messages.success(request, f"Historical report imported: {report['status']}")
+            except (ValueError, UnicodeDecodeError) as exc:
+                messages.error(request, f"Invalid historical report: {exc}")
         elif action in ("observe", "stop"):
             if not session or session.analyst_id != request.user.pk:
                 return HttpResponseForbidden("Only the session analyst may control this scan.")

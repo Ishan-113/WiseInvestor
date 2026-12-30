@@ -81,6 +81,7 @@ class SubscriptionPaymentRegister(models.Model):
         DEMO_COMPLETED = "DEMO_COMPLETED", "Demo completed (no charge)"
         PENDING = "PENDING", "Awaiting payment"
         REVIEW_REQUIRED = "REVIEW_REQUIRED", "Gateway reconciliation required"
+        LATE_REVIEW = "LATE_REVIEW", "Late proof awaiting reconciliation"
         CAPTURED = "CAPTURED", "Payment verified"
         CANCELLED = "CANCELLED", "Cancelled"
         EXPIRED = "EXPIRED", "Expired"
@@ -111,8 +112,39 @@ class SubscriptionPaymentRegister(models.Model):
         ordering = ["-created_at", "-pk"]
         constraints = [
             models.UniqueConstraint(fields=["membership", "tier"], condition=models.Q(gateway="DEMO"), name="uq_signup_demo_membership_tier"),
-            models.UniqueConstraint(fields=["membership"], condition=models.Q(status__in=["PENDING", "REVIEW_REQUIRED"]), name="uq_member_open_checkout"),
+            models.UniqueConstraint(fields=["membership"], condition=models.Q(status__in=["PENDING", "REVIEW_REQUIRED", "LATE_REVIEW"]), name="uq_member_open_checkout"),
         ]
 
     def __str__(self):
         return f"{self.gateway} {self.reference} ({self.tier})"
+
+
+class MerchantQRConfiguration(models.Model):
+    """Immutable approved payment instructions; previous versions remain attached to receipts."""
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.PROTECT)
+    payee = models.CharField(max_length=120)
+    qr_image = models.BinaryField(editable=False)
+    active = models.BooleanField(default=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    approved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization"], condition=models.Q(active=True), name="uq_org_active_merchant_qr")]
+
+
+class ManualQRProof(models.Model):
+    """Private proof bytes, never a public media file. Approval requires independent reconciliation."""
+
+    checkout = models.OneToOneField(SubscriptionPaymentRegister, on_delete=models.PROTECT, related_name="manual_qr")
+    configuration = models.ForeignKey(MerchantQRConfiguration, on_delete=models.PROTECT)
+    utr = models.CharField(max_length=12, unique=True, null=True, blank=True)
+    screenshot = models.BinaryField(editable=False, null=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reconciliation_reference = models.CharField(max_length=120, unique=True, null=True)
+    screenshot_digest = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    resolution_reason = models.CharField(max_length=240, blank=True)
+    customer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    late = models.BooleanField(default=False)

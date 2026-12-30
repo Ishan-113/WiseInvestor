@@ -13,7 +13,7 @@ from apps.executions.models import TradeExecution
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.orders.models import BrokerOrder
 from .models import Recommendation, StrategyAssignment, StrategyDefinition, StrategyScan
-from .v55_nifty import engine, market, portal
+from .v55_nifty import engine, market, portal, research
 from .v55_nifty.models import NiftyPaperSession
 
 
@@ -151,12 +151,176 @@ class NiftyRulesTests(SimpleTestCase):
 
     def test_no_entry_after_window_or_when_one_lot_exceeds_risk(self):
         state = test_state()
-        drive(state, OPEN + timedelta(minutes=135))
+        drive(state, OPEN + timedelta(minutes=315))
         self.assertIn("Outside", state["rows"][0]["reason"])
         state["config"]["risk_bps"] = 1
         drive(state, ENTRY)
         self.assertIn("One lot exceeds", state["rows"][0]["reason"])
         self.assertFalse(state["trades"])
+
+    def test_v2_entry_at_0935_last_entry_at_1425_and_reject_at_1430(self):
+        # 09:35 valid entry (minute 20)
+        s_open = test_state()
+        drive(s_open, OPEN + timedelta(minutes=20, seconds=10))
+        self.assertEqual(len(s_open["trades"]), 1)
+        self.assertEqual(s_open["version"], "options-v2")
+        # 14:25 last valid 5m entry boundary (minute 310)
+        s_last = test_state()
+        at_1425 = OPEN + timedelta(minutes=310, seconds=10)
+        contract = s_last["contracts"][0]
+        symbol = contract["symbol"]
+        engine.apply(s_last, {"NFO:" + symbol: quote(contract, at_1425)}, {symbol: BARS},
+                     at_1425, 310, boundary=OPEN + timedelta(minutes=310))
+        self.assertEqual(len(s_last["trades"]), 1)
+        # 14:30 rejected (minute 315)
+        s_cut = test_state()
+        at_1430 = OPEN + timedelta(minutes=315, seconds=5)
+        contract_cut = s_cut["contracts"][0]
+        symbol_cut = contract_cut["symbol"]
+        engine.apply(s_cut, {"NFO:" + symbol_cut: quote(contract_cut, at_1430)}, {symbol_cut: BARS},
+                     at_1430, 315, boundary=OPEN + timedelta(minutes=315))
+        self.assertIn("Outside paper entry window 09:35–14:30 IST", s_cut["rows"][0]["reason"])
+        self.assertFalse(s_cut["trades"])
+
+    def test_v2_mandatory_time_squareoff_at_1430_and_unavailable_exit_bid(self):
+        state = test_state()
+        drive(state, ENTRY)
+        self.assertEqual(len(state["trades"]), 1)
+        contract = state["contracts"][0]
+        symbol = contract["symbol"]
+        at_1430 = OPEN + timedelta(minutes=315, seconds=5)
+        # Missing bid at 14:30 -> stays unresolved, no invented fill
+        engine.apply(state, {}, {symbol: BARS}, at_1430, 315)
+        self.assertNotIn("exit_at", state["trades"][0])
+        # Under-sized bid at 14:30 -> stays unresolved
+        thin_q = quote(contract, at_1430 + timedelta(seconds=2), bid=102.0, ask=102.1)
+        thin_q["depth"]["buy"][0]["quantity"] = 1
+        engine.apply(state, {"NFO:" + symbol: thin_q}, {symbol: BARS}, at_1430 + timedelta(seconds=2), 315)
+        self.assertNotIn("exit_at", state["trades"][0])
+        self.assertIn("bid depth", state["rows"][0]["reason"])
+        # Valid fresh, sufficiently sized bid at/after 14:30 -> closes with reason="time"
+        ok_at = at_1430 + timedelta(seconds=10)
+        engine.apply(state, {"NFO:" + symbol: quote(contract, ok_at, bid=102.0, ask=102.1)},
+                     {symbol: BARS}, ok_at, 315)
+        trade = state["trades"][0]
+        self.assertEqual(trade["reason"], "time")
+        self.assertEqual(trade["exit_at"], ok_at.isoformat())
+        self.assertIn("net", trade)
+
+    def test_v2_max_three_trades_basket_ordering_and_no_duplicates(self):
+        state = test_state()
+        # Give all 6 contracts identical valid setup and 1-lot fresh depth so
+        # shared risk/cash allows 3 simultaneous entries and tests basket ordering.
+        bars_map = {c["symbol"]: BARS for c in state["contracts"]}
+        quotes = {}
+        for c in state["contracts"]:
+            q = quote(c, ENTRY)
+            q["depth"]["buy"][0]["quantity"] = c["lot"]
+            q["depth"]["sell"][0]["quantity"] = c["lot"]
+            quotes["NFO:" + c["symbol"]] = q
+        state["config"]["capital"] = 300000
+        state["config"]["risk_bps"] = 200
+        engine.apply(state, quotes, bars_map, ENTRY, 20, boundary=OPEN + timedelta(minutes=20))
+        self.assertEqual(len(state["trades"]), 3)
+        expected_order = [c["symbol"] for c in state["contracts"][:3]]
+        self.assertEqual([t["symbol"] for t in state["trades"]], expected_order)
+        self.assertIn("Three-entry session limit reached", state["rows"][3]["reason"])
+        # Re-polling next candle does not duplicate any entered contract or exceed 3 trades
+        later = ENTRY + timedelta(minutes=5)
+        quotes2 = {"NFO:" + c["symbol"]: quote(c, later) for c in state["contracts"]}
+        state["evaluated_symbols"] = []
+        engine.apply(state, quotes2, bars_map, later, 25, boundary=OPEN + timedelta(minutes=25))
+        self.assertEqual(len(state["trades"]), 3)
+        self.assertEqual(len({t["symbol"] for t in state["trades"]}), 3)
+
+    def test_v2_missed_candle_does_not_cancel_later_opportunities(self):
+        state = test_state()
+        contract = state["contracts"][0]
+        symbol = contract["symbol"]
+        # First confirmation candle: missing quote -> skipped, not permanently blocked
+        engine.apply(state, {}, {symbol: BARS}, ENTRY, 20, boundary=OPEN + timedelta(minutes=20))
+        self.assertFalse(state["trades"])
+        self.assertNotIn(symbol, state.get("evaluated_symbols", []))
+        # Later valid opportunity with fresh quote -> enters cleanly
+        later = ENTRY + timedelta(minutes=5)
+        engine.apply(state, {"NFO:" + symbol: quote(contract, later)}, {symbol: BARS},
+                     later, 25, boundary=OPEN + timedelta(minutes=25))
+        self.assertEqual(len(state["trades"]), 1)
+
+    def test_v2_price_band_and_last_trade_age_checks(self):
+        state = test_state()
+        contract = state["contracts"][0]
+        symbol = contract["symbol"]
+        # Stale last_trade_time (>60s)
+        stale_trade = quote(contract, ENTRY)
+        stale_trade["last_trade_time"] = (ENTRY - timedelta(seconds=61)).isoformat()
+        engine.apply(state, {"NFO:" + symbol: stale_trade}, {symbol: BARS}, ENTRY, 20)
+        self.assertIn("stale", state["rows"][0]["reason"])
+        self.assertFalse(state["trades"])
+        # Ask fill outside 99.8%-100.6% of confirmation close (101.55)
+        high_ask = quote(contract, ENTRY, bid=102.5, ask=102.6)
+        engine.apply(state, {"NFO:" + symbol: high_ask}, {symbol: BARS}, ENTRY, 20)
+        self.assertIn("confirmation band", state["rows"][0]["reason"])
+        self.assertFalse(state["trades"])
+
+    def test_v2_target_4r_and_stop_band_retained(self):
+        state = test_state()
+        drive(state, ENTRY)
+        trade = state["trades"][0]
+        entry = Decimal(trade["entry"])
+        stop = Decimal(trade["stop"])
+        risk = entry - stop
+        self.assertEqual(Decimal(trade["target"]), entry + 4 * risk)
+        self.assertTrue(Decimal(".003") <= risk / entry <= Decimal(".025"))
+
+    def test_v1_compat_keeps_1130_entry_and_1515_time_exit(self):
+        state = test_state()
+        state["version"] = engine.V1_VERSION
+        drive(state, OPEN + timedelta(minutes=135))
+        self.assertIn("09:35–11:30 IST", state["rows"][0]["reason"])
+
+    def test_research_variants_default_off_and_no_invented_fills(self):
+        by_id = {v["id"]: v for v in research.RESEARCH_VARIANTS}
+        self.assertTrue(by_id["v2_baseline_fixed_4r"]["enabled_by_default"])
+        for vid in ("research_fixed_3r", "research_vol_adj_4r", "research_vol_adj_3r"):
+            self.assertFalse(by_id[vid]["enabled_by_default"])
+        # Missing bid/ask day yields zero modeled fills and None P&L/win_rate
+        days = [
+            {"day": "2026-12-23", "available": False},
+            {"day": "2026-12-24", "available": True, "contracts": basket(),
+             "bars_by_symbol": {c["symbol"]: BARS for c in basket()}, "quotes_by_minute": {}},
+        ]
+        out = research.chronological_holdout_compare(days)
+        self.assertEqual(out["train_days"], 1)
+        self.assertEqual(out["holdout_days"], 1)
+        baseline = out["variants"][0]["holdout"]
+        self.assertEqual(baseline["modeled_entries"], 0)
+        self.assertIsNone(baseline["net_pnl"])
+        self.assertIsNone(baseline["win_rate"])
+        with self.assertRaisesMessage(ValueError, "Zero modeled entries cannot report net_pnl"):
+            research.validate_historical_report({
+                "evaluable_days": 4, "data_unavailable_days": 1,
+                "structural_confirmations": 31, "rejected_by_stop_cap": 31,
+                "modeled_entries": 0, "net_pnl": "1234.50",
+            })
+        with self.assertRaisesMessage(ValueError, "Exit counts cannot exceed"):
+            research.validate_historical_report({
+                "evaluable_days": 1, "data_unavailable_days": 0,
+                "structural_confirmations": 2, "rejected_by_stop_cap": 0,
+                "modeled_entries": 1, "target_exits": 1, "stop_exits": 1,
+            })
+        with self.assertRaisesMessage(ValueError, "must be numeric"):
+            research.validate_historical_report({
+                "evaluable_days": 1, "data_unavailable_days": 0,
+                "structural_confirmations": 1, "rejected_by_stop_cap": 0,
+                "modeled_entries": 1, "win_rate": "<script>alert(1)</script>",
+            })
+        with self.assertRaisesMessage(ValueError, "cannot be positive when evaluable_days is 0"):
+            research.validate_historical_report({
+                "evaluable_days": 0, "data_unavailable_days": 1,
+                "structural_confirmations": 1, "rejected_by_stop_cap": 0,
+                "modeled_entries": 0,
+            })
 
     def test_ledger_restart_and_accounting(self):
         state = test_state()
@@ -262,16 +426,59 @@ class NiftyPortalTests(TestCase):
             response = self.client.get(self.path)
             self.assertEqual(response.context["page_title"], "V55 Nifty")
             self.assertEqual(response.context["active_nav"], "org_strategy_desk")
-            for text in ("Historical backtest", "Awaiting validated results",
-                         "No verified historical performance", "V55 Nifty Scanner Report",
+            for text in ("Historical backtest", "Evidence recorded",
+                         "31", "09:35–14:25 IST", "14:30 IST",
+                         "V55 Nifty Scanner Report",
                          "Paper session", "PAPER ONLY", "All strategies",
                          "Start Paper Scan", "Open PAPER positions", "Completed PAPER trades",
                          "Bid / quantity", "Ask / quantity", "Completed bars"):
                 self.assertContains(response, text)
+            self.assertNotContains(response, "v1 vs v2 comparison")
+            self.assertNotContains(response, "Research alternatives (OFF by default)")
             filtered = self.client.get(self.path, {"side": "CE", "moneyness": "ITM"})
             self.assertContains(filtered, state["contracts"][0]["symbol"])
             self.assertEqual(len(filtered.context["rows"]), 1)
             self.assertNotContains(filtered, state["contracts"][-1]["symbol"])
+
+    def test_import_historical_json_report_and_unresolved_status_after_1430(self):
+        import json
+        payload = {
+            "label": "Verified 5-day Nifty audit",
+            "source": "Kite historical audit",
+            "evaluable_days": 4,
+            "data_unavailable_days": 1,
+            "structural_confirmations": 31,
+            "rejected_by_stop_cap": 31,
+            "modeled_entries": 0,
+            "note": "Four evaluable days, one data-unavailable day, 31 confirmations, zero entries.",
+        }
+        with patch.object(portal.paper, "now", return_value=ENTRY):
+            resp = self.client.post(self.path, {"action": "import_history", "report_json": json.dumps(payload)})
+            self.assertEqual(resp.status_code, 302)
+            page = self.client.get(self.path)
+            self.assertContains(page, "Four evaluable days, one data-unavailable day")
+            self.assertEqual(page.context["historical_report"]["modeled_entries"], 0)
+            self.assertIsNone(page.context["historical_report"]["net_pnl"])
+            self.assertIsNone(page.context["historical_report"]["win_rate"])
+        # Open position past 14:30 shows unresolved in status
+        state = test_state()
+        drive(state, ENTRY)
+        NiftyPaperSession.objects.update_or_create(
+            organization=self.org, day=ENTRY.date(),
+            defaults={"analyst": self.user, "active": True, "state": dict(state, status="Monitoring PAPER")},
+        )
+        with patch.object(portal.paper, "now", return_value=OPEN + timedelta(minutes=316)):
+            page = self.client.get(self.path)
+            self.assertIn("open positions unresolved", page.context["status"])
+        # Cross-tenant historical import is forbidden
+        other_path = reverse("org_portal:nifty_paper", kwargs={"organization_slug": self.other.slug})
+        self.assertEqual(self.client.post(other_path, {"action": "import_history", "report_json": json.dumps(payload)}).status_code, 403)
+        # Forwarded header blocks historical import
+        self.assertEqual(self.client.post(self.path, {"action": "import_history", "report_json": json.dumps(payload)}, HTTP_X_FORWARDED_FOR="127.0.0.1").status_code, 403)
+        # Oversized JSON payload (>200 KB) is rejected without updating report
+        big = " " * 200001
+        resp = self.client.post(self.path, {"action": "import_history", "report_json": big}, follow=True)
+        self.assertContains(resp, "200 KB limit")
 
     def test_controls_export_isolation_and_no_order_or_publication(self):
         with patch.object(portal.paper, "now", return_value=START):

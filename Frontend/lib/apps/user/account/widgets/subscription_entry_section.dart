@@ -93,7 +93,7 @@ class SubscriptionEntrySection extends StatelessWidget {
                       Text(
                         selectedTier == null
                             ? 'Subscription management is planned (Not Yet Available).'
-                            : 'View your plan and local demo checkout options.',
+                            : 'View your plan and checkout options.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: palette.textSecondary,
                         ),
@@ -161,13 +161,13 @@ class SubscriptionEntrySection extends StatelessWidget {
             label: 'Payment Gateway',
             value: selectedTier == null
                 ? 'Pending Implementation'
-                : 'Local demo only; real billing pending',
+                : 'Shown at checkout',
           ),
           const SizedBox(height: AppSpacing.s12),
           Text(
             selectedTier == null
                 ? 'Subscription plans, billing history, and payment integration are planned for a future release.'
-                : 'You can upgrade via simulated checkout. No real payment is collected.',
+                : 'Review the payment method and amount before upgrading.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: palette.textSecondary,
             ),

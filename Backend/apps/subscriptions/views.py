@@ -1,7 +1,4 @@
 """DRF API views for subscription plans and subscription checkout."""
-from urllib.parse import urlsplit
-
-from django.conf import settings
 from django.db import transaction
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -12,12 +9,12 @@ from apps.accounts.services import resolve_auth_organization
 from apps.organizations.context import resolve_organization_scope
 from apps.organizations.ip_allocation import clear_static_ip_request
 from apps.organizations.models import OrganizationMembership, OrganizationEgressAssignment
+from apps.payments import manual_qr
 from apps.payments.models import SubscriptionPaymentRegister
-from apps.payments.signup_checkout import PRICES, checkout_mode, start_checkout, activate_paid_member, reconcile_checkout, OPEN
+from apps.payments.signup_checkout import PRICES, checkout_mode, start_checkout, reconcile_checkout, OPEN
 from apps.subscriptions import services
 from apps.subscriptions.models import UserSubscription
 from apps.subscriptions.serializers import (
-    DemoSignupPaymentSerializer,
     SignupPlanSerializer,
     SubscribeSerializer,
     SubscriptionPlanSerializer,
@@ -94,9 +91,6 @@ class SubscribeView(APIView):
         )
 
 
-_DEMO_PRICES = PRICES
-
-
 def _signup_membership(request, slug, *, lock=False):
     org = resolve_auth_organization(request=request, organization_slug=slug, required=True)
     memberships = OrganizationMembership.objects
@@ -128,7 +122,7 @@ def _receipt(record):
         "tier": record.tier,
         "amount": str(record.amount),
         "currency": record.currency,
-        "status": record.status,
+        "status": manual_qr.display_status(record) if record.gateway == manual_qr.MODE else record.status,
         "reference": str(record.reference),
         "created_at": record.created_at.isoformat(),
         "demo": record.gateway == "DEMO",
@@ -177,60 +171,14 @@ class SignupPlanView(APIView):
 
 
 class DemoSignupPaymentView(APIView):
-    """Local-only, explicit simulated payment; no real payment adapter or charge."""
+    """Retired endpoint. A client cannot activate paid access with a demo."""
     permission_classes = [IsVerifiedUser]
 
-    @extend_schema(
-        tags=["Subscriptions"], request=DemoSignupPaymentSerializer,
-        responses={200: schema.success("DemoPayment",
-            tier=serializers.CharField(),
-            amount=serializers.CharField(),
-            currency=serializers.CharField(),
-            status=serializers.CharField(),
-            reference=serializers.CharField(),
-            created_at=serializers.DateTimeField(),
-            demo=serializers.BooleanField(),
-            gateway=serializers.CharField(),
-            paid_at=serializers.CharField(allow_null=True),
-            strategy_onboarding_required=serializers.BooleanField(),
-            strategy_broker_required=serializers.BooleanField())},
-    )
-    @transaction.atomic
     def post(self, request):
-        mode = getattr(settings, "SETTINGS_MODULE", "")
-        host = urlsplit("//" + request.get_host()).hostname
-        allowed_hosts = {"127.0.0.1", "localhost", "::1"} | ({"testserver"} if mode == "config.settings.test" else set())
-        if checkout_mode(request) != "DEMO" or not (settings.DEBUG and mode in ("config.settings.dev", "config.settings.test") and host in allowed_hosts):
-            raise PermissionDeniedError(
-                message="Demo checkout is available only in local development; no real payment was collected.",
-                code="DEMO_CHECKOUT_DISABLED",
-            )
-        serializer = DemoSignupPaymentSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        membership = _signup_membership(request, data["organization_slug"], lock=True)
-        tier = data["tier"]
-        if SubscriptionPaymentRegister.objects.filter(membership=membership, status__in=OPEN).exists():
-            raise ConflictError("An earlier payment is awaiting verification.")
-        if membership.signup_plan == tier:
-            # Repeated confirmation returns the original receipt; a legacy paid
-            # selection is not retrospectively made into a demo transaction.
-            record = SubscriptionPaymentRegister.objects.filter(membership=membership, tier=tier, gateway="DEMO").first()
-            if record is None:
-                raise ConflictError(message="This membership already has the selected plan.", code="SIGNUP_PLAN_NOT_PENDING")
-            return success_response(data={**_receipt(record), **_onboarding_state(membership)})
-        ranks = {"PENDING": 0, "": 0, "FREE": 1, "SILVER": 2, "GOLD": 3, "PLATINUM": 4}
-        if ranks[tier] <= ranks.get(membership.signup_plan, 0):
-            raise ConflictError(
-                message="Choose a higher tier to upgrade your membership.",
-                code="SUBSCRIPTION_DOWNGRADE_NOT_SUPPORTED",
-            )
-        record, _ = SubscriptionPaymentRegister.objects.get_or_create(
-            membership=membership, tier=tier, gateway="DEMO",
-            defaults={"amount": _DEMO_PRICES[tier], "currency": "INR"},
+        raise PermissionDeniedError(
+            message="Payment setup pending. Your organization must configure its approved payment instructions.",
+            code="PAYMENT_SETUP_PENDING",
         )
-        activate_paid_member(membership, tier)
-        return success_response(data={**_receipt(record), **_onboarding_state(membership)}, message="Demo payment recorded. No money was charged.")
 
 
 class MySignupPaymentsView(APIView):
@@ -291,8 +239,17 @@ class SignupCheckoutView(APIView):
         membership = _signup_membership(request, request.query_params.get("organization_slug"))
         tier = request.query_params.get("tier")
         row = SubscriptionPaymentRegister.objects.filter(membership=membership, tier=tier).exclude(gateway="DEMO").first() if tier in PRICES else None
-        data = {"mode": checkout_mode(request), "current_tier": membership.signup_plan,
+        mode = manual_qr.MODE if manual_qr.configured(membership.organization) else checkout_mode(request)
+        if mode == "DEMO":
+            mode = "DISABLED"
+        data = {"mode": mode, "payment_setup_pending": mode == "DISABLED", "current_tier": membership.signup_plan,
                 "prices": {key: str(value) for key, value in PRICES.items()}, **_onboarding_state(membership)}
+        if manual_qr.configured(membership.organization):
+            receipts = membership.subscription_payment_register.filter(
+                gateway=manual_qr.MODE, manual_qr__customer=request.user,
+                manual_qr__configuration__organization=membership.organization)
+            row = (receipts.filter(status="LATE_REVIEW").first() or receipts.filter(status__in=(*OPEN, "LATE_REVIEW")).first()
+                   or receipts.filter(tier=tier).exclude(status="EXPIRED").first())
         if row:
             data.update(_receipt(row))
             if row.status == SubscriptionPaymentRegister.Status.PENDING and row.gateway == data["mode"]:
@@ -312,7 +269,13 @@ class SignupCheckoutView(APIView):
         if data["tier"] not in PRICES:
             raise ConflictError("Free does not require payment.")
         member = _signup_membership(request, data["organization_slug"])
+        if manual_qr.configured(member.organization):
+            from apps.payments.manual_qr_views import start_manual_checkout
+            result = start_manual_checkout(member, data["tier"])
+            return success_response(data={**result, "mode": manual_qr.MODE}, status_code=status.HTTP_200_OK)
         mode = checkout_mode(request)
+        if mode == "DEMO":
+            mode = "DISABLED"
         if request.data.get("check") is True:
             row = SubscriptionPaymentRegister.objects.filter(membership=member, tier=data["tier"], gateway=mode).first()
             if row and row.provider_link_id and row.status in OPEN:
@@ -328,6 +291,11 @@ class SignupCheckoutView(APIView):
             response = success_response(data=result)
             response["Cache-Control"] = "private, no-store"
             return response
+        if mode == "DISABLED":
+            raise ConflictError(
+                message="Payment setup pending. Your organization must configure its approved payment instructions.",
+                code="PAYMENT_SETUP_PENDING",
+            )
         row = start_checkout(member, data["tier"], mode)
         response = success_response(data={**_receipt(row), "checkout_url": row.checkout_url, "mode": mode})
         response["Cache-Control"] = "private, no-store"

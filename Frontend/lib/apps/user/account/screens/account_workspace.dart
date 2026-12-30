@@ -212,6 +212,7 @@ class AccountWorkspace extends StatelessWidget {
                         organizationName:
                             organizationContext?.selectedOrganization?.name,
                         selectedTier: tier,
+                        apiClient: apiClient,
                         onCheckout: (chosen, create) => signupCheckout(
                           authService!,
                           apiClient,

@@ -34,38 +34,45 @@ class DemoSubscriptionTests(APITestCase):
         self.assertEqual(self.member.signup_plan, "PENDING")
         self.assertFalse(OrganizationEgressAssignment.objects.exists())
 
-    def test_demo_confirmation_creates_fixed_price_and_reserves_ip_once(self):
+    def test_demo_confirmation_never_creates_payment_or_entitlement(self):
         first, second = self.pay(amount="0.01", currency="USD"), self.pay()
-        self.assertEqual(first.status_code, 200, first.data)
-        self.assertEqual(second.status_code, 200, second.data)
-        record = self.register().objects.get(membership=self.member)
-        self.assertEqual(record.tier, "GOLD")
-        self.assertEqual(str(record.amount), "1000.00")
-        self.assertEqual(record.currency, "INR")
-        self.assertEqual(record.status, "DEMO_COMPLETED")
-        self.assertEqual(first.data["data"]["reference"], second.data["data"]["reference"])
-        self.assertEqual(self.register().objects.count(), 1)
+        self.assertEqual(first.status_code, 403, first.data)
+        self.assertEqual(second.status_code, 403, second.data)
+        self.assertFalse(self.register().objects.exists())
         self.member.refresh_from_db()
-        self.assertEqual(self.member.signup_plan, "GOLD")
-        self.assertEqual(OrganizationEgressAssignment.objects.filter(membership=self.member, endpoint=self.ip).count(), 1)
+        self.assertEqual(self.member.signup_plan, "PENDING")
+        self.assertFalse(OrganizationEgressAssignment.objects.exists())
 
-    def test_upgrade_preserves_ip_and_previous_receipt_blocks_downgrade(self):
-        self.assertEqual(self.pay("GOLD").status_code, 200)
-        current = OrganizationEgressAssignment.objects.get(membership=self.member)
-        direct = self.client.post(self.select_url, dict(organization_slug=self.org.slug, tier="PLATINUM"), format="json")
-        self.assertEqual(direct.status_code, 409)
+    def test_paid_selection_stays_pending_without_organization_payment_setup(self):
+        response = self.client.get("/api/v1/subscriptions/signup-plan/checkout/", {
+            "organization_slug": self.org.slug, "tier": "GOLD",
+        }, HTTP_HOST="127.0.0.1")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["mode"], "DISABLED")
+        self.assertTrue(response.data["data"]["payment_setup_pending"])
+        create = self.client.post("/api/v1/subscriptions/signup-plan/checkout/", {
+            "organization_slug": self.org.slug, "tier": "GOLD",
+        }, format="json", HTTP_HOST="127.0.0.1")
+        self.assertEqual(create.status_code, 409, create.data)
+        self.assertEqual(create.data["error"]["code"], "PAYMENT_SETUP_PENDING")
+        self.assertFalse(self.register().objects.exists())
         self.member.refresh_from_db()
-        self.assertEqual(self.member.signup_plan, "GOLD")
-        first, repeated = self.pay("PLATINUM"), self.pay("PLATINUM")
-        self.assertEqual(first.status_code, 200, first.data)
-        self.assertEqual(repeated.data["data"]["reference"], first.data["data"]["reference"])
-        self.assertEqual(first.data["data"]["amount"], "1500.00")
-        self.assertEqual(self.pay("SILVER").status_code, 409)
-        self.assertEqual(self.pay("GOLD").status_code, 409)
-        self.member.refresh_from_db()
-        self.assertEqual(self.member.signup_plan, "PLATINUM")
-        self.assertEqual(self.register().objects.filter(membership=self.member).count(), 2)
-        self.assertEqual(OrganizationEgressAssignment.objects.get(membership=self.member).pk, current.pk)
+        self.assertEqual(self.member.signup_plan, "PENDING")
+
+        other_member = OrganizationMembership.objects.create(
+            user=self.user, organization=self.other, role=self.role, signup_plan="PENDING",
+        )
+        other_status = self.client.get("/api/v1/subscriptions/signup-plan/checkout/", {
+            "organization_slug": self.other.slug, "tier": "GOLD",
+        }, HTTP_HOST="127.0.0.1")
+        self.assertEqual(other_status.data["data"]["mode"], "DISABLED")
+        self.assertTrue(other_status.data["data"]["payment_setup_pending"])
+        self.assertEqual(self.pay_for_member(other_member).status_code, 403)
+
+    def pay_for_member(self, member):
+        return self.client.post(self.pay_url, {
+            "organization_slug": member.organization.slug, "tier": "GOLD", "confirmed": True,
+        }, format="json", HTTP_HOST="127.0.0.1")
 
     def test_free_selection_creates_no_payment_and_no_ip(self):
         response = self.client.post(self.select_url, dict(organization_slug=self.org.slug, tier="FREE"), format="json")
@@ -76,9 +83,9 @@ class DemoSubscriptionTests(APITestCase):
         self.assertFalse(self.register().objects.exists())
         self.assertFalse(response.data["data"]["strategy_onboarding_required"])
         self.assertEqual(self.client.get("/api/v1/recommendations/strategy-preferences/", HTTP_X_ORGANIZATION_ID=str(self.org.pk)).status_code, 403)
-        upgraded = self.pay()
-        self.assertTrue(upgraded.data["data"]["strategy_onboarding_required"])
-        self.assertTrue(upgraded.data["data"]["strategy_broker_required"])
+        self.assertEqual(self.pay().status_code, 403)
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.signup_plan, "FREE")
 
     @override_settings(DEBUG=False)
     def test_demo_payment_disabled_outside_dev(self):
@@ -89,22 +96,22 @@ class DemoSubscriptionTests(APITestCase):
 
     def test_confirmation_rejects_cross_tenant(self):
         response = self.client.post(self.pay_url, dict(organization_slug=self.other.slug, tier="GOLD", confirmed=True), format="json", HTTP_HOST="127.0.0.1")
-        self.assertEqual(response.status_code, 404, response.data)
+        self.assertEqual(response.status_code, 403, response.data)
         self.assertFalse(self.register().objects.exists())
 
     def test_history_is_scoped_to_the_current_member(self):
-        self.assertEqual(self.pay().status_code, 200)
+        first = self.register().objects.create(membership=self.member, tier="GOLD", amount="1000.00", gateway="DEMO")
         other_member = OrganizationMembership.objects.create(user=self.user, organization=self.other, role=self.role, signup_plan="GOLD")
         self.register().objects.create(membership=other_member, tier="GOLD", amount="1000.00")
         url = "/api/v1/subscriptions/signup-plan/payments/"
         response = self.client.get(url, {"organization_slug": self.org.slug})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["data"]), 1)
-        self.assertEqual(response.data["data"][0]["reference"], str(self.register().objects.get(membership=self.member).reference))
+        self.assertEqual(response.data["data"][0]["reference"], str(first.reference))
 
     def test_confirmation_is_required(self):
         response = self.client.post(self.pay_url, dict(organization_slug=self.org.slug, tier="GOLD", confirmed=False), format="json", HTTP_HOST="127.0.0.1")
-        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.status_code, 403, response.data)
         self.assertFalse(self.register().objects.exists())
 
     def test_free_member_cannot_fetch_or_submit_strategy_data(self):

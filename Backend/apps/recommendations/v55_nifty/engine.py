@@ -1,4 +1,4 @@
-"""V55 Nifty PAPER rules, version options-v1."""
+"""V55 Nifty PAPER rules, version options-v2 (full-session entry, 14:30 IST square-off)."""
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
@@ -9,9 +9,27 @@ from ..v55.paper import IST
 from ..v55.rules import bar
 from ..weighted_risky.engine import finite, valid_bar
 
-VERSION = "options-v1"
+V1_VERSION = "options-v1"
+V2_VERSION = "options-v2"
+VERSION = V2_VERSION
+ENTRY_START_MINUTE = 20        # 09:35 IST
+V1_ENTRY_END_MINUTE = 135      # 11:30 IST
+V2_ENTRY_END_MINUTE = 315      # 14:30 IST (last 5m boundary is 14:25 / minute 310)
+V1_TIME_EXIT_MINUTE = 360      # 15:15 IST
+V2_TIME_EXIT_MINUTE = 315      # 14:30 IST
+MAX_TRADES = 3
+STOP_MIN_PCT = Decimal(".003")
+STOP_MAX_PCT = Decimal(".025")
+TARGET_R = 4
 DEFAULTS = dict(capital=100000, risk_bps=50, spread_bps=150, slippage_bps=5,
                 charges_bps=20, expiry_mode="weekly", strike_mode="all")
+
+
+def version_rules(version=VERSION):
+    """Return (entry_start, entry_end, time_exit, window_label) for a strategy version."""
+    if version == V1_VERSION:
+        return (ENTRY_START_MINUTE, V1_ENTRY_END_MINUTE, V1_TIME_EXIT_MINUTE, "09:35–11:30 IST")
+    return (ENTRY_START_MINUTE, V2_ENTRY_END_MINUTE, V2_TIME_EXIT_MINUTE, "09:35–14:30 IST")
 
 
 def select(rows, spot, at, expiry_mode, strike_mode):
@@ -166,6 +184,7 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
     quotes = quotes if isinstance(quotes, dict) else {}
     bars_by_symbol = bars_by_symbol if isinstance(bars_by_symbol, dict) else {}
     config = state["config"]
+    entry_start, entry_end, time_exit, window_label = version_rules(state.get("version", VERSION))
     rows = []
     decisions = state.setdefault("entry_decisions", {})
     state.setdefault("trades", [])
@@ -239,8 +258,8 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
                                                    position.get("stop_seen_at", quote_at.isoformat()))
                 if position.get("stop_seen_at"):
                     reason, trigger = "stop", stamp(position["stop_seen_at"])
-                elif minute >= 360:
-                    reason, trigger = "time", start + timedelta(minutes=360)
+                elif minute >= time_exit:
+                    reason, trigger = "time", start + timedelta(minutes=time_exit)
                 elif position.get("midpoint_seen_at"):
                     reason, trigger = "midpoint", stamp(position["midpoint_seen_at"])
                 elif bid >= target:
@@ -262,8 +281,8 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
                                 gross=str(gross), charges=str(charge), net=str(gross - charge))
                 row["reason"] = f"Paper exit · {reason}"
                 continue
-            if not 20 <= minute < 135:
-                raise ValueError("Outside paper entry window 09:35–11:30 IST")
+            if not entry_start <= minute < entry_end:
+                raise ValueError(f"Outside paper entry window {window_label}")
             if not isinstance(bars, list):
                 raise ValueError(bars or "Missing completed option candles")
             reason, levels = decision(bars)
@@ -285,7 +304,7 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
             risk = entry - stop
             if not close * Decimal(".998") <= entry <= close * Decimal("1.006") or risk <= 0:
                 raise ValueError("Ask fill outside confirmation band or stop invalid")
-            if not Decimal(".003") <= risk / entry <= Decimal(".025"):
+            if not STOP_MIN_PCT <= risk / entry <= STOP_MAX_PCT:
                 raise ValueError("Stop distance outside retained 0.3–2.5% band")
             net = sum(number(t["net"]) for t in trades if "net" in t)
             open_trades = [t for t in trades if "exit_at" not in t]
@@ -300,10 +319,10 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
                            number(min(bid_qty, ask_qty)) / lot).to_integral_value(rounding=ROUND_FLOOR))
             if lots < 1:
                 raise ValueError("One lot exceeds available cash, paper risk or displayed depth")
-            if len(trades) >= 3:
-                raise ValueError("Hybrid three-entry session limit reached")
+            if len(trades) >= MAX_TRADES:
+                raise ValueError("Three-entry session limit reached")
             units = lots * lot
-            target = entry + 4 * risk
+            target = entry + TARGET_R * risk
             trades.append(dict(symbol=symbol, arm=levels["arm"], entry=str(entry), stop=str(stop),
                                target=str(target), midpoint=levels["midpoint"], lots=lots, units=units,
                                entry_at=at.isoformat(), entry_quote_at=quote_at.isoformat(), reserved=str(units * per_unit_cash),

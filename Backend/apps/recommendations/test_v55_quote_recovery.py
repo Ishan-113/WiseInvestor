@@ -50,7 +50,7 @@ class QuoteRecoveryTests(SimpleTestCase):
         def read(path, *, i, _retry_deadline=None):
             self.assertEqual(path,"quote")
             requested.append((i,_retry_deadline))
-            if _retry_deadline is None:
+            if len(requested) == 1:
                 return {"NSE:OK":packet(CLOCK),"NSE:STALE":packet(CLOCK-timedelta(seconds=91)),
                         "NSE:FUTURE":packet(CLOCK+timedelta(seconds=1)),
                         "NSE:INVALID":{"timestamp":"bad"},
@@ -80,7 +80,7 @@ class QuoteRecoveryTests(SimpleTestCase):
         def read(path, *, i, _retry_deadline=None):
             nonlocal clock
             calls.append(i)
-            if _retry_deadline is None:return {}
+            if len(calls) == 1:return {}
             clock=_retry_deadline+timedelta(seconds=1)
             return {"NSE:A":packet(clock)}
         with patch.object(paper,"now",side_effect=lambda:clock):
@@ -92,13 +92,15 @@ class QuoteRecoveryTests(SimpleTestCase):
         calls.clear()
         clock=START+timedelta(minutes=16)
         with patch.object(paper,"now",side_effect=lambda:clock):
-            _,gaps,report=paper.collect_opening_quotes(read,["A"],START,lambda *a,**k:None)
-        self.assertEqual(len(calls),1)
-        self.assertFalse(report["per_symbol"]["A"]["retry_attempted"])
+            with self.assertRaises(TimeoutError):
+                paper.collect_opening_quotes(read,["A"],START,lambda *a,**k:None)
+        self.assertEqual(calls,[])
 
     def test_retry_failure_does_not_convert_missing_quote_to_valid(self):
+        calls=[]
         def read(path, *, i, _retry_deadline=None):
-            if _retry_deadline: raise TimeoutError()
+            calls.append(i)
+            if len(calls) > 1: raise TimeoutError()
             return {"NSE:OK":packet(CLOCK)}
         with patch.object(paper,"now",return_value=CLOCK):
             valid,gaps,report=paper.collect_opening_quotes(read,["OK","A"],START,lambda *a,**k:None)

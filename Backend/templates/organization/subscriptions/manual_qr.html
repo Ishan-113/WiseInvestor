@@ -1,0 +1,64 @@
+{% extends "base/organization_base.html" %}
+{% block title %}QR reconciliation · {{ organization.name }}{% endblock %}
+{% block extra_css %}
+<style>
+  .qr-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px}
+  .qr-review {overflow-wrap:anywhere}
+  .qr-review .wi-input {display:block;width:100%;margin-top:5px}
+  .qr-review summary {cursor:pointer;padding:12px 0;font-weight:600}
+  .qr-review img {max-width:100%;max-height:480px}
+  .qr-review form {display:grid;gap:16px}
+</style>
+{% endblock %}
+{% block content %}
+<section class="wi-glass-card">
+  <div class="wi-section-head">
+    <h1 class="wi-section-title">{{ organization.name }} · QR payments</h1>
+    <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:subscription_list' organization.slug %}">Subscriptions</a>
+  </div>
+  <a class="wi-btn {% if not history %}wi-btn--primary{% endif %}" href="?history=0">Awaiting review</a>
+  <a class="wi-btn {% if history %}wi-btn--primary{% endif %}" href="?history=1">Decision history</a>
+  {% if not history %}<p>Check the receiving ledger independently. A screenshot alone cannot confirm credit. Leave unresolved cases pending for support.</p>{% endif %}
+</section>
+{% for row in results %}
+<section class="wi-glass-card qr-review">
+  <div class="wi-section-head">
+    <h2 class="wi-section-title">Member {{ row.account }} · {{ row.tier }} · {{ row.currency }} {{ row.amount }}</h2>
+    <span class="wi-badge">{{ row.status }}{% if row.late %} · Late proof{% endif %}</span>
+  </div>
+  <p>{{ row.payee }} · UTR {{ row.utr }}</p>
+  <p class="wi-text-muted">Request {{ row.reference }} · Submitted {{ row.submitted_at }}</p>
+  {% url 'org_portal:qr_proof' organization.slug row.reference as proof_url %}
+  <details>
+    <summary>View private screenshot</summary>
+    <img loading="lazy" alt="Submitted proof for {{ row.reference }}" src="{{ proof_url }}">
+  </details>
+  {% if history %}
+    <p>Reviewer {{ row.reviewed_by }} · {{ row.reviewed_at }}</p>
+    <p>{{ row.reason }}{% if row.statement_reference %} · Ledger entry {{ row.statement_reference }}{% endif %}</p>
+  {% else %}
+    <form action="{{ proof_url }}" method="post" autocomplete="off">
+      {% csrf_token %}
+      <div class="qr-grid">
+        <label>Credited amount (INR)<input class="wi-input" name="amount" inputmode="decimal" required></label>
+        <label>Credited UTR<input class="wi-input" name="utr" inputmode="numeric" pattern="[0-9]{12}" required></label>
+        <label>Receiving payee<input class="wi-input" name="payee" required></label>
+        <label>Ledger entry reference<input class="wi-input" name="statement_reference" maxlength="120" required></label>
+      </div>
+      <input type="hidden" name="currency" value="INR">
+      <label>Decision reason<input class="wi-input" name="reason" maxlength="240" required></label>
+      <label><input type="checkbox" name="verified" required> I independently matched the credit, beneficiary, amount and UTR in the approved receiving ledger.</label>
+      <div>
+        <button type="submit" class="wi-btn wi-btn--primary" name="action" value="approve">Approve subscription</button>
+        <button type="submit" class="wi-btn wi-btn--ghost" name="action" value="reject" formnovalidate>Reject with reason</button>
+      </div>
+    </form>
+  {% endif %}
+</section>
+{% empty %}<div class="wi-empty">No matching payments.</div>{% endfor %}
+{% if pages > 1 %}
+  {% if page > 1 %}<a href="?history={{ history|yesno:'1,0' }}&amp;page={{ page|add:'-1' }}">Previous</a>{% endif %}
+  Page {{ page }} of {{ pages }}
+  {% if page < pages %}<a href="?history={{ history|yesno:'1,0' }}&amp;page={{ page|add:'1' }}">Next</a>{% endif %}
+{% endif %}
+{% endblock %}

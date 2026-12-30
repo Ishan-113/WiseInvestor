@@ -203,6 +203,33 @@ class ApiClient {
     );
   }
 
+  Future<dynamic> uploadPaymentProof(
+    String reference,
+    String slug,
+    String utr,
+    List<int> screenshot,
+  ) async {
+    final request =
+        http.MultipartRequest(
+            'POST',
+            buildUri('/payments/manual-qr/proof/$reference/'),
+          )
+          ..followRedirects = false
+          ..headers.addAll({...buildHeaders()}..remove('Content-Type'))
+          ..fields.addAll({'organization_slug': slug, 'utr': utr})
+          ..files.add(
+            http.MultipartFile.fromBytes(
+              'screenshot',
+              screenshot,
+              filename: 'proof',
+            ),
+          );
+    final stream = await _client.send(request).timeout(config.requestTimeout);
+    return _handleResponse(
+      await http.Response.fromStream(stream).timeout(config.requestTimeout),
+    );
+  }
+
   Future<dynamic> post(
     String endpoint, {
     Object? body,
@@ -385,7 +412,8 @@ class ApiClient {
         sentAccessToken: sentAccessToken,
         error: error,
       )) {
-        if (authService.sessionGeneration != requestGeneration || retryStillValid?.call() == false) {
+        if (authService.sessionGeneration != requestGeneration ||
+            retryStillValid?.call() == false) {
           rethrow;
         }
 

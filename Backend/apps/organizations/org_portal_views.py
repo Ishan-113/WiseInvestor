@@ -17,7 +17,7 @@ from apps.accounts.models import Role, User
 from apps.audit.models import AdminAuditLog
 from apps.audit.services import log_admin_action
 from apps.brokers.models import Broker
-from django.http import HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden
 from apps.configuration.models import RiskDisclosure, SystemSetting
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations import services as org_services
@@ -1232,6 +1232,55 @@ class OrganizationInstrumentListView(OrganizationPortalMixin, View):
         return response
 
 
+def _can_review_qr(user, org):
+    from apps.payments.manual_qr import require_admin
+    try:
+        require_admin(user, org)
+        return True
+    except WiseInvestorError:
+        return False
+
+
+class OrganizationQRView(OrganizationPortalMixin, View):
+    require_org_admin = True
+
+    def get(self, request, organization_slug, reference=None):
+        from apps.payments.manual_qr_views import proof_image, review_rows
+        if not _can_review_qr(request.user, self.organization):
+            return HttpResponseForbidden()
+        if reference:
+            try:
+                response = proof_image(request.user, self.organization, reference)
+            except WiseInvestorError as error:
+                return HttpResponse(status=error.status_code)
+            response["Content-Disposition"] = "inline"
+            return response
+        history = request.GET.get("history") == "1"
+        rows = review_rows(self.organization, history, request.GET.get("page", 1))
+        response = render(request, "organization/subscriptions/manual_qr.html", {
+            **self.get_context_data(), **rows, "history": history,
+            "active_nav": "org_subscriptions", "page_title": "QR reconciliation",
+        })
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def post(self, request, organization_slug, reference=None):
+        from apps.payments.manual_qr_views import review_payment
+        if not reference or not _can_review_qr(request.user, self.organization):
+            return HttpResponseForbidden()
+        data = request.POST.dict()
+        data["verified"] = data.get("verified") == "on"
+        if data.get("action") not in ("approve", "reject"):
+            return HttpResponse(status=400)
+        try:
+            proof = review_payment(request.user, self.organization, reference, data)
+        except WiseInvestorError as error:
+            messages.error(request, error.message)
+        else:
+            messages.success(request, f"{reference} · {proof.checkout.get_status_display()}")
+        return redirect("org_portal:qr_review", organization_slug=organization_slug)
+
+
 class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
     require_auth = True
     required_permissions = (
@@ -1281,6 +1330,7 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
                 "plans": plans_qs[:20],
                 "page_obj": page_obj,
                 "query_string": query_string,
+                "can_review_qr": self.is_org_admin and _can_review_qr(request.user, self.organization),
                 "payment_page": payment_page,
                 "payment_query": payment_query,
             },

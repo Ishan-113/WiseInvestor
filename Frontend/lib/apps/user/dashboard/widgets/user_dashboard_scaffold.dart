@@ -1025,6 +1025,7 @@ class _UserDashboardScaffoldState extends State<UserDashboardScaffold> {
         organizationName:
             widget.organizationContext?.selectedOrganization?.name,
         selectedTier: _selectedSignupTier,
+        apiClient: widget.apiClient,
         onCheckout:
             widget.authService != null &&
                 widget.apiClient != null &&

@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import 'manual_qr_screen.dart';
 import '../../../../shared/components/components.dart';
 import '../../../../shared/themes/app_spacing.dart';
 import '../../information/widgets/tenant_policy_links.dart';
 
-/// Free onboarding and explicit, simulated paid-tier checkout.
+/// Free onboarding and organization-configured paid-tier checkout.
 class SubscriptionScreen extends StatefulWidget {
   const SubscriptionScreen({
     super.key,
@@ -16,6 +18,7 @@ class SubscriptionScreen extends StatefulWidget {
     this.selectedTier,
     this.onSelectTier,
     this.onCheckout,
+    this.apiClient,
     this.onHistory,
     this.onSignOut,
   });
@@ -23,6 +26,7 @@ class SubscriptionScreen extends StatefulWidget {
   final bool embedded;
   final String? organizationName;
   final String? organizationSlug;
+  final ApiClient? apiClient;
   final String? selectedTier;
 
   static String? tierLabel(String? tier) => switch (tier) {
@@ -32,7 +36,7 @@ class SubscriptionScreen extends StatefulWidget {
     'PLATINUM' => 'Platinum',
     _ => null,
   };
-  static const demoPrices = <String, int>{
+  static const planPrices = <String, int>{
     'SILVER': 500,
     'GOLD': 1000,
     'PLATINUM': 1500,
@@ -62,26 +66,25 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       if (code == 'FREE') {
         await widget.onSelectTier!(code);
       } else {
+        if (widget.onCheckout == null) {
+          setState(() {
+            _error =
+                'Payment setup pending. Your organization must configure its approved payment instructions.';
+          });
+          return;
+        }
         final checkoutTheme = Theme.of(context);
         await Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) => Theme(
               data: checkoutTheme,
-              child: widget.onCheckout == null
-                  ? DemoPaymentScreen(
-                      organizationName: widget.organizationName,
-                      organizationSlug: widget.organizationSlug,
-                      tier: tier,
-                      amount: SubscriptionScreen.demoPrices[code]!,
-                      onConfirm: () => widget.onSelectTier!(code),
-                    )
-                  : HostedPaymentScreen(
+              child: HostedPaymentScreen(
                       organizationName: widget.organizationName,
                       organizationSlug: widget.organizationSlug,
                       tier: code,
-                      amount: SubscriptionScreen.demoPrices[code]!,
+                      amount: SubscriptionScreen.planPrices[code]!,
+                      apiClient: widget.apiClient,
                       load: (create) => widget.onCheckout!(code, create),
-                      onDemo: () => widget.onSelectTier!(code),
                     ),
             ),
           ),
@@ -192,7 +195,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     const SizedBox(height: AppSpacing.s8),
                     Text(
                       isSignup
-                          ? 'Free is the default choice${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. Paid tiers require verified checkout. Local demo mode does not collect money.'
+                          ? 'Free is the default choice${widget.organizationName?.isNotEmpty == true ? ' for ${widget.organizationName}' : ''}. Paid plans need your organization’s approved payment setup.'
                           : selectedName != null
                           ? 'Your current plan is saved. Upgrade through secure checkout.'
                           : 'Free includes no static IP or Strategies access. Paid tiers unlock Strategies and static IP eligibility after verified checkout.',
@@ -214,8 +217,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         child: TextButton(
                           onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  PaymentHistoryScreen(load: widget.onHistory!),
+                              builder: (_) => PaymentHistoryScreen(
+                                load: widget.onHistory!,
+                                apiClient: widget.apiClient,
+                                slug: widget.organizationSlug,
+                                organization: widget.organizationName,
+                              ),
                             ),
                           ),
                           child: const Text('Payment history'),
@@ -334,7 +341,7 @@ class _PlanCard extends StatelessWidget {
           Text(
             name == 'Free'
                 ? 'Free plan'
-                : 'INR ${SubscriptionScreen.demoPrices[name.toUpperCase()]}',
+                : 'INR ${SubscriptionScreen.planPrices[name.toUpperCase()]}',
             style: theme.textTheme.headlineMedium?.copyWith(
               fontWeight: FontWeight.w700,
               color: theme.colorScheme.onSurface,
@@ -394,363 +401,24 @@ class _PlanCard extends StatelessWidget {
 
 /// Explicit demo checkout. The backend owns the price and checks that the
 /// local-only demo is enabled; no account/payment instrument is collected.
-class DemoPaymentScreen extends StatefulWidget {
-  const DemoPaymentScreen({
-    super.key,
-    required this.tier,
-    required this.amount,
-    required this.onConfirm,
-    this.organizationName,
-    this.organizationSlug,
-  });
-
-  final String? organizationName;
-  final String? organizationSlug;
-
-  final String tier;
-  final int amount;
-  final Future<void> Function() onConfirm;
-
-  @override
-  State<DemoPaymentScreen> createState() => _DemoPaymentScreenState();
-}
-
-class _DemoPaymentScreenState extends State<DemoPaymentScreen> {
-  bool _opening = false;
-
-  Future<void> _openGateway() async {
-    if (_opening) return;
-    setState(() => _opening = true);
-    final theme = Theme.of(context);
-    final completed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => Theme(
-          data: theme,
-          child: DemoGatewayScreen(
-            organizationName: widget.organizationName,
-            tier: widget.tier,
-            amount: widget.amount,
-            onConfirm: widget.onConfirm,
-          ),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _opening = false);
-    if (completed == true) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Payment')),
-      body: SingleChildScrollView(
-        padding: AppSpacing.pagePadding,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 580),
-            child: AppCard(
-              header: const Text('Payment summary'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.organizationName?.isNotEmpty == true) ...[
-                    Text(
-                      widget.organizationName!,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: AppSpacing.s8),
-                  ],
-                  const AppStatusBadge(
-                    label: 'DEMO ONLY',
-                    variant: AppStatusVariant.warning,
-                  ),
-                  const SizedBox(height: AppSpacing.s16),
-                  Text(
-                    '${widget.tier} subscription',
-                    style: theme.textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.s8),
-                  Text(
-                    'INR ${widget.amount}',
-                    style: theme.textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.s12),
-                  const Text(
-                    'Test checkout. Continue to the demo payment gateway to choose a payment method. No real charge.',
-                  ),
-                  const SizedBox(height: AppSpacing.s16),
-                  TenantPolicyLinks(
-                    organizationSlug: widget.organizationSlug,
-                    includeRefund: true,
-                  ),
-                  AppButton(
-                    text: 'Demo payment',
-                    onPressed: _opening ? null : _openGateway,
-                    isFullWidth: true,
-                  ),
-                  TextButton(
-                    onPressed: _opening
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text('Cancel and choose another plan'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A separate simulated gateway, not a clone of a real provider. It never asks
-/// for payment credentials. Only the final confirmation invokes the demo API.
-class DemoGatewayScreen extends StatefulWidget {
-  const DemoGatewayScreen({
-    super.key,
-    required this.tier,
-    required this.amount,
-    required this.onConfirm,
-    this.organizationName,
-  });
-
-  final String tier;
-  final int amount;
-  final String? organizationName;
-  final Future<void> Function() onConfirm;
-
-  @override
-  State<DemoGatewayScreen> createState() => _DemoGatewayScreenState();
-}
-
-class _DemoGatewayScreenState extends State<DemoGatewayScreen> {
-  String? _method;
-  bool _showDetails = false;
-  bool _sampleFilled = false;
-  bool _submitting = false;
-  String? _error;
-
-  Future<void> _confirm() async {
-    if (_submitting || _method == null || !_showDetails || !_sampleFilled)
-      return;
-    setState(() {
-      _submitting = true;
-      _error = null;
-    });
-    try {
-      await widget.onConfirm();
-      if (!mounted) return;
-      setState(() => _submitting = false);
-      Navigator.of(context).pop(true);
-    } catch (error) {
-      if (mounted)
-        setState(() {
-          _submitting = false;
-          _error = error is ApiException
-              ? error.message
-              : 'Could not record demo payment. Please try again.';
-        });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return PopScope(
-      canPop: !_submitting,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Demo payment gateway')),
-        body: SingleChildScrollView(
-          padding: AppSpacing.pagePadding,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: AppCard(
-                header: Row(
-                  children: [
-                    Icon(Icons.lock_outline, color: theme.colorScheme.primary),
-                    const SizedBox(width: AppSpacing.s8),
-                    Expanded(
-                      child: Text(
-                        widget.organizationName ?? 'Subscription checkout',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                    const AppStatusBadge(
-                      label: 'DEMO ONLY',
-                      variant: AppStatusVariant.warning,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '${widget.tier} subscription',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Text(
-                      'INR ${widget.amount}',
-                      style: theme.textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: AppSpacing.s12),
-                    if (!_showDetails) ...[
-                      Text(
-                        'Choose payment method',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.s8),
-                      Wrap(
-                        spacing: AppSpacing.s8,
-                        runSpacing: AppSpacing.s8,
-                        children: [
-                          for (final (method, icon) in const [
-                            ('UPI', Icons.qr_code_rounded),
-                            ('Card', Icons.credit_card_rounded),
-                            ('Net banking', Icons.account_balance_outlined),
-                          ])
-                            ChoiceChip(
-                              avatar: Icon(icon),
-                              label: Text(method),
-                              selected: _method == method,
-                              onSelected: (selected) => setState(() {
-                                _method = selected ? method : null;
-                                _sampleFilled = false;
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.s12),
-                      const Text(
-                        'Select a simulated payment method to continue.',
-                      ),
-                    ] else ...[
-                      Text(
-                        '$_method payment details',
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: AppSpacing.s8),
-                      const Text(
-                        'Use the supplied sample details only. This form does not accept or send real payment credentials.',
-                      ),
-                      const SizedBox(height: AppSpacing.s12),
-                      for (final (label, sample) in switch (_method) {
-                        'UPI' => const [('UPI ID', 'demo-user@sample.invalid')],
-                        'Card' => const [
-                          ('Cardholder name', 'Demo Cardholder'),
-                          ('Card number', 'XXXX XXXX XXXX 4242'),
-                          ('Expiry date', '12/30'),
-                          ('CVV', 'XXX'),
-                        ],
-                        'Net banking' => const [
-                          ('Bank', 'Demo Bank'),
-                          ('Customer ID', 'DEMO-USER'),
-                          ('Authorization', 'Simulated approval'),
-                        ],
-                        _ => const <(String, String)>[],
-                      }) ...[
-                        InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: label,
-                            floatingLabelBehavior: FloatingLabelBehavior.always,
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(
-                              Icons.lock_outline,
-                              size: 18,
-                            ),
-                          ),
-                          child: Text(_sampleFilled ? sample : 'Sample only'),
-                        ),
-                        const SizedBox(height: AppSpacing.s8),
-                      ],
-                      if (!_sampleFilled)
-                        AppButton(
-                          text: 'Use sample details',
-                          variant: AppButtonVariant.outlined,
-                          onPressed: () => setState(() => _sampleFilled = true),
-                          isFullWidth: true,
-                        )
-                      else
-                        const AppStatusBadge(
-                          label: 'Sample details ready',
-                          variant: AppStatusVariant.success,
-                        ),
-                      TextButton(
-                        onPressed: _submitting
-                            ? null
-                            : () => setState(() {
-                                _showDetails = false;
-                                _sampleFilled = false;
-                                _error = null;
-                              }),
-                        child: const Text('Change payment method'),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.s8),
-                    const Text(
-                      'No money will be collected. Only a demo receipt will be saved.',
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: AppSpacing.s8),
-                      Text(
-                        _error!,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.s16),
-                    AppButton(
-                      text: _showDetails
-                          ? 'Complete demo payment'
-                          : 'Continue to payment details',
-                      onPressed:
-                          _submitting ||
-                              _method == null ||
-                              (_showDetails && !_sampleFilled)
-                          ? null
-                          : _showDetails
-                          ? _confirm
-                          : () => setState(() => _showDetails = true),
-                      isLoading: _submitting,
-                      isFullWidth: true,
-                    ),
-                    TextButton(
-                      onPressed: _submitting
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                      child: const Text('Cancel payment'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Hosted checkout keeps all payment credentials on the provider's site.
-/// The return to Intuvane is a status check, never a browser-side activation.
+/// The return to WiseInvestor is a status check, never a browser-side activation.
 class HostedPaymentScreen extends StatefulWidget {
   const HostedPaymentScreen({
     super.key,
     required this.tier,
     required this.amount,
     required this.load,
-    required this.onDemo,
+    this.apiClient,
     this.organizationName,
     this.organizationSlug,
   });
   final String? organizationName;
+  final ApiClient? apiClient;
   final String? organizationSlug;
   final String tier;
   final int amount;
   final Future<Map<String, dynamic>> Function(bool create) load;
-  final Future<void> Function() onDemo;
   @override
   State<HostedPaymentScreen> createState() => _HostedPaymentScreenState();
 }
@@ -816,12 +484,32 @@ class _HostedPaymentScreenState extends State<HostedPaymentScreen> {
   Widget build(BuildContext context) {
     final data = _data;
     final mode = data?['mode'];
-    if (mode == 'DEMO') {
-      return DemoPaymentScreen(
-        organizationName: widget.organizationName,
-        tier: SubscriptionScreen.tierLabel(widget.tier)!,
-        amount: widget.amount,
-        onConfirm: widget.onDemo,
+    if (mode == 'MANUAL_QR' ||
+        data?['gateway'] == 'MANUAL_QR' &&
+            {
+              'PENDING',
+              'EXPIRED',
+              'REVIEW_REQUIRED',
+              'LATE_REVIEW',
+            }.contains(data?['status'])) {
+      if (mode != 'MANUAL_QR' ||
+          widget.apiClient == null ||
+          widget.organizationSlug == null) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Payment')),
+          body: const Center(
+            child: Text(
+              'QR checkout unavailable. If you already paid, contact support. Do not pay again.',
+            ),
+          ),
+        );
+      }
+      return ManualQrScreen(
+        client: widget.apiClient!,
+        slug: widget.organizationSlug!,
+        organization: widget.organizationName ?? widget.organizationSlug!,
+        tier: widget.tier,
+        initial: data!,
       );
     }
     final enabled = mode == 'RAZORPAY_TEST' || mode == 'RAZORPAY_LIVE';
@@ -868,7 +556,7 @@ class _HostedPaymentScreenState extends State<HostedPaymentScreen> {
                     ),
                   if (mode == 'DISABLED')
                     const Text(
-                      'Payments are not activated yet. The administrator must finish payment gateway setup.',
+                      'Payment setup pending. Your organization must configure its approved payment instructions.',
                     ),
                   if (status == 'PENDING')
                     const Text(
@@ -933,7 +621,15 @@ class _HostedPaymentScreenState extends State<HostedPaymentScreen> {
 }
 
 class PaymentHistoryScreen extends StatelessWidget {
-  const PaymentHistoryScreen({super.key, required this.load});
+  const PaymentHistoryScreen({
+    super.key,
+    required this.load,
+    this.apiClient,
+    this.slug,
+    this.organization,
+  });
+  final ApiClient? apiClient;
+  final String? slug, organization;
   final Future<List<dynamic>> Function() load;
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -955,6 +651,25 @@ class PaymentHistoryScreen extends StatelessWidget {
             final row = rows[index] as Map;
             return Card(
               child: ListTile(
+                onTap:
+                    row['gateway'] == 'MANUAL_QR' &&
+                        apiClient != null &&
+                        slug != null
+                    ? () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ManualQrScreen(
+                            client: apiClient!,
+                            slug: slug!,
+                            organization: organization ?? slug!,
+                            tier: row['tier'],
+                            initial: Map<String, dynamic>.from(row),
+                          ),
+                        ),
+                      )
+                    : null,
+                trailing: row['gateway'] == 'MANUAL_QR'
+                    ? const Icon(Icons.chevron_right)
+                    : null,
                 title: Text(
                   '${SubscriptionScreen.tierLabel(row['tier']?.toString()) ?? row['tier']} • ${row['currency']} ${row['amount']}',
                 ),

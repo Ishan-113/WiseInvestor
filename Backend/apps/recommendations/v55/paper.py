@@ -247,7 +247,14 @@ def collect_opening_quotes(read, symbols, start, progress):
 
 
 def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
-    from ..hybrid_v55.watch_prefilter import bounded_post_opening_refresh, conservative_quote_filter
+    from ..hybrid_v55.watch_prefilter import (
+        KITE_QUOTE_MAX_BATCH,
+        QUOTE_FALLBACK_BATCH,
+        bounded_post_opening_refresh,
+        conservative_quote_filter,
+        iter_quote_batches,
+        quote_size_failure,
+    )
 
     opening_end = start + dt.timedelta(minutes=15)
     if hub is not None:
@@ -265,21 +272,38 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                     and all(opening_quote_issue(q, clock) is None for q in non_gap_quotes.values())
                 ):
                     return quotes, gaps, cached["diagnostics"]
+    initial_deadline = start + dt.timedelta(minutes=16)
     valid, failed, batches = {}, {}, []
     first_issues = {}
-    for i in range(0,len(symbols),300):
-        progress(f"Opening quote scan: {i}/{len(symbols)} checked", checked=i, universe=len(symbols))
-        batch = ["NSE:"+s for s in symbols[i:i+300]]
+    use_small_batches = False
+    checked = 0
+
+    def _fetch_initial_batch(batch_syms: list[str]) -> None:
+        nonlocal use_small_batches
+        batch = ["NSE:" + s for s in batch_syms]
         requested = now()
-        quotes = read("quote", i=batch)
+        if (initial_deadline - requested).total_seconds() < 1:
+            raise TimeoutError("Opening quote acquisition deadline expired")
+        try:
+            quotes = read("quote", i=batch, _retry_deadline=initial_deadline)
+            if not isinstance(quotes, dict):
+                raise ValueError("Invalid quote response")
+        except (requests.RequestException, RuntimeError, ValueError, TimeoutError) as exc:
+            if len(batch_syms) > QUOTE_FALLBACK_BATCH and not use_small_batches and quote_size_failure(exc):
+                use_small_batches = True
+                batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=now().isoformat(), requested=len(batch), error="Request size limit"))
+                for sub in iter_quote_batches(batch_syms, batch_size=QUOTE_FALLBACK_BATCH):
+                    _fetch_initial_batch(sub)
+                return
+            raise
         received = now()
-        if not isinstance(quotes,dict):
-            raise ValueError("Invalid quote response")
+        if received > initial_deadline:
+            raise TimeoutError("Opening quote response arrived after deadline")
         batch_gaps = 0
         for key in batch:
             symbol = key[4:]
             q = quotes.get(key)
-            issue = opening_quote_issue(q,received)
+            issue = opening_quote_issue(q, received)
             if issue:
                 failed[symbol] = issue
                 first_issues[symbol] = issue
@@ -288,15 +312,21 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                 valid[symbol] = q
         batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=received.isoformat(),
                             requested=len(batch), gaps=batch_gaps))
+
+    for batch_syms in iter_quote_batches(symbols, batch_size=KITE_QUOTE_MAX_BATCH):
+        progress(f"Opening quote scan: {checked}/{len(symbols)} checked", checked=checked, universe=len(symbols))
+        for send_batch in (iter_quote_batches(batch_syms, batch_size=QUOTE_FALLBACK_BATCH) if use_small_batches else [batch_syms]):
+            _fetch_initial_batch(send_batch)
+        checked += len(batch_syms)
     # Completed-window post-09:30 refresh runs once in the shared opening pass,
     # before either Long or Hybrid evaluates quotes. Must finish by 09:31:00
-    # (max +12s, two 300-symbol batches) to preserve the 09:31:30 confirmation window.
+    # (max +12s, two URL-safe <=500-symbol batches) to preserve the 09:31:30 confirmation window.
     initial_pf = conservative_quote_filter(valid, failed, opening_end=opening_end)
     for sym, reason in initial_pf["missing_or_stale"].items():
         first_issues.setdefault(sym, reason)
     retry_deadline = min(start+dt.timedelta(minutes=16), now()+dt.timedelta(seconds=12))
     if initial_pf["missing_or_stale"] and (retry_deadline - now()).total_seconds() >= 1:
-        progress(f"Retrying quote gaps: {min(len(initial_pf['missing_or_stale']), 600)}/{len(initial_pf['missing_or_stale'])} checked",
+        progress(f"Retrying quote gaps: {min(len(initial_pf['missing_or_stale']), 2 * KITE_QUOTE_MAX_BATCH)}/{len(initial_pf['missing_or_stale'])} checked",
                  checked=len(symbols), universe=len(symbols))
     refresh = bounded_post_opening_refresh(
         read,
@@ -305,7 +335,7 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
         opening_end,
         deadline=retry_deadline,
         max_batches=2,
-        batch_size=300,
+        batch_size=QUOTE_FALLBACK_BATCH if use_small_batches else KITE_QUOTE_MAX_BATCH,
     )
     failed = dict(refresh["prefilter"]["missing_or_stale"])
     # Keep the shared fresh/gap partitions disjoint: an unresolved quiet or stale
@@ -335,6 +365,7 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                           retry_attempted=s in attempted, late_retry=s in late)
                     for s,reason in first_issues.items()},
         batches=batches,
+        refresh_fallbacks_used=refresh["fallbacks_used"],
         retry_deadline=retry_deadline.isoformat(),
     )
     if hub is not None and org_id is not None and sess_fp is not None:

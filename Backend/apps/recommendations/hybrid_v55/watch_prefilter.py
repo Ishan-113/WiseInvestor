@@ -17,11 +17,66 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import math
+import re
 import threading
 import time
 from typing import Callable
+from urllib.parse import urlencode
 
 from ..v55 import paper
+
+# Official Kite Connect v3 /quote per-request limit and safe fallback batch size.
+KITE_QUOTE_MAX_BATCH = 500
+QUOTE_FALLBACK_BATCH = 300
+MAX_QUOTE_URL_BYTES = 8000
+_QUOTE_URL_PREFIX_LEN = len("https://api.kite.trade/quote?")
+
+
+def iter_quote_batches(
+    symbols: list[str],
+    *,
+    batch_size: int = KITE_QUOTE_MAX_BATCH,
+    max_url_bytes: int = MAX_QUOTE_URL_BYTES,
+) -> list[list[str]]:
+    """Split symbols into disjoint ordered batches within Kite's 500-symbol & URL caps.
+
+    Never exceeds `KITE_QUOTE_MAX_BATCH` (500) and never drops or duplicates symbols.
+    """
+    cap = max(1, min(int(batch_size), KITE_QUOTE_MAX_BATCH))
+    url_cap = min(MAX_QUOTE_URL_BYTES, int(max_url_bytes))
+    if url_cap <= _QUOTE_URL_PREFIX_LEN:
+        raise ValueError("Quote URL cap too small")
+    batches: list[list[str]] = []
+    current: list[str] = []
+    url_len = _QUOTE_URL_PREFIX_LEN
+    for sym in symbols:
+        single_len = len(urlencode([("i", "NSE:" + sym)]))
+        if _QUOTE_URL_PREFIX_LEN + single_len > url_cap:
+            raise ValueError("Single instrument exceeds quote URL cap")
+        part_len = single_len + (1 if current else 0)
+        if current and (len(current) >= cap or url_len + part_len > url_cap):
+            batches.append(current)
+            current = [sym]
+            url_len = _QUOTE_URL_PREFIX_LEN + len(urlencode([("i", "NSE:" + sym)]))
+        else:
+            current.append(sym)
+            url_len += part_len
+    if current:
+        batches.append(current)
+    return batches
+
+def quote_size_failure(exc: Exception) -> bool:
+    """Only explicit provider request-size/URI limits permit a smaller-batch retry."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status is not None:
+        return status in (413, 414)
+    # Compatibility with existing reader and exact legacy mock message.
+    return isinstance(exc, RuntimeError) and bool(re.fullmatch(
+        r"(?:Kite data HTTP|HTTP) (?:413|414)(?: (?:Payload Too Large|URI Too Long|Request Entity Too Large))?", str(exc)
+    ))
+
 
 # Exact V55 opening screen thresholds (read-only mirror; do not alter strategy rules)
 MIN_OPENING_CLOSE = 100.0
@@ -301,7 +356,7 @@ def bounded_post_opening_refresh(
     *,
     deadline: dt.datetime,
     max_batches: int = 2,
-    batch_size: int = 300,
+    batch_size: int = KITE_QUOTE_MAX_BATCH,
     now_fn: Callable[[], dt.datetime] | None = None,
 ) -> dict[str, object]:
     """Bounded post-09:30 quote refresh for pre-09:30 and stale/missing symbols.
@@ -313,11 +368,13 @@ def bounded_post_opening_refresh(
     clock_fn = now_fn if now_fn is not None else paper.now
     oe_ist = opening_end.astimezone(paper.IST)
     dl_ist = deadline.astimezone(paper.IST)
+    cap = max(1, min(int(batch_size), KITE_QUOTE_MAX_BATCH))
     pf = conservative_quote_filter(quotes, gaps, opening_end=oe_ist)
     candidates = sorted(pf["missing_or_stale"])
-    budget = max(0, int(max_batches)) * max(1, int(batch_size))
+    budget = max(0, int(max_batches)) * cap
     to_retry = candidates[:budget]
-    not_attempted = candidates[budget:]
+    # attempted means any provider-reader invocation; not_attempted is derived once by complement.
+    physical_budget = max(0, int(max_batches)) + 2  # one explicit size fallback permits up to two additional calls
 
     refreshed_quotes = dict(quotes)
     remaining_gaps = dict(gaps)
@@ -326,13 +383,14 @@ def bounded_post_opening_refresh(
     late: list[str] = []
     batches: list[dict[str, object]] = []
     errors: dict[str, str] = {}
+    fallbacks_used = 0
 
-    for i in range(0, len(to_retry), max(1, int(batch_size))):
+    def _run_refresh_batch(batch: list[str]) -> tuple[bool, bool]:
+        """Run one refresh batch; returns (succeeded, should_stop)."""
+        nonlocal fallbacks_used
         now = clock_fn().astimezone(paper.IST)
-        if (dl_ist - now).total_seconds() < 1:
-            not_attempted = to_retry[i:] + not_attempted
-            break
-        batch = to_retry[i : i + max(1, int(batch_size))]
+        if (dl_ist - now).total_seconds() < 1 or len(batches) >= physical_budget:
+            return False, True
         attempted.extend(batch)
         requested = now
         try:
@@ -340,7 +398,7 @@ def bounded_post_opening_refresh(
             if not isinstance(resp, dict):
                 raise ValueError("Invalid refresh quote response")
         except Exception as exc:
-            errors[f"batch_{i}"] = type(exc).__name__
+            errors[f"batch_{len(batches)}"] = type(exc).__name__
             batches.append({
                 "phase": "retry",
                 "requested_at": requested.isoformat(),
@@ -348,8 +406,16 @@ def bounded_post_opening_refresh(
                 "requested": len(batch),
                 "error": type(exc).__name__,
             })
-            not_attempted = to_retry[i + len(batch) :] + not_attempted
-            break
+            if (len(batch) > QUOTE_FALLBACK_BATCH and not fallbacks_used
+                    and quote_size_failure(exc)):
+                fallbacks_used += 1
+                sub_batches = iter_quote_batches(batch, batch_size=QUOTE_FALLBACK_BATCH)
+                for sub in sub_batches:
+                    ok, stop = _run_refresh_batch(sub)
+                    if stop or not ok:
+                        return False, True
+                return True, False
+            return False, True
         received = clock_fn().astimezone(paper.IST)
         if received > dl_ist:
             late.extend(batch)
@@ -360,8 +426,7 @@ def bounded_post_opening_refresh(
                 "requested": len(batch),
                 "error": "Late response discarded",
             })
-            not_attempted = to_retry[i + len(batch) :] + not_attempted
-            break
+            return False, True
         batch_gaps = 0
         for sym in batch:
             q = resp.get("NSE:" + sym)
@@ -386,7 +451,20 @@ def bounded_post_opening_refresh(
             "requested": len(batch),
             "gaps": batch_gaps,
         })
+        return True, False
 
+    planned = iter_quote_batches(to_retry, batch_size=cap)[: max(0, int(max_batches))]
+    for batch in planned:
+        # Once size fallback was needed, do not probe the same rejected large limit again.
+        send_batches = iter_quote_batches(batch, batch_size=QUOTE_FALLBACK_BATCH) if fallbacks_used else [batch]
+        for send_batch in send_batches:
+            ok, stop = _run_refresh_batch(send_batch)
+            if stop or not ok:
+                break
+        if stop or not ok:
+            break
+
+    not_attempted = sorted(set(candidates) - set(attempted))
     final_pf = conservative_quote_filter(refreshed_quotes, remaining_gaps, opening_end=oe_ist)
     still_pre_0930 = sorted(
         s for s, rsn in final_pf["missing_or_stale"].items()
@@ -400,12 +478,13 @@ def bounded_post_opening_refresh(
         "quotes": refreshed_quotes,
         "gaps": remaining_gaps,
         "prefilter": final_pf,
-        "attempted": attempted,
-        "recovered": recovered,
-        "late_responses": late,
+        "attempted": sorted(dict.fromkeys(attempted)),
+        "recovered": sorted(dict.fromkeys(recovered)),
+        "late_responses": sorted(dict.fromkeys(late)),
         "batches": batches,
+        "fallbacks_used": fallbacks_used,
         "still_pre_0930_quiet": still_pre_0930,
         "still_stale_or_missing": still_other,
-        "not_attempted": not_attempted,
+        "not_attempted": sorted(dict.fromkeys(not_attempted)),
         "errors": errors,
     }

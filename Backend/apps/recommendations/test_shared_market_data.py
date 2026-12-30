@@ -104,15 +104,16 @@ class SharedMarketDataTests(TestCase):
             self.assertEqual(len(results), 2)
             self.assertEqual(http_calls["instruments"], 1)
 
-            # Opening quotes for 2,470 symbols -> Long fetches 9 batches, Hybrid gets 0 extra HTTP calls
+            # Short synthetic 2,470-symbol universe fits five <=500 URL-safe batches; Hybrid gets no extra calls. Real symbols may need more URL-limited batches.
             syms = [f"SYM{i:04d}" for i in range(2470)]
             q1, g1, d1 = paper.collect_opening_quotes(r_long, syms, t0 - dt.timedelta(minutes=15), lambda *a, **k: None)
+            self.assertEqual(http_calls["quote"], 5)
             q2, g2, d2 = paper.collect_opening_quotes(r_hybrid, syms, t0 - dt.timedelta(minutes=15), lambda *a, **k: None)
             self.assertEqual(len(q1), 2470)
             self.assertEqual(len(q2), 2470)
             self.assertEqual(g1, {})
             self.assertEqual(g2, {})
-            self.assertEqual(http_calls["quote"], 9)
+            self.assertEqual(http_calls["quote"], 5)
 
             # Historical 5m call for same token -> 1 HTTP call shared across both
             r_long("instruments/historical/101/5minute", **{"from": f"{day} 09:15:00", "to": f"{day} 09:29:59"})

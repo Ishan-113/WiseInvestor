@@ -45,6 +45,7 @@ class SignupPlanGate extends StatelessWidget {
           onSignOut: onSignOut ?? authService.logout,
           onSelectTier: (tier) =>
               saveSignupTier(authService, apiClient, slug, tier),
+          apiClient: apiClient,
           onCheckout: (tier, create) =>
               signupCheckout(authService, apiClient, slug, tier, create),
           onHistory: () => signupPaymentHistory(apiClient, slug),
@@ -198,16 +199,15 @@ Future<void> saveSignupTier(
     );
   }
   final generation = authService.sessionGeneration;
-  final isDemoPayment = tier != 'FREE';
+  if (tier != 'FREE') {
+    throw const ApiException(
+      message:
+          'Payment setup pending. Choose the paid plan through subscription checkout after your organization configures its approved QR.',
+    );
+  }
   final response = await client.post(
-    isDemoPayment
-        ? '/subscriptions/signup-plan/demo-payment/'
-        : '/subscriptions/signup-plan/',
-    body: {
-      'organization_slug': organizationSlug,
-      'tier': tier,
-      if (isDemoPayment) 'confirmed': true,
-    },
+    '/subscriptions/signup-plan/',
+    body: {'organization_slug': organizationSlug, 'tier': tier},
   );
   if (authService.sessionGeneration != generation ||
       !authService.isAuthenticated) {
@@ -215,11 +215,7 @@ Future<void> saveSignupTier(
       message: 'Your session changed. Sign in again to continue.',
     );
   }
-  if (response is! Map ||
-      response['tier'] != tier ||
-      (isDemoPayment &&
-          (response['demo'] != true ||
-              response['status'] != 'DEMO_COMPLETED'))) {
+  if (response is! Map || response['tier'] != tier) {
     throw const ApiException(
       message: 'Could not confirm your plan. Please try again.',
     );
@@ -292,6 +288,7 @@ Future<Map<String, dynamic>> signupCheckout(
     result = Map<String, dynamic>.from(verified);
   }
   if (!create &&
+      result['mode'] != 'MANUAL_QR' &&
       result['status'] == 'CAPTURED' &&
       result['tier'] == tier &&
       result['current_tier'] == tier) {

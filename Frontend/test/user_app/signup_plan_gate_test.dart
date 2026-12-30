@@ -70,7 +70,7 @@ void main() {
             return http.Response(
               jsonEncode({
                 'success': true,
-                'data': {'mode': 'DEMO'},
+                'data': {'mode': 'DISABLED', 'payment_setup_pending': true},
               }),
               200,
             );
@@ -163,13 +163,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Choose your subscription'), findsOneWidget);
-      expect(
-        find.textContaining('Local demo mode does not collect money'),
-        findsOneWidget,
-      );
       expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.byType(UserHomeScreen), findsNothing);
-
       expect(find.text('Choose Free'), findsOneWidget);
       expect(find.text('No static IP included'), findsOneWidget);
       expect(find.text('Make payment'), findsNWidgets(3));
@@ -181,82 +176,14 @@ void main() {
       await tester.tap(gold);
       await tester.pumpAndSettle();
       expect(calls, isEmpty);
-      expect(find.text('Payment'), findsOneWidget);
-      expect(find.text('RMB'), findsWidgets);
-      expect(find.text('Intuvane'), findsNothing);
-      await tester.tap(find.text('Demo payment'));
-      await tester.pumpAndSettle();
-      expect(find.text('Demo payment gateway'), findsOneWidget);
-      expect(calls, isEmpty);
-      expect(find.text('UPI'), findsOneWidget);
-      expect(find.text('Card'), findsOneWidget);
-      expect(find.text('Net banking'), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.text('UPI'));
-      await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-      await tester.tap(find.text('Continue to payment details'));
-      await tester.pumpAndSettle();
-      expect(find.text('UPI payment details'), findsOneWidget);
-      expect(find.text('UPI ID'), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-      expect(calls, isEmpty);
-      await tester.tap(find.text('Use sample details'));
-      await tester.pumpAndSettle();
-      expect(calls, isEmpty);
-      await tester.ensureVisible(find.text('Complete demo payment'));
-      await tester.tap(find.text('Complete demo payment'));
-      await tester.pumpAndSettle();
-      expect(calls.single, {
-        'tier': 'GOLD',
-        'organization_slug': 'rmb',
-        'confirmed': true,
-      });
-      expect(find.text('Could not save plan.'), findsOneWidget);
+      expect(find.text('Payment setup pending. Your organization must configure its approved payment instructions.'), findsOneWidget);
+      expect(find.text('Demo payment'), findsNothing);
+      expect(find.text('Demo payment gateway'), findsNothing);
       expect(find.byType(BrokerOnboardingScreen), findsNothing);
       expect(find.byType(UserHomeScreen), findsNothing);
-
-      shouldFail = false;
-      await tester.tap(find.text('Complete demo payment'));
-      await tester.pumpAndSettle();
-      expect(calls, hasLength(2));
-      expect(find.text('Choose your subscription'), findsNothing);
-      expect(find.byType(BrokerOnboardingScreen), findsOneWidget);
-      expect(find.text('Find your strategy'), findsNothing);
-      expect(find.text("I'll do this later"), findsOneWidget);
-      final verify = find.text('Check connection and continue');
-      await tester.ensureVisible(verify);
-      await tester.tap(verify);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'Connect and authorize a supported broker before continuing.',
-        ),
-        findsOneWidget,
-      );
-      brokerConnected = true;
-      await tester.ensureVisible(verify);
-      await tester.tap(verify);
-      await tester.pumpAndSettle();
-      expect(find.text('Find your strategy'), findsOneWidget);
-      expect(find.byType(BrokerOnboardingScreen), findsNothing);
-      await tester.ensureVisible(find.text('Avoid losses'));
-      await tester.tap(find.text('Avoid losses'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Find my match'));
-      await tester.tap(find.text('Find my match'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Continue without a strategy'));
-      await tester.tap(find.text('Continue without a strategy'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BrokerOnboardingScreen), findsNothing);
-      expect(find.byType(UserHomeScreen), findsOneWidget);
-      expect(find.text('RMB'), findsWidgets);
       final memberships = auth.session.user!['organizations'] as List;
-      expect(memberships.single['signup_plan_tier'], 'GOLD');
-      expect(memberships.single['signup_plan_required'], false);
-      expect(memberships.single['strategy_onboarding_required'], false);
-      expect(memberships.single['strategy_broker_required'], false);
+      expect(memberships.single['signup_plan_tier'], isNull);
+      expect(memberships.single['signup_plan_required'], true);
     },
   );
 

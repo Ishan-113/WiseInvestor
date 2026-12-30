@@ -37,7 +37,7 @@ void main() {
       expect(find.text('Intuvane'), findsNothing);
       expect(find.text('$plan subscription'), findsOneWidget);
       expect(
-        find.textContaining('Payments are not activated yet'),
+        find.textContaining('Payment setup pending'),
         findsOneWidget,
       );
       await tester.pageBack();
@@ -55,17 +55,16 @@ void main() {
             tier: 'GOLD',
             amount: 1000,
             load: (_) async => {'mode': 'DISABLED'},
-            onDemo: () async => fail('Demo must not run'),
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('Payments are not activated yet'),
+        find.textContaining('Payment setup pending'),
         findsOneWidget,
       );
       expect(find.text('Create secure checkout'), findsNothing);
-      expect(find.text('Complete demo payment'), findsNothing);
+      expect(find.text('Demo payment'), findsNothing);
     },
   );
 
@@ -86,7 +85,6 @@ void main() {
               if (started) 'checkout_url': 'https://rzp.io/i/fixture',
             };
           },
-          onDemo: () async => fail('Do not bypass hosted checkout'),
         ),
       ),
     );

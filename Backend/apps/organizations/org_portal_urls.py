@@ -27,6 +27,7 @@ from apps.organizations.org_portal_views import (
     OrganizationRolesPermissionsView,
     OrganizationSettingsListView,
     OrganizationSubscriptionListView,
+    OrganizationQRView,
     OrganizationUserListView,
 )
 from apps.organizations.information_urls import information_urlpatterns
@@ -112,6 +113,8 @@ urlpatterns = [
     ),
     path("instruments/", OrganizationInstrumentListView.as_view(), name="instrument_list"),
     path("subscriptions/", OrganizationSubscriptionListView.as_view(), name="subscription_list"),
+    path("subscriptions/qr/", OrganizationQRView.as_view(), name="qr_review"),
+    path("subscriptions/qr/<uuid:reference>/", OrganizationQRView.as_view(), name="qr_proof"),
     path(
         "recommendations/",
         OrganizationRecommendationListView.as_view(),
