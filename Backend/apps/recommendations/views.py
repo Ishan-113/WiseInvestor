@@ -74,23 +74,12 @@ def _get_subscriber_recommendations_qs(request):
         .prefetch_related("legs")
     )
     from .v55.review import PREFIX
-    from .hybrid_v55.review import HYBRID_PREFIX
+    from .hybrid_v55.review import HYBRID_PREFIX, assigned_organizations
     strategy = Q(recommendation_code__startswith=PREFIX) | Q(recommendation_code__istartswith=HYBRID_PREFIX)
     if not is_platform_super_admin(request.user):
         restricted_orgs = restricted_strategy_memberships(request.user).values("organization_id")
         qs = qs.exclude(strategy, organization_id__in=restricted_orgs)
-        from django.db.models import F
-        from .strategy_models import StrategyAssignment
-        hybrid_orgs = StrategyAssignment.objects.filter(
-            membership__user=request.user, membership__is_active=True, enabled=True,
-            strategy__enabled=True, strategy__code="v55-hybrid",
-            strategy__organization_id=F("membership__organization_id"),
-        ).filter(
-            Q(membership__strategypreference__isnull=True) |
-            (Q(membership__strategypreference__completed=True) &
-             (Q(membership__strategypreference__codes__0="v55-hybrid") |
-              Q(membership__strategypreference__codes__1="v55-hybrid")))
-        ).values("membership__organization_id")
+        hybrid_orgs = assigned_organizations(request.user)
         qs = qs.filter(~Q(recommendation_code__istartswith=HYBRID_PREFIX) | Q(organization_id__in=hybrid_orgs))
     org, _ = resolve_organization_scope(request)
     if org is not None:
@@ -213,7 +202,14 @@ class RecommendationDetailView(APIView):
         if request.query_params.get("preview") == "kite-exits":
             from apps.executions.kite_replay import preview
             return success_response(data={"preview": "\n\n".join(preview(leg) for leg in rec.legs.all())})
-        return success_response(data=RecommendationDetailSerializer(rec).data)
+        data = RecommendationDetailSerializer(rec).data
+        from .hybrid_v55 import review as hybrid
+        if rec.recommendation_code.upper().startswith(hybrid.HYBRID_PREFIX):
+            data["execution_enabled"] = hybrid.review_is_current(rec, request.user, hybrid.paper.now())
+            response = success_response(data=data)
+            response["Cache-Control"] = "private, no-store"
+            return response
+        return success_response(data=data)
 
 
 class RecommendationExecuteView(APIView):

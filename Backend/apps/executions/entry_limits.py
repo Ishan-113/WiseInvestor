@@ -46,7 +46,10 @@ def is_live_account(account):
 
 
 def strategy_key(rec):
+    from apps.recommendations.hybrid_v55.review import HYBRID_PREFIX
     from apps.recommendations.v55.review import PREFIX
+    if rec.recommendation_code.upper().startswith(HYBRID_PREFIX):
+        return "v55-hybrid"
     return V55 if rec.recommendation_code.startswith(PREFIX) else GENERAL
 
 

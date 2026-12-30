@@ -133,7 +133,8 @@ class OperationalP0P1Tests(TestCase):
             r_draft = client.get("/api/v1/recommendations/strategy-signals/", HTTP_X_ORGANIZATION_SLUG="e2e-org")
         self.assertEqual(r_draft.json()["data"]["signals"], [])
 
-        transition_recommendation_status(recommendation=rec, target_status=Recommendation.Status.PUBLISHED, actor=analyst)
+        with self.settings(HYBRID_KITE_PIPELINE_ENABLED=True), patch.object(paper, "now", return_value=clock):
+            transition_recommendation_status(recommendation=rec, target_status=Recommendation.Status.PUBLISHED, actor=analyst)
         with patch("apps.recommendations.options_radar.api.timezone.now", return_value=clock):
             r_pub = client.get("/api/v1/recommendations/strategy-signals/", HTTP_X_ORGANIZATION_SLUG="e2e-org")
         self.assertEqual(len(r_pub.json()["data"]["signals"]), 1)

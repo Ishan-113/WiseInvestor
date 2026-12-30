@@ -97,7 +97,7 @@ class HybridFeatureAndDraftTests(TestCase):
                 return {"candles": [["2025-12-30T09:15:00+0530", 100, 101, 99, 100.5, 500]]}
             return {"candles": [["2026-12-27T09:15:00+0530", 100, 101, 99, 100.5, 500]]}
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, override_settings(HYBRID_KITE_PIPELINE_ENABLED=True):
             with patch.object(features, "cache_root", return_value=Path(tmp)):
                 daily1, _ = features.fetch_symbol_history(fake_read, 99999, day1, use_cache=True, daily_start=dt.date(2026, 12, 25))
                 self.assertIn(dt.date(2026, 12, 27), daily1)
@@ -192,7 +192,7 @@ class HybridFeatureAndDraftTests(TestCase):
         rec, created = review.prepare_hybrid_draft(self.org, self.analyst, comp_entry, clock)
         self.assertTrue(created)
         self.assertEqual(rec.status, Recommendation.Status.DRAFT)
-        self.assertEqual(rec.recommendation_code, "V55-HYBRID-2026-12-29-HYTEST")
+        self.assertEqual(rec.recommendation_code, review.hybrid_code_for(clock.date(), "HYTEST", self.org.pk))
 
         rec2, created2 = review.prepare_hybrid_draft(self.org, self.analyst, comp_entry, clock)
         self.assertFalse(created2)
@@ -234,7 +234,7 @@ class HybridFeatureAndDraftTests(TestCase):
         pub_payload = r_pub.json()
         rows = pub_payload.get("results", pub_payload.get("data", {}).get("results", []))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["recommendation_code"], "V55-HYBRID-2026-12-29-HYTEST")
+        self.assertEqual(rows[0]["recommendation_code"], rec.recommendation_code)
 
     def test_authorized_automatic_publication_for_hybrid_and_status_reporting(self):
         from apps.recommendations.v55.review import auto_publication_status
@@ -254,7 +254,7 @@ class HybridFeatureAndDraftTests(TestCase):
 
         # Clean up draft and test authorized automatic publication when pipeline + org are approved
         Recommendation.objects.filter(pk=rec.pk).delete()
-        with override_settings(HYBRID_KITE_PIPELINE_ENABLED=True, HYBRID_AUTO_PUBLISH_ORGANIZATIONS=("hy-org",)):
+        with override_settings(HYBRID_KITE_PIPELINE_ENABLED=True, HYBRID_AUTO_PUBLISH_ORGANIZATIONS=("hy-org",)), patch.object(paper, "now", return_value=clock):
             self.assertEqual(auto_publication_status(self.org, "hybrid"), "active")
             rec_auto, created_auto = review.prepare_hybrid_draft(self.org, self.analyst, comp_entry, clock)
             self.assertTrue(created_auto)
@@ -275,7 +275,7 @@ class HybridFeatureAndDraftTests(TestCase):
             pub_payload = r_pub.json()
             rows = pub_payload.get("results", pub_payload.get("data", {}).get("results", []))
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["recommendation_code"], "V55-HYBRID-2026-12-29-HYTEST")
+            self.assertEqual(rows[0]["recommendation_code"], rec_auto.recommendation_code)
 
     def test_v55_long_auto_publication_respects_org_authorization(self):
         from apps.recommendations.v55.review import auto_publication_status
@@ -291,7 +291,7 @@ class HybridFeatureAndDraftTests(TestCase):
 
         day = dt.date(2026, 12, 29)
         entry_row = {"date": str(day), "ticker": "HYTEST", "minute": 35, "entry": 105.0, "stop": 102.0, "target": 115.0, "shares": 10, "arm": "new compression"}
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, override_settings(HYBRID_KITE_PIPELINE_ENABLED=True):
             with patch.object(forward, "root", return_value=Path(tmp)):
                 p = forward.path(self.org.pk, day)
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -343,7 +343,7 @@ class HybridFeatureAndDraftTests(TestCase):
         self.assertTrue(all(e["arm"] == "baseline" for e in res["entries"]))
 
     def test_validate_symbol_cache_rejects_corrupt_or_empty_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, override_settings(HYBRID_KITE_PIPELINE_ENABLED=True):
             with patch.object(features, "cache_root", return_value=Path(tmp)):
                 bad_file = Path(tmp) / "12345.json"
                 bad_file.write_text("{corrupt", encoding="utf8")
@@ -354,6 +354,7 @@ class HybridFeatureAndDraftTests(TestCase):
     def test_worker_surfaces_publication_failure_instead_of_swallowing(self):
         from apps.recommendations.hybrid_v55 import forward
         from apps.recommendations.test_weighted_risky import fixture
+        from django.test import override_settings
         import json
 
         day = dt.date(2026, 12, 29)
@@ -365,7 +366,7 @@ class HybridFeatureAndDraftTests(TestCase):
         def fake_source(org_id, start, progress, guard):
             yield {"day": str(day), "last": 25, "symbols": ["MISSING_INST"], "original": {"MISSING_INST": None}, "fallback": {"MISSING_INST": row}}
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, override_settings(HYBRID_KITE_PIPELINE_ENABLED=True):
             with patch.object(forward, "root", return_value=Path(tmp)), \
                  patch.object(forward, "active_local_kite_session", return_value=("k", "t", self.org.pk)), \
                  patch.object(paper, "now", return_value=clock):
@@ -425,8 +426,16 @@ class HistoricalSessionTests(TestCase):
         for stamp in ("2025-04-26", "2026-01-15", "2026-11-10", "2026-12-25"):
             self.assertNotIn(dt.date.fromisoformat(stamp), days)
         self.assertIn(dt.date(2026, 12, 29), historical_sessions(dt.date(2026, 12, 30)))
+        for day, prior in (("2026-12-31", "2026-12-30"), ("2027-01-01", "2026-12-31"),
+                           ("2027-01-04", "2027-01-01"), ("2027-01-27", "2027-01-25")):
+            self.assertEqual(max(historical_sessions(dt.date.fromisoformat(day))), dt.date.fromisoformat(prior))
+        from .hybrid_v55.sessions import expected_bars
+        special = dt.date(2027, 10, 29)
+        self.assertIn(special, historical_sessions(dt.date(2027, 11, 1)))
+        with self.assertRaisesRegex(ValueError, "timings pending"):
+            expected_bars(123, special)
         with self.assertRaises(ValueError):
-            historical_sessions(dt.date(2026, 12, 31))
+            historical_sessions(dt.date(2028, 1, 3))
 
     def test_prewarm_requires_listing_and_uses_exact_sessions(self):
         from .hybrid_v55.sessions import historical_sessions

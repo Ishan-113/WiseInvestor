@@ -718,7 +718,7 @@ class MultiTenantDjangoPortalTests(TestCase):
         # Consuming ABC's reset URL updates password and invalidates reuse
         abc_reset = Client().post(
             f"/{forgot_path}",
-            {"new_password1": "AbcStrongPassword!123", "new_password2": "AbcStrongPassword!123"},
+            {"new_password1": "AbcUpdatedPassword!456", "new_password2": "AbcUpdatedPassword!456"},
         )
         self.assertEqual(abc_reset.status_code, 302)
         self.assertEqual(
@@ -746,7 +746,7 @@ class MultiTenantDjangoPortalTests(TestCase):
             reverse("accounts:login"),
             {
                 "email": "admin@abcsecurities.in",
-                "password": "AbcStrongPassword!123",
+                "password": "AbcUpdatedPassword!456",
                 "organization_slug": "abcsecurities",
             },
             format="json",
@@ -777,7 +777,7 @@ class MultiTenantDjangoPortalTests(TestCase):
         # ABC Admin signs in -> redirected to /o/abcsecurities/dashboard/
         abc_login = abc_browser.post(
             "/o/abcsecurities/login/",
-            {"email": "admin@abcsecurities.in", "password": "AbcStrongPassword!123"},
+            {"email": "admin@abcsecurities.in", "password": "AbcUpdatedPassword!456"},
         )
         self.assertEqual(abc_login.status_code, 302)
         self.assertEqual(abc_login.url, "/o/abcsecurities/dashboard/")

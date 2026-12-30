@@ -1,7 +1,7 @@
 """NSE CM session dates for Hybrid history, independent of the symbol cache."""
 import datetime as dt
 
-from ..v55.scheduler import _HOLIDAYS
+from ..v55.scheduler import NSE_CM_CALENDARS, _HOLIDAYS
 
 # Weekday closures from nse_calendar.csv cross-checked with NIFTY50-minute-v18.
 # NSE CMTR67685: 2025-04-26 was a mock. See work/AGENT_HANDOFF.md for sources.
@@ -18,23 +18,23 @@ _CLOSED = {
     2024: "0122 0126 0308 0325 0329 0411 0417 0501 0520 0617 0717 0815 1002 1115 1120 1225",
     2025: "0226 0314 0331 0410 0414 0418 0501 0815 0827 1002 1022 1105 1225",
 }
-_WEEKEND = {
+_SPECIAL = {
     "2015-02-28", "2016-10-30", "2019-10-27", "2020-02-01", "2020-11-14",
     "2023-11-12", "2024-01-20", "2024-03-02", "2024-05-18", "2025-02-01",
-    "2026-02-01", "2026-11-08",
+    "2026-02-01", "2026-11-08", "2027-10-29",
 }
 
 
 def historical_sessions(day: dt.date) -> frozenset[dt.date]:
     """All sessions since the daily seed, including shortened and weekend sessions."""
     start = dt.date(2015, 1, 1)
-    if not start < day <= dt.date(2026, 12, 30):
-        raise ValueError("NSE history verified only through 2026-12-29")
+    if day <= start or day.year not in _CLOSED and day.year not in NSE_CM_CALENDARS:
+        raise ValueError("Unknown NSE equity calendar")
     closed = {dt.date.fromisoformat(s) for s in _HOLIDAYS}
     for year, stamps in _CLOSED.items():
         closed.update(dt.date(year, int(s[:2]), int(s[2:])) for s in stamps.split())
     days = (start + dt.timedelta(days=i) for i in range((day - start).days))
-    return frozenset(d for d in days if (d.weekday() < 5 and d not in closed) or d.isoformat() in _WEEKEND)
+    return frozenset(d for d in days if (d.weekday() < 5 and d not in closed) or d.isoformat() in _SPECIAL)
 
 
 # NSE_CM_security_DDMMYYYY.csv.gz: EQ ElgbltyClsgAuctnSsn=1, grouped by contiguous session ranges.
@@ -88,6 +88,8 @@ _CAS = {
 
 def expected_bars(token: int, day: dt.date) -> range:
     """09:15-relative continuous slots. CMTR76941 Muhurat and Aug 3–Dec 4 CAS."""
+    if day == dt.date(2027, 10, 29):
+        raise ValueError("CMTR78111 Muhurat timings pending")
     start = 61 if day == dt.date(2026, 11, 8) else 0
     cas = any(a <= day <= b and token in tokens for (a, b), tokens in _CAS.items())
     return range(start, 72 if cas else 75)

@@ -25,6 +25,23 @@ class RecoveryTests(TestCase):
         f._save_symbol_cache(self.token,self.daily,self.bars)
         return f.validate_and_recover_symbol(read,'TEST',self.token,self.day,self.sessions[0],self.sessions,**kw)
 
+    def test_rollover_needs_completed_prior_session_and_real_bars(self):
+        tomorrow = self.day + dt.timedelta(days=1)
+        sessions = historical_sessions(tomorrow)
+        def check():
+            return f._valid_history(self.token, tomorrow, self.daily, self.bars, sessions, self.sessions[0])
+        with patch.object(f.paper, "now") as now:
+            now.return_value = dt.datetime(2026, 12, 30, 10, 0, tzinfo=dt.timezone.utc)
+            self.assertFalse(check())
+            self.daily[self.day] = 100
+            self.bars[self.day] = dict(self.bars[self.d])
+            self.assertTrue(check())
+            now.return_value -= dt.timedelta(seconds=1)
+            self.assertFalse(check())
+            now.return_value += dt.timedelta(days=1)
+            self.bars[self.day][74] = [100, 99, 101, 100, 1]
+            self.assertFalse(check())
+
     def test_older_seed_hole_is_disclosed(self):
         del self.daily[self.sessions[2]]
         evidence = {}

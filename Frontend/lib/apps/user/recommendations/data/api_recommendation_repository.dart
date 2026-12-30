@@ -545,6 +545,7 @@ class ApiRecommendationRepository extends ChangeNotifier
               'HISTORICAL',
       isLocked: row['is_locked'] == true,
       isSimulatedDemo: false,
+      hybridExecutionEnabled: row['execution_enabled'] == true,
     );
   }
 

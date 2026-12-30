@@ -182,6 +182,7 @@ def create_recommendation(
     validated_data: dict,
     legs_data: list[dict],
     organization=None,
+    scanner_hybrid=False,
 ) -> Recommendation:
     _validate_legs_payload(
         legs_data,
@@ -203,6 +204,12 @@ def create_recommendation(
         )
 
     code = validated_data.get("recommendation_code") or generate_reference_code("REC")
+    from .hybrid_v55.review import HYBRID_PREFIX
+    if code.upper().startswith(HYBRID_PREFIX) and (
+        not scanner_hybrid or requested_status != Recommendation.Status.DRAFT
+    ):
+        raise ValidationError(message="Hybrid recommendations are created by the scanner.",
+                              code="HYBRID_SCANNER_REQUIRED")
     now = datetime.now(timezone.utc)
 
     with transaction.atomic():
@@ -249,6 +256,7 @@ def update_recommendation(
 
     previous_snapshot = serialize_recommendation_snapshot(recommendation)
 
+    caller_rec = recommendation
     with transaction.atomic():
         for field, value in validated_data.items():
             setattr(recommendation, field, value)
@@ -270,6 +278,11 @@ def update_recommendation(
 
         recommendation.version += 1
         recommendation.save()
+        if caller_rec is not recommendation:
+            caller_rec.version = recommendation.version
+            caller_rec.status = recommendation.status
+            caller_rec.published_at = recommendation.published_at
+            caller_rec.closed_at = recommendation.closed_at
 
         updated_snapshot = serialize_recommendation_snapshot(recommendation)
         RecommendationHistory.objects.create(
@@ -321,7 +334,21 @@ def transition_recommendation_status(
     previous_snapshot = serialize_recommendation_snapshot(recommendation)
     now = datetime.now(timezone.utc)
 
+    caller_rec = recommendation
     with transaction.atomic():
+        from .hybrid_v55 import review as hybrid
+        if (target_status in {Recommendation.Status.PUBLISHED, Recommendation.Status.ACTIVE}
+                and recommendation.recommendation_code.upper().startswith(hybrid.HYBRID_PREFIX)):
+            from .v55.portal import _analyst_kite_membership
+            recommendation = Recommendation.objects.select_for_update().get(pk=recommendation.pk)
+            now = hybrid.paper.now()
+            if (not getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False)
+                    or recommendation.status != current or not recommendation.organization_id
+                    or not _analyst_kite_membership(actor, recommendation.organization)
+                    or not hybrid.publication_is_current(recommendation, now)):
+                raise ValidationError(message="A verified analyst and a current Hybrid scanner observation are required.",
+                                      code="HYBRID_PUBLICATION_UNAVAILABLE")
+            previous_snapshot = serialize_recommendation_snapshot(recommendation)
         recommendation.status = target_status
         if (
             target_status in {Recommendation.Status.PUBLISHED, Recommendation.Status.ACTIVE}
@@ -347,6 +374,11 @@ def transition_recommendation_status(
 
         recommendation.version += 1
         recommendation.save()
+        if caller_rec is not recommendation:
+            caller_rec.version = recommendation.version
+            caller_rec.status = recommendation.status
+            caller_rec.published_at = recommendation.published_at
+            caller_rec.closed_at = recommendation.closed_at
 
         RecommendationHistory.objects.create(
             recommendation=recommendation,

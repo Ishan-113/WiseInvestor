@@ -132,6 +132,136 @@
         {% endif %}
       </section>
 
+      <style>
+      #scanner .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+      #scanner .metrics div{background:var(--wi-surface-alt);border:1px solid var(--wi-border);border-radius:8px;padding:12px;min-width:0}
+      #scanner .metrics strong{display:block;font-size:24px;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+      #scanner form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:16px 0}
+      #scanner label{flex:1 1 160px}
+      #scanner select{display:block;width:100%;margin-top:5px;font:inherit;padding:11px;border:1px solid #8797ad99;border-radius:8px;background:inherit;color:inherit}
+      #scanner option{color:#152235;background:white}
+      #scanner .scanner-table{max-width:100%;overflow-x:auto}
+      #scanner table{width:100%;border-collapse:collapse;font-size:14px}
+      #scanner th,#scanner td{padding:10px 6px;border-bottom:1px solid #8797ad44;text-align:left;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+      #scanner nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
+      #scanner .quote-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+      #scanner .quote-summary div{border:1px solid var(--wi-border);background:var(--wi-surface-alt);border-radius:6px;padding:9px;min-width:0}
+      #scanner .quote-summary strong{font-size:18px;display:block;font-variant-numeric:tabular-nums}
+      #scanner .quote-summary .recovered{color:var(--wi-success)}
+      #scanner .quote-summary .excluded{color:var(--wi-warning)}
+      #scanner details.group-box{margin:8px 0;border:1px solid var(--wi-border);border-radius:8px;padding:8px 12px;background:var(--wi-surface-alt)}
+      @container(max-width:440px){#scanner .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      </style>
+      <section id="scanner" aria-labelledby="hybrid-scanner-title">
+        <h2 id="hybrid-scanner-title">V55 Hybrid Scanner Report</h2>
+        {% if diagnostic_report %}
+        <p><strong>Quote recovery:</strong> {{ diagnostic_report.quote_recovery.initial_count }} initial gaps, {{ diagnostic_report.quote_recovery.recovered_count }} recovered, {{ diagnostic_report.quote_recovery.remaining_count }} still excluded.</p>
+        <div class="quote-summary" aria-label="Quote recovery summary">
+          <div><small>Initial gaps</small><strong>{{ diagnostic_report.quote_recovery.initial_count }}</strong></div>
+          <div><small>Recovered</small><strong class="recovered">{{ diagnostic_report.quote_recovery.recovered_count }}</strong></div>
+          <div><small>Excluded</small><strong class="excluded">{{ diagnostic_report.quote_recovery.remaining_count }}</strong></div>
+        </div>
+        <details><summary>Quote recovery details</summary>
+          {% for label,count in diagnostic_report.quote_recovery.initial_reasons.items %}<p>{{ label }}: {{ count }} initially</p>{% endfor %}
+          <p>{% if diagnostic_report.quote_recovery.recovered_symbols %}Recovered: {{ diagnostic_report.quote_recovery.recovered_symbols|join:", " }}{% else %}No gaps recovered.{% endif %}</p>
+          {% if diagnostic_report.quote_recovery.retry_deadline %}<p>Retry cutoff: {{ diagnostic_report.quote_recovery.retry_deadline }}.</p>{% endif %}
+        </details>
+        <small>Retries use the same freshness gate. No stale or late retry packet is accepted.</small>
+
+        <div class="metrics">
+          <div><small>Scanned</small><strong>{{ diagnostic_report.counts.mapped }}</strong></div>
+          <div><small>Fresh quotes</small><strong>{{ diagnostic_report.counts.fresh }}</strong></div>
+          <div><small>Potential</small><strong>{{ diagnostic_report.counts.potential }}</strong></div>
+          <div><small>Opening eligible</small><strong>{{ diagnostic_report.counts.opening_eligible }}</strong></div>
+          <div><small>Strict eligible</small><strong>{{ diagnostic_report.counts.strict_eligible }}</strong></div>
+          <div><small>Entered</small><strong>{{ diagnostic_report.counts.qualifying_entries }}</strong></div>
+        </div>
+        <small>{{ diagnostic_report.caption }} &middot; Insufficient history &middot; {{ diagnostic_report.counts.insufficient_history }} &middot; Missing or outdated quotes &middot; {{ diagnostic_report.counts.stale }}</small>
+
+        <form method="get" action="#scanner">
+          <input type="hidden" name="scope" value="{{ scope }}">
+          <input type="hidden" name="wallet" value="{{ wallet }}">
+          <label>Stock symbol<input type="search" name="stock" value="{{ diagnostic_report.query }}" placeholder="Search NSE symbols" maxlength="50"></label>
+          <label>Outcome<select name="group"><option value="">All outcomes</option>
+            {% for group_name,group_count,_ in diagnostic_report.groups %}
+            <option value="{{ group_name }}"{% if diagnostic_report.selected == group_name %} selected{% endif %}>{{ group_name }} ({{ group_count }})</option>
+            {% endfor %}
+          </select></label>
+          <button type="submit">Filter</button><a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}#scanner">Reset</a>
+        </form>
+
+        {% if diagnostic_report.filtered %}
+        <div class="scanner-table" role="region" aria-label="Scanner decisions table" tabindex="0">
+          <table aria-label="Scanner decisions">
+            <thead><tr><th>Stock</th><th>Outcome</th><th>Reason</th></tr></thead>
+            <tbody>
+              {% for row in diagnostic_report.page %}
+              <tr>
+                <th scope="row">{{ row.symbol }}</th>
+                <td>{{ row.group }}</td>
+                <td>
+                  <details>
+                    <summary>{{ row.original_arm }}</summary>
+                    <small><strong>Original (V55):</strong> {{ row.original_arm }}{% if row.original_at %} ({{ row.original_at }}){% endif %}<br>
+                    <strong>Weighted Risky:</strong> {{ row.weighted_arm }} ({{ row.decision_at }})<br>
+                    <strong>Compression:</strong> {{ row.compression_arm }} ({{ row.decision_at }})</small>
+                  </details>
+                </td>
+              </tr>
+              {% empty %}<tr><td colspan="3">No matching stocks. Try another symbol or outcome.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <nav aria-label="Scanner pages">
+          {% if diagnostic_report.page.has_previous %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;stock={{ diagnostic_report.query|urlencode }}&amp;group={{ diagnostic_report.selected|urlencode }}&amp;diag_page={{ diagnostic_report.page.previous_page_number }}#scanner">Previous</a>{% endif %}
+          <span>{{ diagnostic_report.page.start_index }}&ndash;{{ diagnostic_report.page.end_index }} of {{ diagnostic_report.page.paginator.count }}</span>
+          {% if diagnostic_report.page.has_next %}<a href="?scope={{ scope|urlencode }}&amp;wallet={{ wallet }}&amp;stock={{ diagnostic_report.query|urlencode }}&amp;group={{ diagnostic_report.selected|urlencode }}&amp;diag_page={{ diagnostic_report.page.next_page_number }}#scanner">Next</a>{% endif %}
+        </nav>
+        {% else %}
+        {% for group_name,group_count,group_rows in diagnostic_report.groups %}
+        <details class="group-box">
+          <summary>{{ group_name }} ({{ group_count }})</summary>
+          <div class="scanner-table" style="margin-top:8px">
+            <table aria-label="{{ group_name }}">
+              <thead><tr><th>Stock</th><th>Outcome</th><th>Reason</th></tr></thead>
+              <tbody>
+                {% for row in group_rows|slice:":20" %}
+                <tr>
+                  <th scope="row">{{ row.symbol }}</th>
+                  <td>{{ row.group }}</td>
+                  <td>
+                    <details>
+                      <summary>{{ row.original_arm }}</summary>
+                      <small><strong>Original (V55):</strong> {{ row.original_arm }}{% if row.original_at %} ({{ row.original_at }}){% endif %}<br>
+                      <strong>Weighted Risky:</strong> {{ row.weighted_arm }} ({{ row.decision_at }})<br>
+                      <strong>Compression:</strong> {{ row.compression_arm }} ({{ row.decision_at }})</small>
+                    </details>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            {% if group_count > 20 %}<small>Showing first 20 of {{ group_count }}. Filter by Outcome or Stock symbol above to view all.</small>{% endif %}
+          </div>
+        </details>
+        {% endfor %}
+        {% endif %}
+        {% elif forward_state.counts %}
+        <div class="metrics">
+          <div><small>Mapped</small><strong>{% firstof forward_state.counts.mapped total_mapped_count "—" %}</strong></div>
+          <div><small>Validated / eligible</small><strong>{% if forward_state.counts.eligible != None %}{{ forward_state.counts.eligible }}{% else %}{{ strict_eligible_count|default_if_none:"—" }}{% endif %}</strong></div>
+          <div><small>Scanned</small><strong>{{ forward_state.counts.fresh_quotes|default:"0" }}</strong></div>
+          <div><small>Missing / stale</small><strong>{{ forward_state.counts.quote_gaps|default:"0" }}</strong></div>
+          <div><small>Ineligible</small><strong>{% if forward_state.counts.ineligible != None %}{{ forward_state.counts.ineligible }}{% else %}{{ ineligible_count|default_if_none:"—" }}{% endif %}</strong></div>
+          <div><small>Entered</small><strong>{{ forward_state.entries|length }}</strong></div>
+        </div>
+        {% else %}
+        <small>No recorded scan coverage or counters yet.</small>
+        {% endif %}
+        {% if forward_arm_counts %}<div class="v55-actions">{% for arm,count in forward_arm_counts.items %}<span class="pill">{{ arm }}: {{ count }}</span>{% endfor %}</div>{% endif %}
+        {% if forward_state.reason %}<small>{{ forward_state.reason }}</small>{% endif %}
+      </section>
+
       <section id="queue" aria-labelledby="hybrid-queue-title">
         <div class="stock-head">
           <h2 id="hybrid-queue-title">Analyst review queue</h2>
@@ -156,36 +286,13 @@
       <section id="published" aria-labelledby="hybrid-published-title">
         <div class="stock-head">
           <h2 id="hybrid-published-title">Published today</h2>
-          <span class="pill {% if hybrid_auto_status == 'active' %}{% else %}warning{% endif %}">{% if hybrid_auto_status == 'active' %}Auto-publish active{% elif hybrid_auto_status == 'manual' %}Manual RA review{% else %}Publication disabled{% endif %}</span>
+          <span class="pill">{{ published_calls|length }} published</span>
         </div>
         {% if published_calls %}
           {% for call in published_calls %}<div class="row"><strong>{{ call.underlying_symbol }}</strong> <span>{{ call.recommendation_code }} &middot; {{ call.status }}</span></div>{% endfor %}
         {% else %}
         <div class="empty-state"><span class="empty-icon" aria-hidden="true">&#10148;</span><div><strong>No published signals</strong><small>No Hybrid customer signals are published; only authorized, published Recommendation records appear here.</small></div></div>
         {% endif %}
-      </section>
-
-      <section id="scanner" aria-labelledby="hybrid-scanner-title">
-        <details>
-          <summary id="hybrid-scanner-title">Scanner Report &middot; {{ forward_state.status|title }}</summary>
-          {% if forward_state.counts %}
-          <dl class="evidence">
-            <div><dt>Mapped</dt><dd>{% firstof forward_state.counts.mapped total_mapped_count "—" %}</dd></div>
-            <div><dt>Validated / eligible</dt><dd>{% if forward_state.counts.eligible != None %}{{ forward_state.counts.eligible }}{% else %}{{ strict_eligible_count|default_if_none:"—" }}{% endif %}</dd></div>
-            <div><dt>Scanned</dt><dd>{{ forward_state.counts.fresh_quotes|default:"0" }}</dd></div>
-            <div><dt>Missing / stale</dt><dd>{{ forward_state.counts.quote_gaps|default:"0" }}</dd></div>
-            <div><dt>Ineligible</dt><dd>{% if forward_state.counts.ineligible != None %}{{ forward_state.counts.ineligible }}{% else %}{{ ineligible_count|default_if_none:"—" }}{% endif %}</dd></div>
-            <div><dt>Missing data</dt><dd>{{ forward_state.counts.missing_data|default:"0" }}</dd></div>
-            <div><dt>No signal</dt><dd>{{ forward_state.counts.no_signal|default:"0" }}</dd></div>
-            <div><dt>Shortlisted</dt><dd>{{ forward_shortlist.paginator.count }}</dd></div>
-            <div><dt>Qualified</dt><dd>{{ forward_state.entries|length }}</dd></div>
-          </dl>
-          {% else %}
-          <small>No recorded scan coverage or counters yet.</small>
-          {% endif %}
-          {% if forward_arm_counts %}<div class="v55-actions">{% for arm,count in forward_arm_counts.items %}<span class="pill">{{ arm }}: {{ count }}</span>{% endfor %}</div>{% endif %}
-          {% if forward_state.reason %}<small>{{ forward_state.reason }}</small>{% endif %}
-        </details>
       </section>
     </div>
 

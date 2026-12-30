@@ -279,6 +279,141 @@ class ForwardWorkflowTests(TestCase):
         self.assertEqual(self.client.post(self.url,{"action":"run_paper"},HTTP_X_FORWARDED_FOR="192.0.2.1").status_code,403)
         self.assertEqual(forward.read_state(self.org.pk,DAY)["status"],"not_started")
 
+    def test_diagnostic_scanner_report_ui_search_and_tenant_isolation(self):
+        import json
+        p = forward.diagnostic_path(self.org.pk, DAY)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "organization": self.org.pk,
+            "day": str(DAY),
+            "is_retrospective": True,
+            "incomplete_coverage": True,
+            "notice": "Retrospective post-window diagnostic · Incomplete universe (177 stale/missing quotes excluded) · Not live execution.",
+            "counts": {
+                "mapped": 2473, "fresh": 2296, "stale": 177, "recovered": 12,
+                "potential": 19, "opening_eligible": 7, "insufficient_history": 2,
+                "strict_eligible": 5, "qualifying_entries": 0,
+            },
+            "records": [
+                {
+                    "symbol": "EMUDHRA", "group": "Strict-eligible opening candidates",
+                    "original_arm": "Breakout: Midpoint reached before breakout",
+                    "weighted_arm": "No frozen base signal",
+                    "compression_arm": "Opening turnover below 75 crore",
+                    "decision_at": "2026-12-30T09:41:00+05:30",
+                },
+                {
+                    "symbol": "JNPR", "group": "Insufficient history (<200 sessions)",
+                    "original_arm": "Insufficient history: listed 2026-08-06 (99/200 prior sessions)",
+                    "weighted_arm": "Insufficient history: listed 2026-08-06 (99/200 prior sessions)",
+                    "compression_arm": "Insufficient history: listed 2026-08-06 (99/200 prior sessions)",
+                    "decision_at": "2026-12-30T09:37:45+05:30",
+                },
+            ],
+        }
+        p.write_text(json.dumps(payload), encoding="utf8")
+
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.content.decode("utf8")
+        self.assertLess(body.index('id="scanner"'), body.index('id="queue"'))
+        self.assertContains(resp, "V55 Hybrid Scanner Report")
+        self.assertContains(resp, "0 published")
+        self.assertNotContains(resp, "RETROSPECTIVE DIAGNOSTIC")
+        self.assertContains(resp, "Captured opening data")
+        self.assertContains(resp, "2473")
+        self.assertContains(resp, "2296")
+        self.assertContains(resp, "189")
+        self.assertContains(resp, "177")
+        self.assertContains(resp, "Strict-eligible opening candidates (1)")
+        self.assertContains(resp, "Insufficient history (&lt;200 sessions) (1)")
+
+        search = self.client.get(self.url, {"stock": "EMUDHRA"})
+        self.assertEqual(search.status_code, 200)
+        self.assertContains(search, "Breakout: Midpoint reached before breakout")
+        self.assertNotContains(search, "Insufficient history: listed 2026-08-06")
+
+        # Tenant isolation: other org cannot read org's diagnostic report or access org's workspace
+        self.assertIsNone(forward.read_diagnostic_report(self.other.pk, DAY))
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        from .models import Recommendation
+        self.assertEqual(Recommendation.objects.count(), 0)
+
+    def test_non_stream_short_listing_preserves_long_priority_and_blocks_incomplete_history(self):
+        from .hybrid_v55 import features
+        from .hybrid_v55.sessions import historical_sessions
+
+        day = OPEN.date()
+        sessions = sorted(historical_sessions(day))
+        short_listed = sessions[-10]
+        seen = {}
+
+        def prefixes(start, guard, read, stocks, symbols, bars, original, fallback, stream):
+            seen.update(original=original, fallback=fallback, bars=bars)
+            yield {"day": str(day), "last": 15, "symbols": symbols, "original": original, "fallback": fallback}
+
+        minute = {i: [100, 101, 99, 100, 10] for i in range(15)}
+        prior_days = {d: {0: [100, 101, 99, 100, 10]} for d in sessions if d >= short_listed}
+        daily_days = {d: 100.0 for d in prior_days}
+        check = lambda read, sym, *a, **k: ((False, "ineligible", None, False) if sym == "SHORT"
+                                            else (True, "eligible", ({}, {}), False))
+        quotes = {s: {"ohlc": {"close": 100}} for s in ("SHORT", "OLD")}
+        listed = {"SHORT": short_listed, "OLD": dt.date(2020, 1, 1)}
+        with override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False), \
+             patch.object(features, "validate_and_recover_symbol", side_effect=check), \
+             patch.object(features, "update_strict_eligible_manifest"), \
+             patch.object(features, "listed_history", return_value=(daily_days, prior_days)), \
+             patch.object(features, "build_original_snapshot", return_value="LONG-INPUT") as build, \
+             patch.object(features, "build_fallback_snapshot", return_value="FALLBACK"), \
+             patch.object(paper, "scan_candles", return_value={day: minute}), \
+             patch.object(forward, "_kite_prefixes", prefixes):
+            list(forward._kite_feature_observations(
+                1, OPEN, lambda *a, **k: None, lambda: None, None,
+                {"SHORT": 1, "OLD": 2}, ["SHORT", "OLD"], quotes, {"SHORT", "OLD"}, None, listed,
+            ))
+        self.assertEqual(seen["original"]["SHORT"], "LONG-INPUT")
+        self.assertIsNone(seen["fallback"]["SHORT"])
+        self.assertEqual(seen["original"]["OLD"], "LONG-INPUT")
+        self.assertEqual(seen["fallback"]["OLD"], "FALLBACK")
+        self.assertIn("SHORT", [c.args[0] for c in build.call_args_list])
+
+        # Incomplete Long history for watched short listing must block in production mode
+        with override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False), \
+             patch.object(features, "validate_and_recover_symbol", side_effect=check), \
+             patch.object(features, "update_strict_eligible_manifest"), \
+             patch.object(features, "listed_history", return_value=({}, {})), \
+             patch.object(paper, "scan_candles", return_value={day: minute}):
+            with self.assertRaisesMessage(forward.Blocked, "Long history incomplete for watched short listing SHORT"):
+                list(forward._kite_feature_observations(
+                    1, OPEN, lambda *a, **k: None, lambda: None, None,
+                    {"SHORT": 1, "OLD": 2}, ["SHORT", "OLD"], quotes, {"SHORT"}, None, listed,
+                ))
+
+    def test_late_entry_research_candidate_records_missed_and_preserves_ontime(self):
+        row = dict(date=str(DAY), entry=110, stop=108, target=118, shares=10, arm="weighted")
+        late_row = dict(row, ticker="LATE", minute=25)
+        ontime_row = dict(row, ticker="ONTIME", minute=35)
+
+        def source(*args):
+            yield self.observation(35)
+
+        with override_settings(HYBRID_LATE_ENTRY_RESEARCH_ENABLED=True, HYBRID_KITE_PIPELINE_ENABLED=False), \
+             patch.object(forward, "kite_observations", source), \
+             patch.object(forward, "inspect_prefix", return_value={"status": "theoretical_prefix", "entries": [late_row, ontime_row]}):
+            self.client.post(self.url, {"action": "run_paper"})
+
+        state = forward.read_state(self.org.pk, DAY)
+        self.assertEqual(state["status"], "complete")
+        self.assertEqual([e["ticker"] for e in state["entries"]], ["ONTIME"])
+        self.assertEqual([e["ticker"] for e in state["missed_entries"]], ["LATE"])
+        self.assertEqual(state["missed_entries"][0]["kind"], "missed late observation")
+        self.assertEqual(state["counts"]["missed_late"], 1)
+        self.assertEqual(state["counts"]["projected_entries"], 1)
+        from .models import Recommendation
+        self.assertEqual(Recommendation.objects.count(), 0)
+
+@override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False)
 class KiteReadinessTests(SimpleTestCase):
     def test_missing_watched_inputs_block_before_routing(self):
         from .hybrid_v55 import features
@@ -320,6 +455,7 @@ class KiteReadinessTests(SimpleTestCase):
             connect.assert_called_once_with(1,require_scoped=True)
         return counts,str(exc.exception),calls
 
+    @override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False)
     def test_scoped_readiness_real_parsers_with_verified_fixture(self):
         counts,reason,calls=self.make_source()
         self.assertEqual(counts["fresh_quotes"],1000)
@@ -328,11 +464,75 @@ class KiteReadinessTests(SimpleTestCase):
         self.assertIn("Frozen snapshot source unverified",reason)
         self.assertIn("instruments/historical/1/5minute",calls)
 
-    def test_original_worker_blocks_competing_provider_before_connect(self):
-        with patch("apps.recommendations.v55.portal.paper_monitoring_active",return_value=True),patch.object(forward,"active_local_kite_session",return_value=("key","token",1)),patch.object(paper,"now",return_value=OPEN),patch.object(paper,"connect") as connect:
-            with self.assertRaisesMessage(forward.Blocked,"Original V55 is using"):
-                list(forward.kite_observations(1,OPEN,lambda *a,**k:None,lambda:None))
-            connect.assert_not_called()
+    @override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False)
+    def test_hybrid_coordinates_with_active_long_via_shared_snapshot(self):
+        from apps.recommendations.shared_market_data import MarketDataHub, SharedRateLimiter, session_fingerprint
+        hub = MarketDataHub(SharedRateLimiter())
+        fp = session_fingerprint("key", "token")
+        hub.publish_opening_snapshot(
+            org_id=1, session_fp=fp, day=OPEN.date(),
+            quotes={"SYNTHETIC": {"last_price": 108.0, "volume": 200000, "timestamp": (OPEN + dt.timedelta(minutes=15, seconds=4)).isoformat(), "ohlc": {"close": 100.0, "high": 108.0}}},
+            gaps={}, diagnostics={"recovered_count": 0}, attempted=1,
+        )
+        calls = []
+        def read(which, **params):
+            calls.append(which)
+            if which == "instruments/NSE":
+                return "tradingsymbol,instrument_token,segment,instrument_type\nSYNTHETIC,1,NSE,EQ\n"
+            if which == "instruments/historical/1/5minute":
+                return {"candles": [[(OPEN + dt.timedelta(minutes=5 * k)).isoformat(), 100, 102, 99, 101, 50000] for k in range(3)]}
+            raise AssertionError(f"Unexpected uncached call when shared snapshot exists: {which}")
+        read._shared_hub = hub
+        read._shared_session_fp = fp
+        response = Mock(status_code=200, content=b"SYMBOL,SERIES,DATE OF LISTING\nSYNTHETIC,EQ,01-Jan-2020\n" + b"\n".join(f"S{i},EQ,01-Jan-2020".encode() for i in range(1000)))
+        nse_rows = "tradingsymbol,instrument_token,segment,instrument_type\nSYNTHETIC,1,NSE,EQ\n" + "\n".join(f"S{i},{i+2},NSE,EQ" for i in range(1000))
+        def read2(which, **params):
+            calls.append(which)
+            if which == "instruments/NSE":
+                return nse_rows
+            if which == "instruments/historical/1/5minute":
+                return {"candles": [[(OPEN + dt.timedelta(minutes=5 * k)).isoformat(), 100, 102, 99, 101, 50000] for k in range(3)]}
+            raise AssertionError(f"Unexpected quote call when shared snapshot exists: {which}")
+        read2._shared_hub = hub
+        read2._shared_session_fp = fp
+        # Also populate all 1001 symbols in shared_snap so reuse succeeds without quote calls
+        hub.publish_opening_snapshot(
+            org_id=1, session_fp=fp, day=OPEN.date(),
+            quotes={s: {"last_price": 100.0, "volume": 50000, "timestamp": (OPEN + dt.timedelta(minutes=15, seconds=4)).isoformat(), "ohlc": {"close": 100.0, "high": 101.0}} for s in ["SYNTHETIC"] + [f"S{i}" for i in range(1000)]} | {"SYNTHETIC": {"last_price": 108.0, "volume": 200000, "timestamp": (OPEN + dt.timedelta(minutes=15, seconds=4)).isoformat(), "ohlc": {"close": 100.0, "high": 108.0}}},
+            gaps={}, diagnostics={"recovered_count": 0}, attempted=1001,
+        )
+        stamp = OPEN + dt.timedelta(minutes=15, seconds=5)
+        with patch("apps.recommendations.v55.portal.paper_monitoring_active", return_value=True), \
+             patch.object(forward, "active_local_kite_session", return_value=("key", "token", 1)), \
+             patch.object(paper, "now", return_value=stamp), \
+             patch.object(paper, "connect", return_value=read2), \
+             patch("apps.recommendations.hybrid_v55.features.requests.get", return_value=response):
+            with self.assertRaisesMessage(forward.Blocked, "Frozen snapshot source unverified"):
+                list(forward.kite_observations(1, OPEN, lambda *a, **k: None, lambda: None))
+        self.assertNotIn("quote", calls)
+
+    def test_stopped_empty_journal_is_retryable_with_audit_archive(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            day_str = str(OPEN.date())
+            p = root / "1" / f"{day_str}.json"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            stopped = {
+                "day": day_str, "organization": 1, "capital": 100000,
+                "status": "stopped", "reason": "Paper scan stopped by analyst.",
+                "counts": {}, "entries": [], "shortlist": [], "attempt": 1,
+            }
+            p.write_text(json.dumps(stopped), encoding="utf8")
+            with patch.object(forward, "root", return_value=root), patch.object(paper, "now", return_value=OPEN):
+                st = forward.read_state(1, OPEN.date())
+                self.assertTrue(st["retryable"])
+            # Non-empty stopped journal must NOT be retryable
+            p.write_text(json.dumps(dict(stopped, entries=[{"ticker": "AAA"}])), encoding="utf8")
+            with patch.object(forward, "root", return_value=root), patch.object(paper, "now", return_value=OPEN):
+                st_nonempty = forward.read_state(1, OPEN.date())
+                self.assertFalse(st_nonempty["retryable"])
 
     def test_same_tenant_token_rotation_aborts_before_next_provider_request(self):
         auth=[("key","old",1)]

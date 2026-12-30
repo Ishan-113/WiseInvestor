@@ -9,6 +9,7 @@ PUBLIC_FRONTEND_BASE_URL = PUBLIC_FRONTEND_BASE_URL or "http://127.0.0.1:5173"
 # The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
+V55_KITE_STREAM_ENABLED = env.bool("V55_KITE_STREAM_ENABLED", default=False)
 V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
 # 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.
 V55_NSE_CALENDAR_YEARS = env.list("V55_NSE_CALENDAR_YEARS", default=[])

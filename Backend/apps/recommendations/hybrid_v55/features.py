@@ -184,6 +184,13 @@ def _candles(read, path, start, end):
         yield row
 
 
+def _completed_history(day):
+    clock = paper.now().astimezone(paper.IST)
+    return day <= clock.date() or (
+        day == clock.date() + dt.timedelta(days=1) and clock.time() >= dt.time(15, 30)
+    )
+
+
 def fetch_symbol_history(
     read,
     token: int,
@@ -194,6 +201,8 @@ def fetch_symbol_history(
     daily_start: dt.date = dt.date(2015, 1, 1),
 ) -> tuple[dict[dt.date, float], dict[dt.date, dict[int, list[float]]]]:
     """Fetch or incrementally update daily closes (from listing) and 365d 5m history strictly < `day`."""
+    if not _completed_history(day):
+        raise ValueError("Prior session not complete")
     daily, hist5m = _load_symbol_cache(token) if use_cache else ({}, {})
     prev_day = day - dt.timedelta(days=1)
 
@@ -286,6 +295,8 @@ def validate_symbol_cache(token: int, day: dt.date | None = None, *, expected_se
 def _valid_history(token, day, daily, hist5m, expected_sessions, listing_date):
     from .sessions import expected_bars
 
+    if not _completed_history(day):
+        return False
     closes = {d: v for d, v in daily.items() if d < day and (listing_date is None or d >= listing_date)}
     if len(closes) < 200 or not hist5m or expected_sessions is None:
         return False
@@ -301,6 +312,8 @@ def _valid_history(token, day, daily, hist5m, expected_sessions, listing_date):
         return False
     required = {d for d in sessions if d >= cutoff}
     if not required or not required <= closes.keys() or {d for d in hist5m if cutoff <= d < day} != required:
+        return False
+    if dt.date(2027, 10, 29) in required:
         return False
     for d in required:
         bars = hist5m[d]
@@ -367,7 +380,7 @@ def cache_checker(universe: dict, day: dt.date):
 
     sessions = historical_sessions(day)
     listings = universe["listing_dates"]
-    if any(not isinstance(listings.get(sym), dt.date) or listings[sym] >= day for sym in universe["mapped"]):
+    if any(not isinstance(listings.get(sym), dt.date) or listings[sym] > day for sym in universe["mapped"]):
         raise ValueError("Missing or out-of-range NSE listing dates")
 
     def valid(symbol, history=None):
@@ -565,12 +578,16 @@ def validate_and_recover_symbol(
         evidence.clear()
     if type(listing_date) is not dt.date:
         return result("missing_listing")
+    if not _completed_history(day):
+        return result("incomplete_session")
     if expected_sessions is None:
         return result("missing_calendar")
     sessions = {d for d in expected_sessions if listing_date <= d < day}
     if listing_date >= day:
         return result("ineligible")
     if not sessions or (day - max(sessions)).days > 7:
+        return result("missing_calendar")
+    if dt.date(2027, 10, 29) in sessions and (day - dt.date(2027, 10, 29)).days <= 365:
         return result("missing_calendar")
     if len(sessions) < 200:
         return result("ineligible")

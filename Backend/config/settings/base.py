@@ -47,6 +47,10 @@ SECRET_KEY = env(
     default="insecure-dev-only-secret-key-change-before-production",
 )
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
+HYBRID_TRADE_REVIEW_ENABLED = env.bool("HYBRID_TRADE_REVIEW_ENABLED", default=False)
+HYBRID_OWNER_PREVIEW_ENABLED = env.bool("HYBRID_OWNER_PREVIEW_ENABLED", default=False)
+HYBRID_OWNER_PREVIEW_ALLOWLIST = env.list("HYBRID_OWNER_PREVIEW_ALLOWLIST", default=[])
+HYBRID_LATE_ENTRY_RESEARCH_ENABLED = env.bool("HYBRID_LATE_ENTRY_RESEARCH_ENABLED", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
 # ------------------------------------------------------------------------------

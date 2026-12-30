@@ -138,6 +138,7 @@ class OrderRequest:
     order_tag: str = ""
     simulation_mode: str | None = None
     order_session: str = "REGULAR"
+    validity: str = "DAY"
 
 
 @dataclass(frozen=True)

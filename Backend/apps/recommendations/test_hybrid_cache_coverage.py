@@ -121,12 +121,18 @@ class HybridCacheCoverageTests(TestCase):
             if token == 456:
                 features._save_symbol_cache(456, self.daily, self.bars)
 
-        with patch.object(features, "reconcile_nse_eq_universe", return_value=universe), \
+        clock = dt.datetime.combine(self.day, dt.time(9, 30, 5), paper.IST)
+        with patch.object(paper, "now", return_value=clock), patch.object(paper, "wait") as wait, \
+                patch.object(features, "reconcile_nse_eq_universe", return_value=universe), \
                 patch.object(features, "fetch_symbol_history", side_effect=fake_fetch), \
                 patch("apps.recommendations.hybrid_v55.sessions.historical_sessions", return_value=self.sessions), \
                 patch.object(paper, "collect_opening_quotes", return_value=(quotes, {}, {"recovered_count": 0})):
+            def advance(start, minute):
+                paper.now.return_value = start + dt.timedelta(minutes=minute, seconds=4)
+            wait.side_effect = advance
             out = pilot.run_full_universe_session(read=object(), day=self.day, last_minute=25, pilot_journal_dir=Path(self.tmp.name))
 
+        self.assertEqual([c.args[1] for c in wait.call_args_list], [15, 26])
         self.assertEqual(out["counts"]["mapped"], 3)
         self.assertEqual(out["counts"]["evaluated"], 3)
         self.assertEqual(out["counts"]["eligible"], 2)

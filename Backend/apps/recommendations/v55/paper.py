@@ -1,5 +1,7 @@
 """Local Kite market data only. V55 minute-close simulation."""
 import collections, csv, datetime as dt, io, json, math, time
+from contextlib import nullcontext
+from pathlib import Path
 import requests
 from .rules import bar, screen, run, budget_replay, classify
 
@@ -68,15 +70,55 @@ def connect(org_id, *, require_scoped=False, hub=None):
     read._shared_hub = active_hub
     read._shared_org_id = org_id
     read._shared_session_fp = sess_fp
+    def stream(start, tokens):
+        from ..hybrid_v55.kite_stream import KiteStream
+
+        pinned = (key, token, org_id)
+        if active_local_kite_session() != pinned:
+            raise ValueError("Verify the organization's scoped Kite session before streaming")
+        return active_hub.opening_stream(
+            org_id, sess_fp, start, tokens,
+            lambda: KiteStream(pinned, tokens, start, session=active_local_kite_session, now=now),
+        )
+    read._opening_stream = stream
     return read
 
-def candles(read,token,start,limit,step=1):
+
+def opening_stream(read, start, tokens):
+    from django.conf import settings
+
+    if not getattr(settings, "V55_KITE_STREAM_ENABLED", False):
+        return nullcontext()
+    from ..hybrid_v55.sessions import expected_bars
+    from .scheduler import trading_day
+
+    # This integration is restricted to verified continuous-market starts.
+    if (not trading_day(start.date(), automatic=True)
+            or not all(0 in expected_bars(token, start.date()) for token in tokens)):
+        raise ValueError("Kite streaming is unavailable for this session calendar")
+    return read._opening_stream(start, tokens)
+
+
+def scan_candles(read, token, start, limit, step, stream):
+    if stream is None or limit > 360:
+        return candles(read, token, start, limit, step)
+    current, issue = stream.bars.completed_bars(token, limit - 1, now())
+    if issue:
+        return {}
+    if step == 5:
+        current = {i // 5: bar([current[k] for k in range(i, i + 5)]) for i in range(0, limit, 5)}
+    return {start.date(): current}
+
+def candles(read,token,start,limit,step=1,*,retry_deadline=None):
     # Only the prior-history request needs 85 days; opening bars are today's only.
     begin=start-dt.timedelta(days=85) if step==5 and limit==0 else start
     end=start+dt.timedelta(minutes=limit)-dt.timedelta(seconds=1)
     interval='minute' if step==1 else '5minute'
     fmt='%Y-%m-%d %H:%M:%S'
-    data=read(f'instruments/historical/{int(token)}/{interval}',**{'from':begin.strftime(fmt),'to':end.strftime(fmt)})
+    params = {'from':begin.strftime(fmt),'to':end.strftime(fmt)}
+    if retry_deadline is not None:
+        params["_retry_deadline"] = retry_deadline
+    data=read(f'instruments/historical/{int(token)}/{interval}', **params)
     days=collections.defaultdict(dict)
     for stamp,*vals in data['candles']:
         t=dt.datetime.fromisoformat(stamp)
@@ -96,6 +138,17 @@ def candles(read,token,start,limit,step=1):
             raise ValueError('Conflicting duplicate historical candle')
         day[k//step]=values
     return days
+
+
+def stream_matches_history(read, token, start, limit, observed):
+    """Check one selected prefix under a bounded provider read before review."""
+    reference_due = start + dt.timedelta(minutes=limit, seconds=90)
+    deadline = min(reference_due, now() + dt.timedelta(seconds=5))
+    try:
+        official = candles(read, token, start, limit, retry_deadline=deadline).get(start.date(), {})
+    except (OSError, TimeoutError, RuntimeError, ValueError, requests.RequestException):
+        return False
+    return now() <= deadline and len(observed) == len(official) == limit and observed == official
 
 def candidate(symbol,prev,date,opening,history,decisions=None,resistance_details=None):
     days,hours,closes=[],[],[]
@@ -188,13 +241,22 @@ def collect_opening_quotes(read, symbols, start, progress):
     org_id = getattr(read, "_shared_org_id", None)
     sess_fp = getattr(read, "_shared_session_fp", None)
     if hub is not None and org_id is not None and sess_fp is not None:
+        with hub.opening_scan(org_id, sess_fp, start.date()):
+            return _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp)
+    return _opening_pass(read, symbols, start, progress, None, None, None)
+
+
+def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
+    if hub is not None:
         cached = hub.get_opening_snapshot(org_id, sess_fp, start.date())
         if cached is not None:
             sym_set = set(symbols)
             if sym_set <= (set(cached["quotes"]) | set(cached["gaps"])):
                 quotes = {s: cached["quotes"][s] for s in symbols if s in cached["quotes"]}
                 gaps = {s: cached["gaps"][s] for s in symbols if s in cached["gaps"]}
-                return quotes, gaps, cached["diagnostics"]
+                clock = now()
+                if all(opening_quote_issue(q, clock) is None for q in quotes.values()):
+                    return quotes, gaps, cached["diagnostics"]
     valid, failed, batches = {}, {}, []
     first_issues = {}
     attempted = set()
@@ -310,11 +372,13 @@ def prior_session_balance(folder, date):
     for _day, path in sorted(prior, reverse=True):
         try:
             snapshot = json.loads(path.read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            raise ValueError('Previous session journal unreadable.') from exc
+        if isinstance(snapshot, dict) and snapshot.get('complete') is False and snapshot.get('balance', 0) is None:
+            # Only an explicit unfinished session has a null balance.
             continue
         if not isinstance(snapshot, dict) or snapshot.get('complete') is not True:
-            # Preserve incomplete prior-day journal on disk; fall back to last completed session.
-            continue
+            raise ValueError('Previous session journal malformed.')
         balance = snapshot.get('balance')
         if type(balance) not in (int, float) or not math.isfinite(balance):
             raise ValueError('Previous session balance invalid. Review journal.')
@@ -344,14 +408,23 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     stocks={r['tradingsymbol']:int(r['instrument_token']) for r in master if r['segment']=='NSE' and r['instrument_type']=='EQ'}
     universe=requests.get('https://archives.nseindia.com/content/equities/EQUITY_L.csv',timeout=15)
     universe.raise_for_status()
-    symbols=sorted(stocks.keys() & {r['SYMBOL'].strip() for r in csv.DictReader(io.StringIO(universe.content.decode('utf-8-sig')),skipinitialspace=True) if r['SERIES'].strip()=='EQ'})
+    rows = csv.DictReader(io.StringIO(universe.content.decode('utf-8-sig')), skipinitialspace=True)
+    listings = {r['SYMBOL'].strip(): r.get('DATE OF LISTING', '').strip()
+                for r in rows if r['SERIES'].strip() == 'EQ'}
+    symbols=sorted(stocks.keys() & listings.keys())
     if len(symbols)<1000:raise ValueError('Incomplete equity master')
+    with opening_stream(read, start, [stocks[s] for s in symbols]) as stream:
+        return _scan_market(read, start, stocks, symbols, balance, path, progress, on_snapshot, stream, listings)
+
+
+def _scan_market(read, start, stocks, symbols, balance, path, progress, on_snapshot, stream, listings):
+    date = start.date()
     read('quote',i='NSE:'+symbols[0])
     candles(read,stocks[symbols[0]],start,0,5)
     print('PAPER ONLY |',len(symbols),'NSE equities | starting INR',balance,'| waiting for 09:30 IST',flush=True)
     history={}
     # Warm likely candidates using 09:25 quotes. The final 09:30 screen is unchanged.
-    if now()<start+dt.timedelta(minutes=14):
+    if stream is None and now()<start+dt.timedelta(minutes=14):
         progress("Waiting for 09:25 prefetch")
         wait(start,10)
         try:
@@ -404,9 +477,14 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     if missing==len(symbols):raise ValueError('No valid quotes today')
     pool={}
     for index,(s,prev) in enumerate(watch.items(),1):
+        if stream is not None and now() >= start + dt.timedelta(minutes=16, seconds=30):
+            raise ValueError("Kite opening scan exceeded 90 seconds")
         progress(f"Checking opening candles: {index}/{len(watch)} ({s})")
-        d=candles(read,stocks[s],start,15,5).get(date,{})
+        d=scan_candles(read,stocks[s],start,15,5,stream).get(date,{})
         if len(d)!=3:
+            if stream is not None:
+                progress("Blocked: watched Kite stream opening minute missing or unverifiable")
+                raise ValueError("Kite opening stream data incomplete")
             decisions[s] = ("Data gap", "Incomplete opening candles")
             continue
         if not 1.04<=d[2][3]/prev<=1.10:
@@ -415,9 +493,25 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
         counts["Gain passed"] += 1
         if s not in history:
             progress(f"Loading prior candles: {index}/{len(watch)} ({s})")
-            history[s]=candles(read,stocks[s],start,0,5)
+            if stream is None:
+                history[s]=candles(read,stocks[s],start,0,5)
+            else:
+                from ..hybrid_v55 import features
+                from ..hybrid_v55.sessions import historical_sessions, expected_bars
+
+                listing = dt.datetime.strptime(listings[s], "%d-%b-%Y").date()
+                token = stocks[s]
+                expected = {d for d in historical_sessions(date) if d >= max(listing, date - dt.timedelta(days=85))}
+                _, prior = features.listed_history(token, listing)
+                if any(set(prior.get(d, {})) != set(expected_bars(token, d))
+                       or not all(features._valid_bar(b) for b in prior[d].values()) for d in expected):
+                    progress("Blocked: watched Long history is incomplete")
+                    raise ValueError("Kite opening history incomplete")
+                history[s] = {d: prior[d] for d in expected}
         event=candidate(s,prev,date,[d[k] for k in range(3)],history[s], decisions=decisions,resistance_details=resistance_details)
         if event:pool[s]=event
+    if stream is not None and now() >= start + dt.timedelta(minutes=16, seconds=30):
+        raise ValueError("Kite opening scan exceeded 90 seconds")
     print('Missing quotes',missing,'| watching',list(pool),
           '| opening scan seconds',round(time.monotonic()-scan_started,1),flush=True)
     all_events=list(pool.values())
@@ -425,19 +519,28 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
     shortlisted_symbols=sorted(pool)
     progress(f"Opening scan finished: {len(pool)} shortlisted; checking completed minutes", counts=counts, shortlisted_symbols=shortlisted_symbols, missing_quotes=missing, quote_diagnostics=quote_diagnostics)
     seen={}
+    parity = {}
+    last_stream_prefix = {}
     for limit in range(16,362):
         if pool:wait(start,limit)
         for s,event in pool.items():
             retry_until = min(start + dt.timedelta(minutes=limit, seconds=12), now() + dt.timedelta(seconds=6))
             data = {}
             for attempt in range(4):
-                data = candles(read, stocks[s], start, limit).get(date, {})
+                data = scan_candles(read, stocks[s], start, limit, 1, stream).get(date, {})
                 missing_mins = [k for k in range(15, limit) if k not in data]
                 if not missing_mins:
                     break
-                if missing_mins != [limit - 1] or attempt == 3 or now() >= retry_until:
+                if ((stream is None or limit > 360) and missing_mins != [limit - 1]
+                        or attempt == 3 or now() >= retry_until):
                     raise ValueError(f'{s} missing minute {missing_mins[0]}. Session incomplete')
                 time.sleep(1.5)
+            if stream is not None:
+                if limit <= 360:
+                    last_stream_prefix[s] = data
+                elif any(data.get(k) != candle for k, candle in last_stream_prefix[s].items()):
+                    progress("Blocked: Kite stream and historical candles disagree at the cutoff")
+                    raise ValueError("Kite candle source mismatch")
             for k in range(15,limit):
                 event['bars'].setdefault(k,data[k][:4])
         first_by_symbol = {}
@@ -453,6 +556,13 @@ def main(folder, on_snapshot=None, *, require_scoped=False):
             row['observed']=seen[s]
             if s in selected_by_symbol:
                 row["evidence"] = signal_evidence(start, selected_by_symbol[s], row)
+                if stream is not None:
+                    if s not in parity:
+                        parity[s] = (limit <= 25 and stream_matches_history(
+                            read, stocks[s], start, limit, last_stream_prefix[s],
+                        ))
+                    if not parity[s]:
+                        row["evidence"]["source"] = "kite_stream_unverified"
             if row['reason']=='pending':
                 active.add(s)
                 for key in ('exit_time','exit','net'):row[key]=None

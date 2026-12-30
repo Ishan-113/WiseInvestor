@@ -79,7 +79,10 @@ class LocalPaperSchedulerTests(SimpleTestCase):
         from .v55.scheduler import trading_day
 
         self.assertFalse(trading_day(datetime(2026, 12, 22).date(), automatic=True))
-        self.assertFalse(trading_day(datetime(2027, 1, 4).date(), automatic=True))
+        self.assertTrue(trading_day(datetime(2027, 1, 4).date(), automatic=True))
+        self.assertFalse(trading_day(datetime(2027, 1, 26).date(), automatic=True))
+        self.assertFalse(trading_day(datetime(2027, 10, 29).date(), automatic=True))
+        self.assertFalse(trading_day(datetime(2029, 1, 2).date(), automatic=True))
         self.assertTrue(trading_day(datetime(2027, 1, 4).date()))
         self.assertTrue(trading_day(datetime(2028, 1, 4).date(), automatic=True))
 

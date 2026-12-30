@@ -137,6 +137,7 @@ class HybridResearchDesk(_ResearcherWorkspaceBaseView):
             (forward_state.get("counts") or {}).get("mapped")
             or forward_state.get("status") in ("running", "complete")
         )
+        diagnostic_report = _diagnostic_scanner_report(self.organization.pk, today, request.GET)
         response = render(request, "organization/recommendations/hybrid_v55.html", {
             **self.get_context_data(), "active_nav": "org_strategy_desk", "page_title": "V55 Hybrid",
             **context, "trades": trades, "current_model": "hybrid",
@@ -146,8 +147,62 @@ class HybridResearchDesk(_ResearcherWorkspaceBaseView):
             "hybrid_live_enabled": hybrid_live_enabled, "hybrid_auto_status": hybrid_auto_status,
             "total_mapped_count": total_mapped_count, "strict_eligible_count": strict_eligible_count, "ineligible_count": ineligible_count,
             "published_calls": published_calls, "today_date": today, "kite_connected": kite_connected,
+            "diagnostic_report": diagnostic_report,
             "forward_controls": bool(_analyst_kite_membership(request.user, self.organization))})
         response["Cache-Control"]="private, no-store"
         return response
+
+
+def _diagnostic_scanner_report(org_id, day, params):
+    raw = forward.read_diagnostic_report(org_id, day)
+    if not raw:
+        return None
+    query = (params.get("stock") or "").strip().upper()[:50]
+    selected = (params.get("group") or "").strip()
+    group_order = [
+        "Strict-eligible opening candidates",
+        "Insufficient history (<200 sessions)",
+        "Opening momentum rejected",
+        "Stale / missing opening quotes",
+    ]
+    grouped = {}
+    filtered = []
+    for row in raw["records"]:
+        if not isinstance(row, dict) or not isinstance(row.get("symbol"), str):
+            continue
+        grp = str(row.get("group") or "Other")
+        grouped.setdefault(grp, []).append(row)
+        if (not selected or grp == selected) and (not query or query in row["symbol"].upper()):
+            filtered.append(row)
+    ordered_groups = [
+        (g, grouped[g]) for g in group_order if g in grouped
+    ] + [
+        (g, rows) for g, rows in grouped.items() if g not in group_order
+    ]
+    page = Paginator(filtered, 20).get_page(params.get("diag_page"))
+    counts = raw["counts"]
+    stale = int(counts.get("stale") or 0)
+    recovered = int(counts.get("recovered") or 0)
+    qr = raw.get("quote_recovery") or {
+        "initial_count": stale + recovered,
+        "recovered_count": recovered,
+        "remaining_count": stale,
+        "recovered_symbols": [],
+        "initial_reasons": {},
+        "retry_deadline": (raw.get("sources") or {}).get("attempt_0922_at") or "",
+    }
+    return {
+        "is_retrospective": bool(raw.get("is_retrospective", True)),
+        "incomplete_coverage": bool(raw.get("incomplete_coverage", True)),
+        "caption": f"{day.strftime('%b %d')} · Captured opening data · {stale} quotes excluded · Diagnostic only",
+        "quote_recovery": qr,
+        "sources": raw.get("sources") or {},
+        "counts": counts,
+        "groups": [(g, len(rows), rows) for g, rows in ordered_groups],
+        "query": query,
+        "selected": selected,
+        "page": page,
+        "filtered": bool(query or selected or params.get("diag_page")),
+    }
 
 

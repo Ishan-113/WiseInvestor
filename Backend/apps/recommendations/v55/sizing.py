@@ -53,17 +53,21 @@ def sized_terms(cash, entry, stop, ceiling):
 
 
 def prepare(rec, user, account_id, scope, include_unscoped):
-    if not rec.recommendation_code.startswith(review.PREFIX) or not review.review_is_current(rec, user, paper.now()):
+    from ..hybrid_v55 import review as hybrid
+    is_hybrid = rec.recommendation_code.upper().startswith(hybrid.HYBRID_PREFIX)
+    current = hybrid.review_is_current if is_hybrid else review.review_is_current
+    if not (is_hybrid or rec.recommendation_code.startswith(review.PREFIX)) or not current(rec, user, paper.now()):
         fail("This V55 signal is no longer available.")
     if not account_id or not scope or rec.organization_id != scope.pk:
         fail("Select Kite in the workspace that published this signal.")
     permitted = Q(organization=scope)
-    if include_unscoped:
+    if include_unscoped and not is_hybrid:
         permitted |= Q(organization__isnull=True)
     account = UserBrokerAccount.objects.filter(
         permitted, pk=account_id, user=user, is_connected=True, broker__broker_code="ZERODHA",
     ).select_related("broker").first()
-    if not account or not account.is_usable or not account_capabilities(account)["orders"]:
+    if (not account or not account.is_usable or not account_capabilities(account)["orders"]
+            or (is_hybrid and account.broker.connection_mode == "DEMO")):
         fail("A working Kite trading account is required.")
     legs = list(rec.legs.select_related("instrument__exchange")[:2])
     leg = legs[0] if len(legs) == 1 else None
@@ -73,6 +77,8 @@ def prepare(rec, user, account_id, scope, include_unscoped):
             or leg.entry_price_max is None or leg.stop_loss_price is None):
         fail("Only one NSE intraday buy can be size-reviewed.")
     funds = BrokerAdapterFactory.get_adapter_for_account(account).get_funds()
+    if is_hybrid and not current(rec, user, paper.now()):
+        fail("This Hybrid signal expired while sizing.")
     from apps.executions.entry_limits import allowance, quantity_ceiling
     daily=allowance(user.pk)
     remaining=Decimal(daily["remaining"])
@@ -84,6 +90,8 @@ def prepare(rec, user, account_id, scope, include_unscoped):
     result["daily_turnover_cap"]=daily["cap"]
     identity = dict(user=user.pk, rec=rec.pk, version=rec.version, org=scope.pk, account=account.pk, leg=leg.pk,
                     entry=str(leg.entry_price_max), stop=str(leg.stop_loss_price))
+    if is_hybrid:
+        identity.update(credential_version=account.credential_version, target=str(leg.target_price))
     return identity, result
 
 

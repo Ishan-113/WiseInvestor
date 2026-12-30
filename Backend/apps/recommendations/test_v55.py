@@ -395,6 +395,41 @@ class PaperTests(TestCase):
         self.assertEqual(result["trades"][0]["shares"], 8)
         self.assertEqual(result["balance"], 20312)
 
+    def test_authorized_long_scanner_auto_publishes_once_without_order_or_ra_click(self):
+        from apps.instruments.models import Exchange, Instrument
+        from apps.recommendations.models import Recommendation
+        from apps.executions.models import TradeExecution
+        from apps.orders.models import BrokerOrder
+        from .v55 import review
+
+        clock = paper.dt.datetime(2026, 12, 30, 9, 32, tzinfo=paper.IST)
+        exchange, _ = Exchange.objects.get_or_create(exchange_code="NSE", defaults={"exchange_name": "NSE"})
+        Instrument.objects.get_or_create(exchange=exchange, trading_symbol="AUTOFIX",
+            defaults=dict(underlying_symbol="AUTOFIX",instrument_type="EQ",tick_size=Decimal(".05")))
+        signal = dict(ticker="AUTOFIX", entry_time="09:31", entry=500.04, stop=490,
+                      target=540, shares=9, reason="pending", evidence=dict(source="kite_historical_candles",
+                      signal_at=clock.isoformat(), observed_at=clock.isoformat()))
+        state = dict(trades=[signal],asof=clock.isoformat())
+        with TemporaryDirectory() as tmp, patch.object(paper,"now",return_value=clock), \
+             patch.object(portal,"journal",return_value=Path(tmp)), patch.object(api,"journal",return_value=Path(tmp)), \
+             override_settings(V55_AUTO_REVIEW_ORGANIZATIONS=(self.org_alpha.slug,)):
+            lock=Path(tmp)/f"{clock.date()}.lock";lock.touch()
+            lock.with_suffix(".json").write_text(json.dumps(state),encoding="utf8")
+            with self.captureOnCommitCallbacks(execute=False) as callbacks:
+                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
+                portal.publish_pending(state,lock,self.org_alpha,self.analyst_a)
+            call=PaperCall.objects.get(organization=self.org_alpha,day=clock.date(),symbol="AUTOFIX")
+            rec=Recommendation.objects.get(organization=self.org_alpha,recommendation_code=review.code_for(call))
+            self.assertEqual(rec.status,Recommendation.Status.PUBLISHED)
+            self.assertEqual(callbacks,[])
+            request=APIRequestFactory().get("/api/v1/recommendations/paper/")
+            force_authenticate(request,self.member_user)
+            rows=api.PaperFeed.as_view()(request).data["data"]
+            self.assertEqual(next(r for r in rows if r["id"]==call.pk)["live_review_id"],rec.pk)
+            self.assertFalse(PaperFill.objects.exists())
+            self.assertFalse(TradeExecution.objects.exists())
+            self.assertFalse(BrokerOrder.objects.exists())
+
     def test_worker_auto_publish(self):
         clock = paper.dt.datetime(2026,12,21,9,34,tzinfo=paper.IST)
         trade = dict(ticker="DEMO",entry=500,target=520,stop=490,reason="pending")

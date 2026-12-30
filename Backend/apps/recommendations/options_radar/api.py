@@ -99,7 +99,7 @@ class AssignedStrategySignals(APIView):
         signals = [row for row in signals if row["strategy"] != HYBRID]
         hybrid = next((row for row in strategies if row["code"] == HYBRID and row["enabled"]), None)
         if hybrid:
-            from ..hybrid_v55.review import HYBRID_PREFIX
+            from ..hybrid_v55.review import HYBRID_PREFIX, review_is_current, publication_is_current
             from ..models import Recommendation
             from ..views import _get_subscriber_recommendations_qs, _recommendation_list_access
 
@@ -113,7 +113,13 @@ class AssignedStrategySignals(APIView):
             ).order_by("-published_at")[:100]
             signals.extend(dict(strategy=HYBRID, version=hybrid["version"], recommendation_id=rec.pk,
                                 symbol=rec.underlying_symbol, expires_at=rec.entry_end.isoformat(),
-                                execution_enabled=False) for rec in recommendations if accessible(rec))
+                                execution_enabled=review_is_current(rec, request.user, now))
+                           for rec in recommendations if accessible(rec) and publication_is_current(rec, now))
+            from ..hybrid_v55.owner_preview import get_owner_preview_signals
+            pub_syms = {row.get("symbol") for row in signals if row.get("strategy") == HYBRID}
+            for preview_row in get_owner_preview_signals(request.user, org, now.astimezone(timezone.get_current_timezone()).date(), now, version=hybrid["version"]):
+                if preview_row["symbol"] not in pub_syms:
+                    signals.append(preview_row)
         response=success_response(data={"catalog":catalog,"strategies":strategies,"signals":signals})
         response["Cache-Control"]="private, no-store"
         return response

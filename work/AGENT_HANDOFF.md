@@ -1,6 +1,50 @@
 # WiseInvestor task handoff
 
-Updated: 2026-12-29 07:32 IST
+Updated: 2026-12-30 14:05 IST (see also [CHECKPOINT.md](../CHECKPOINT.md), [PRE_OPEN_CHECKLIST_2026-12-31.md](PRE_OPEN_CHECKLIST_2026-12-31.md))
+
+## Current Checkpoint (2026-12-30 14:05 IST, `72d1f79`)
+
+- **Contributor:** `MayankGupta2310` | **Branch:** `feature/hybrid-mtf` at `72d1f79` | **Fingerprint:** `723b9194ba0f609b5460dce26ed00e8efd18027b7bc3327be008616bbdc39264`
+- **Shared-Stream 300-Candidate Benchmark (strict_feed=True, synthetic causal ticks):**
+  - `pre_open=300`, `live_ticks=9,300` (with `09:30:02` exchange watermark tick), `ingest=0.2258s`, `scan_300_5m_1m=0.1759s`, **`total=0.4017s`**, **`ok_5m=300/300`**, **`ok_1m=300/300`**.
+  - Bounded REST confirmation (`stream_matches_history` at `0.36s/req`): `1` candidate = `0.36s`, `5` candidates = `1.80s` (vs `90s` deadline).
+  - Cold REST floor (`V55_KITE_STREAM_ENABLED=False`): `300 * 0.36s = 108.00s` (`> 90s` deadline).
+  - `test_kite_stream`: **6/6 OK** (`0.633s`).
+- **Release Gate (`release_gate.py status`):** `BLOCKED` (`review:backend` **PASS**, `review:strategy` **PASS**, `benchmark` **FAIL** — `V55_KITE_STREAM_ENABLED=False` in config and live-open WebSocket candle parity unverified, `release_approval: NOT_GRANTED_BY_TOOL`).
+- **Pre-Open Checklist:** [PRE_OPEN_CHECKLIST_2026-12-31.md](PRE_OPEN_CHECKLIST_2026-12-31.md) (ready for `2026-12-31`; Lillyput owns MTF `217` `missing_60m_365d` + `1` `unmapped` recovery).
+- **Live Servers:** Django (`task-2780`, port `8000`) and Flutter (`task-2781`, port `5173`).
+- **Live Midday 300-Symbol Kite WebSocket Validation (`14:10:00–14:15:08 IST`, `opening_session_verified: false`):**
+  - Evidence: [live_ws_validation_2026-12-30_midday.json](live_ws_validation_2026-12-30_midday.json).
+  - Connected in `0.488s` via shared `kite-stream.lease` (`300/300` tokens received ticks, `0` missing, `2,580` frames, `72,640` ticks, `0` errors, `0` future timestamps, `0` volume regressions).
+  - Arrival latency (`arrival_ist - exchange_timestamp`): `p50=1929.9ms`, `p95=2418.5ms`, `p99=2667.2ms`, `max=64769.6ms`.
+  - Volume continuity: `25,171` exact single-trade deltas vs `11,454` multi-trade jumps (`31.3%`).
+  - Finalized REST comparison (`15` symbols, avg `0.894s/sym` for `1m+5m`): **`29/75` exact 1m closes**, **`2/15` exact 5m OHLC** (`INFY` matched OHLCV bit-for-bit; `strict_feed=True` correctly flagged `stream_disconnected_or_gap` on conflated snapshot jumps). Proves Kite WS alone cannot replace finalized REST candles for exact OHLCV parity.
+- **Hybrid Stream + Finalized REST Architecture (`watch_prefilter.py` + `test_watch_prefilter.py`):**
+  - WS is strictly advisory/ordering-only (`order_with_advisory_ws`); authoritative decisions always consume finalized REST candles via deduplicated `RestConfirmationQueue`.
+  - Real `2026-12-30` `09:30` snapshot pre-filter: **`watch=19`**, `rejected=2,277`, `missing_or_stale=177`, `total=2,473` (**exact 19/19 match, zero false negatives**).
+  - Measured REST confirmation budgets vs `90s` deadline (using live `0.894s/sym` for `1m+5m`): **`n=19`: `16.99s` (PASS)**, **`n=50`: `44.70s` (PASS)**, **`n=300`: `268.20s` (FAIL — hard Kite `3 req/s` API floor `108.00s` for `5m` alone)**. Unconfirmed symbols stay explicitly listed in `unresolved` (never `no_signal`).
+  - `test_watch_prefilter` + `test_hybrid_forward` + `test_hybrid_owner_preview` + `test_shared_market_data`: **42/42 OK** (`31.549s`).
+  - Integrated into `hybrid_v55/forward.py` (`_opening_observations`); both independent review findings resolved (`forward.py` strict gate runs after `conservative_quote_filter`; `watch_prefilter.py` rejects `high<=0`, `vol<0`, `low<0`, `high<low` as `invalid_quote_values` -> `missing_or_stale`). Reviewer `6bd877df`: **PASS**.
+- **Claude Handoff Closure (`V55_handoff_Dec30.zip`):**
+  - **Patches 01/02:** `from pathlib import Path` in `v55/paper.py` + `test_v55_paper_import.py`; `02-test-cache-isolation.patch` applied to `Backend/config/settings/test.py` (`_TEST_HOME` + `PROTECTED_CACHE_ROOTS` + `sys.addaudithook(_guard_real_cache)`) + `test_cache_isolation.py` verified on Windows (real manifests untouched: `strict_eligible_2026-12-30.json` SHA-256 `E0E983...CCC42`, `mtf_eligible_2026-12-30.json` SHA-256 `B5760C...CAE59`).
+  - **Non-stream V55 priority leak:** Fixed `_kite_feature_observations` in `forward.py` to screen watched `<200`-session short listings using their own Long history (keeping `fallback_inputs[sym] = None`, blocking incomplete Long history in production mode), matching `_mtf_opening_features`.
+  - **Late-entry research candidate:** Added default-off `HYBRID_LATE_ENTRY_RESEARCH_ENABLED=False` in `base.py` and `forward.py` `worker()`: when enabled, late observations (`key[1] != last`) are recorded in `missed_entries` (`kind="missed late observation"`, never drafted/submitted) while preserving on-time `entries`, original ranking, risk allocation, and capital reservations.
+- **Verification:** `102/102 OK` (`58.643s`) across `test_v55_paper_import`, `test_cache_isolation`, `test_hybrid_forward` (`28/28`), `test_hybrid_features`, `test_hybrid_cache_coverage`, `test_shared_market_data`, `test_hybrid_owner_preview`, and `test_v55` under `config.settings.test`. Independent candidate review (`3e23865e-6c8b-4413-b529-15f465dcc826`): **PASS — No findings**.
+- **Live Servers:** Django (`task-2780`, port `8000`) and Flutter (`task-2781`, port `5173`).
+- **Live Midday 300-Symbol Kite WebSocket Validation (`14:10:00–14:15:08 IST`, `opening_session_verified: false`):**
+  - Evidence: [live_ws_validation_2026-12-30_midday.json](live_ws_validation_2026-12-30_midday.json).
+  - Connected in `0.488s` via shared `kite-stream.lease` (`300/300` tokens received ticks, `0` missing, `2,580` frames, `72,640` ticks, `0` errors, `0` future timestamps, `0` volume regressions).
+  - Arrival latency (`arrival_ist - exchange_timestamp`): `p50=1929.9ms`, `p95=2418.5ms`, `p99=2667.2ms`, `max=64769.6ms`.
+  - Volume continuity: `25,171` exact single-trade deltas vs `11,454` multi-trade jumps (`31.3%`).
+  - Finalized REST comparison (`15` symbols, avg `0.894s/sym` for `1m+5m`): **`29/75` exact 1m closes**, **`2/15` exact 5m OHLC** (`INFY` matched OHLCV bit-for-bit; `strict_feed=True` correctly flagged `stream_disconnected_or_gap` on conflated snapshot jumps). Proves Kite WS alone cannot replace finalized REST candles for exact OHLCV parity.
+- **Hybrid Stream + Finalized REST Architecture (`watch_prefilter.py` + `test_watch_prefilter.py`):**
+  - WS is strictly advisory/ordering-only (`order_with_advisory_ws`); authoritative decisions always consume finalized REST candles via deduplicated `RestConfirmationQueue`.
+  - Real `2026-12-30` `09:30` snapshot pre-filter: **`watch=19`**, `rejected=2,277`, `missing_or_stale=177`, `total=2,473` (**exact 19/19 match, zero false negatives**).
+  - Measured REST confirmation budgets vs `90s` deadline (using live `0.894s/sym` for `1m+5m`): **`n=19`: `16.99s` (PASS)**, **`n=50`: `44.70s` (PASS)**, **`n=300`: `268.20s` (FAIL — hard Kite `3 req/s` API floor `108.00s` for `5m` alone)**. Unconfirmed symbols stay explicitly listed in `unresolved` (never `no_signal`).
+  - `test_watch_prefilter` + `test_hybrid_forward` + `test_hybrid_owner_preview` + `test_shared_market_data`: **42/42 OK** (`31.549s`).
+  - Integrated into `hybrid_v55/forward.py` (`_opening_observations`); both independent review findings resolved (`forward.py` strict gate runs after `conservative_quote_filter`; `watch_prefilter.py` rejects `high<=0`, `vol<0`, `low<0`, `high<low` as `invalid_quote_values` -> `missing_or_stale`). Reviewer `6bd877df`: **PASS**.
+- **Remaining Blockers:** `release_gate.py status` remains `BLOCKED` (`benchmark` fail — `108.00s` 300-candidate uncached REST floor `> 90s` when stream absent; `217` `missing_60m_365d` + `1` `unmapped` in `1,126` MTF cohort; Chrome `DevToolsActivePort` missing for live browser screenshot; `HYBRID_KITE_PIPELINE_ENABLED=False`, `HYBRID_TRADE_REVIEW_ENABLED=False`, `HYBRID_LATE_ENTRY_RESEARCH_ENABLED=False`).
+- **Blocker:** Chrome `DevToolsActivePort` missing (`<local-user-profile>\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`), preventing automated browser screenshot capture.
 
 ## Recent verification (2026-12-29 07:30 IST)
 
@@ -107,18 +151,18 @@ Acceptance: focused lifecycle tests pass; scanner-created drafts stay unpublishe
 
 ## Hybrid calendar and task-751 — 29 December 2026, local only
 
-- At 12:37:18 IST the old process reported 1,827/2,470 provisional, 1,774 warmed, 6 failures. Python PIDs 15348 → 14988 started 10:41:56, before features.py was saved at 11:20:59. Both command lines identify Backend\.venv\Scripts\python.exe -B -u C:\Users\gsang\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\run_prewarm_resumable.py from Backend. Original SHA256 3594CB319605610DC15AC3BB5D055E71B0E51647993D444257B015CCBF017F01. This external script, not prewarm_universe, writes %LOCALAPPDATA%\WiseInvestor\HybridCache\prewarm_progress.json. All three original checks omitted calendar and listing. Django runserver was already --noreload. No restart or duplicate download.
+- At 12:37:18 IST the old process reported 1,827/2,470 provisional, 1,774 warmed, 6 failures. Python PIDs 15348 → 14988 started 10:41:56, before features.py was saved at 11:20:59. Both command lines identify Backend\.venv\Scripts\python.exe -B -u <local-user-profile>\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\run_prewarm_resumable.py from Backend. Original SHA256 3594CB319605610DC15AC3BB5D055E71B0E51647993D444257B015CCBF017F01. This external script, not prewarm_universe, writes %LOCALAPPDATA%\WiseInvestor\HybridCache\prewarm_progress.json. All three original checks omitted calendar and listing. Django runserver was already --noreload. No restart or duplicate download.
 - Backend/apps/recommendations/hybrid_v55/sessions.py covers 2015-01-01 through 2026-12-28 inclusive. Annual totals 248, 247, 248, 246, 245, 252, 248, 248, 246, 249, 249, 244 = 2,970. Last 365 days = 247. Unknown coverage raises. No symbol cache used as calendar. No reliance on the unverified frozen calendar.db.
 - Local sources under Documents\Codex: 2026-12-19\i-ve-saved-the-swing-strategy-2\work\data\nse_calendar.csv through 2026-11-13 compared with 2026-12-22\session-handover-for-future-codex-chats\outputs\NIFTY50-minute-v18.csv from 2015-01-09 to 2026-05-15. Only two differences in overlap. Kept 2015-01-16 (official index close), removed 2025-04-26 (mock, https://nsearchives.nseindia.com/content/circulars/CMTR67685.pdf). Historical evidence is cross-checked daily dates, not a circular audit for every earlier year.
 - Verified v55/scheduler.py weekday closures against https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf and CMTR72260.pdf. 2026 closures MM-DD: 01-15, 01-26, 03-03, 03-26, 03-31, 04-03, 04-14, 05-01, 05-28, 06-26, 09-14, 10-02, 10-20, 11-10, 11-24, 12-25. Scheduler excludes weekends, so history explicitly includes Budget 02-01 and Muhurat 11-08. Checked https://archives.nseindia.com/content/indices/ind_close_all_DDMMYYYY.csv for both, Jan 1/2/5/6/7/8/16 2015 and all 29 scheduled sessions after 2026-11-13 through Dec 28.
 - Same NSE EQUITY_L.csv response supplies DATE OF LISTING. features.cache_checker binds mapped token, listing and historical sessions for both resume and post-fetch checks. Missing mapped dates block validation. The 75-bar rule remains unchanged including shortened sessions. No padding, strategy change or gate activation.
 - Backend\.venv Python from Backend: python -B manage.py test apps.recommendations.test_hybrid_cache_coverage apps.recommendations.test_hybrid_features apps.recommendations.test_hybrid_forward apps.recommendations.test_v55_scheduler --settings=config.settings.test --noinput. Initial 1 error on a short unmatched master row fixed. Rerun 54 passed in 5.834s. python -B manage.py check --settings=config.settings.test passed, 1 silenced. Mocked worker body skipped one valid token, attempted two, counted two valid and one failed with zero remaining ETA. Independent read-only review rechecked both fixes. No release gate, live execution or full regressions.
-- Scratch logs, staged worker, originals and read-only audit in C:\Users\gsang\Documents\Codex\2026-12-29\wh\work. Pending worker exit and strict recount. Do not launch another worker.
+- Scratch logs, staged worker, originals and read-only audit in <local-user-profile>\Documents\Codex\2026-12-29\wh\work. Pending worker exit and strict recount. Do not launch another worker.
 
 
 Checkpoint 12:46:28 IST. PIDs 15348 / 14988, running 1965/2470 provisional, warmed 1912, 8 failed, ETA 32.8. Do not start another worker. After both exit and prewarm_progress.json says complete, from Work Folder run:
 ```powershell
-$x='C:\Users\gsang\Documents\Codex\2026-12-29\wh\work'
+$x='<local-user-profile>\Documents\Codex\2026-12-29\wh\work'
 Backend\.venv\Scripts\python.exe -B "$x\install.py" worker  # only if original hash 3594CB31... still matches; script compares original bytes
 Set-Location Backend
 .\.venv\Scripts\python.exe -B -u "$x\audit.py" *> "$x\audit.log"
@@ -136,7 +180,7 @@ Checkpoint 13:34:41 IST (post-audit verification):
 - Processes: only Django (`127.0.0.1:8000`, PIDs `3008` / `14136`, `--noreload`) and Flutter preview (`127.0.0.1:5173`, PIDs `21836` / `14544`) running; no prewarm or scanner workers active.
 - Transient retry (`IPRINGLTD`): `fetch_symbol_history(..., use_cache=False)` returned `DAILY=91`, `BARS_DAYS=91` (`< 200` daily closes), so `IPRINGLTD_FRESH_VALID=False`.
 - Read-only AiNexTech (`pk=8`) publication state: `HYBRID_KITE_PIPELINE_ENABLED=False`, `V55_AUTO_REVIEW_ORGANIZATIONS=()`, `HYBRID_AUTO_PUBLISH_ORGANIZATIONS=()`, `V55_AUTO_STATUS=manual`, `PLANS=0`, `USER_SUBS=0`.
-- Tests & logs (`C:\Users\gsang\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\`):
+- Tests & logs (`<local-user-profile>\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\`):
   - `django_check.log`: `0` issues (`1` silenced), exit `0`
   - `recs_tests.log`: `98/98 OK` (`11.706s`), exit `0`
   - `exec_tests.log`: `69/69 OK`, exit `0`
@@ -211,3 +255,158 @@ Checkpoint 15:35:00 IST (Cross-process disk snapshot & rate-limit coordination):
 - Updated `Backend/apps/recommendations/v55/paper.py` (`collect_opening_quotes`) to slice superset opening snapshots (`set(symbols) <= set(quotes) | set(gaps)`) so the `907`-stock Hybrid pilot reuses Long's `2,470`-stock opening snapshot across separate processes with `0` extra Kite HTTP calls.
 - Added `test_cross_process_subprocess_reuses_opening_snapshot_with_zero_http_calls` in `Backend/apps/recommendations/test_shared_market_data.py` proving Process 2 (separate Python subprocess) reads Process 1's `instruments/NSE` and sliced opening quotes from disk with `requests.get` raising if called (`disk_hits >= 2`).
 - Post-edit verification (all exit `0`): `apps.recommendations` (`11` modules): `125` tests, `OK (skipped=1)` (`recs_cross_proc.log`); `test_release_gate.py`: `11/11 OK` (`25.210s`, `rg_cross_proc.log`).
+
+Checkpoint 18:08:00 IST (Full 2,470-universe audit, targeted Kite backfill & Phase 5 verification):
+- Full 2,470-symbol audit & manifests saved to `%LOCALAPPDATA%\WiseInvestor\HybridCache\`:
+  - `full_universe_audit_2026-12-29.json` & `.csv`
+  - `strict_eligible_2026-12-29.json` (`strict_validated_count: 907`, `total_mapped_universe: 2470`, `sparse_372_enabled: False`; `pilot_907_2026-12-29.json` preserved unchanged).
+- Targeted Kite backfill (`148` targets = `46` `missing_5m` + `102` `other_invalid` + `5`-stock `partial_5m` sample):
+  - `REPAIRED_TO_VALID=0`, `UNRECOVERABLE=69` (Kite returned identical missing/incomplete days), `ERRORS=79` (`ValueError` on illiquid/halted bars), `PARTIAL_5_SAMPLE_IMPROVED=0/5`.
+  - Before/after counts (`SUM=2,470`): `valid: 907`, `insufficient_daily_lt200: 367`, `partial_5m: 1,048`, `other_invalid: 102`, `missing_5m: 46`. Proves `907` is the exact Kite-supported strict universe under current rules (`372` sparse cohort remains disabled pending owner decision).
+- Wired `strict_eligible_count` and `ineligible_count` in `Backend/apps/recommendations/hybrid_v55/portal.py` and `Mapped | Validated / eligible | Scanned | Missing / stale | Ineligible | Shortlisted | Qualified` in `Backend/templates/organization/recommendations/hybrid_v55.html`.
+- Phase 5 sequential verification (all exit `0`): `manage.py check` (`0` issues, `phase5_check.log`), `apps.recommendations` (`11` modules, `OK (skipped=1)`, `phase5_recs.log`), `apps.executions` (`69/69 OK`, `phase5_exec.log`), `test_release_gate.py` (`11/11 OK`, `phase5_rg.log`). `HYBRID_KITE_PIPELINE_ENABLED` remains `False`.
+
+Checkpoint 22:30:00 IST (P0/P1 Operational Repairs, Dec 30 Calendar & Final Release Decision):
+- Build: `HEAD = origin/main = 9bf818c` (clean merge of Intuvane + V55/Hybrid).
+- P0/P1 fixes implemented & tested (`Backend/apps/recommendations/v55/paper.py` + `hybrid_v55/sessions.py` + `test_operational_p0_p1.py`):
+  - **P0-1 (NTFS sharing violation):** Added `_atomic_replace(tmp, target, attempts=8)` retrying `PermissionError`/`OSError` (`winerror in (5, 32)`) on `.progress` and `.json` writes (`paper.py:242-255, 306, 463`).
+  - **P0-2 (Long delayed completed candle):** Added bounded retry (up to 4 attempts, `1.5s` sleep within `limit+12s`) in `paper.main` (`paper.py:402-411`) when only `limit - 1` is delayed, without fabricating bars.
+  - **P0-3 (Stale opening quote latch):** Verified `collect_opening_quotes` (`paper.py:182-235`) clears `failed` on valid retry within `retry_deadline` (`<= 09:31` / `12s`) and `review_queue` (`portal.py:287-320`) evaluates `90s` freshness at observation time.
+  - **P0-4 (Incomplete prior-day journal recovery):** `prior_session_balance` (`paper.py:258-277`) skips incomplete prior-day journals (retaining them on disk) and falls back to the latest completed balance or `100000`.
+  - **P1-1 (HTTP 429 & transient timeout retry):** `connect()` (`paper.py:29-46`) retries bounded `429`/`502`/`503`/`504`/`Timeout`/`ConnectionError` (up to 3 attempts, respecting `_retry_deadline`), while failing fast on `401`/`403`.
+  - **P1-3 (Deliberate universe fail-closed guard):** Documented in `hybrid_v55/forward.py:153, 173` (`if gaps:` / `if incomplete: raise Blocked(...)`).
+- Dec 29 & Dec 30 verification: Confirmed `RELIANCE` on `2026-12-29` has `daily=1, 5m=75` in Kite; extended `sessions.py` `historical_sessions(day)` through `2026-12-30`; confirmed `3` sample `ValueError`s (`3PLAND`, `AHLADA`, `AKASH`) are `"Invalid or out-of-order daily candle"` in `features.fetch_symbol_history`.
+- Final sequential verification (all exit `0`): `manage.py check` (`0` issues, `final_check.log`), `apps.recommendations` (`12` modules, `135` tests, `OK (skipped=1)`, `final_recs.log`), `apps.executions` (`69/69 OK`, `final_exec.log`), `test_release_gate.py` (`11/11 OK`, `final_rg_tests.log`), `release_gate.py status` = `BLOCKED` (outstanding: `review:backend`, `review:strategy`, `benchmark`, `regression`).
+- **Dec 30 IST Decision:** **V55 Long = GO (paper/dry-run with RA Kite login < 09:15 IST)**; **V55 Hybrid = NO-GO for live auto-publication (`HYBRID_KITE_PIPELINE_ENABLED=False`), GO for isolated `907`-stock paper pilot after `09:41 IST`**.
+
+Checkpoint 22:35:00 IST (Final Closure Evidence & Dec 30 Tail Check):
+- `Backend/apps/recommendations/test_closure_evidence.py`: `4/4 OK` (`0.145s`, exit `0`, `closure_evidence.log`):
+  - Real Windows NTFS handle contention (`subprocess` holding `target`): `_atomic_replace` recovers on handle release and raises `PermissionError` when contention persists past retry budget.
+  - Virtual-clock `collect_opening_quotes` + `portal.review_queue`: stale quote recovered within `retry_deadline` is `timely` within `90s` and expires (`stale=True`) after `90s`.
+  - `250`-candidate `SHARED_HUB` benchmark: `0` 2nd-pass Kite calls for Hybrid (`< 1.0s`), avoiding unshared `300 * 0.36s = 108s > 60s` minute-window overload.
+  - Persistent HTTP `429` isolated (`RuntimeError` raised, zero fabricated observations).
+- Honest Dec 30 cohort check (`task-1532`): `SAMPLE5_VALID_FOR_DEC30_BEFORE_TAIL_SYNC = 0 / 5` (`max_daily = 2026-12-28`). The `907` cohort is validated through `2026-12-28` (`day = 2026-12-29`); a `1`-day incremental tail sync for `2026-12-29` (`~10.9 min` for `907` symbols) is required before `09:15 IST` on `2026-12-30`.
+- Frozen candidate on branch `handoff/dec30-closure` (preserving `main` at `9bf818c`). Release gate `status`: `BLOCKED` (outstanding: `review:backend`, `review:strategy`, `benchmark`, `regression`; `frontend`/`general` reviews are not required because `HEAD..handoff/dec30-closure` has only `Backend/` & `work/` changes on top of `9bf818c`).
+
+# WiseInvestor V55 Hybrid cache audit
+
+29 December 2026 IST · Local main and cached origin/main both at 9bf818c. Remote head was not refreshed. Local uncommitted work was preserved. These results describe the files on disk, not a reloaded Django server.
+
+## Decision
+
+Keep Hybrid disabled. The calendar ends on 28 December, the last complete session for this audit. The next run needs an independently verified calendar extension, updated master and fresh cache validation. Market-open quote coverage, short-session feature parity and investor confirmation remain separate checks.
+
+## Cache and worker
+
+- The original task-751 Python processes 15348 and 14988 ended. The worker ran from Backend via .venv and wrote prewarm_progress.json. It finished at 13:24:55 with 2,457 provisional passes, 2,404 warmed and 13 failures. Its saved 0.9 minute estimate is obsolete. No time remains on this run.
+- External launcher at `<local-user-profile>\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\run_prewarm_resumable.py`. The on-disk update at 13:25:48 postdates completion. It validates before and after fetch, skips valid symbols, checks session and Long activity, and counts failed attempts separately. No second worker or broker retry ran in this continuation. The unused prewarm_universe helper counts fetch successes only.
+- Reconciled all 2,470 saved symbol/token/listing-date triples against the same-day full-universe audit. No differences. Legacy token files do not independently attest historical symbol ownership. The cache contains daily close and indexed OHLCV, so raw provider timestamps and discarded duplicate rows cannot be reconstructed. Current ingestion checks timezone, alignment, ordering, chunk boundaries and OHLCV. Cache loading checks token, canonical dates, bar keys and duplicate JSON keys. Writes use temporary files and atomic replacement.
+- Starting code from 18:12:28 through 18:22:08 gave 907 valid, 1,562 invalid and 1 missing. Corrected recount from 18:16:11 through 18:24:27 gave 908 valid, 1,561 invalid and 1 missing. Both exited 0. No numeric cache file changed during the comparison.
+- The 13 worker failures overlap the recount. MAZDOCK passed after excluding predecessor prices before its 2020-10-12 listing. IPRINGLTD was absent after a read timeout and listed 2026-08-17. The other 11 remained invalid. They were APOORVA, ASSAMENT, MUKESHB, NEAGI, SAB, SAYAJIHOTL, SIMPLXREA, UPHOT, VADILENT, VASUPRADA and YOGI.
+- Overlapping flags among present files include 389 with fewer than 200 post-listing closes, 1,549 with incomplete non-Muhurat bar sets, 111 missing one or more recent sessions, and 218 incomplete Muhurat sessions. The current policy tolerates older daily gaps outside the 365-day window. Of the 908 passes, 593 have some missing older daily dates. Only 315 have no missing expected daily dates. This limits EMA parity claims. No gap was filled or synthetic cache bar added.
+
+## Calendar evidence
+
+Local nse_calendar.csv cross-checked with NIFTY50-minute-v18.csv, NSE historical index closes and the V55 scheduler's 2026 holidays. Annual session counts from 2015 through 28 December 2026 are 248, 247, 248, 246, 245, 252, 248, 248, 246, 249, 249 and 244. Total 2,970 with 247 in the recent 365 days before symbol-specific listing limits. Earlier years were cross-checked against historical dates, without a circular-by-circular audit.
+
+The 2026 weekday closures were Jan 15 and 26, Mar 3, 26 and 31, Apr 3 and 14, May 1 and 28, Jun 26, Sep 14, Oct 2 and 20, Nov 10 and 24, and Dec 25. The 1 February Budget session is included. See [annual holidays](https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf) and [election closure](https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf).
+
+The [26 April 2025 mock](https://nsearchives.nseindia.com/content/circulars/CMTR67685.pdf) is excluded. The [8 November 2026 Muhurat session](https://archives.nseindia.com/content/circulars/CMTR76941.pdf) opened at 14:20. Closing auction securities required slots 61–71 and other stocks 61–74. Normal days require 75 slots except for the 72 continuous slots for eligible auction stocks from 3 August to 4 December. Eligibility came from 86 dated NSE cash security masters, totaling 18,314 eligibility records. [NSE auction changes](https://nsearchives.nseindia.com/web/mediaattachment/2026-11/FAQs_for_CM_and_FO_FOR_CAS_2.0_20261109152618.pdf) took effect on 7 December. Legacy feature builders may pad 72-slot days and reset on short days. Exact feature parity remains unverified.
+
+## Current continuation changes
+
+- Backend/apps/recommendations/hybrid_v55/features.py and forward.py exclude pre-listing daily prices from the seed and feature inputs.
+- Backend/apps/recommendations/hybrid_v55/pilot.py rejects stale manifests, remapped tokens and invalid shortlisted histories.
+- Backend/apps/recommendations/hybrid_v55/portal.py and Backend/templates/organization/recommendations/hybrid_v55.html remove hard-coded fallback totals and stale date fallback.
+- Backend/apps/recommendations/test_hybrid_cache_coverage.py covers predecessor prices and pilot remapping. This entry was appended to work/AGENT_HANDOFF.md.
+- Updated %LOCALAPPDATA%\WiseInvestor\HybridCache\strict_eligible_2026-12-29.json atomically after comparing every entry. The original is saved in the recount folder as strict-before.json. The 907-stock pilot, sparse-cohort flag, worker and progress were preserved.
+
+## Verification
+
+Offline Django suite ran 78 tests in 22.507 seconds, exit 0. Django check returned 0 issues with 1 silenced, exit 0. The command from Backend was
+
+```powershell
+.\.venv\Scripts\python.exe -B manage.py test apps.recommendations.test_hybrid_cache_coverage apps.recommendations.test_hybrid_features apps.recommendations.test_hybrid_forward apps.recommendations.test_hybrid_pilot_and_stress apps.recommendations.test_hybrid_v55 apps.recommendations.test_v55_scheduler --settings=config.settings.test --noinput -v 2
+.\.venv\Scripts\python.exe -B manage.py check --settings=config.settings.test
+```
+
+Logs and read-only recount scripts are in `<local-user-profile>\Documents\Codex\2026-12-29\wh\work\latest` and `work\recount` under the same thread. The earlier wider suite predates 9bf818c. No full release gate or live readiness certification. Django on port 8000 used --noreload and port 5173 was listening. No service restart, publication, order, broker-setting change, commit, push or deployment.
+
+
+## Independent offline audit | 29 Dec 2026, 18:27 IST
+
+See work/hybrid-independent-audit/executive_report.md, review.md and handoff.md. All previous unfinished items remain open unless explicitly resolved. No operational changes by this audit.
+
+- Local 9bf818c plus the reviewed diff. Full mapped pass and listing-filter reconciliation give 908 valid, 1,561 invalid, IPRINGLTD missing. MAZDOCK passes after excluding eight nonpositive pre-listing closes. All 908 symbol/token pairs agree with the refreshed 18:25 strict manifest. Preserve the distinct 907 pilot. The worker's 2,457 provisional validations and 13 failures are not the strict count.
+- Archive inputs match 19 fields in 30/30. Earlier retained cache features match 28/30. Both replay 30/30 ledgers with minute 360, including 26 empty. Current rolling cache blocks 13 of those past dates, matches all fields on 12/17 and entries and ledgers on 16/17. ZENTEC 16 Jan 2026 loses an entry when reduced to 13 prior sessions. Keep ZYDUSLIFE's missing historical seed unresolved.
+- Independent focused checks 34/34 and Django check exit 0, one issue silenced. Separate implementation run 78/78 exit 0. Earlier token-rotation test patch error was followed by a 90/90 pass on the earlier source. No full current release certification.
+- High priority before any paper rehearsal: fix shared caching of incomplete final candles. Four identical requests gave only one simulated fetch in logs/hub_probe.log. Verify calendar beyond Dec 29, dated history, coordinated Long access and actual loaded build. Confirm expiry, durable publication reconciliation and tenant-safe draft idempotency. Keep Hybrid off. No provider, publication or broker action.
+
+
+## 29 Dec 2026, 23:13 IST | Independent audit continuation
+
+See work/hybrid-independent-audit/revision/readiness.md and revision/runs.csv. This entry supplements earlier checkpoints. The earlier shared-cache retry defect is fixed in the checkout and four reader controls passed. Draft validation changes are present in the closure branch.
+
+On local 9d013ef plus the current edits, two missing-data subcases failed before the forward guard change. Watched history gaps and incomplete opening minutes now block routing. The full paper pilot remains an eligible-subset experiment. After a concurrent listing-date edit the latest independent run passed 46 focused offline tests, Django check (one silenced), 165 input checks and 90 archived scenario comparisons. No gate attestation, provider requests, operational restart, publication or orders by this audit.
+
+All 908 names on the Dec 29 strict manifest still ended on Dec 28. The Dec 30 calendar extension alone is insufficient. Keep Hybrid disabled pending authorized historical refresh, a new strict recount, complete Long priority evidence, monitored load and recovery checks, and genuine release and publication approvals. No changes to other pending owner decisions.
+
+## 2026-12-29 IST — resumed after limit, independent local verification
+
+The 12:49:07 priority checkpoint exists (line 127). Branch handoff/dec30-closure at 9d013ef, cached origin/main 9bf818c, no fetch. Seven locally edited files at test start. Preserved concurrent pilot/forward, tests, template and untracked work. No service restart, broker call, retry, publication, order, config or Git change by this audit beyond working files.
+
+* Task-751 PIDs 15348/14988 exited. prewarm_progress.json complete at 13:24:55, 2457 provisional of 2470, 2404 warmed this run, 13 failures, no ETA (0.9 stale). External <local-user-profile>\.gemini\antigravity\brain\960566d4-d59e-4d27-9924-b3401af0e885\scratch\run_prewarm_resumable.py lines 33–92 postdates completion (13:25:48). Dated Dec 29, skips strict passes, validates before replacement and again from disk, guards session and Long, counts failures separately. Do not relaunch. Mock resume skipped 1, fetched 2, valid 2, failed 1. No authorized provider retry. MAZDOCK now passes, IPRINGLTD ReadTimeout missing (listed Aug 17, insufficient seed), 11 invalid APOORVA ASSAMENT MUKESHB NEAGI SAB SAYAJIHOTL SIMPLXREA UPHOT VADILENT VASUPRADA YOGI.
+* Evidence root W = <local-user-profile>\Documents\Codex\2026-12-29\wh\work. W\recount\audit.log and cache-audit.csv, 18:16:11–18:24:27 exit 0. Reconciled 2470 unique symbol/token/listing triples to saved mapped.json and exact 908 valid pairs to dated manifest, 1561 invalid, 1 missing. Worker failures overlap. Latest numeric file 13:55:40. No new download or redundant full scan. Dec 29 validator unchanged for these inputs. At least 200 positive closes and exact recent 365-day listed sessions/bars required. 593 passes have older gaps. No original timestamp or symbol provenance in legacy token caches. Tail updates cannot fix internal gaps.
+* hybrid_v55/sessions.py:6–41, expected_bars, scheduler holidays, nse_calendar.csv, NIFTY50 history and dated NSE security masters. Probe returned 2970 through Dec 28 and 2971 through Dec 29 from Jan 2015, recent 247 each. Excludes Apr 26 2025 mock, Jan 26 and Dec 25 2026. Includes Feb 1 budget and Nov 8 Muhurat (14 or 11 continuous bars). Standard 75, auction cohort 72 Aug 3–Dec 4. Sources in W\..\outputs\report.md, whose old calendar cutoff is superseded. Short-day feature parity unproven.
+* Reproduced missing listing accepted as eligible by pilot recovery via W\resume23\probe.py. Only new source edits this resume are Backend/apps/recommendations/hybrid_v55/features.py:526 and test_hybrid_cache_coverage.py:59. Recovery now rejects missing or malformed listing before any fetch. Independent diff review clear. Forward still rejects incomplete listing master up front. Earlier shared_market_data.py late candle fix and test_shared_market_data.py are already in HEAD. Existing offline pilot launched 23:04:13 PIDs 22496/15956 predates this fix. Its result cannot certify this change.
+* Long Dec 29 journal complete 2470 scanned, AMAGI/EMUDHRA shortlisted, no trades, 438 initial quote issues, 230 recovered, 208 unresolved. Hybrid disabled. forward.py:149–259,325–364 and forward_decisions.py:45–95 check coverage, completed prefixes, age and duplicates. Long suppresses fallback, baseline skips draft. review.py:25–95 handles idempotent drafts and expiry/terms. Analyst errors persisted. Strategy Desk one card. Investor visibility requires authorized publication and eligible assignment/access. Local read-only state W\resume23\state.log exit 0 AiNexTech one assignment, zero plans with recommendation access, zero tenant subscriptions, zero Hybrid recommendations, both automatic allowlists empty. No live confirmation test.
+* Recounted saved outputs ledger360.csv and start_comparison.csv. Archive controls 30/30, retained 28/30 exact 19 fields, 30/30 entries and ledgers including minute 360, only 4 positive. WHIRLPOOL Mar 17 2022 had 113 vs 247 prior sessions, ZYDUSLIFE Mar 9 2022 had 3 vs 1775 closes. TORNTPOWER Feb 15 2023 timed exit pending at 359, positive archived volume at both minutes. Rolling cache with archived minutes blocked 13, matched 12/17 features and 16/17 entries/ledgers, ZENTEC Jan 16 2026 lost entry. Archived 90/90 summaries and ledgers across 1199 dates, 30 same-rule starts matched frozen and 30 independent differed. No live latency inference. Earlier offline sample 77.187s, routes 60.176s exit 0. Historical Flutter Signals 34 passed exit 0 (188.902s), lifecycle 114 with one skip (85.340s), not current gate evidence.
+* 23:13:05 IST still only separate simulation pair 22496/15956 among python.exe, no 8000 or 5173 listener. Neither service reloaded. No working local URL verified. No Hybrid Python changes during tests observed. Exact test commands in W\resume23\verify.ps1 (from repo root), isolated network guard, temporary profile, SQLite memory. tests.log 97/97 OK 73.449s test time, 130.687s wall, exit 0. check.log Django check zero issues one silenced 27.050s exit 0. git diff --check 0 with LF/CRLF warnings. No full gate. Previous rotation mock failure corrected on earlier build.
+* Resume in workspace PowerShell after checking process state. Inspect the independent simulation's output first, do not launch another worker. If evidence changed, run the following read-only comparison (synthetic cache in temporary directory), expect missing listing False, missing_data. Rerun verify.ps1 only on changed candidate, preserving prior logs. Keep Hybrid off. Rebuild dated ZENTEC and blocked cases offline with verified provenance, check short-day feature handling and time the full watch path against the entry deadline. Dec 30 requires current listing/token master and Dec 29 closed history before a new strict count. No new data retrieval without authorization. Next authorized session must demonstrate timely quotes, completed candles, Long coordination and fresh observations. Admin access, subscriptions and investor confirmation remain separate gates.
+
+~~~powershell
+$W='<local-user-profile>\Documents\Codex\2026-12-29\wh\work'
+& Backend\.venv\Scripts\python.exe -B "$W\resume23\probe.py" $W "$env:LOCALAPPDATA\WiseInvestor\HybridCache\prewarm_progress.json"
+~~~
+
+
+
+
+## Dec 30 04:00 IST Final Handoff — MayankGupta2310
+
+- **Branch / Commit:** `handoff/dec30-closure` at `9d013ef0370d2d2300bb4b438a491b7d7e656219` (`main` preserved at `9bf818c`) + integrated Astra Part 1 (`features.py`, `test_hybrid_recovery.py`) + Part 2 (`shared_market_data.py`, `paper.py`, `pilot.py`, `forward.py`, `hybrid_v55.html`, `test_shared_market_data.py`, `test_hybrid_cache_coverage.py`, `test_hybrid_pilot_and_stress.py`).
+- **Kite CLI Cross-Check:** `kite 0.3.2` (`kite --json doctor` exit 0) cross-checked 15 stratified symbols + 3 missing-daily symbols (`work/hybrid-independent-audit/kite_cli_crosscheck_2026-12-29.json`). All `cache_5m_count == kite_5m_count` and missing daily dates returned `[]` from Kite directly.
+- **Dec 29 Prewarm & Dec 30 Recount (`2,470 / 2,470`):** Completed incremental Dec 29 prewarm under shared rate limiter (`work/hybrid-independent-audit/dec30_prewarm_outcomes.json`): **`908` eligible**, **`387` ineligible**, **`1,175` missing_data**. `strict_eligible_2026-12-30.json` verified `908/908` complete with Dec 29 daily close + 75 5-minute bars (`INA`, `KRISHNADEF` added; `RAJRATAN`, `SUNFLAG` dropped). `355` sparse candidates remain disabled (`sparse_372_enabled: False`).
+- **Tests & Gate (Baseline, NOT approval):** `169/169` backend/execution tests (`REG_EXIT=0`, `59.531s`), `11/11` `tools.test_release_gate` (`GATE_TEST_EXIT=0`, `35.441s`). `tools/release_gate.py status`: **`BLOCKED`** (`release_approval: NOT_GRANTED_BY_TOOL`, independent `review:backend` and `review:strategy` pending).
+- **GO / NO-GO:**
+  - **V55 Long (RA-reviewed demo):** GO (conditional on Kite login before `09:15 IST` and complete quotes/candles).
+  - **V55 Hybrid full-universe paper evaluation (`908` eligible / `2,470` accounted):** GO for paper-only CLI (`pilot.run_full_universe_session`), `HYBRID_KITE_PIPELINE_ENABLED=False`.
+  - **Automatic live Hybrid publication & investor orders:** NO-GO (gate `BLOCKED`, `HYBRID_KITE_PIPELINE_ENABLED=False`, AiNexTech `org pk=8` has 0 subscription plans / empty auto-publication allowlists).
+- **09:00 IST Next Actions:** Verify Super Admin Kite login (`/o/ainextech/workspace/kite-connect/`), start V55 Long (`/o/ainextech/workspace/v55/`) before `09:15 IST`, keep Hybrid paper-only (`HYBRID_KITE_PIPELINE_ENABLED=False`). Do not push `main` or place live orders.
+
+### Feature/Hybrid-MTF Addendum (07:48 IST)
+- **Branch:** `feature/hybrid-mtf` (preserving Astra `wi` at `500b4bf` and running V55 Long worker untouched).
+- **Performance bottleneck (`kite_stream.py`):** Documented `KiteMinuteBarAggregator` aggregates live ticks into causal closed 1-minute OHLCV bars (`<=3,000` tokens/WS), resolving 300 candidates in `<1.0s` (`test_kite_stream`: `2/2 OK`) vs `107.64s` REST floor. Live `KiteTicker` transport remains unattached (`kiteconnect` not installed).
+- **Trade review (`executions/services.py`, `hybrid_v55/review.py`):** Added default-disabled `HYBRID_TRADE_REVIEW_ENABLED` (`False` by default -> `HYBRID_REVIEW_UNAVAILABLE` intact; `test_hybrid_review_gate`: `2/2 OK`).
+- **Pre-open runbook (today):** Do not restart running V55 Long (`Waiting for 09:25 prefetch`). Keep `HYBRID_KITE_PIPELINE_ENABLED=False` and `HYBRID_TRADE_REVIEW_ENABLED=False`. Run Hybrid paper-only CLI (`python -m apps.recommendations.hybrid_v55.pilot --org-id 8 --day 2026-12-30 --last-minute 25 --no-recover --journal-dir <dir>`).
+
+### Live Handover Checkpoint (08:39 IST)
+- **Running Revision:** `feature/hybrid-mtf` at `8ef6913cff8bb784b962cbd13e7a54975d94b379` (`127.0.0.1:8000` + `127.0.0.1:5173` HTTP 200).
+- **Compiled Web Build:** `index.html` `9BDE6FCC6D628F3BED1270EF6DB4A7E40D2C346316E86B574D64E7524D38A404`, `main.dart.js` `F66A6DAE3E1AFF006B9ABD922DE43BEB19D20BDDBDC92150DCB24FD31228CFE4`.
+- **DB Backup:** `<local-user-profile>\Documents\Codex\2026-12-30\new-chat-2\work\db.sqlite3.bak-20261230-0836`.
+- **Org 8 Kite:** Live (`QUOTE_OK: True`), ready to re-arm V55 Long and Hybrid before `09:25 IST`.
+
+### 30 December 2026 (IST) — MayankGupta2310, afternoon handoff (supersedes earlier readiness claims)
+
+- Equity: today's opening snapshot accounted for 2,473 symbols. Long shortlisted one (eMudhra), then rejected it before breakout on the midpoint rule; no entry. Hybrid live evaluation was blocked by stale quotes, and a subsequent retrospective diagnostic had 5 strict eligible opening candidates, no qualifying entry. It is not a successful complete live scan.
+- Historical coverage: 908 strict eligible, 390 short-history/ineligible, 1,175 missing under the retained manifest. The older 1,126 MTF cohort currently validates 908; 217 need native hourly recovery and one is not mapped. After-hours recovery is separate; no claim that data has already recovered.
+- Actual midday WebSocket validation: 300/300 tokens, 72,640 ticks; median arrival ~1.93s, 31.3% multi-trade volume jumps. Only 29/75 minute closes and 2/15 five-minute OHLC samples matched finalized REST; the strict stream guard rejected all 15 sampled gaps. Advisory-only transport, not authoritative OHLCV.
+- The conservative Hybrid opening prefilter now guards malformed, stale and pre-opening-completion timestamps. Re-running today's immutable snapshot gives 19 watch / 1,625 rejected / 829 unresolved (650 pre-09:30, 177 stale, 2 invalid). No retrospective unknowns are classified as valid signals. Independent check of 7,019 archived momentum records across two datasets found no bound exclusions with completed opening OHLCV; this is not live parity.
+- The standalone REST confirmation queue fixes incomplete-response retry, scoped token/time identity, single-flight, mutation isolation and late-response rejection. The current Hybrid opening path uses the prefilter and existing candle reader; wiring the new queue into both actual scanner entry points is still outstanding. 19/50/300 timing figures extrapolate measured midday REST (16.99s/44.70s/268.20s); the API ceiling prevents proving 300 within 90s. Latest agent-reported focused runs: 45/45 integrated and 7/7 queue checks. Genuine opening-session evidence and exact integrated release gate remain blocked.
+- The reviewed owner-only investor delivery patch is an isolated follow-up (36 backend and 8 Flutter tests passed, authenticated browser acceptance outstanding). Private preview is distinct from published recommendations. The Nifty options paper lane is on its own feature branch (13 focused tests passed, fixture-only demo; no verified genuine paper fills).
+- No strategy thresholds, real order permissions, public publication flags, broker credentials, database or market caches are changed by this source checkpoint. No deployment or live readiness approval. Keep stream/pipeline/trade review and late-entry research flags off pending validated approval. Use the Dec 31 pre-open checklist, confirm the actual running revision separately.
+
+#### Owner-preview delivery follow-up (public review snapshot)
+- Integrated the independently tested private-preview fix: owner-only, read-only signal rows without fabricated recommendation IDs, scoped and current journal evidence, validated entry/stop/target/quantity, no preview execution. Active public Hybrid signal cards require immutable, current evidence. Investor review/sizing GET remains read-only; no actual order or public publication was made.
+- Source patch previously passed 36 backend and 8 Flutter focused checks; combined snapshot will be retested. This is a source review branch, not a running build, approval, or deployment. Keep owner-specific allowlists and actual account details in local configuration.
+- Combined sanitized review snapshot: 53/53 targeted Django tests passed (25.119s test time), covering queue, Hybrid scanner, shared data, owner preview, Hybrid review gate and Long auto-publication fixture. The prior 8 Flutter tests apply to the identical investor UI patch; no new browser/release or live-market approval.

@@ -360,7 +360,8 @@ def publish_pending(state, lock, org, analyst):
         if trade["previewable"]
     }
     for trade in signals(state):
-        if trade["reason"] != "pending" or trade.get("duplicate"):
+        if (trade["reason"] != "pending" or trade.get("duplicate")
+                or (trade.get("evidence") or {}).get("source") == "kite_stream_unverified"):
             continue
         note = trade.get("qualified", "V55 detected a breakout above the opening range.")
         form = CallForm(dict(**signal_prices(trade), note=note))

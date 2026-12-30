@@ -16,6 +16,20 @@ class SharedMarketDataTests(TestCase):
         self.limiter = SharedRateLimiter()
         self.hub = MarketDataHub(self.limiter)
 
+    def test_lock_timeout_never_invokes_provider_or_releases_other_owner(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+
+        with TemporaryDirectory() as tmp:
+            hub = MarketDataHub(cache_dir=Path(tmp))
+            fetch = Mock()
+            with patch("apps.recommendations.shared_market_data._acquire_file_lock", side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    hub.get_or_fetch(org_id=8, session_fp="fixture", day=dt.date(2026, 12, 30),
+                                     path="instruments/NSE", params={}, fetcher=fetch)
+            fetch.assert_not_called()
+
     def test_delayed_minute_is_refetched_then_shared_across_hubs(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

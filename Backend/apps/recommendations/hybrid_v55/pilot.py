@@ -16,6 +16,8 @@ import datetime as dt
 import json
 from pathlib import Path
 
+import requests
+
 from . import features
 from .forward_decisions import inspect_prefix
 
@@ -32,6 +34,7 @@ def run_full_universe_dry_run(
     capital: int = 100000,
     recovered_count: int = 0,
     manifest_path: Path | None = None,
+    observation_error: str | None = None,
 ) -> dict:
     """Run causal inspect_prefix across all dynamically validated eligible symbols.
 
@@ -55,6 +58,9 @@ def run_full_universe_dry_run(
     if set(original_inputs) - eligible_set or set(fallback_inputs) - eligible_set:
         raise ValueError("Unexpected non-eligible symbol in strategy inputs")
 
+    if set(original_inputs) != eligible_set or set(fallback_inputs) != eligible_set:
+        raise ValueError("Incomplete eligible strategy inputs")
+
     # Enforce causal completed-bar boundary: no bar > last_minute may be present.
     for mapping in (original_inputs, fallback_inputs):
         for sym, snap in mapping.items():
@@ -64,7 +70,9 @@ def run_full_universe_dry_run(
             if any(type(k) is not int or k > last_minute for k in bars):
                 raise ValueError(f"Future bar leakage detected for {sym} beyond minute {last_minute}")
 
-    if eligible_symbols:
+    if observation_error:
+        result = {"status": "blocked", "entries": [], "reason": observation_error}
+    elif eligible_symbols:
         elig_orig = {s: original_inputs.get(s) for s in eligible_symbols}
         elig_fall = {s: fallback_inputs.get(s) for s in eligible_symbols}
         result = inspect_prefix(
@@ -78,6 +86,9 @@ def run_full_universe_dry_run(
     else:
         result = {"status": "ok", "day": day, "last_minute": last_minute, "entries": []}
 
+    if result["status"] == "blocked":
+        per_symbol_status = {s: "missing_data" if s in eligible_set else v for s, v in per_symbol_status.items()}
+        eligible_symbols = []
     signal_tickers = {t["ticker"] for t in result.get("entries", [])}
     per_symbol_outcomes = {}
     for sym in expected:
@@ -106,6 +117,7 @@ def run_full_universe_dry_run(
         "day": day,
         "observed_through_minute": last_minute,
         "sparse_372_enabled": False,
+        "evaluation_scope": "observed_subset" if counts["missing_data"] else "mapped_universe",
         "publication_capable": False,
         "order_capable": False,
         "manifest_path": str(manifest_path) if manifest_path is not None else None,
@@ -134,8 +146,11 @@ def run_full_universe_session(
     eligible stock while accounting for 100% of mapped symbols.
     """
     from ..v55 import paper
+    from ..v55.scheduler import trading_day
     from .sessions import historical_sessions
 
+    if day != paper.now().date() or not trading_day(day, automatic=True) or not 15 <= last_minute <= 360:
+        raise ValueError("Invalid paper day or observation minute")
     universe = features.reconcile_nse_eq_universe(read)
     stocks = universe["mapped"]
     symbols = sorted(stocks)
@@ -143,10 +158,22 @@ def run_full_universe_session(
     sessions = historical_sessions(day)
     start = dt.datetime.combine(day, dt.time(9, 15), tzinfo=paper.IST)
 
+    paper.wait(start, 15)
+    if paper.offset(paper.now()) >= 25:
+        raise ValueError("Opening quote window closed")
     quotes, gaps, _diag = paper.collect_opening_quotes(read, symbols, start, lambda *a, **k: None)
 
+    if paper.offset(paper.now()) >= 25:
+        raise ValueError("Opening quote window expired")
     per_symbol_status: dict[str, str] = {}
     validated_symbols: dict[str, int] = {}
+    watch = {
+        s
+        for s, q in quotes.items()
+        if s not in gaps
+        and q["ohlc"]["high"] >= max(100, 1.04 * q["ohlc"]["close"])
+        and q["volume"] > 100000
+    }
     histories: dict[str, tuple] = {}
     recovered_count = 0
 
@@ -165,42 +192,43 @@ def run_full_universe_session(
             recovered_count += 1
         if is_elig:
             validated_symbols[sym] = tok
-            histories[sym] = hist
-            per_symbol_status[sym] = "missing_data" if sym in gaps else "eligible"
+            if sym in watch:
+                histories[sym] = hist
+            per_symbol_status[sym] = "missing_data" if sym in gaps or sym not in quotes else "eligible"
         else:
             per_symbol_status[sym] = bucket
 
     manifest_path = features.update_strict_eligible_manifest(day, len(symbols), validated_symbols)
 
-    watch = {
-        s: q["ohlc"]["close"]
-        for s, q in quotes.items()
-        if per_symbol_status.get(s) == "eligible"
-        and q["ohlc"]["high"] >= max(100, 1.04 * q["ohlc"]["close"])
-        and q["volume"] > 100000
-    }
     original_inputs = {s: None for s in validated_symbols if per_symbol_status[s] == "eligible"}
     fallback_inputs = {s: None for s in validated_symbols if per_symbol_status[s] == "eligible"}
 
-    for sym in sorted(watch):
+    paper.wait(start, last_minute + 1)
+    closed = start + dt.timedelta(minutes=last_minute + 1)
+    for sym in sorted(histories):
         tok = stocks[sym]
-        m1 = paper.candles(read, tok, start, last_minute + 1, 1).get(day, {})
-        if set(range(15)) - m1.keys() or set(range(15, last_minute + 1)) - m1.keys():
+        try:
+            if not 0 <= (paper.now() - closed).total_seconds() <= 90:
+                raise TimeoutError("Observation outside decision window")
+            m1 = paper.candles(read, tok, start, last_minute + 1, 1).get(day, {})
+            if set(m1) != set(range(last_minute + 1)):
+                raise ValueError("Incomplete observation")
+            opening = {k: m1[k] for k in range(15)}
+            completed = {k: m1[k] for k in range(15, last_minute + 1)}
+            daily, hist = histories[sym]
+            prev_close = quotes[sym]["ohlc"]["close"]
+            original_inputs[sym] = features.build_original_snapshot(
+                sym, day, prev_close, opening, hist, daily, completed, token=tok
+            )
+            fallback_inputs[sym] = features.build_fallback_snapshot(
+                sym, day, prev_close, opening, hist, daily, completed
+            )
+        except (requests.RequestException, RuntimeError, TimeoutError, ValueError, KeyError, TypeError, IndexError):
             per_symbol_status[sym] = "missing_data"
             original_inputs.pop(sym, None)
             fallback_inputs.pop(sym, None)
-            continue
-        opening = {k: m1[k] for k in range(15)}
-        completed = {k: m1[k] for k in range(15, last_minute + 1)}
-        daily, hist = histories[sym]
-        prev_close = quotes[sym]["ohlc"]["close"]
-        original_inputs[sym] = features.build_original_snapshot(
-            sym, day, prev_close, opening, hist, daily, completed, token=tok
-        )
-        fallback_inputs[sym] = features.build_fallback_snapshot(
-            sym, day, prev_close, opening, hist, daily, completed
-        )
 
+    age = (paper.now() - closed).total_seconds()
     return run_full_universe_dry_run(
         day=day.isoformat(),
         last_minute=last_minute,
@@ -212,6 +240,7 @@ def run_full_universe_session(
         capital=capital,
         recovered_count=recovered_count,
         manifest_path=manifest_path,
+        observation_error=None if 0 <= age <= 90 else "Observation outside decision window",
     )
 
 
@@ -236,6 +265,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     day_val = dt.date.fromisoformat(args.day)
+    args.journal_dir.mkdir(parents=True, exist_ok=False)
     reader = paper.connect(args.org_id, require_scoped=True)
     out = run_full_universe_session(
         read=reader,

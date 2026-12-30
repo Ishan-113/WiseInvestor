@@ -865,7 +865,7 @@ class ZerodhaBrokerAdapter(BrokerAdapter):
             "quantity": order_data.quantity,
             "product": order_data.product_type,
             "order_type": order_data.order_type,
-            "validity": "DAY",
+            "validity": order_data.validity,
         }
         if order_data.order_type in {"MARKET", "SL-M"}:
             params["market_protection"] = -1

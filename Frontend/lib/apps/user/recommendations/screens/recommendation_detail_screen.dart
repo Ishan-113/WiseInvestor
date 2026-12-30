@@ -199,7 +199,18 @@ class _RecommendationDetailScreenState
       );
     }
     return BrokerAccountSelectionHelper.reconcile(
-      allAccounts: repo.accounts,
+      allAccounts: _recommendation.isHybrid
+          ? repo.accounts
+                .where(
+                  (account) =>
+                      account.brokerCode.toUpperCase() == 'ZERODHA' &&
+                      !account.isSimulated &&
+                      account.organizationId != null &&
+                      repo is ApiBrokerConnectionRepository &&
+                      account.organizationId == repo.activeOrganizationId,
+                )
+                .toList()
+          : repo.accounts,
       currentSelectedId: _selectedAccountId,
       hasExplicitSelection: _hasExplicitSelection,
     );
@@ -296,6 +307,10 @@ class _RecommendationDetailScreenState
         _executionResult != null ||
         !_recommendation.isActionableAt(now) ||
         _recommendation.isLocked ||
+        (_recommendation.isHybrid &&
+            (!_recommendation.hybridExecutionEnabled ||
+                selectedAccount.isSimulated ||
+                selectedAccount.brokerCode.toUpperCase() != 'ZERODHA')) ||
         !selectedAccount.isUsableForOrders ||
         !selectedAccount.supportsOrders) {
       return;
@@ -341,7 +356,8 @@ class _RecommendationDetailScreenState
 
     final isV55 =
         reviewed.recommendationCode.startsWith('V55-SIGNAL-') ||
-        reviewed.recommendationCode.startsWith('HYBRID-SIGNAL-');
+        reviewed.recommendationCode.startsWith('HYBRID-SIGNAL-') ||
+        reviewed.isHybrid;
     Map<String, dynamic>? size;
     if (isV55) {
       if (orderRepo is! ApiOrderRepository || !kiteEquity || missingLimit) {
@@ -412,6 +428,10 @@ class _RecommendationDetailScreenState
                   const Text(
                     'Sizing expires after 35 seconds or when the signal closes, whichever comes first. Review again if needed.',
                   ),
+                  if (reviewed.isHybrid)
+                    const Text(
+                      'Kite will submit an immediate-or-cancel limit entry. Unfilled shares will be cancelled. The stop and target are reference prices.',
+                    ),
                   const SizedBox(height: AppSpacing.s8),
                   AppInfoRow(
                     label: 'Kite cash used for sizing',
@@ -599,6 +619,8 @@ class _RecommendationDetailScreenState
           AppButton(
             text: isShoonya
                 ? 'Confirm & Place Limit Orders'
+                : reviewed.isHybrid
+                ? 'Confirm & Place Kite Entry'
                 : 'Confirm & Place All',
             onPressed: missingLimit || (isShoonya && !canReviewShoonya)
                 ? null
@@ -1107,7 +1129,8 @@ class _RecommendationDetailScreenState
           final eligibleBroker =
               selectedAccount != null &&
               selectedAccount.isUsableForOrders &&
-              selectedAccount.supportsOrders;
+              selectedAccount.supportsOrders &&
+              (!rec.isHybrid || rec.hybridExecutionEnabled);
 
           final eligibleLegs = rec.legs
               .where((leg) {
@@ -1680,7 +1703,9 @@ class _RecommendationDetailScreenState
                       AppCard(
                         header: AppSectionHeader(
                           title: 'Execution & Actions',
-                          subtitle: 'Select an eligible broker account and choose Place All to submit all eligible strategy legs, or Close to return without placing orders.',
+                          subtitle: rec.isHybrid
+                              ? 'Select your workspace Kite account to review the entry.'
+                              : 'Select an eligible broker account and choose Place All to submit all eligible strategy legs, or Close to return without placing orders.',
                           trailing: AppStatusBadge(
                             label: effectiveState.label,
                             variant: _stateVariant(effectiveState),
@@ -1689,6 +1714,15 @@ class _RecommendationDetailScreenState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (rec.isHybrid &&
+                                !rec.hybridExecutionEnabled) ...[
+                              const AppFeedbackBanner(
+                                title: 'Hybrid Trade Review Unavailable',
+                                message: 'This signal is available to review. Order placement requires an active, authorized Hybrid trade review.',
+                                variant: AppFeedbackVariant.info,
+                              ),
+                              const SizedBox(height: AppSpacing.s16),
+                            ],
                             if (requiresVerification) ...[
                               AppFeedbackBanner(
                                 title: 'Prior Execution Failed / Rejected',
@@ -1765,6 +1799,8 @@ class _RecommendationDetailScreenState
                                 AppButton(
                                   text: _isPlacingAll
                                       ? 'Placing Orders...'
+                                      : rec.isHybrid
+                                      ? 'Review Kite Entry'
                                       : 'Place All',
                                   icon: const Icon(
                                     Icons.playlist_add_check_rounded,

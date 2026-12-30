@@ -176,8 +176,11 @@ class _AssignedStrategySignalsState extends State<AssignedStrategySignals> {
         final expiry = DateTime.tryParse(signal['expires_at'].toString());
         return signal['strategy'] == code &&
             signal['version'] == definition['version'] &&
-            (code != 'v55-hybrid' || signal['recommendation_id'] is int) &&
-            signal['execution_enabled'] == false &&
+            (code != 'v55-hybrid' ||
+                (signal['is_private_preview'] == true
+                    ? _isValidPrivateHybridPreview(signal)
+                    : signal['recommendation_id'] is int)) &&
+            (code == 'v55-hybrid' || signal['execution_enabled'] == false) &&
             expiry != null &&
             expiry.isAfter(now);
       }).toList();
@@ -440,6 +443,32 @@ class _NamedStrategyCardState extends State<_NamedStrategyCard> {
   }
 }
 
+bool _isValidPrivateHybridPreview(Map signal) {
+  final entry = signal['entry'];
+  final stop = signal['stop'];
+  final target = signal['target'];
+  final shares = signal['shares'];
+  final symbol = signal['symbol'];
+  return signal['strategy'] == 'v55-hybrid' &&
+      signal['is_private_preview'] == true &&
+      signal['execution_enabled'] == false &&
+      signal['recommendation_id'] == null &&
+      symbol is String &&
+      symbol.isNotEmpty &&
+      entry is num &&
+      entry.isFinite &&
+      stop is num &&
+      stop.isFinite &&
+      target is num &&
+      target.isFinite &&
+      0 < stop &&
+      stop < entry &&
+      entry < target &&
+      shares is int &&
+      shares > 0 &&
+      shares <= 10000;
+}
+
 class _SignalCard extends StatelessWidget {
   const _SignalCard({required this.signal});
   final Map signal;
@@ -451,10 +480,33 @@ class _SignalCard extends StatelessWidget {
     if (expiry == null || !expiry.isAfter(DateTime.now()))
       return const SizedBox.shrink();
     if (signal['strategy'] == 'v55-hybrid') {
+      if (signal['is_private_preview'] == true) {
+        if (!_isValidPrivateHybridPreview(signal))
+          return const SizedBox.shrink();
+        String price(String key) => (signal[key] as num).toStringAsFixed(2);
+        return ListTile(
+          title: Text(signal['symbol'].toString()),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Private owner preview'),
+              Text(
+                'Entry ₹${price('entry')} | SL ₹${price('stop')} | TP ₹${price('target')}',
+              ),
+              Text('Reference quantity: ${signal['shares']}'),
+              if (signal['incomplete_coverage'] == true)
+                const Text('Incomplete market coverage'),
+              const Text('Read-only preview. No order action.'),
+            ],
+          ),
+        );
+      }
       return ListTile(
         title: Text(signal['symbol'].toString()),
-        subtitle: const Text(
-          'Published recommendation · Review in Recommendations',
+        subtitle: Text(
+          signal['execution_enabled'] == true
+              ? 'Kite entry review available in Recommendations'
+              : 'Published recommendation · Review in Recommendations',
         ),
       );
     }

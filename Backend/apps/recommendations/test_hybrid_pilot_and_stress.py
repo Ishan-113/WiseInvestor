@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
+
+from common.exceptions import ValidationError
 
 from apps.instruments.models import Exchange, Instrument
 from apps.organizations.models import Organization, OrganizationMembership
@@ -152,6 +154,21 @@ class HybridPilotAndStressTests(TestCase):
         self.assertFalse(res["sparse_372_enabled"])
         self.assertEqual(Recommendation.objects.count(), 0)
 
+    def test_blocked_engine_never_counts_as_no_signal(self):
+        args = dict(day="2026-12-30", last_minute=25, expected_symbols=["AAA"],
+                    per_symbol_status={"AAA": "eligible"}, original_inputs={"AAA": None},
+                    fallback_inputs={}, pilot_journal_dir=Path(self.tmp.name))
+        with self.assertRaisesRegex(ValueError, "Incomplete eligible"):
+            pilot.run_full_universe_dry_run(**args)
+        args["fallback_inputs"]["AAA"] = {"s": "BAD"}
+        out = pilot.run_full_universe_dry_run(**args)
+        self.assertEqual(out["result"]["status"], "blocked")
+        self.assertEqual(out["per_symbol_outcomes"], {"AAA": "missing_data"})
+        args["fallback_inputs"]["AAA"] = None
+        late = pilot.run_full_universe_dry_run(**args, observation_error="Observation outside decision window")
+        self.assertEqual(late["counts"]["no_signal"], 0)
+        self.assertEqual(late["result"]["status"], "blocked")
+
     def test_investor_signals_acceptance_lifecycle_and_access_control(self):
         clock = dt.datetime(2026, 12, 29, 9, 45, 0, tzinfo=paper.IST)
         entry_row = {
@@ -183,8 +200,11 @@ class HybridPilotAndStressTests(TestCase):
         self.assertEqual(r_draft.status_code, 200)
         self.assertEqual(len(_rows(r_draft)), 0)
 
-        # 2. Published -> visible exactly once to eligible assigned investor
-        transition_recommendation_status(recommendation=rec, target_status=Recommendation.Status.PUBLISHED, actor=self.analyst)
+        # 2. Default-disabled gate blocks publication; enabled gate + current clock allows it
+        with self.assertRaises(ValidationError):
+            transition_recommendation_status(recommendation=rec, target_status=Recommendation.Status.PUBLISHED, actor=self.analyst)
+        with override_settings(HYBRID_KITE_PIPELINE_ENABLED=True), patch.object(paper, "now", return_value=clock):
+            transition_recommendation_status(recommendation=rec, target_status=Recommendation.Status.PUBLISHED, actor=self.analyst)
         r_pub = client.get("/api/v1/recommendations/", HTTP_X_ORGANIZATION_SLUG="pilot-org")
         self.assertEqual(r_pub.status_code, 200)
         pub_rows = _rows(r_pub)

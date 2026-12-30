@@ -131,6 +131,65 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets(
+    'authorized Hybrid private preview renders read-only levels without a recommendation ID',
+    (tester) async {
+      final repo = _Repo()..pending = Completer<Map<String, dynamic>>();
+      final data = repo.response;
+      (data['catalog'] as List)[1]['available'] = true;
+      (data['strategies'] as List).add({
+        'code': 'v55-hybrid',
+        'version': 'v1',
+        'enabled': true,
+      });
+      final preview = {
+        'strategy': 'v55-hybrid',
+        'version': 'v1',
+        'symbol': 'OWNER-PREVIEW',
+        'entry': 210.0,
+        'stop': 205.0,
+        'target': 225.0,
+        'shares': 20,
+        'observed_at': DateTime.now()
+            .subtract(const Duration(seconds: 10))
+            .toIso8601String(),
+        'expires_at': DateTime.now()
+            .add(const Duration(minutes: 1))
+            .toIso8601String(),
+        'is_private_preview': true,
+        'execution_enabled': false,
+      };
+      (data['signals'] as List).addAll(<Map<String, Object>>[
+        preview,
+        {
+          ...preview,
+          'symbol': 'EXPIRED-PREVIEW',
+          'expires_at': DateTime.now()
+              .subtract(const Duration(minutes: 1))
+              .toIso8601String(),
+        },
+        {...preview, 'symbol': 'FORGED-EXECUTION', 'execution_enabled': true},
+        {...preview, 'symbol': 'FORGED-RECOMMENDATION', 'recommendation_id': 9},
+        {...preview, 'symbol': 'WRONG-VERSION', 'version': 'old'},
+      ]);
+      repo.pending!.complete(data);
+      await mount(tester, repo);
+      await tester.tap(find.text('V55 Hybrid').first);
+      await tester.pumpAndSettle();
+      expect(find.text('OWNER-PREVIEW'), findsOneWidget);
+      expect(find.text('Private owner preview'), findsOneWidget);
+      expect(find.textContaining('210.00'), findsOneWidget);
+      expect(find.textContaining('205.00'), findsOneWidget);
+      expect(find.textContaining('225.00'), findsOneWidget);
+      expect(find.textContaining('EXPIRED-PREVIEW'), findsNothing);
+      expect(find.textContaining('FORGED-EXECUTION'), findsNothing);
+      expect(find.textContaining('FORGED-RECOMMENDATION'), findsNothing);
+      expect(find.textContaining('WRONG-VERSION'), findsNothing);
+      expect(find.textContaining('Review & place trade'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('Hybrid displays only an assigned published recommendation', (
     tester,
   ) async {
@@ -147,7 +206,7 @@ void main() {
       'version': 'v1',
       'recommendation_id': 12,
       'symbol': 'PUBLISHED-HYBRID',
-      'execution_enabled': false,
+      'execution_enabled': true,
       'expires_at': DateTime.now()
           .add(const Duration(minutes: 1))
           .toIso8601String(),
@@ -157,6 +216,10 @@ void main() {
     await tester.tap(find.text('V55 Hybrid').first);
     await tester.pumpAndSettle();
     expect(find.text('PUBLISHED-HYBRID'), findsOneWidget);
+    expect(
+      find.text('Kite entry review available in Recommendations'),
+      findsOneWidget,
+    );
     expect(find.text('Refresh'), findsNWidgets(3));
     expect(find.textContaining('PRIVATE-HYBRID'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());

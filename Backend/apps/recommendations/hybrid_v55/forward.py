@@ -49,7 +49,7 @@ def read_state(org_id, day):
                 or not isinstance(state.get("shortlist",[]),list)):
             raise ValueError("Journal identity invalid")
         locked=p.with_suffix(".lock").exists()
-        state["retryable"]=bool(state.get("status")=="blocked" and not state["entries"] and not locked and not p.with_suffix(".stop").exists())
+        state["retryable"]=bool(state.get("status") in ("blocked","stopped") and not state["entries"] and not locked and not p.with_suffix(".stop").exists())
         if locked and state.get("worker_pid")!=os.getpid():
             state=dict(state,status="blocked",reason="Previous worker lock retained after server restart; review before retrying.",retryable=False)
         elif locked and p.with_suffix(".stop").exists():
@@ -63,6 +63,23 @@ def read_state(org_id, day):
         return dict(status="not_started",reason="No Hybrid paper scan has been started today.",entries=[],counts={})
     except (OSError,ValueError,TypeError,AttributeError):
         return dict(status="blocked",reason="Invalid or unreadable Hybrid journal; retained for review.",entries=[],counts={})
+
+
+def diagnostic_path(org_id, day):
+    return root()/str(int(org_id))/"diagnostic_report"/(str(day)+".json")
+
+
+def read_diagnostic_report(org_id, day):
+    p=diagnostic_path(org_id,day)
+    try:
+        data=json.loads(p.read_text(encoding="utf8"))
+        if (not isinstance(data,dict) or data.get("organization")!=int(org_id)
+                or data.get("day")!=str(day) or not isinstance(data.get("counts"),dict)
+                or not isinstance(data.get("records"),list)):
+            return None
+        return data
+    except (OSError,ValueError,TypeError,AttributeError):
+        return None
 
 
 def _save(p,state):
@@ -96,6 +113,10 @@ def kite_observations(org_id, start, progress, guard):
     if not pinned or pinned[2]!=org_id:
         raise Blocked("Verified same-organization Kite session required.")
     opening_phase = True
+    def phase_completed():
+        nonlocal opening_phase
+        opening_phase = False
+
     def provider_guard():
         guard()
         now=paper.now()
@@ -105,8 +126,6 @@ def kite_observations(org_id, start, progress, guard):
         # reconnecting even in the same org invalidates this worker's identity.
         if active_local_kite_session()!=pinned:
             raise Blocked("Scoped Kite session changed; restart readiness with the new session.")
-        if paper_monitoring_active():
-            raise Blocked("Original V55 is using the scoped market-data reader; independent Hybrid readiness is paused to avoid competing requests.")
     # A single request shares the existing V55 start transition. Do not own
     # this lock across waits or a complete scan: the original scanner wins.
     with _kite_transition:
@@ -131,30 +150,87 @@ def kite_observations(org_id, start, progress, guard):
              unmapped=len(universe["missing_from_kite"]))
     if universe["missing_from_kite"]:
         raise Blocked("Incomplete NSE equity universe; original-signal priority cannot be established.")
-    progress("Waiting for completed opening candle")
+    with paper.opening_stream(broker_read, start, [stocks[s] for s in symbols]) as stream:
+        yield from _opening_observations(
+            org_id, start, progress, guard, provider_guard, broker_read, read, stocks, symbols,
+            universe, paper_monitoring_active, phase_completed, stream,
+        )
+
+
+def _owner_preview_mode() -> bool:
+    return bool(
+        getattr(settings, "HYBRID_OWNER_PREVIEW_ENABLED", False)
+        and not getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False)
+        and not getattr(settings, "HYBRID_TRADE_REVIEW_ENABLED", False)
+    )
+
+
+def _opening_observations(org_id, start, progress, guard, provider_guard, broker_read, read,
+                          stocks, symbols, universe, paper_monitoring_active, phase_completed, stream):
+    from . import features
+
+    progress("Waiting for opening data (coordinated with V55 Long)" if paper_monitoring_active() else "Waiting for completed opening candle")
     heartbeat=time.monotonic()
     while paper.now()<start+dt.timedelta(minutes=15,seconds=4):
         provider_guard();time.sleep(1)
         if time.monotonic()-heartbeat>=30:
-            progress("Waiting for completed opening candle");heartbeat=time.monotonic()
+            progress("Waiting for opening data (coordinated with V55 Long)" if paper_monitoring_active() else "Waiting for completed opening candle")
+            heartbeat=time.monotonic()
     def check(message,**counts):
         provider_guard()
+        if stream is not None and paper.now() >= start + dt.timedelta(minutes=16, seconds=30):
+            raise Blocked("Kite streaming opening readiness exceeded 90 seconds.")
         if paper.offset(paper.now())>=25:
             raise Blocked("Opening readiness ran past 09:40; no complete original window evidence.")
         progress(message,**counts)
-    check("Checking fresh opening quotes")
-    quotes,gaps,diagnostics=paper.collect_opening_quotes(read,symbols,start,check)
+    hub = getattr(broker_read, "_shared_hub", None)
+    sess_fp = getattr(broker_read, "_shared_session_fp", None)
+    shared_snap = None
+    if hub is not None and sess_fp is not None:
+        shared_snap = hub.get_opening_snapshot(org_id, sess_fp, start.date())
+        if shared_snap is None and paper_monitoring_active():
+            wait_until = min(start + dt.timedelta(minutes=15, seconds=20), start + dt.timedelta(minutes=24))
+            check("Awaiting shared opening snapshot from V55 Long")
+            while shared_snap is None and paper_monitoring_active() and paper.now() < wait_until:
+                time.sleep(1)
+                provider_guard()
+                shared_snap = hub.get_opening_snapshot(org_id, sess_fp, start.date())
+    if shared_snap is not None and set(shared_snap.get("quotes", {})) | set(shared_snap.get("gaps", {})) >= set(symbols):
+        quotes = {s: shared_snap["quotes"][s] for s in symbols if s in shared_snap["quotes"]}
+        gaps = {s: shared_snap["gaps"][s] for s in symbols if s in shared_snap["gaps"]}
+        diagnostics = dict(shared_snap.get("diagnostics") or {}, recovered_count=shared_snap.get("recovered", 0), shared_snapshot_reused=True)
+    else:
+        check("Checking fresh opening quotes")
+        quotes,gaps,diagnostics=paper.collect_opening_quotes(read,symbols,start,check)
     check("Opening quote freshness checked",fresh_quotes=len(quotes),quote_gaps=len(gaps),recovered_quotes=diagnostics["recovered_count"])
-    if gaps:
-        raise Blocked("Missing or stale quotes in original universe; fallback not permitted.")
-    watch={s:q["ohlc"]["close"] for s,q in quotes.items()
-           if q["ohlc"]["high"]>=max(100,1.04*q["ohlc"]["close"]) and q["volume"]>100000}
+    from .watch_prefilter import conservative_quote_filter, order_with_advisory_ws
+    pf = conservative_quote_filter(quotes, gaps, opening_end=start + dt.timedelta(minutes=15))
+    excluded_symbols = set(pf["missing_or_stale"])
+    preview_mode = _owner_preview_mode()
+    if excluded_symbols:
+        if not preview_mode or not pf["watch"] and not pf["rejected"]:
+            raise Blocked("Missing or stale quotes in original universe; fallback not permitted.")
+        progress(
+            "Opening quote freshness checked (incomplete universe preview)",
+            fresh_quotes=len(quotes),
+            quote_gaps=len(gaps),
+            missing_or_stale=len(excluded_symbols),
+            recovered_quotes=diagnostics["recovered_count"],
+            incomplete_coverage=True,
+            coverage_note=(
+                f"Incomplete universe coverage: {len(excluded_symbols)} missing or stale symbol(s) "
+                "excluded; not a verified full-universe portfolio result."
+            ),
+        )
+    ordered_watch = order_with_advisory_ws(pf["watch"], quotes)
+    watch = {s: quotes[s]["ohlc"]["close"] for s in ordered_watch}
     eligible=incomplete=checked=0
     shortlist=[]
     check("Checking completed opening momentum",potential=len(watch),shortlist=shortlist)
-    for s,prev in sorted(watch.items()):
+    for s in ordered_watch:
+        prev = watch[s]
         check("Checking completed opening momentum",opening_checked=checked,opening_eligible=eligible,opening_gaps=incomplete,shortlist=shortlist)
-        d=paper.candles(read,stocks[s],start,15,5).get(start.date(),{})
+        d=paper.scan_candles(read,stocks[s],start,15,5,stream).get(start.date(),{})
         checked+=1
         if set(d)!={0,1,2}:
             incomplete+=1;outcome="Opening data incomplete"
@@ -166,22 +242,47 @@ def kite_observations(org_id, start, progress, guard):
         shortlist.append(dict(symbol=s,outcome=outcome))
     check("Opening momentum readiness checked",opening_checked=checked,opening_eligible=eligible,opening_gaps=incomplete,shortlist=shortlist)
     if incomplete:
-        raise Blocked("Incomplete opening candle data; no fallback permitted.")
-    if not getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False):
+        if not preview_mode:
+            raise Blocked("Incomplete opening candle data; no fallback permitted.")
+        for row in shortlist:
+            if row["outcome"] == "Opening data incomplete":
+                watch.pop(row["symbol"], None)
+                excluded_symbols.add(row["symbol"])
+        progress(
+            "Opening momentum readiness checked (incomplete symbols excluded)",
+            missing_or_stale=len(excluded_symbols),
+            incomplete_coverage=True,
+            coverage_note=(
+                f"Incomplete universe coverage: {len(excluded_symbols)} missing or stale symbol(s) "
+                "excluded; not a verified full-universe portfolio result."
+            ),
+        )
+    if not (getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False)
+            or getattr(settings, "HYBRID_OWNER_PREVIEW_ENABLED", False)):
         raise Blocked("Frozen snapshot source unverified: prior-close EMA200 seed, historical resistance and archive selection parity are missing. No Hybrid trade inferred.")
     provider_guard()
-    opening_phase = False
+    phase_completed()
     yield from _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch,
-                                          features.cache_checker(universe, start.date()), universe["listing_dates"])
+                                          features.cache_checker(universe, start.date()) if stream is None else None,
+                                          universe["listing_dates"],
+                                          excluded_symbols=excluded_symbols,
+                                          **({"stream": stream} if stream is not None else {}))
 
 
-def _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch, valid, listing_dates):
+def _kite_feature_observations(org_id, start, progress, guard, read, stocks, symbols, quotes, watch, valid, listing_dates,
+                               *, excluded_symbols=None, stream=None):
     """Yield verified point-in-time Kite observations after opening quote & candle checks pass."""
     from . import features
     from .sessions import historical_sessions
 
     day = start.date()
     sessions = historical_sessions(day)
+    if stream is not None:
+        opening, original, fallback = _mtf_opening_features(
+            start, progress, guard, read, stocks, symbols, quotes, watch, listing_dates, sessions, stream
+        )
+        yield from _kite_prefixes(start, guard, read, stocks, symbols, opening, original, fallback, stream)
+        return
     validated_symbols = {}
     ineligible_symbols = set()
     missing_data_symbols = set()
@@ -215,26 +316,128 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
         missing_data=len(missing_data_symbols),
         recovered_to_eligible=recovered_count,
     )
-    if missing_data_symbols.intersection(watch):
+    preview_mode = _owner_preview_mode()
+    excluded = set(excluded_symbols or ())
+    if missing_data_symbols.intersection(watch) and not preview_mode:
         raise Blocked("Missing watched history prevents Long priority verification.")
+    if preview_mode and (excluded or missing_data_symbols):
+        all_missing = excluded | missing_data_symbols
+        progress(
+            "Loaded incremental Hybrid history (incomplete universe preview)",
+            missing_or_stale=len(all_missing),
+            incomplete_coverage=True,
+            coverage_note=(
+                f"Incomplete universe coverage: {len(all_missing)} missing or stale symbol(s) "
+                "excluded; not a verified full-universe portfolio result."
+            ),
+        )
     original_inputs = {s: None for s in symbols}
     fallback_inputs = {s: None for s in symbols}
     opening_bars = {}
-    history_cache = {}
-    daily_cache = {}
-
     for sym in sorted(watch):
         guard()
-        if sym not in validated_symbols:
+        if sym not in validated_symbols and sym not in ineligible_symbols:
             continue
         tok = stocks[sym]
-        m1_open = paper.candles(read, tok, start, 15, 1).get(day, {})
+        m1_open = paper.scan_candles(read, tok, start, 15, 1, stream).get(day, {})
         if set(m1_open) != set(range(15)):
-            progress("Incomplete watched opening", missing_data=len(missing_data_symbols) + 1)
-            raise Blocked(f"Incomplete opening minute bars for {sym}.")
-        opening_bars[sym] = m1_open
-        daily_cache[sym], history_cache[sym] = features.listed_history(tok, listing_dates[sym])
+            if not preview_mode:
+                progress("Incomplete watched opening", missing_data=len(missing_data_symbols) + 1)
+                raise Blocked(f"Incomplete opening minute bars for {sym}.")
+            excluded.add(sym)
+            progress(
+                "Excluded watched symbol with incomplete opening bars",
+                missing_or_stale=len(excluded | missing_data_symbols),
+                incomplete_coverage=True,
+            )
+            continue
+        prev = quotes[sym]["ohlc"]["close"]
+        listing = listing_dates.get(sym)
+        if sym in validated_symbols:
+            opening_bars[sym] = m1_open
+            daily, history = features.listed_history(tok, listing)
+            original_inputs[sym] = features.build_original_snapshot(sym, day, prev, m1_open, history, daily, {}, token=tok)
+            fallback_inputs[sym] = features.build_fallback_snapshot(sym, day, prev, m1_open, history, daily, {})
+        elif type(listing) is dt.date and listing <= day:
+            # Short listings (<200 sessions) are excluded from Hybrid fallback, but Long still screens its own history.
+            expected = {d for d in sessions if max(listing, day - dt.timedelta(days=85)) <= d < day}
+            if expected:
+                daily, five = features.listed_history(tok, listing)
+                if not expected <= daily.keys() or not expected <= five.keys():
+                    if not preview_mode:
+                        raise Blocked(f"Long history incomplete for watched short listing {sym}.")
+                    excluded.add(sym)
+                    progress(
+                        "Excluded watched short listing with incomplete Long history",
+                        missing_or_stale=len(excluded | missing_data_symbols),
+                        incomplete_coverage=True,
+                    )
+                    continue
+                original_inputs[sym] = features.build_original_snapshot(
+                    sym, day, prev, m1_open, {d: five[d] for d in expected},
+                    {d: daily[d] for d in expected}, {}, token=tok,
+                )
+                if original_inputs[sym] is not None:
+                    opening_bars[sym] = m1_open
+    yield from _kite_prefixes(
+        start, guard, read, stocks, symbols, opening_bars, original_inputs, fallback_inputs, stream
+    )
 
+
+def _mtf_opening_features(start, progress, guard, read, stocks, symbols, quotes, watch, listing_dates,
+                          sessions, stream):
+    from . import features, mtf_cache
+
+    day = start.date()
+    opening = {}
+    original = dict.fromkeys(symbols)
+    fallback = dict.fromkeys(symbols)
+    counts = {"watched_mtf_eligible": 0, "watched_short_history": 0}
+    for symbol in sorted(watch):
+        guard()
+        if paper.now() >= start + dt.timedelta(minutes=16, seconds=30):
+            raise Blocked("Kite opening features exceeded 90 seconds.")
+        token, listing = stocks[symbol], listing_dates.get(symbol)
+        bars = paper.scan_candles(read, token, start, 15, 1, stream).get(day, {})
+        if set(bars) != set(range(15)):
+            raise Blocked(f"Incomplete streaming opening minute bars for {symbol}.")
+        previous = quotes[symbol]["ohlc"]["close"]
+        if type(listing) is dt.date and listing <= day and sum(d >= listing for d in sessions) < 200:
+            history, reason = None, "ineligible"
+        else:
+            history, reason = mtf_cache.load_validated_mtf_history(token, symbol, day, listing, sessions)
+        if history is not None:
+            original[symbol] = mtf_cache.build_mtf_original_snapshot(
+                symbol, day, previous, bars, {}, token=token, history=history
+            )
+            fallback[symbol] = mtf_cache.build_validated_mtf_fallback_snapshot(
+                symbol, day, previous, bars, {}, token=token, history=history
+            )
+            counts["watched_mtf_eligible"] += 1
+        elif reason == "ineligible" and type(listing) is dt.date and listing <= day:
+            counts["watched_short_history"] += 1
+            # Short listings are excluded from Hybrid. Long still screens its own history.
+            expected = {d for d in sessions if max(listing, day - dt.timedelta(days=85)) <= d < day}
+            if expected:
+                daily, five = features.listed_history(token, listing)
+                if not expected <= daily.keys() or not expected <= five.keys():
+                    raise Blocked(f"Long history incomplete for watched short listing {symbol}.")
+                original[symbol] = features.build_original_snapshot(
+                    symbol, day, previous, bars, {d: five[d] for d in expected},
+                    {d: daily[d] for d in expected}, {}, token=token,
+                )
+        else:
+            raise Blocked(f"Watched MTF inputs unavailable for {symbol}: {reason}.")
+        if original[symbol] is not None or fallback[symbol] is not None:
+            opening[symbol] = bars
+    if paper.now() >= start + dt.timedelta(minutes=16, seconds=30):
+        raise Blocked("Kite opening features exceeded 90 seconds.")
+    progress("Verified watched histories using the shared Kite stream", **counts)
+    return opening, original, fallback
+
+
+def _kite_prefixes(start, guard, read, stocks, symbols, opening_bars, original_inputs, fallback_inputs, stream):
+    day = start.date()
     last_yielded = 14
     while True:
         guard()
@@ -245,43 +448,46 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
         if last <= last_yielded:
             time.sleep(1)
             continue
-        for sym in sorted(watch):
+        original = original_inputs.copy()
+        fallback = fallback_inputs.copy()
+        streamed_prefixes = {}
+        for sym in sorted(opening_bars):
             guard()
-            if sym not in opening_bars:
-                continue
             m1_day = {}
             completed = {}
             retry_until = min(start + dt.timedelta(minutes=last + 1, seconds=12), paper.now() + dt.timedelta(seconds=6))
             for attempt in range(4):
-                m1_day = paper.candles(read, stocks[sym], start, last + 1, 1).get(day, {})
-                if any(m1_day.get(k) != opening_bars[sym][k] for k in range(15)):
+                m1_day = paper.scan_candles(read, stocks[sym], start, last + 1, 1, stream).get(day, {})
+                if (m1_day or stream is None) and any(m1_day.get(k) != opening_bars[sym][k] for k in range(15)):
                     raise Blocked(f"Opening minute history changed for {sym}.")
                 completed = {k: m1_day[k] for k in range(15, last + 1) if k in m1_day}
                 if set(completed) == set(range(15, last + 1)):
                     break
                 missing = set(range(15, last + 1)) - completed.keys()
-                if missing != {last} or attempt == 3 or paper.now() >= retry_until:
+                if (stream is None and missing != {last}) or attempt == 3 or paper.now() >= retry_until:
                     raise Blocked(f"Incomplete 1-minute bars through minute {last} for {sym}.")
                 time.sleep(1.5)
                 guard()
-            prev_close = quotes[sym]["ohlc"]["close"]
-            original_inputs[sym] = features.build_original_snapshot(
-                sym, day, prev_close, opening_bars[sym], history_cache[sym],
-                daily_cache[sym], completed, token=stocks[sym]
-            )
-            snap = features.build_fallback_snapshot(
-                sym, day, prev_close, opening_bars[sym], history_cache[sym], daily_cache[sym], completed
-            )
-            fallback_inputs[sym] = snap
+            if original[sym] is not None:
+                original[sym] = dict(original[sym], bars=completed)
+            if fallback[sym] is not None:
+                fallback[sym] = dict(fallback[sym], bars=completed)
+            if stream is not None:
+                streamed_prefixes[sym] = m1_day
         last_yielded = last
         yield {
             "day": str(day),
             "last": last,
             "symbols": symbols,
-            "original": original_inputs,
-            "fallback": fallback_inputs,
+            "original": original,
+            "fallback": fallback,
+            "check_stream_parity": (
+                lambda symbol, limit=last + 1, prefixes=streamed_prefixes: paper.stream_matches_history(
+                    read, stocks[symbol], start, limit, prefixes[symbol]
+                )
+            ) if stream is not None else None,
         }
-        if not watch and last >= 25:
+        if not opening_bars and last >= 25:
             break
 
 
@@ -305,6 +511,10 @@ def worker(org,user,p,capital,source=None):
         state.update(reason=reason,updated_at=paper.now().isoformat())
         # Never store raw quotes, error bodies, session details or credentials.
         state["counts"].update({k:v for k,v in counts.items() if type(v) is int and 0<=v<=1000000})
+        if "incomplete_coverage" in counts:
+            state["incomplete_coverage"] = bool(counts["incomplete_coverage"])
+        if isinstance(counts.get("coverage_note"), str):
+            state["coverage_note"] = counts["coverage_note"][:240]
         if "shortlist" in counts:
             rows=counts["shortlist"]
             allowed={"Opening data incomplete","Opening momentum passed","Opening momentum rejected"}
@@ -330,10 +540,15 @@ def worker(org,user,p,capital,source=None):
             if result["status"]=="blocked":
                 raise Blocked(result["reason"])
             selected={(t["ticker"],t["minute"]):t for t in result["entries"]}
-            if any(key not in seen and key[1] != last for key in selected):
+            late_keys={key for key in selected if key not in seen and key[1]!=last}
+            if late_keys and not getattr(settings, "HYBRID_LATE_ENTRY_RESEARCH_ENABLED", False):
                 raise Blocked("Late entry first observed after its completed minute; no backdating.")
             if any(selected.get(key)!=value for key,value in seen.items()):
                 raise Blocked("Prior theoretical entry no longer matches; journal retained without rewrite.")
+            parity = observation.get("check_stream_parity")
+            confirmed = {key: parity(t["ticker"]) for key, t in selected.items()
+                         if parity is not None and key not in seen and key not in late_keys and t.get("arm") != "baseline"}
+            guard()
             # Stop request and immutable observation commit are serialized in
             # the single local debug worker process. In-flight calculations
             # cannot commit a new observation after stop is accepted.
@@ -342,12 +557,22 @@ def worker(org,user,p,capital,source=None):
                 for key,t in selected.items():
                     if key not in seen:
                         seen[key]=t
+                        if key in late_keys:
+                            state.setdefault("missed_entries",[]).append(
+                                dict(t,observed_at=now.isoformat(),kind="missed late observation")
+                            )
+                            state["counts"]["missed_late"]=len(state["missed_entries"])
+                            continue
                         entry_record=dict(t,observed_at=now.isoformat(),kind="theoretical paper entry")
                         state["entries"].append(entry_record)
-                        if t.get("arm")!="baseline":
+                        if t.get("arm") != "baseline" and not confirmed.get(key, parity is None):
+                            state.setdefault("publication_errors", []).append(
+                                {"ticker": t["ticker"], "reason": "Official candle parity not verified", "at": now.isoformat()}
+                            )
+                        elif t.get("arm")!="baseline" and getattr(settings, "HYBRID_KITE_PIPELINE_ENABLED", False):
                             try:
                                 from .review import prepare_hybrid_draft
-                                prepare_hybrid_draft(org,user,entry_record,now)
+                                prepare_hybrid_draft(org,user,entry_record,paper.now() if parity is not None else now)
                             except Exception as exc:
                                 logging.getLogger(__name__).warning(
                                     "Hybrid recommendation draft/publication failed for %s: %s",
@@ -359,7 +584,7 @@ def worker(org,user,p,capital,source=None):
                                 )
                 state["last_completed"]=last
                 state.update(reason="Completed-minute paper entry projections",updated_at=now.isoformat())
-                state["counts"].update(observations=state["counts"].get("observations",0)+1,projected_entries=len(seen))
+                state["counts"].update(observations=state["counts"].get("observations",0)+1,projected_entries=len(state["entries"]))
                 if "eligible" in state["counts"]:
                     state["counts"]["no_signal"]=max(0,state["counts"]["eligible"]-len(seen))
                 _save(p,state)
@@ -404,7 +629,7 @@ def start_scan(org,user,capital):
             # Permit retry only after an empty, terminal blocked readiness run;
             # archive that exact attempt first, never overwrite observations.
             old_text=p.read_text(encoding="utf8");old=json.loads(old_text)
-            if (old.get("status")!="blocked" or old.get("entries")!=[] or old.get("organization")!=org.pk
+            if (old.get("status") not in ("blocked","stopped") or old.get("entries")!=[] or old.get("organization")!=org.pk
                     or old.get("day")!=str(day) or type(old.get("attempt")) is not int or old["attempt"]<1
                     or p.with_suffix(".stop").exists()):
                 raise Blocked("Today's existing journal is retained.")

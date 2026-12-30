@@ -191,10 +191,17 @@ def initiate_execution(
     if existing is not None:
         return existing, False
 
+    from apps.recommendations.hybrid_v55 import review as hybrid_review
+    from apps.recommendations.v55 import review as v55_review
+    hybrid_entry = recommendation.recommendation_code.upper().startswith(hybrid_review.HYBRID_PREFIX)
+    v55_entry = recommendation.recommendation_code.startswith(v55_review.PREFIX)
+    reviewed_entry = v55_entry or hybrid_entry
+    review = hybrid_review if hybrid_entry else v55_review
+    review_error = "HYBRID_REVIEW_UNAVAILABLE" if hybrid_entry else "V55_REVIEW_UNAVAILABLE"
     from apps.organizations.risk_controls import require_entries_enabled
     if execution_mode != TradeExecution.ExecutionMode.MANUAL:
         require_entries_enabled(user.pk, (getattr(organization, "pk", None),
-            recommendation.organization_id), v55=recommendation.recommendation_code.startswith("V55-SIGNAL-"))
+            recommendation.organization_id), v55=reviewed_entry)
 
     # BR-009: Block execution of HISTORICAL recommendations
     if recommendation.recommendation_type == Recommendation.RecommendationType.HISTORICAL:
@@ -212,20 +219,14 @@ def initiate_execution(
             code="RECOMMENDATION_NOT_EXECUTABLE",
         )
 
-    from apps.recommendations.hybrid_v55.review import HYBRID_PREFIX
-    # Hybrid has no verified, investor-confirmed sizing ticket. Never fall through to general dispatch.
-    if recommendation.recommendation_code.upper().startswith(HYBRID_PREFIX):
-        raise ValidationError(message="Hybrid is read-only pending verified trade review.",
-                              code="HYBRID_REVIEW_UNAVAILABLE")
-    from apps.recommendations.v55 import review as v55_review
-    v55_entry = recommendation.recommendation_code.startswith(v55_review.PREFIX)
-    if v55_entry and (
+    if reviewed_entry and (
         execution_mode != TradeExecution.ExecutionMode.ASSISTED or after_market
         or lots != 1 or leg_overrides or manual_fills
-        or not v55_review.review_is_current(recommendation, user, v55_review.paper.now())
+        or not review.review_is_current(recommendation, user, review.paper.now())
+        or (hybrid_entry and getattr(organization, "pk", None) != recommendation.organization_id)
     ):
         raise ValidationError(message="V55 signal expired or is unavailable for this review.",
-                              code="V55_REVIEW_UNAVAILABLE")
+                              code=review_error)
 
     # BR-011: Subscription entitlement check
     if recommendation.visibility in {
@@ -322,7 +323,7 @@ def initiate_execution(
     if execution_mode != TradeExecution.ExecutionMode.MANUAL:
         require_entries_enabled(user.pk, (getattr(organization, "pk", None),
             recommendation.organization_id, getattr(broker_account, "organization_id", None)),
-            v55=v55_entry)
+            v55=reviewed_entry)
 
     rec_legs = list(
         recommendation.legs.select_related("instrument__exchange").order_by("leg_number")
@@ -333,19 +334,23 @@ def initiate_execution(
             code="EMPTY_RECOMMENDATION_LEGS",
         )
 
-    if v55_entry and (
+    if reviewed_entry and (
         broker_account is None or broker_account.broker.broker_code != "ZERODHA"
         or len(rec_legs) != 1 or rec_legs[0].transaction_type != "BUY"
         or rec_legs[0].product_type != "MIS"
         or rec_legs[0].instrument.exchange.exchange_code != "NSE"
         or rec_legs[0].instrument.instrument_type != Instrument.InstrumentType.EQ
         or rec_legs[0].instrument.trading_symbol != recommendation.underlying_symbol
+        or (hybrid_entry and (
+            broker_account.organization_id != recommendation.organization_id
+            or broker_account.broker.connection_mode == "DEMO"
+        ))
     ):
         raise ValidationError(message="V55 review supports one NSE intraday buy through Kite.",
-                              code="V55_REVIEW_UNAVAILABLE")
+                              code=review_error)
 
     v55_quantity = None
-    if v55_entry:
+    if reviewed_entry:
         from apps.recommendations.v55 import sizing
         v55_quantity = sizing.confirm(v55_size_ticket, recommendation, user, broker_account.pk,
                                       organization, include_unscoped)
@@ -374,6 +379,8 @@ def initiate_execution(
         raise ValidationError(message="Dhan currently supports single-leg equity orders only.",
                               code="DHAN_SINGLE_LEG_REQUIRED")
     snapshot = serialize_recommendation_snapshot(recommendation)
+    if hybrid_entry:
+        snapshot["hybrid_confirmed_quantity"] = v55_quantity
     if broker_account is not None:
         snapshot["broker_credential_version"] = broker_account.credential_version
         snapshot["broker_account_id"] = broker_account.pk
@@ -482,7 +489,7 @@ def initiate_execution(
     with transaction.atomic():
         from .entry_limits import is_live_account, bounded_value, reserve
         live_entry = execution_mode != TradeExecution.ExecutionMode.MANUAL and is_live_account(broker_account)
-        if v55_entry or live_entry:
+        if reviewed_entry or live_entry:
             from django.contrib.auth import get_user_model
             get_user_model().objects.select_for_update().get(pk=user.pk)
             # The first request may have committed while this one prepared its
@@ -490,14 +497,18 @@ def initiate_execution(
             existing = find_existing()
             if existing is not None:
                 return existing, False
-        if v55_entry:
+        if reviewed_entry:
             prior = TradeExecution.objects.filter(user=user, recommendation=recommendation)
             if any(not _released_before_dispatch(item) for item in prior):
                 raise ValidationError(message="This V55 signal was already submitted. Check My Trades.",
                                       code="V55_ALREADY_SUBMITTED")
-            if not v55_review.review_is_current(recommendation, user, v55_review.paper.now()):
+            if hybrid_entry:
+                recommendation.refresh_from_db()
+                if recommendation.version != snapshot["version"]:
+                    raise ValidationError(message="Hybrid recommendation changed. Review again.", code=review_error)
+            if not review.review_is_current(recommendation, user, review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
-                                      code="V55_REVIEW_UNAVAILABLE")
+                                      code=review_error)
         if live_entry and TradeExecutionLeg.objects.filter(
             trade_execution__user_broker_account=broker_account,
             trade_execution__recommendation=recommendation,
@@ -718,7 +729,7 @@ def process_assisted_execution_orders(
     Partial fills or individual leg rejections do NOT roll back other placed legs.
     """
     execution = (
-        TradeExecution.objects.select_related("user_broker_account__broker", "user")
+        TradeExecution.objects.select_related("user_broker_account__broker", "user", "recommendation")
         .prefetch_related(
             models.Prefetch(
                 "legs",
@@ -735,10 +746,27 @@ def process_assisted_execution_orders(
 
     if execution.execution_mode != TradeExecution.ExecutionMode.ASSISTED:
         return {"processed": False, "reason": "An assisted execution is required"}
-    from apps.recommendations.hybrid_v55.review import HYBRID_PREFIX
-    if str(execution.recommendation_snapshot.get("recommendation_code", "")).upper().startswith(HYBRID_PREFIX):
-        return {"processed": False, "reason": "Hybrid trade review is unavailable"}
     account = execution.user_broker_account
+    from apps.recommendations.hybrid_v55 import review as hybrid_review
+    saved_code = execution.recommendation_snapshot.get("recommendation_code", "")
+    rec_code = getattr(execution.recommendation, "recommendation_code", "")
+    hybrid_entry = (
+        (isinstance(saved_code, str) and saved_code.upper().startswith(hybrid_review.HYBRID_PREFIX))
+        or (isinstance(rec_code, str) and rec_code.upper().startswith(hybrid_review.HYBRID_PREFIX))
+    )
+    if hybrid_entry:
+        legs = list(execution.legs.all())
+        if (saved_code != execution.recommendation.recommendation_code or len(legs) != 1
+                or not execution.recommendation_snapshot.get("entry_budget")
+                or account.organization_id != execution.recommendation.organization_id
+                or account.broker.broker_code != "ZERODHA" or account.broker.connection_mode == "DEMO"
+                or not account.is_usable or execution.total_lots != 1 or simulation_modes
+                or execution.recommendation_snapshot.get("order_session", "REGULAR") != "REGULAR"
+                or execution.recommendation_snapshot.get("hybrid_confirmed_quantity") != legs[0].requested_quantity
+                or legs[0].transaction_type != "BUY" or legs[0].product_type != "MIS"
+                or not hybrid_review.review_is_current(execution.recommendation, execution.user, hybrid_review.paper.now())):
+            cancel_undispatched(execution.pk)
+            return {"processed": False, "reason": "Hybrid trade review is unavailable"}
     adapter = BrokerAdapterFactory.get_adapter_for_account(account)
     hosted = account.broker.broker_code in HOSTED_ADAPTERS
     dhan = account.broker.broker_code == "DHAN"
@@ -746,7 +774,8 @@ def process_assisted_execution_orders(
     from apps.recommendations.v55 import review as v55_review
     v55_entry = str(execution.recommendation_snapshot.get("recommendation_code", "")).startswith(v55_review.PREFIX)
     from .entry_limits import is_live_account
-    guarded = hosted or dhan or after_market or v55_entry or is_live_account(account) or "entry_budget" in execution.recommendation_snapshot
+    reviewed_entry = v55_entry or hybrid_entry
+    guarded = hosted or dhan or after_market or reviewed_entry or is_live_account(account) or "entry_budget" in execution.recommendation_snapshot
     amo_allowed = not after_market or (
         account.broker.broker_code == "ZERODHA" and route_is_enforced()
         and getattr(settings, "ZERODHA_AMO_ENABLED", False)
@@ -789,7 +818,7 @@ def process_assisted_execution_orders(
             from apps.organizations.risk_controls import require_entries_enabled
             scope_ids = (account.organization_id, execution.recommendation.organization_id,
                          execution.recommendation_snapshot.get("risk_scope_organization_id"))
-            require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+            require_entries_enabled(execution.user_id, scope_ids, v55=reviewed_entry)
             if v55_entry and not v55_review.review_is_current(
                     execution.recommendation, execution.user, v55_review.paper.now()):
                 raise ValidationError(message="V55 signal expired before submission.",
@@ -833,11 +862,12 @@ def process_assisted_execution_orders(
                 order_tag=order_tag,
                 simulation_mode=sim_mode,
                 order_session="AMO" if after_market else "REGULAR",
+                validity="IOC" if hybrid_entry else "DAY",
             )
 
             from .kite_replay import ReplayAdapter
             # Recheck at dispatch, not only when a queued request was created.
-            require_entries_enabled(execution.user_id, scope_ids, v55=v55_entry)
+            require_entries_enabled(execution.user_id, scope_ids, v55=reviewed_entry)
             if type(adapter) is not ReplayAdapter:
                 from .entry_limits import dispatch_check
                 dispatch_check(execution)
@@ -865,6 +895,10 @@ def process_assisted_execution_orders(
                             required_plan_code=current.required_plan_code if current.visibility == Recommendation.Visibility.PLAN else None,
                             organization_id=current.organization_id,
                         )
+                    if hybrid_entry and not hybrid_review.review_is_current(
+                            current, execution.user, hybrid_review.paper.now()):
+                        raise ValidationError(message="Hybrid signal expired before broker submission.",
+                                              code="HYBRID_REVIEW_UNAVAILABLE")
             try:
                 if type(adapter) is ReplayAdapter:
                     resp = adapter.submit_mock_leg(order_req, exec_leg)

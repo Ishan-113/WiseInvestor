@@ -297,6 +297,7 @@ class WiseRecommendation {
     this.isHistorical = false,
     this.isLocked = false,
     this.isSimulatedDemo = false,
+    this.hybridExecutionEnabled = false,
   });
 
   final int id;
@@ -331,6 +332,10 @@ class WiseRecommendation {
   final bool isHistorical;
   final bool isLocked;
   final bool isSimulatedDemo;
+  final bool hybridExecutionEnabled;
+
+  bool get isHybrid =>
+      recommendationCode.toUpperCase().startsWith('V55-HYBRID-');
 
   int get resolvedLegCount => legs.isNotEmpty ? legs.length : (legCount ?? 0);
 

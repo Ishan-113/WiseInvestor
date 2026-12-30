@@ -7,10 +7,15 @@ from django.conf import settings
 
 
 # NSE CM annual calendar (CMTR71775) and added election closure (CMTR72260).
+NSE_CM_CALENDARS = {2026: "CMTR71775+CMTR72260", 2027: "CMTR78111"}
 _HOLIDAYS = frozenset(
     "2026-" + day for day in (
         "01-15", "01-26", "03-03", "03-26", "03-31", "04-03", "04-14", "05-01",
         "05-28", "06-26", "09-14", "10-02", "10-20", "11-10", "11-24", "12-25",
+    )
+) | frozenset(
+    "2027-" + day for day in (
+        "01-26", "03-10", "03-22", "03-26", "04-14", "04-15", "04-19", "05-17", "06-16", "10-29",
     )
 )
 _lock = threading.Lock()
@@ -23,7 +28,7 @@ def trading_day(day, *, automatic=False):
     stamp = day.isoformat()
     if stamp in _HOLIDAYS or stamp in getattr(settings, "V55_NSE_EXTRA_HOLIDAYS", ()):
         return False
-    known_year = day.year == 2026 or str(day.year) in getattr(settings, "V55_NSE_CALENDAR_YEARS", ())
+    known_year = day.year in NSE_CM_CALENDARS or str(day.year) in getattr(settings, "V55_NSE_CALENDAR_YEARS", ())
     return not automatic or known_year
 
 
