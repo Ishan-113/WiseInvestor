@@ -23,6 +23,20 @@ class NiftyReadCache:
         return SHARED_HUB.get_or_fetch(**kwargs)
 
 
+def record_completed_candles(state, observations, start):
+    completed = state.setdefault("completed_candles", {})
+    for symbol, rows in observations.items():
+        if not isinstance(rows, list):
+            continue
+        logged = completed.setdefault(symbol, [])
+        for index, candle in enumerate(rows[len(logged):], start=len(logged)):
+            opened = start + timedelta(minutes=5 * index)
+            logged.append(dict(
+                start_at=opened.isoformat(), end_at=(opened + timedelta(minutes=5)).isoformat(),
+                open=candle[0], high=candle[1], low=candle[2], close=candle[3], volume=candle[4],
+            ))
+
+
 def observe(org_id, state, start, clock=paper.now):
     identity = active_local_kite_session()
     if not identity or identity[2] != org_id:
@@ -93,6 +107,7 @@ def observe(org_id, state, start, clock=paper.now):
                 observations[symbol] = "Invalid, missing or unavailable completed five-minute option candles"
         state["bar_boundary"] = end.isoformat()
         state["bars"] = observations
+        record_completed_candles(state, observations, start)
     quotes = get("quote", i=[index, *("NFO:" + c["symbol"] for c in state["contracts"])])
     guard()
     at = clock()

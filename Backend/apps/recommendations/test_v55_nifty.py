@@ -13,7 +13,7 @@ from apps.executions.models import TradeExecution
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.orders.models import BrokerOrder
 from .models import Recommendation, StrategyAssignment, StrategyDefinition, StrategyScan
-from .v55_nifty import engine, portal
+from .v55_nifty import engine, market, portal
 from .v55_nifty.models import NiftyPaperSession
 
 
@@ -65,6 +65,41 @@ def drive(state, at, bid=101.5, ask=101.55):
 
 
 class NiftyRulesTests(SimpleTestCase):
+    def test_capture_rows_retain_timestamped_depth_and_completed_candles(self):
+        state = test_state()
+        contract = state["contracts"][0]
+        symbol = contract["symbol"]
+        q = quote(contract, ENTRY)
+        q["depth"]["buy"].append({"price": 101.45, "quantity": 2500})
+        q["depth"]["sell"].append({"price": 101.60, "quantity": 2000})
+        engine.apply(state, {"NFO:" + symbol: q}, {symbol: BARS}, ENTRY, 20,
+                     boundary=OPEN + timedelta(minutes=20))
+        row = state["rows"][0]
+        self.assertEqual(row["decision_at"], ENTRY.isoformat())
+        self.assertTrue(row["quote_fresh"] and row["trade_fresh"])
+        self.assertEqual(row["bid_depth"][1], {"price": 101.45, "quantity": 2500})
+        self.assertEqual(row["ask_depth"][1], {"price": 101.6, "quantity": 2000})
+        self.assertEqual(row["spread_bps"], "4.92")
+        self.assertEqual(row["completed_candle_count"], len(BARS))
+        missing = test_state()
+        missing_contract = missing["contracts"][0]
+        engine.apply(missing, {"NFO:" + missing_contract["symbol"]: None},
+                     {missing_contract["symbol"]: BARS}, ENTRY, 20)
+        self.assertFalse(missing["rows"][0]["quote_fresh"])
+        self.assertIn("Missing or stale", missing["rows"][0]["reason"])
+        stale = test_state()
+        stale_quote = quote(stale["contracts"][0], ENTRY - timedelta(seconds=16))
+        engine.apply(stale, {"NFO:" + stale["contracts"][0]["symbol"]: stale_quote},
+                     {stale["contracts"][0]["symbol"]: BARS}, ENTRY, 20)
+        self.assertFalse(stale["rows"][0]["quote_fresh"])
+        self.assertIn("stale", stale["rows"][0]["reason"])
+        state["bars"] = {symbol: BARS}
+        market.record_completed_candles(state, state["bars"], OPEN)
+        market.record_completed_candles(state, state["bars"], OPEN)
+        self.assertEqual(len(state["completed_candles"][symbol]), len(BARS))
+        self.assertEqual(state["completed_candles"][symbol][0]["end_at"],
+                         (OPEN + timedelta(minutes=5)).isoformat())
+
     def test_irregular_adjacent_strikes_and_expiry_modes(self):
         rows = engine.select(reversed(chain()), 24975, START, "weekly", "all")
         self.assertEqual([(r["side"], r["moneyness"], r["strike"]) for r in rows], [
@@ -261,3 +296,24 @@ class NiftyPortalTests(TestCase):
         self.assertTrue(session.active)
         self.assertEqual(len(session.state["rows"]), 6)
         self.assertFalse(session.state["trades"])
+
+    def test_provider_failure_logs_timestamped_missing_quote_rows(self):
+        state = test_state()
+        state["bars"] = {contract["symbol"]: BARS for contract in state["contracts"]}
+        state["bar_boundary"] = (OPEN + timedelta(minutes=20)).isoformat()
+        session = NiftyPaperSession.objects.create(
+            organization=self.org, analyst=self.user, day=ENTRY.date(), active=True, state=state,
+        )
+        with patch.object(portal.paper, "now", return_value=ENTRY), patch.object(
+            portal.market, "observe", side_effect=ValueError("Kite quote unavailable")
+        ):
+            portal.poll(session, OPEN, ENTRY)
+        session.refresh_from_db()
+        self.assertEqual(len(session.state["report"][-1]["rows"]), 6)
+        row = session.state["rows"][0]
+        self.assertEqual(row["decision_at"], ENTRY.isoformat())
+        self.assertFalse(row["quote_fresh"])
+        self.assertEqual(row["bid_depth"], [])
+        self.assertEqual(row["completed_candle_count"], len(BARS))
+        self.assertEqual(row["candle_boundary"], state["bar_boundary"])
+        self.assertEqual(row["reason"], "Kite quote unavailable")

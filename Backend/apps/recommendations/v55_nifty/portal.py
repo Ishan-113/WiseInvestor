@@ -70,7 +70,16 @@ def poll(session, start, now):
         logger.info("Nifty PAPER market observation failed (%s)", type(exc).__name__)
         status = "Market data unavailable"
         reason = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, requests.RequestException) else status
-        state["rows"] = [dict(c, reason=reason) for c in state.get("contracts", [])]
+        state["rows"] = []
+        bar_map = state.get("bars") if isinstance(state.get("bars"), dict) else {}
+        for contract in state.get("contracts", []):
+            bars = bar_map.get(contract["symbol"])
+            state["rows"].append(dict(
+                contract, reason=reason, decision_at=paper.now().isoformat(), quote_at=None,
+                last_trade_at=None, quote_fresh=False, trade_fresh=False,
+                bid_depth=[], ask_depth=[], candle_boundary=state.get("bar_boundary"),
+                completed_candle_count=len(bars) if isinstance(bars, list) else 0,
+            ))
         state["issue"] = reason
     else:
         state.pop("issue", None)

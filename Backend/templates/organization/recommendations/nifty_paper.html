@@ -70,7 +70,10 @@
       <thead><tr><th scope="col">Contract</th><th scope="col">Strike</th><th scope="col">Lot size</th><th scope="col">Bid / ask</th><th scope="col">PAPER decision</th><th scope="col">Levels</th></tr></thead>
       <tbody>{% for row in rows %}
       <tr><td>{{ row.symbol }}<br>{{ row.side }} · {{ row.moneyness }} · {{ row.token }}</td><td>{{ row.strike }}</td><td>{{ row.lot }}</td>
-        <td>{{ row.bid|default:"—" }} / {{ row.ask|default:"—" }}<br>{{ row.quote_at }}</td><td>{{ row.reason }}{% if row.last_entry and row.last_entry.reason != row.reason %}
+        <td>Bid {{ row.bid|default:"—" }} × {{ row.bid_qty|default:"—" }} / Ask {{ row.ask|default:"—" }} × {{ row.ask_qty|default:"—" }}<br>
+          Spread {{ row.spread_bps|default:"—" }} bps · quote {{ row.quote_at|default:"missing" }}<br>
+          Quote fresh {{ row.quote_fresh|yesno:"yes,no" }} · trade fresh {{ row.trade_fresh|yesno:"yes,no" }}<br>
+          Decision {{ row.decision_at }} · {{ row.completed_candle_count }} completed bars</td><td>{{ row.reason }}{% if row.last_entry and row.last_entry.reason != row.reason %}
           <br><small>Last entry evaluation · {{ row.last_entry.reason }} · {{ row.last_entry.at }}</small>{% endif %}</td>
         <td>High {{ row.opening_high|default:"—" }} · Mid {{ row.midpoint|default:"—" }}<br>Entry {{ row.entry|default:"—" }} · Stop {{ row.stop|default:"—" }} · Target {{ row.target|default:"—" }}</td></tr>
       {% empty %}<tr><td colspan="6">No evaluations to show.</td></tr>{% endfor %}</tbody>

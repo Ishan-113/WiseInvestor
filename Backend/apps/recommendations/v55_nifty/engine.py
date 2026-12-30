@@ -163,6 +163,8 @@ def depth(quote, contract, at):
 
 
 def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary=None):
+    quotes = quotes if isinstance(quotes, dict) else {}
+    bars_by_symbol = bars_by_symbol if isinstance(bars_by_symbol, dict) else {}
     config = state["config"]
     rows = []
     decisions = state.setdefault("entry_decisions", {})
@@ -174,14 +176,39 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
         symbol = contract["symbol"]
         trades = state["trades"]
         position = next((t for t in trades if t["symbol"] == symbol), None)
+        bars = bars_by_symbol.get(symbol)
         tick = number(contract["tick"])
         row = dict(contract)
         rows.append(row)
+        quote = quotes.get("NFO:" + symbol, {})
+        if not isinstance(quote, dict):
+            quote = {}
+        book = quote.get("depth", {})
+        bids = book.get("buy", []) if isinstance(book, dict) else []
+        asks = book.get("sell", []) if isinstance(book, dict) else []
+        bids = [{"price": level.get("price"), "quantity": level.get("quantity")}
+                for level in bids if isinstance(level, dict)] if isinstance(bids, list) else []
+        asks = [{"price": level.get("price"), "quantity": level.get("quantity")}
+                for level in asks if isinstance(level, dict)] if isinstance(asks, list) else []
+        quote_time, trade_time = quote.get("timestamp"), quote.get("last_trade_time")
+        row.update(decision_at=at.isoformat(), quote_at=quote_time, last_trade_at=trade_time,
+                   quote_fresh=fresh(quote_time, at, 15), trade_fresh=fresh(trade_time, at, 60),
+                   bid_depth=bids, ask_depth=asks,
+                   candle_boundary=(boundary.isoformat() if boundary else state.get("bar_boundary")),
+                   completed_candle_count=len(bars) if isinstance(bars, list) else 0)
+        if bids and asks:
+            row.update(bid=bids[0]["price"], ask=asks[0]["price"],
+                       bid_qty=bids[0]["quantity"], ask_qty=asks[0]["quantity"])
+            try:
+                ask = number(asks[0]["price"])
+                if ask > 0:
+                    row["spread_bps"] = str(money((ask - number(bids[0]["price"])) / ask * 10000))
+            except (TypeError, ValueError, ArithmeticError):
+                pass
         evaluated = False
         try:
             if session_closed or date.fromisoformat(contract["expiry"]) < at.date():
                 raise ValueError("Session closed; unresolved positions require reconciliation")
-            bars = bars_by_symbol.get(symbol)
             if position is not None:
                 if "exit_at" in position:
                     raise ValueError("Paper trade already completed")
@@ -199,9 +226,10 @@ def apply(state, quotes, bars_by_symbol, at, minute, *, entry_issue="", boundary
                         position.setdefault("stop_seen_at", closed_at)
                     if candle[3] <= position["midpoint"]:
                         position.setdefault("midpoint_seen_at", closed_at)
-            bid, ask, bid_qty, ask_qty = depth(quotes.get("NFO:" + symbol, {}), contract, at)
-            quote_at = stamp(quotes["NFO:" + symbol]["timestamp"])
-            row.update(bid=str(bid), ask=str(ask), quote_at=quote_at.isoformat())
+            bid, ask, bid_qty, ask_qty = depth(quote, contract, at)
+            quote_at = stamp(quote["timestamp"])
+            row.update(bid=str(bid), ask=str(ask), bid_qty=bid_qty, ask_qty=ask_qty,
+                       quote_at=quote_at.isoformat())
             if position is not None:
                 if quote_at <= max(stamp(position["entry_quote_at"]), stamp(position["entry_at"])):
                     raise ValueError("Waiting for an option quote after the paper entry")
