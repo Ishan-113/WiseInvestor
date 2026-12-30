@@ -227,10 +227,30 @@ def _opening_observations(org_id, start, progress, guard, provider_guard, broker
     eligible=incomplete=checked=0
     shortlist=[]
     check("Checking completed opening momentum",potential=len(watch),shortlist=shortlist)
+    confirmed_opening = None
+    if stream is None and ordered_watch and isinstance(org_id, int) and org_id > 0 and isinstance(sess_fp, str) and sess_fp:
+        from .watch_prefilter import shared_confirmation_queue
+        # Opening confirmation deadline is 09:31:30 IST (distinct from the 09:40 entry cutoff).
+        opening_deadline = start + dt.timedelta(minutes=16, seconds=30)
+        q_res = shared_confirmation_queue().confirm_opening(
+            read,
+            ordered_watch,
+            stocks,
+            start,
+            org_id=org_id,
+            session_fp=sess_fp,
+            limit=15,
+            step=5,
+            deadline=opening_deadline,
+        )
+        confirmed_opening = q_res["confirmed"]
     for s in ordered_watch:
         prev = watch[s]
         check("Checking completed opening momentum",opening_checked=checked,opening_eligible=eligible,opening_gaps=incomplete,shortlist=shortlist)
-        d=paper.scan_candles(read,stocks[s],start,15,5,stream).get(start.date(),{})
+        if confirmed_opening is not None:
+            d = confirmed_opening.get(s, {})
+        else:
+            d = paper.scan_candles(read,stocks[s],start,15,5,stream).get(start.date(),{})
         checked+=1
         if set(d)!={0,1,2}:
             incomplete+=1;outcome="Opening data incomplete"

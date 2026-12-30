@@ -161,11 +161,14 @@ class RestConfirmationQueue:
     - Deep copies prevent mutable cached data from leaking across consumers.
     """
 
-    def __init__(self, *, now_fn: Callable[[], dt.datetime] = paper.now) -> None:
+    def __init__(self, *, now_fn: Callable[[], dt.datetime] | None = None) -> None:
         self._lock = threading.Lock()
-        self._now = now_fn
+        self._now_fn = now_fn
         self._cache: dict[tuple, dict[int, list[float]]] = {}
         self._inflight: dict[tuple, threading.Event] = {}
+
+    def _now(self) -> dt.datetime:
+        return self._now_fn() if self._now_fn is not None else paper.now()
 
     def confirm_opening(
         self,
@@ -280,3 +283,129 @@ class RestConfirmationQueue:
             "coalesced_waits": coalesced_waits,
             "elapsed_seconds": elapsed,
         }
+
+
+_SHARED_CONFIRMATION_QUEUE = RestConfirmationQueue()
+
+
+def shared_confirmation_queue() -> RestConfirmationQueue:
+    """Process-wide single-flight REST confirmation queue shared by Long & Hybrid."""
+    return _SHARED_CONFIRMATION_QUEUE
+
+
+def bounded_post_opening_refresh(
+    read,
+    quotes: dict[str, dict],
+    gaps: dict[str, str],
+    opening_end: dt.datetime,
+    *,
+    deadline: dt.datetime,
+    max_batches: int = 2,
+    batch_size: int = 300,
+    now_fn: Callable[[], dt.datetime] | None = None,
+) -> dict[str, object]:
+    """Bounded post-09:30 quote refresh for pre-09:30 and stale/missing symbols.
+
+    Distinguishes genuinely quiet symbols (still carrying a valid same-day
+    pre-09:30 timestamp after refresh) from stale (>90s) or missing quotes.
+    Never invents candles and never treats unverified names as rejected.
+    """
+    clock_fn = now_fn if now_fn is not None else paper.now
+    oe_ist = opening_end.astimezone(paper.IST)
+    dl_ist = deadline.astimezone(paper.IST)
+    pf = conservative_quote_filter(quotes, gaps, opening_end=oe_ist)
+    candidates = sorted(pf["missing_or_stale"])
+    budget = max(0, int(max_batches)) * max(1, int(batch_size))
+    to_retry = candidates[:budget]
+    not_attempted = candidates[budget:]
+
+    refreshed_quotes = dict(quotes)
+    remaining_gaps = dict(gaps)
+    attempted: list[str] = []
+    recovered: list[str] = []
+    late: list[str] = []
+    batches: list[dict[str, object]] = []
+    errors: dict[str, str] = {}
+
+    for i in range(0, len(to_retry), max(1, int(batch_size))):
+        now = clock_fn().astimezone(paper.IST)
+        if (dl_ist - now).total_seconds() < 1:
+            not_attempted = to_retry[i:] + not_attempted
+            break
+        batch = to_retry[i : i + max(1, int(batch_size))]
+        attempted.extend(batch)
+        requested = now
+        try:
+            resp = read("quote", i=["NSE:" + s for s in batch], _retry_deadline=dl_ist)
+            if not isinstance(resp, dict):
+                raise ValueError("Invalid refresh quote response")
+        except Exception as exc:
+            errors[f"batch_{i}"] = type(exc).__name__
+            batches.append({
+                "phase": "retry",
+                "requested_at": requested.isoformat(),
+                "received_at": clock_fn().astimezone(paper.IST).isoformat(),
+                "requested": len(batch),
+                "error": type(exc).__name__,
+            })
+            not_attempted = to_retry[i + len(batch) :] + not_attempted
+            break
+        received = clock_fn().astimezone(paper.IST)
+        if received > dl_ist:
+            late.extend(batch)
+            batches.append({
+                "phase": "retry",
+                "requested_at": requested.isoformat(),
+                "received_at": received.isoformat(),
+                "requested": len(batch),
+                "error": "Late response discarded",
+            })
+            not_attempted = to_retry[i + len(batch) :] + not_attempted
+            break
+        batch_gaps = 0
+        for sym in batch:
+            q = resp.get("NSE:" + sym)
+            issue = paper.opening_quote_issue(q, received)
+            if issue:
+                remaining_gaps[sym] = issue
+                batch_gaps += 1
+                continue
+            check_pf = conservative_quote_filter({sym: q}, {}, opening_end=oe_ist)
+            if sym in check_pf["missing_or_stale"]:
+                refreshed_quotes[sym] = q
+                remaining_gaps[sym] = check_pf["missing_or_stale"][sym]
+                batch_gaps += 1
+            else:
+                refreshed_quotes[sym] = q
+                remaining_gaps.pop(sym, None)
+                recovered.append(sym)
+        batches.append({
+            "phase": "retry",
+            "requested_at": requested.isoformat(),
+            "received_at": received.isoformat(),
+            "requested": len(batch),
+            "gaps": batch_gaps,
+        })
+
+    final_pf = conservative_quote_filter(refreshed_quotes, remaining_gaps, opening_end=oe_ist)
+    still_pre_0930 = sorted(
+        s for s, rsn in final_pf["missing_or_stale"].items()
+        if rsn == "quote_timestamp_before_opening_end"
+    )
+    still_other = sorted(
+        s for s, rsn in final_pf["missing_or_stale"].items()
+        if rsn != "quote_timestamp_before_opening_end"
+    )
+    return {
+        "quotes": refreshed_quotes,
+        "gaps": remaining_gaps,
+        "prefilter": final_pf,
+        "attempted": attempted,
+        "recovered": recovered,
+        "late_responses": late,
+        "batches": batches,
+        "still_pre_0930_quiet": still_pre_0930,
+        "still_stale_or_missing": still_other,
+        "not_attempted": not_attempted,
+        "errors": errors,
+    }

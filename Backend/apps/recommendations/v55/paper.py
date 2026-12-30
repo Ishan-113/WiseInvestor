@@ -247,6 +247,9 @@ def collect_opening_quotes(read, symbols, start, progress):
 
 
 def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
+    from ..hybrid_v55.watch_prefilter import bounded_post_opening_refresh, conservative_quote_filter
+
+    opening_end = start + dt.timedelta(minutes=15)
     if hub is not None:
         cached = hub.get_opening_snapshot(org_id, sess_fp, start.date())
         if cached is not None:
@@ -255,13 +258,15 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                 quotes = {s: cached["quotes"][s] for s in symbols if s in cached["quotes"]}
                 gaps = {s: cached["gaps"][s] for s in symbols if s in cached["gaps"]}
                 clock = now()
-                if all(opening_quote_issue(q, clock) is None for q in quotes.values()):
+                non_gap_quotes = {s: q for s, q in quotes.items() if s not in gaps}
+                cached_pf = conservative_quote_filter(non_gap_quotes, {}, opening_end=opening_end)
+                if (
+                    not cached_pf["missing_or_stale"]
+                    and all(opening_quote_issue(q, clock) is None for q in non_gap_quotes.values())
+                ):
                     return quotes, gaps, cached["diagnostics"]
     valid, failed, batches = {}, {}, []
     first_issues = {}
-    attempted = set()
-    recovered = []
-    late = []
     for i in range(0,len(symbols),300):
         progress(f"Opening quote scan: {i}/{len(symbols)} checked", checked=i, universe=len(symbols))
         batch = ["NSE:"+s for s in symbols[i:i+300]]
@@ -283,54 +288,55 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                 valid[symbol] = q
         batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=received.isoformat(),
                             requested=len(batch), gaps=batch_gaps))
-    # Opening window ends at 09:40; preserve time for candle checks. Recovery
-    # is optional and must finish by 09:31, with at most 12 seconds extra
-    # and two 300-symbol requests. No extra requests outside that budget.
+    # Completed-window post-09:30 refresh runs once in the shared opening pass,
+    # before either Long or Hybrid evaluates quotes. Must finish by 09:31:00
+    # (max +12s, two 300-symbol batches) to preserve the 09:31:30 confirmation window.
+    initial_pf = conservative_quote_filter(valid, failed, opening_end=opening_end)
+    for sym, reason in initial_pf["missing_or_stale"].items():
+        first_issues.setdefault(sym, reason)
     retry_deadline = min(start+dt.timedelta(minutes=16), now()+dt.timedelta(seconds=12))
-    gaps_to_retry = list(failed)[:600]
-    for i in range(0,len(gaps_to_retry),300):
-        if (retry_deadline-now()).total_seconds() < 1:
-            break
-        symbols_batch = gaps_to_retry[i:i+300]
-        requested = now()
-        attempted.update(symbols_batch)
-        progress(f"Retrying quote gaps: {len(attempted)}/{len(gaps_to_retry)} checked",
+    if initial_pf["missing_or_stale"] and (retry_deadline - now()).total_seconds() >= 1:
+        progress(f"Retrying quote gaps: {min(len(initial_pf['missing_or_stale']), 600)}/{len(initial_pf['missing_or_stale'])} checked",
                  checked=len(symbols), universe=len(symbols))
-        try:
-            quotes = read("quote", i=["NSE:"+s for s in symbols_batch], _retry_deadline=retry_deadline)
-            if not isinstance(quotes,dict):
-                raise ValueError("Invalid retry response")
-        except (requests.RequestException,RuntimeError,ValueError,TimeoutError,KeyError) as exc:
-            batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=now().isoformat(),
-                                requested=len(symbols_batch),error=type(exc).__name__))
-            break
-        received = now()
-        if received > retry_deadline:
-            late.extend(symbols_batch)
-            batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=received.isoformat(),
-                                requested=len(symbols_batch),error="Late response discarded"))
-            break
-        batch_gaps = 0
-        for symbol in symbols_batch:
-            q = quotes.get("NSE:"+symbol)
-            issue = opening_quote_issue(q,received)
-            if issue:
-                failed[symbol] = issue
-                batch_gaps += 1
-            else:
-                valid[symbol] = q
-                failed.pop(symbol)
-                recovered.append(symbol)
-        batches.append(dict(phase="retry",requested_at=requested.isoformat(),received_at=received.isoformat(),
-                            requested=len(symbols_batch),gaps=batch_gaps))
-    diagnostics = dict(initial_count=len(first_issues), remaining_count=len(failed),
-        recovered_count=len(recovered), recovered_symbols=sorted(recovered),
+    refresh = bounded_post_opening_refresh(
+        read,
+        valid,
+        failed,
+        opening_end,
+        deadline=retry_deadline,
+        max_batches=2,
+        batch_size=300,
+    )
+    failed = dict(refresh["prefilter"]["missing_or_stale"])
+    # Keep the shared fresh/gap partitions disjoint: an unresolved quiet or stale
+    # quote can remain in the refresh diagnostics, never count as a fresh quote.
+    valid = {symbol: quote for symbol, quote in refresh["quotes"].items() if symbol not in failed}
+    attempted = set(refresh["attempted"])
+    recovered = list(refresh["recovered"])
+    late = list(refresh["late_responses"])
+    batches.extend(refresh["batches"])
+    diagnostics = dict(
+        initial_count=len(first_issues),
+        remaining_count=len(failed),
+        recovered_count=len(recovered),
+        recovered_symbols=sorted(recovered),
+        post_opening_refresh=True,
+        still_pre_0930_quiet=refresh["still_pre_0930_quiet"],
+        still_stale_or_missing=refresh["still_stale_or_missing"],
+        not_attempted=refresh["not_attempted"],
+        prefilter=dict(
+            watch_count=len(refresh["prefilter"]["watch"]),
+            rejected_count=len(refresh["prefilter"]["rejected"]),
+            missing_or_stale_count=len(failed),
+        ),
         initial_reasons=dict(collections.Counter(first_issues.values())),
         remaining_reasons=dict(collections.Counter(failed.values())),
         per_symbol={s:dict(initial_reason=reason, final_reason=failed.get(s),
                           retry_attempted=s in attempted, late_retry=s in late)
                     for s,reason in first_issues.items()},
-        batches=batches, retry_deadline=retry_deadline.isoformat())
+        batches=batches,
+        retry_deadline=retry_deadline.isoformat(),
+    )
     if hub is not None and org_id is not None and sess_fp is not None:
         hub.publish_opening_snapshot(
             org_id=org_id,
@@ -453,10 +459,14 @@ def _scan_market(read, start, stocks, symbols, balance, path, progress, on_snaps
     counts = {"Scanned": len(symbols), "Price passed": 0, "Volume passed": 0, "Gain passed": 0}
     watch={}
     quotes, gaps, quote_diagnostics = collect_opening_quotes(read, symbols, start, progress)
-    missing=len(gaps)
+    from ..hybrid_v55.watch_prefilter import conservative_quote_filter, shared_confirmation_queue
+    opening_end = start + dt.timedelta(minutes=15)
+    pf = conservative_quote_filter(quotes, gaps, opening_end=opening_end)
+    unresolved_quotes = pf["missing_or_stale"]
+    missing = len(unresolved_quotes)
     for s in symbols:
-        if s in gaps:
-            decisions[s] = ("Data gap", gaps[s])
+        if s in unresolved_quotes:
+            decisions[s] = ("Data gap", unresolved_quotes[s])
             continue
         q=quotes[s]
         prev=q['ohlc']['close']
@@ -476,11 +486,36 @@ def _scan_market(read, start, stocks, symbols, balance, path, progress, on_snaps
     progress("Opening quotes reconciled", counts=counts, missing_quotes=missing, quote_diagnostics=quote_diagnostics)
     if missing==len(symbols):raise ValueError('No valid quotes today')
     pool={}
+    confirmed_opening = None
+    # Opening confirmation deadline is 09:31:30 IST (distinct from the 09:40 Long entry cutoff).
+    opening_deadline = start + dt.timedelta(minutes=16, seconds=30)
+    shared_org_id = getattr(read, "_shared_org_id", None)
+    shared_sess_fp = getattr(read, "_shared_session_fp", None)
+    if stream is None and watch and isinstance(shared_org_id, int) and shared_org_id > 0 and isinstance(shared_sess_fp, str) and shared_sess_fp:
+        q_res = shared_confirmation_queue().confirm_opening(
+            read,
+            list(watch),
+            stocks,
+            start,
+            org_id=shared_org_id,
+            session_fp=shared_sess_fp,
+            limit=15,
+            step=5,
+            deadline=opening_deadline,
+        )
+        confirmed_opening = q_res["confirmed"]
+        for sym in q_res["unresolved"]:
+            decisions[sym] = ("Data gap", "Opening confirmation unresolved before deadline")
     for index,(s,prev) in enumerate(watch.items(),1):
         if stream is not None and now() >= start + dt.timedelta(minutes=16, seconds=30):
             raise ValueError("Kite opening scan exceeded 90 seconds")
         progress(f"Checking opening candles: {index}/{len(watch)} ({s})")
-        d=scan_candles(read,stocks[s],start,15,5,stream).get(date,{})
+        if confirmed_opening is not None:
+            d = confirmed_opening.get(s, {})
+            if s in decisions:
+                continue
+        else:
+            d = scan_candles(read,stocks[s],start,15,5,stream).get(date,{})
         if len(d)!=3:
             if stream is not None:
                 progress("Blocked: watched Kite stream opening minute missing or unverifiable")
