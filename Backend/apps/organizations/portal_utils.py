@@ -143,7 +143,7 @@ ORG_PORTAL_MENU: tuple[dict, ...] = (
     {
         "nav_key": "org_strategies",
         "label": "Strategies",
-        "url_name": "org_portal:v55",
+        "url_name": "org_portal:strategy_desk",
         "permissions": ("recommendations.add_recommendation",),
         "icon": '<path d="M3 18L9 12l4 4 8-10M15 6h6v6"/>',
     },
@@ -979,6 +979,8 @@ class OrganizationPortalMixin:
                 "org_nav_items": build_org_nav_items(
                     user, self.organization, membership=mem
                 ),
+                "strategy_nav_active": getattr(getattr(self.request, "resolver_match", None), "url_name", "")
+                in {"strategy_desk", "v55", "hybrid_v55", "nifty_paper"},
                 "can_add_member": user_has_any_perm(
                     user, ("organizations.add_organizationmembership",), membership=mem
                 ),

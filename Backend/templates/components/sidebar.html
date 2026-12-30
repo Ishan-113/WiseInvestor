@@ -69,7 +69,7 @@
         <div class="wi-nav-group__label">Research &amp; Analysis</div>
         {% for item in org_nav_items %}
           {% if item.nav_key == "org_instruments" or item.nav_key == "org_recommendations" or item.nav_key == "org_strategies" or item.nav_key == "org_research" or item.nav_key == "org_analysts" and not is_org_admin %}
-            <a class="wi-nav-link {% if active_nav == item.nav_key %}is-active{% endif %}" href="{{ item.url }}">
+            <a class="wi-nav-link {% if active_nav == item.nav_key or item.nav_key == "org_strategies" and strategy_nav_active %}is-active{% endif %}" href="{{ item.url }}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{{ item.icon|safe }}</svg>
               <span class="wi-nav-label">{{ item.label }}</span>
             </a>
