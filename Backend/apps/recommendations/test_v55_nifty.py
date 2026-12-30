@@ -253,6 +253,26 @@ class NiftyPortalTests(TestCase):
         self.client = Client(HTTP_HOST="localhost")
         self.client.force_login(self.user)
 
+    def test_v55_styled_desk_keeps_backtest_pending_and_filters_rows(self):
+        state = test_state()
+        drive(state, ENTRY)
+        NiftyPaperSession.objects.create(organization=self.org, analyst=self.user,
+            day=ENTRY.date(), active=False, state=state)
+        with patch.object(portal.paper, "now", return_value=ENTRY):
+            response = self.client.get(self.path)
+            self.assertEqual(response.context["page_title"], "V55 Nifty")
+            self.assertEqual(response.context["active_nav"], "org_strategy_desk")
+            for text in ("Historical backtest", "Awaiting validated results",
+                         "No verified historical performance", "V55 Nifty Scanner Report",
+                         "Paper session", "PAPER ONLY", "All strategies",
+                         "Start Paper Scan", "Open PAPER positions", "Completed PAPER trades",
+                         "Bid / quantity", "Ask / quantity", "Completed bars"):
+                self.assertContains(response, text)
+            filtered = self.client.get(self.path, {"side": "CE", "moneyness": "ITM"})
+            self.assertContains(filtered, state["contracts"][0]["symbol"])
+            self.assertEqual(len(filtered.context["rows"]), 1)
+            self.assertNotContains(filtered, state["contracts"][-1]["symbol"])
+
     def test_controls_export_isolation_and_no_order_or_publication(self):
         with patch.object(portal.paper, "now", return_value=START):
             self.assertContains(self.client.get(self.path), "Start Paper Scan")

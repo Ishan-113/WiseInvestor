@@ -141,7 +141,8 @@ class NiftyPaperDesk(_ResearcherWorkspaceBaseView):
             request.GET.get("side", "") in ("", row["side"]) and
             request.GET.get("moneyness", "") in ("", row["moneyness"]))]
         return render(request, "organization/recommendations/nifty_paper.html", {
-            **self.get_context_data(), "config": cfg, "state": state, "status": status,
+            **self.get_context_data(), "active_nav": "org_strategy_desk", "page_title": "V55 Nifty",
+            "config": cfg, "state": state, "status": status,
             "session": session, "rows": rows, "closed": closed, "positions": open_positions,
             "balance": cfg["capital"] + net, "net": net, "version": engine.VERSION,
             "days": self.sessions().order_by("-day").values_list("day", flat=True)[:30],

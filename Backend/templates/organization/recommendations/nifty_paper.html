@@ -1,102 +1,198 @@
 {% extends "base/organization_base.html" %}
-{% load static %}
+{% load static indian_currency %}
 {% block title %}V55 Nifty PAPER | {{ organization.name }}{% endblock %}
-{% block extra_css %}
-<style>
-.nifty {display:grid;gap:14px}
-.nifty section {padding:16px;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:var(--wi-surface,transparent)}
-.nifty h1,.nifty h2,.nifty p {margin:0 0 8px}
-.nifty .row {display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin-bottom:8px}
-.nifty label {display:grid;gap:4px}
-.nifty table {width:100%;border-collapse:collapse;text-align:left}
-.nifty th,.nifty td {padding:8px;border-bottom:1px solid var(--wi-border,#8797ad55);vertical-align:top}
-.nifty .scroll {overflow:auto}
-.nifty input[type=number] {max-width:10rem}
-</style>
-{% endblock %}
 {% block content %}
-<main class="nifty">
-  <header>
-    <a href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">Strategy desk</a>
-    <h1>V55 Nifty <small>PAPER</small></h1>
-    <p>{{ version }} · NIFTY index option premium buying</p>
+<style>
+.v55{box-sizing:border-box;width:100%;min-width:0;container-type:inline-size;max-width:none;margin:0 auto;padding-block:2px 24px;font:inherit;color:inherit}
+.v55 h1,.v55 h2,.v55 h3,.v55 p{margin:0 0 8px}
+.v55 h1{font-size:clamp(1.55rem,3vw,2rem);letter-spacing:-.035em}.v55 h2{font-size:1.125rem}.v55 h3{font-size:1rem}
+.v55 small,.v55 .muted{display:block;color:var(--wi-text-muted,inherit);font-size:.875rem}
+.v55 .desk-heading,.v55 .stock-head,.v55 .v55-actions,.v55 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.v55 .desk-heading{margin-bottom:16px}.v55 .v55-actions form{margin:0}
+.v55 section{min-width:0;overflow-wrap:anywhere;padding:clamp(14px,1.6cqi,19px);border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:var(--wi-surface,transparent)}
+.v55 .desk-status{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px;background:transparent;border:0;padding:0;box-shadow:none}
+.v55 .desk-status h2{margin-bottom:4px}.v55 .desk-status p{margin-bottom:0;max-inline-size:68ch}
+.v55 .desk-status .pill{align-self:flex-start}
+.v55 .desk-grid,.v55 .desk-stack{display:grid;gap:14px;min-width:0;align-content:start}
+.v55 .desk-grid{grid-template-columns:minmax(0,1fr);align-items:start}
+@container (min-width:52rem){.v55 .desk-grid{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:16px}}
+.v55 .pill{color:var(--wi-primary);background:var(--wi-primary-soft);display:inline-flex;align-items:center;font-weight:750;font-size:.70rem;letter-spacing:.055em;border-radius:6px;padding:4px 8px;white-space:normal}
+.v55 button,.v55 .action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;background:var(--wi-primary);color:var(--wi-on-primary);border:0;border-radius:8px;font:650 14px system-ui;padding:8px 14px;text-decoration:none;cursor:pointer}
+.v55 button:disabled{opacity:.5;cursor:default}.v55 .row{padding:10px 0;border-top:1px solid var(--wi-border,#8797ad44);font-variant-numeric:tabular-nums}
+.v55 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:14px 0}
+.v55 label{font-size:13px;font-weight:650}.v55 input,.v55 textarea,.v55 select{box-sizing:border-box;width:100%;min-height:44px;font:inherit;padding:10px;background:transparent;color:inherit;border:1px solid var(--wi-border,#8797ad99);border-radius:8px;margin-top:5px}
+.v55 .errorlist{color:#c94940}.v55 .fields label:last-child{grid-column:1/-1}
+.v55 .warning{color:var(--wi-warning);background:var(--wi-warning-soft)}.v55 .ticket{border:2px solid #c38a32}
+.v55 summary{cursor:pointer;font-weight:650;min-height:44px;padding-block:10px;box-sizing:border-box}
+.v55 .evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:8px 12px;width:100%;margin:8px 0;font-variant-numeric:tabular-nums}
+.v55 .evidence dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}.v55 .evidence dd{margin:0;font-weight:650}
+.v55 .stocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;margin-top:12px}
+.v55 .stock{min-width:0;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:#559b8912;padding:12px}
+.v55 .stock h3{font-size:1.22rem;margin:0;overflow-wrap:anywhere}
+.v55 .stock details{border-top:1px solid var(--wi-border,#8797ad44);margin-top:8px}
+.v55 .stock .evidence{grid-template-columns:repeat(auto-fit,minmax(min(100%,91px),1fr))}
+.v55 .empty-state{display:flex;align-items:center;gap:12px;border:1px solid var(--wi-border);border-radius:8px;padding:15px;margin-top:11px;background:var(--wi-surface-alt)}
+.v55 .shortlist-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;margin:10px 0 16px}.v55 .shortlist-item{border:1px solid var(--wi-border,#8797ad55);border-radius:8px;padding:10px;min-width:0}.v55 .shortlist-item strong{display:block;overflow-wrap:anywhere}.v55 .shortlist-item .pill{margin:5px 0}.v55 .watchlist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.v55 .watchlist a,.v55 .desk-link{display:inline-flex;align-items:center;min-height:44px}
+.v55 .watchlist a{border:1px solid var(--wi-border,#8797ad55);padding:4px 9px;border-radius:6px}
+.v55 .price-plan{margin:14px 0;padding:12px;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:#52948912}
+.v55 .price-plan .level{display:grid;grid-template-columns:auto minmax(16px,1fr) auto;align-items:center;gap:8px;margin:8px 0}
+.v55 .price-plan .level i{display:block;border-top:2px solid var(--level,#409c91)}
+.v55 .price-plan .target{--level:#3caa88}.v55 .price-plan .stop{--level:#dc7b6a}
+.v55 .price-plan strong{font-variant-numeric:tabular-nums;font-size:14px}
+.v55 #queue,.v55 #preview,.v55 #scanner,.v55 #published{scroll-margin-top:84px}
+.v55 .backtest-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.v55 .backtest-metrics div{padding:12px;border:1px solid var(--wi-border);border-radius:8px;background:var(--wi-surface-alt)}
+.v55 .backtest-metrics dd{margin:3px 0 0;font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums}
+.v55 .backtest-metrics dt{font-size:.81rem;color:var(--wi-text-muted,inherit)}
+.v55 .desk-footnote{margin-top:14px}
+.v55 :is(a,button,summary,input,select):focus-visible{outline:2px solid var(--wi-accent,#087660);outline-offset:2px}
+
+.v55 .page-heading{display:flex;align-items:center;gap:14px}
+.v55 .page-heading h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:3px 0}
+.v55 .overline{font-size:10px;color:var(--wi-text-muted);font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.v55 .visual-icon{width:48px;height:48px;display:grid;place-items:center;flex:none;border:1px solid var(--wi-primary-border);border-radius:12px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .visual-icon svg{width:26px;height:26px}
+.v55 .empty-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:8px;color:var(--wi-primary);background:var(--wi-primary-soft)}
+.v55 .empty-icon svg{width:20px;height:20px}
+.v55 .empty-state strong{display:block;color:var(--wi-text-primary);margin-bottom:2px}
+.v55 .status-tile{min-width:0;background:var(--wi-surface);border:1px solid var(--wi-border);border-radius:8px;padding:15px 16px}
+.v55 .status-tile .metric-value{font-size:clamp(22px,2.5cqi,30px);letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.35;display:block;margin:5px 0 1px}
+.v55 .status-tile h2{font-size:clamp(18px,2cqi,22px);letter-spacing:-.025em;line-height:1.35;margin:5px 0 2px}
+.v55 .status-tile p{font-size:11px;color:var(--wi-text-muted);overflow-wrap:anywhere}
+.v55 .status-tile small{font-size:11px}
+.v55 .nav-action{background:transparent;border:1px solid var(--wi-border);border-radius:7px;min-height:38px;padding:8px 13px;display:inline-flex;align-items:center;color:var(--wi-text-primary);font-weight:650}
+.v55 .nav-action:hover{border-color:var(--wi-primary);color:var(--wi-primary)}
+.v55 .pnl-positive{color:var(--wi-success)}
+.v55 .outcome-bar{display:flex;height:9px;border-radius:4px;overflow:hidden;background:var(--wi-border);margin:14px 0 7px}
+.v55 .outcome-bar .win{width:41.3%;background:var(--wi-success)}
+.v55 .outcome-bar .loss{width:58.7%;background:var(--wi-danger)}
+.v55 .outcome-key{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--wi-text-muted);margin-bottom:12px}
+.v55 .outcome-key i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px}
+.v55 .outcome-key .win-key i{background:var(--wi-success)}.v55 .outcome-key .loss-key i{background:var(--wi-danger)}
+@container(max-width:750px){.v55 .desk-status{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:420px){.v55 .page-heading{gap:10px}.v55 .visual-icon{width:38px;height:38px}.v55 .status-tile{padding:12px}.v55 .nav-action{font-size:12px}}
+</style>
+<style>
+.v55.nifty .fields label:last-child{grid-column:auto}
+.v55.nifty .desk-grid{grid-template-columns:minmax(0,1fr)}
+.v55.nifty .desk-stack{margin-bottom:14px}
+.v55.nifty .nifty-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@container(min-width:52rem){.v55.nifty .nifty-layout{grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr)}}
+.v55.nifty .scanner-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));align-items:end;gap:10px;margin:12px 0}
+.v55.nifty .scanner-filters a{justify-content:center}
+.v55.nifty .scanner-contract{border-top:1px solid var(--wi-border);padding:0 8px}
+.v55.nifty .scanner-contract summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.v55.nifty .scanner-contract summary::after{content:"+";font-weight:700;color:var(--wi-primary)}
+.v55.nifty .scanner-contract[open] summary::after{content:"−"}
+.v55.nifty .scanner-contract summary small{margin-top:3px}
+.v55.nifty .section-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.v55.nifty .section-heading h2{margin:0}
+.v55.nifty .table-wrap{overflow:auto}
+.v55.nifty table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+.v55.nifty th,.v55.nifty td{padding:10px 8px;border-bottom:1px solid var(--wi-border);vertical-align:top}
+.v55.nifty th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--wi-text-muted)}
+.v55.nifty td{font-size:13px}
+.v55.nifty .backtest-panel{margin-bottom:16px}
+.v55.nifty .backtest-note{color:var(--wi-text-muted);font-size:.875rem;line-height:1.5}
+.v55.nifty .backtest-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.v55.nifty .session-date{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}
+.v55.nifty .session-date label{flex:1;min-width:135px}
+.v55.nifty .status-tile .metric-value{overflow-wrap:anywhere}
+</style>
+<div class="v55 nifty">
+  <header class="desk-heading">
+    <div class="page-heading">
+      <div class="visual-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 19v-5m4 5V9m4 10v-7m4 7V5m4 14V8M3 4h18"/></svg></div>
+      <div><span class="overline">Research &amp; analysis / Options strategy</span><h1>V55 Nifty</h1><small>NIFTY option premium buying &middot; {{ version }}</small><small>09:15&ndash;09:30 IST opening range &middot; ITM, ATM and OTM &middot; Paper only</small></div>
+    </div>
+    <div class="v55-actions"><span class="pill">PAPER ONLY</span><a class="nav-action" href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">&larr; All strategies</a></div>
   </header>
-  <section>
-    <h2>Paper session</h2>
-    <p><strong>{{ status }}</strong>{% if session %} · {{ session.day|date:"Y-m-d" }}{% endif %}</p>
-    {% if state.issue %}<p role="status">{{ state.issue }}</p>{% endif %}
-    <p>Last observed NIFTY 50 {{ state.underlying|default_if_none:"Unavailable"|default:"Unavailable" }} ·
-       Paper balance ₹{{ balance|floatformat:2 }} · Realized net ₹{{ net|floatformat:2 }}</p>
-    {% if state.selected_at %}<p>Selected {{ state.selected_at }} at NIFTY {{ state.selected_spot }} ·
-       Expiry {{ state.contracts.0.expiry }} · {{ state.source }} · Last quote cycle {{ state.observed_at|default:"Pending" }}</p>{% endif %}
-    <form method="post" class="row">
-      {% csrf_token %}
-      <label>Expiry<select name="expiry_mode"><option value="weekly">Weekly</option><option value="monthly" {% if config.expiry_mode == "monthly" %}selected{% endif %}>Monthly</option></select></label>
-      <label>Strikes<select name="strike_mode"><option value="all">ITM, ATM and OTM</option><option {% if config.strike_mode == "ATM" %}selected{% endif %}>ATM</option><option {% if config.strike_mode == "ITM" %}selected{% endif %}>ITM</option></select></label>
-      <label>Capital ₹<input name="capital" type="number" min="1000" max="10000000" required value="{{ config.capital }}"></label>
-      <label>Risk (bps)<input name="risk_bps" type="number" min="1" max="200" required value="{{ config.risk_bps }}"></label>
-      <label>Spread (bps)<input name="spread_bps" type="number" min="1" max="500" required value="{{ config.spread_bps }}"></label>
-      <label>Slippage (bps)<input name="slippage_bps" type="number" min="0" max="100" required value="{{ config.slippage_bps }}"></label>
-      <label>Charges (bps)<input name="charges_bps" type="number" min="1" max="500" required value="{{ config.charges_bps }}"></label>
-      <button class="wi-btn" name="action" value="start">Start Paper Scan</button>
-    </form>
-    {% if can_poll %}
-    <form id="nifty-observe" method="post" action="{{ request.path }}" class="row">
-      {% csrf_token %}
-      <button class="wi-btn" name="action" value="stop">Stop Paper Scan</button>
-      <p id="nifty-poll-status" role="status">Keep this tab open to monitor PAPER quotes.</p>
-    </form>
-    <script src="{% static 'js/nifty-paper.js' %}" defer></script>
-    {% endif %}
-    {% if days %}
-    <form method="get" class="row">
-      <label>Session date<select name="day">{% for day in days %}
-        <option value="{{ day|date:'Y-m-d' }}" {% if day == session.day %}selected{% endif %}>{{ day|date:"Y-m-d" }}</option>
-      {% endfor %}</select></label>
-      <button class="wi-btn">View session</button>
-      {% if session %}<a href="?day={{ session.day|date:'Y-m-d' }}&amp;export=json">Export PAPER report</a>{% endif %}
-    </form>
-    {% endif %}
+  <section class="backtest-panel" aria-label="Historical strategy backtest">
+    <div class="section-heading"><div><span class="overline">Historical simulation</span><h2>Historical backtest</h2></div><span class="pill">Awaiting validated results</span></div>
+    <p class="backtest-note">Nifty options require their own historical contracts and decision-time bid/ask evidence. No verified historical performance has been recorded for this strategy.</p>
+    <dl class="backtest-metrics">
+      <div><dt>Net P&amp;L</dt><dd>&mdash;</dd></div><div><dt>Trades</dt><dd>&mdash;</dd></div><div><dt>Win rate</dt><dd>&mdash;</dd></div><div><dt>Max drawdown</dt><dd>&mdash;</dd></div><div><dt>Expectancy</dt><dd>&mdash;</dd></div>
+    </dl>
+    <small>Historical simulation is separate from today's prospective paper session.</small>
   </section>
-  <section>
-    <h2>Scanner Report</h2>
-    <form method="get" class="row">
-      {% if session %}<input type="hidden" name="day" value="{{ session.day|date:'Y-m-d' }}">{% endif %}
-      <label>Option type<select name="side"><option value="">Both</option><option {% if request.GET.side == "CE" %}selected{% endif %}>CE</option><option {% if request.GET.side == "PE" %}selected{% endif %}>PE</option></select></label>
-      <label>Moneyness<select name="moneyness"><option value="">All</option><option {% if request.GET.moneyness == "ITM" %}selected{% endif %}>ITM</option><option {% if request.GET.moneyness == "ATM" %}selected{% endif %}>ATM</option><option {% if request.GET.moneyness == "OTM" %}selected{% endif %}>OTM</option></select></label>
-      <button class="wi-btn">Filter report</button>
-    </form>
-    <div class="scroll"><table>
-      <thead><tr><th scope="col">Contract</th><th scope="col">Strike</th><th scope="col">Lot size</th><th scope="col">Bid / ask</th><th scope="col">PAPER decision</th><th scope="col">Levels</th></tr></thead>
-      <tbody>{% for row in rows %}
-      <tr><td>{{ row.symbol }}<br>{{ row.side }} · {{ row.moneyness }} · {{ row.token }}</td><td>{{ row.strike }}</td><td>{{ row.lot }}</td>
-        <td>Bid {{ row.bid|default:"—" }} × {{ row.bid_qty|default:"—" }} / Ask {{ row.ask|default:"—" }} × {{ row.ask_qty|default:"—" }}<br>
-          Spread {{ row.spread_bps|default:"—" }} bps · quote {{ row.quote_at|default:"missing" }}<br>
-          Quote fresh {{ row.quote_fresh|yesno:"yes,no" }} · trade fresh {{ row.trade_fresh|yesno:"yes,no" }}<br>
-          Decision {{ row.decision_at }} · {{ row.completed_candle_count }} completed bars</td><td>{{ row.reason }}{% if row.last_entry and row.last_entry.reason != row.reason %}
-          <br><small>Last entry evaluation · {{ row.last_entry.reason }} · {{ row.last_entry.at }}</small>{% endif %}</td>
-        <td>High {{ row.opening_high|default:"—" }} · Mid {{ row.midpoint|default:"—" }}<br>Entry {{ row.entry|default:"—" }} · Stop {{ row.stop|default:"—" }} · Target {{ row.target|default:"—" }}</td></tr>
-      {% empty %}<tr><td colspan="6">No evaluations to show.</td></tr>{% endfor %}</tbody>
-    </table></div>
+  <section class="desk-status" aria-label="Paper session metrics">
+    <div class="status-tile"><span class="overline">Session status</span><h2>{{ status }}</h2><p>{% if session %}{{ session.day|date:"d M Y" }}{% else %}Start during the opening range{% endif %}</p></div>
+    <div class="status-tile"><span class="overline">Contracts selected</span><strong class="metric-value">{{ state.contracts|length }}</strong><small>NIFTY CE / PE</small></div>
+    <div class="status-tile"><span class="overline">Paper balance</span><strong class="metric-value">&#8377;{{ balance|floatformat:2 }}</strong><small>Simulated funds</small></div>
+    <div class="status-tile"><span class="overline">Realized net</span><strong class="metric-value {% if net > 0 %}pnl-positive{% endif %}">&#8377;{{ net|floatformat:2 }}</strong><small>{{ closed|length }} completed &middot; {{ positions|length }} open</small></div>
   </section>
-  <section>
-    <h2>Open PAPER positions</h2>
-    <div class="scroll"><table>
-      <thead><tr><th scope="col">Contract</th><th scope="col">Entry time</th><th scope="col">Lots / units</th><th scope="col">Entry / stop / target</th></tr></thead>
-      <tbody>{% for t in positions %}
-      <tr><td>{{ t.symbol }}</td><td>{{ t.entry_at }}</td><td>{{ t.lots }} / {{ t.units }}</td><td>{{ t.entry }} / {{ t.stop }} / {{ t.target }}</td></tr>
-      {% empty %}<tr><td colspan="4">No open PAPER positions.</td></tr>{% endfor %}</tbody>
-    </table></div>
-  </section>
-  <section>
-    <h2>Completed PAPER trades</h2>
-    <div class="scroll"><table>
-      <thead><tr><th scope="col">Contract</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">Lots / units</th><th scope="col">Gross</th><th scope="col">Charges</th><th scope="col">Net</th></tr></thead>
-      <tbody>{% for t in closed %}
-      <tr><td>{{ t.symbol }}</td><td>{{ t.entry }}<br>{{ t.entry_at }}</td><td>{{ t.exit }} · {{ t.reason }}<br>{{ t.exit_at }}</td>
-        <td>{{ t.lots }} / {{ t.units }}</td><td>₹{{ t.gross }}</td><td>₹{{ t.charges }}</td><td>₹{{ t.net }}</td></tr>
-      {% empty %}<tr><td colspan="7">No completed PAPER trades.</td></tr>{% endfor %}</tbody>
-    </table></div>
-  </section>
-</main>
+  <div class="nifty-layout">
+    <div class="desk-stack">
+      <section id="scanner">
+        <div class="section-heading"><div><span class="overline">Opening-range decisions</span><h2>V55 Nifty Scanner Report</h2></div><span class="pill">{{ rows|length }} shown</span></div>
+        {% if state.selected_at %}<small>Selected {{ state.selected_at }} &middot; NIFTY {{ state.selected_spot }} &middot; Expiry {{ state.contracts.0.expiry }} &middot; {{ state.source }} &middot; Last quote cycle {{ state.observed_at|default:"Pending" }}</small>{% endif %}
+        {% if state.issue %}<p class="pill warning" role="status">{{ state.issue }}</p>{% endif %}
+        <form method="get" class="scanner-filters">
+          {% if session %}<input type="hidden" name="day" value="{{ session.day|date:'Y-m-d' }}">{% endif %}
+          <label>Option type<select name="side"><option value="">Both</option><option {% if request.GET.side == "CE" %}selected{% endif %}>CE</option><option {% if request.GET.side == "PE" %}selected{% endif %}>PE</option></select></label>
+          <label>Moneyness<select name="moneyness"><option value="">All</option><option {% if request.GET.moneyness == "ITM" %}selected{% endif %}>ITM</option><option {% if request.GET.moneyness == "ATM" %}selected{% endif %}>ATM</option><option {% if request.GET.moneyness == "OTM" %}selected{% endif %}>OTM</option></select></label>
+          <button type="submit">Filter</button><a class="nav-action" href="{{ request.path }}{% if session %}?day={{ session.day|date:'Y-m-d' }}{% endif %}">Reset</a>
+        </form>
+        {% for row in rows %}
+        <details class="scanner-contract"><summary><div><strong>{{ row.symbol }}</strong><small>{{ row.side }} &middot; {{ row.moneyness }} &middot; Strike {{ row.strike }}</small></div><span class="pill">{{ row.reason }}</span></summary>
+          <dl class="evidence">
+            <div><dt>Lot size</dt><dd>{{ row.lot }}</dd></div><div><dt>Token</dt><dd>{{ row.token }}</dd></div>
+            <div><dt>Bid / quantity</dt><dd>{{ row.bid|default:"-" }} / {{ row.bid_qty|default:"-" }}</dd></div><div><dt>Ask / quantity</dt><dd>{{ row.ask|default:"-" }} / {{ row.ask_qty|default:"-" }}</dd></div>
+            <div><dt>Spread</dt><dd>{{ row.spread_bps|default:"-" }} bps</dd></div><div><dt>Quote fresh</dt><dd>{{ row.quote_fresh|yesno:"Yes,No" }}</dd></div><div><dt>Trade fresh</dt><dd>{{ row.trade_fresh|yesno:"Yes,No" }}</dd></div><div><dt>Completed bars</dt><dd>{{ row.completed_candle_count }}</dd></div>
+            <div><dt>Opening high</dt><dd>{{ row.opening_high|default:"-" }}</dd></div><div><dt>Midpoint</dt><dd>{{ row.midpoint|default:"-" }}</dd></div><div><dt>Entry</dt><dd>{{ row.entry|default:"-" }}</dd></div><div><dt>Stop</dt><dd>{{ row.stop|default:"-" }}</dd></div><div><dt>Target</dt><dd>{{ row.target|default:"-" }}</dd></div>
+          </dl>
+          <small>Quote {{ row.quote_at|default:"missing" }} &middot; Decision {{ row.decision_at }}</small>
+          {% if row.last_entry and row.last_entry.reason != row.reason %}<small>Last entry evaluation: {{ row.last_entry.reason }} &middot; {{ row.last_entry.at }}</small>{% endif %}
+        </details>
+        {% empty %}<div class="empty-state"><div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 19h18M5 16l5-6 4 3 5-8"/></svg></div><div><strong>No evaluations to show.</strong><small>Contract decisions appear once the paper scanner captures valid observations, or when filters match.</small></div></div>{% endfor %}
+      </section>
+      <section><div class="section-heading"><h2>Open PAPER positions</h2><span class="pill">{{ positions|length }} open</span></div>
+        {% if positions %}<div class="table-wrap"><table><thead><tr><th scope="col">Contract</th><th scope="col">Entry time</th><th scope="col">Lots / units</th><th scope="col">Entry / stop / target</th></tr></thead><tbody>
+        {% for t in positions %}<tr><td>{{ t.symbol }}</td><td>{{ t.entry_at }}</td><td>{{ t.lots }} / {{ t.units }}</td><td>{{ t.entry }} / {{ t.stop }} / {{ t.target }}</td></tr>{% endfor %}</tbody></table></div>
+        {% else %}<div class="empty-state"><div><strong>No open PAPER positions.</strong><small>Positions appear when a valid paper entry is captured.</small></div></div>{% endif %}
+      </section>
+      <section><div class="section-heading"><h2>Completed PAPER trades</h2><span class="pill">{{ closed|length }} closed</span></div>
+        {% if closed %}<div class="table-wrap"><table><thead><tr><th scope="col">Contract</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">Lots / units</th><th scope="col">Gross</th><th scope="col">Charges</th><th scope="col">Net</th></tr></thead><tbody>
+        {% for t in closed %}<tr><td>{{ t.symbol }}</td><td>{{ t.entry }}<br>{{ t.entry_at }}</td><td>{{ t.exit }} &middot; {{ t.reason }}<br>{{ t.exit_at }}</td><td>{{ t.lots }} / {{ t.units }}</td><td>&#8377;{{ t.gross }}</td><td>&#8377;{{ t.charges }}</td><td>&#8377;{{ t.net }}</td></tr>{% endfor %}</tbody></table></div>
+        {% else %}<div class="empty-state"><div><strong>No completed PAPER trades.</strong><small>Realized simulated P&amp;L appears after a recorded exit.</small></div></div>{% endif %}
+      </section>
+    </div>
+    <aside class="desk-stack" aria-label="Paper scanner controls">
+      <section>
+        <div class="section-heading"><h2>Paper session</h2><span class="pill">PAPER</span></div>
+        <small>Last observed NIFTY 50: {{ state.underlying|default_if_none:"Unavailable"|default:"Unavailable" }}</small>
+        <form method="post">
+          {% csrf_token %}
+          <div class="fields">
+            <label>Expiry<select name="expiry_mode"><option value="weekly">Weekly</option><option value="monthly" {% if config.expiry_mode == "monthly" %}selected{% endif %}>Monthly</option></select></label>
+            <label>Strikes<select name="strike_mode"><option value="all">ITM, ATM and OTM</option><option {% if config.strike_mode == "ATM" %}selected{% endif %}>ATM</option><option {% if config.strike_mode == "ITM" %}selected{% endif %}>ITM</option></select></label>
+            <label>Capital (&#8377;)<input name="capital" type="number" min="1000" max="10000000" required value="{{ config.capital }}"></label>
+            <label>Risk (bps)<input name="risk_bps" type="number" min="1" max="200" required value="{{ config.risk_bps }}"></label>
+            <label>Spread (bps)<input name="spread_bps" type="number" min="1" max="500" required value="{{ config.spread_bps }}"></label>
+            <label>Slippage (bps)<input name="slippage_bps" type="number" min="0" max="100" required value="{{ config.slippage_bps }}"></label>
+            <label>Charges (bps)<input name="charges_bps" type="number" min="1" max="500" required value="{{ config.charges_bps }}"></label>
+          </div>
+          <button name="action" value="start" {% if can_poll %}disabled{% endif %}>Start Paper Scan</button>
+        </form>
+        {% if can_poll %}
+        <form id="nifty-observe" method="post" action="{{ request.path }}" class="row">
+          {% csrf_token %}
+          <button name="action" value="stop">Stop Paper Scan</button>
+          <small id="nifty-poll-status" role="status">Keep this tab open to monitor PAPER quotes.</small>
+        </form>
+        <script src="{% static 'js/nifty-paper.js' %}" defer></script>
+        {% endif %}
+        <small style="margin-top:10px">Risk 50 bps equals 0.5%. All fills and positions on this page are simulated.</small>
+      </section>
+      {% if days %}
+      <section><h2>Session history</h2><form method="get" class="session-date">
+        <label>Session date<select name="day">{% for day in days %}<option value="{{ day|date:'Y-m-d' }}" {% if day == session.day %}selected{% endif %}>{{ day|date:"Y-m-d" }}</option>{% endfor %}</select></label>
+        <button type="submit">View session</button></form>
+        {% if session %}<a class="nav-action" href="?day={{ session.day|date:'Y-m-d' }}&amp;export=json" style="margin-top:12px">Export PAPER report</a>{% endif %}
+      </section>
+      {% endif %}
+    </aside>
+  </div>
+</div>
 {% endblock %}
