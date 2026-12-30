@@ -57,9 +57,11 @@ from apps.recommendations.v55.portal import AnalystKiteSessionView, PaperDesk
 
 from apps.recommendations.options_radar.portal import StrategyDesk
 from apps.recommendations.hybrid_v55.portal import HybridResearchDesk
+from apps.recommendations.v55_nifty.portal import NiftyPaperDesk
 
 urlpatterns = [
     path("workspace/strategies/", StrategyDesk.as_view(), name="strategy_desk"),
+    path("workspace/strategies/v55-nifty/", NiftyPaperDesk.as_view(), name="nifty_paper"),
     path("workspace/strategies/v55-hybrid/", HybridResearchDesk.as_view(), name="hybrid_v55"),
     path("risk-controls/", OrganizationRiskControlView.as_view(), name="risk_controls"),
     path("", OrganizationPortalLandingView.as_view(), name="landing"),

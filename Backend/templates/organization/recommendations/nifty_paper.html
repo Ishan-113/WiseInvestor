@@ -1,0 +1,99 @@
+{% extends "base/organization_base.html" %}
+{% load static %}
+{% block title %}V55 Nifty PAPER | {{ organization.name }}{% endblock %}
+{% block extra_css %}
+<style>
+.nifty {display:grid;gap:14px}
+.nifty section {padding:16px;border:1px solid var(--wi-border,#8797ad55);border-radius:10px;background:var(--wi-surface,transparent)}
+.nifty h1,.nifty h2,.nifty p {margin:0 0 8px}
+.nifty .row {display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin-bottom:8px}
+.nifty label {display:grid;gap:4px}
+.nifty table {width:100%;border-collapse:collapse;text-align:left}
+.nifty th,.nifty td {padding:8px;border-bottom:1px solid var(--wi-border,#8797ad55);vertical-align:top}
+.nifty .scroll {overflow:auto}
+.nifty input[type=number] {max-width:10rem}
+</style>
+{% endblock %}
+{% block content %}
+<main class="nifty">
+  <header>
+    <a href="{% url 'org_portal:strategy_desk' organization_slug=organization.slug %}">Strategy desk</a>
+    <h1>V55 Nifty <small>PAPER</small></h1>
+    <p>{{ version }} · NIFTY index option premium buying</p>
+  </header>
+  <section>
+    <h2>Paper session</h2>
+    <p><strong>{{ status }}</strong>{% if session %} · {{ session.day|date:"Y-m-d" }}{% endif %}</p>
+    {% if state.issue %}<p role="status">{{ state.issue }}</p>{% endif %}
+    <p>Last observed NIFTY 50 {{ state.underlying|default_if_none:"Unavailable"|default:"Unavailable" }} ·
+       Paper balance ₹{{ balance|floatformat:2 }} · Realized net ₹{{ net|floatformat:2 }}</p>
+    {% if state.selected_at %}<p>Selected {{ state.selected_at }} at NIFTY {{ state.selected_spot }} ·
+       Expiry {{ state.contracts.0.expiry }} · {{ state.source }} · Last quote cycle {{ state.observed_at|default:"Pending" }}</p>{% endif %}
+    <form method="post" class="row">
+      {% csrf_token %}
+      <label>Expiry<select name="expiry_mode"><option value="weekly">Weekly</option><option value="monthly" {% if config.expiry_mode == "monthly" %}selected{% endif %}>Monthly</option></select></label>
+      <label>Strikes<select name="strike_mode"><option value="all">ITM, ATM and OTM</option><option {% if config.strike_mode == "ATM" %}selected{% endif %}>ATM</option><option {% if config.strike_mode == "ITM" %}selected{% endif %}>ITM</option></select></label>
+      <label>Capital ₹<input name="capital" type="number" min="1000" max="10000000" required value="{{ config.capital }}"></label>
+      <label>Risk (bps)<input name="risk_bps" type="number" min="1" max="200" required value="{{ config.risk_bps }}"></label>
+      <label>Spread (bps)<input name="spread_bps" type="number" min="1" max="500" required value="{{ config.spread_bps }}"></label>
+      <label>Slippage (bps)<input name="slippage_bps" type="number" min="0" max="100" required value="{{ config.slippage_bps }}"></label>
+      <label>Charges (bps)<input name="charges_bps" type="number" min="1" max="500" required value="{{ config.charges_bps }}"></label>
+      <button class="wi-btn" name="action" value="start">Start Paper Scan</button>
+    </form>
+    {% if can_poll %}
+    <form id="nifty-observe" method="post" action="{{ request.path }}" class="row">
+      {% csrf_token %}
+      <button class="wi-btn" name="action" value="stop">Stop Paper Scan</button>
+      <p id="nifty-poll-status" role="status">Keep this tab open to monitor PAPER quotes.</p>
+    </form>
+    <script src="{% static 'js/nifty-paper.js' %}" defer></script>
+    {% endif %}
+    {% if days %}
+    <form method="get" class="row">
+      <label>Session date<select name="day">{% for day in days %}
+        <option value="{{ day|date:'Y-m-d' }}" {% if day == session.day %}selected{% endif %}>{{ day|date:"Y-m-d" }}</option>
+      {% endfor %}</select></label>
+      <button class="wi-btn">View session</button>
+      {% if session %}<a href="?day={{ session.day|date:'Y-m-d' }}&amp;export=json">Export PAPER report</a>{% endif %}
+    </form>
+    {% endif %}
+  </section>
+  <section>
+    <h2>Scanner Report</h2>
+    <form method="get" class="row">
+      {% if session %}<input type="hidden" name="day" value="{{ session.day|date:'Y-m-d' }}">{% endif %}
+      <label>Option type<select name="side"><option value="">Both</option><option {% if request.GET.side == "CE" %}selected{% endif %}>CE</option><option {% if request.GET.side == "PE" %}selected{% endif %}>PE</option></select></label>
+      <label>Moneyness<select name="moneyness"><option value="">All</option><option {% if request.GET.moneyness == "ITM" %}selected{% endif %}>ITM</option><option {% if request.GET.moneyness == "ATM" %}selected{% endif %}>ATM</option><option {% if request.GET.moneyness == "OTM" %}selected{% endif %}>OTM</option></select></label>
+      <button class="wi-btn">Filter report</button>
+    </form>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Contract</th><th scope="col">Strike</th><th scope="col">Lot size</th><th scope="col">Bid / ask</th><th scope="col">PAPER decision</th><th scope="col">Levels</th></tr></thead>
+      <tbody>{% for row in rows %}
+      <tr><td>{{ row.symbol }}<br>{{ row.side }} · {{ row.moneyness }} · {{ row.token }}</td><td>{{ row.strike }}</td><td>{{ row.lot }}</td>
+        <td>{{ row.bid|default:"—" }} / {{ row.ask|default:"—" }}<br>{{ row.quote_at }}</td><td>{{ row.reason }}{% if row.last_entry and row.last_entry.reason != row.reason %}
+          <br><small>Last entry evaluation · {{ row.last_entry.reason }} · {{ row.last_entry.at }}</small>{% endif %}</td>
+        <td>High {{ row.opening_high|default:"—" }} · Mid {{ row.midpoint|default:"—" }}<br>Entry {{ row.entry|default:"—" }} · Stop {{ row.stop|default:"—" }} · Target {{ row.target|default:"—" }}</td></tr>
+      {% empty %}<tr><td colspan="6">No evaluations to show.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Open PAPER positions</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Contract</th><th scope="col">Entry time</th><th scope="col">Lots / units</th><th scope="col">Entry / stop / target</th></tr></thead>
+      <tbody>{% for t in positions %}
+      <tr><td>{{ t.symbol }}</td><td>{{ t.entry_at }}</td><td>{{ t.lots }} / {{ t.units }}</td><td>{{ t.entry }} / {{ t.stop }} / {{ t.target }}</td></tr>
+      {% empty %}<tr><td colspan="4">No open PAPER positions.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Completed PAPER trades</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Contract</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">Lots / units</th><th scope="col">Gross</th><th scope="col">Charges</th><th scope="col">Net</th></tr></thead>
+      <tbody>{% for t in closed %}
+      <tr><td>{{ t.symbol }}</td><td>{{ t.entry }}<br>{{ t.entry_at }}</td><td>{{ t.exit }} · {{ t.reason }}<br>{{ t.exit_at }}</td>
+        <td>{{ t.lots }} / {{ t.units }}</td><td>₹{{ t.gross }}</td><td>₹{{ t.charges }}</td><td>₹{{ t.net }}</td></tr>
+      {% empty %}<tr><td colspan="7">No completed PAPER trades.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</main>
+{% endblock %}

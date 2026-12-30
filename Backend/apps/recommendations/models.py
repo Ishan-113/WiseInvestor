@@ -381,3 +381,5 @@ class PaperFill(models.Model):
 
 # Independent strategy registry; imported for Django model discovery.
 from .strategy_models import StrategyDefinition, StrategyAssignment, StrategyScan, StrategyPreference, RadarPaperSession, HybridResearchRun  # noqa: F401
+
+from .v55_nifty.models import NiftyPaperSession  # noqa: F401,E402

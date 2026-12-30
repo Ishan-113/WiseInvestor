@@ -57,6 +57,7 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
             **self.get_context_data(),"active_nav":"org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
             "can_assign":self.is_org_admin and user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership),
             "clock":clock,"selected":selected,"can_open_v55":can_open_v55,
+            "can_open_nifty_paper":can_open_v55 and private_report_allowed(request),
             "page_title":selected.name if selected else "Strategy desk", "latest":latest,
             "show_hybrid_research":show_hybrid_research,
             "fresh_candidates":fresh_candidates,"fresh_published":fresh_published, "show_paper":show_paper, "quantity_rows":quantity_rows, **paper})
