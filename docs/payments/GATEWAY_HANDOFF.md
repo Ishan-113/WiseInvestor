@@ -1,6 +1,6 @@
 # Subscription checkout handover
 
-WiseInvestor uses Razorpay hosted Payment Links for one-time paid-tier selection and upgrades.
+Intuvane supports organization-scoped manual UPI QR for one-time paid-tier selection and upgrades. The optional Razorpay hosted Payment Links integration remains available only when explicitly configured.
 The account owner completes merchant onboarding, financial-services eligibility, and bank settlement in Razorpay.
 No bank, card, UPI PIN, or merchant key is collected in Flutter.
 
@@ -50,11 +50,13 @@ After selecting a simulated method, Continue to payment details opens its sample
 
 ## Manual QR checkout
 
-28 December 2026 · MayankGupta2310 · Local candidate only
+31 December 2026 – shared platform implementation; real enablement pending
 
 Keep the existing checkout mode and leave `MANUAL_QR_OWNERS` empty. Before any rollout the owner must approve the receiving account, QR destination and exact beneficiary, authorized reconciler for each tenant, prices, 15-minute display window, credit matching procedure, proof retention and access, support contact, rejected or disputed payments, refunds and subscription terms. Verify private database and backup protection, shared rate-limit cache, request size limits, HTTPS and concurrent approvals on the intended database. Resolve outstanding gateway checkouts before switching modes.
 
 **Configuration after approval**. Payments migrations 0004 and 0005 add the private records and late review state. The server recognizes PAYMENT_CHECKOUT_MODE=MANUAL_QR with MANUAL_QR_OWNERS set to comma-separated organization-ID=user-ID pairs. Only an active, verified, designated tenant administrator may configure the beneficiary through authenticated multipart POST to /api/v1/payments/manual-qr/configure/ with organization_slug, payee, qr and verified=true. Independently check the QR destination before attesting. Upload validation checks the image format, not the destination. Rotation preserves earlier instructions for reconciliation.
+
+**Platform-wide setup UI (31 December)**. A platform operator may set the server-wide `PAYMENT_CHECKOUT_MODE=MANUAL_QR` and approved `MANUAL_QR_OWNERS=<org-id>=<admin-user-id>,...` in the private environment only after owner approval. This is not a Superadmin UI toggle; without this setting the safe default is DISABLED. Super Admin > Payment Gateway reports configured/effective mode and per-active-organization readiness, not QR images, payees or credentials. Each designated, active, verified organization billing admin signs into their own tenant admin portal, opens Subscriptions > Review QR payments > Configure approved payment QR, supplies their approved payee and PNG/JPEG QR, independently verifies the receiving account and checks the attestation, then saves. This calls the same existing validated configuration service as the API. Unconfigured tenants cannot create paid checkout. Never put real QR images in source. No production activation, environment change or bank verification was performed for the isolated synthetic walkthrough. Browser proof-picker demo was blocked by browser tooling; the actual authenticated application API submitted synthetic evidence, and the rendered admin approval and investor Gold activation were verified.
 
 **Customer**. Choose a paid plan, confirm the exact INR amount and payee, then submit a 12-digit UTR and a private PNG or JPEG receipt (2 MiB maximum before and after conversion, 4 million pixels). Track the reference in payment history. Expiry hides the QR but cannot stop a bank transfer. If already paid, never pay again. Submit proof against the original reference even after expiry. Close as unpaid only if no transfer was made.
 

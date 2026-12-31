@@ -2,6 +2,17 @@
 {% block title %}Payment Gateway - Intuvane{% endblock %}
 {% block content %}
 <section class="wi-glass-card">
+  <div class="wi-section-head"><div><h2 class="wi-section-title">Manual UPI QR subscriptions</h2>
+    <p class="wi-text-muted">Platform-wide checkout with organization-specific approved QR and designated billing review.</p></div><span class="wi-badge">{{ mode }}</span></div>
+  <p>Configured mode: <strong>{{ configured_mode }}</strong>. Effective mode: <strong>{{ mode }}</strong>{% if manual_mode %} (only approved organizations){% endif %}.</p>
+  <p>Each organization must appoint a verified designated billing admin in private server configuration and provide its approved receiving QR. Proof never activates a plan until the authorized admin independently reconciles the payment.</p>
+  <div class="wi-table-scroll"><table class="wi-table"><thead><tr><th>Organization</th><th>Manual QR checkout readiness</th></tr></thead><tbody>
+  {% for row in org_rows %}<tr><td>{{ row.organization.name }}</td><td>{% if not manual_mode %}Disabled by platform mode{% elif row.configured %}Configured{% else %}Setup pending{% endif %}</td></tr>{% empty %}<tr><td colspan="2">No active organizations.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="wi-text-muted">This page does not expose QR images, beneficiary details or credentials. Designated billing admins manage their own organization's QR in Subscriptions → Review QR payments.</p>
+</section>
+<details class="wi-glass-card" {% if not manual_mode %}open{% endif %}><summary>Optional Razorpay gateway setup</summary>
+<section>
   <div class="wi-section-head"><div><h2 class="wi-section-title">Razorpay subscription gateway</h2>
   <p class="wi-text-muted">Hosted checkout, verified webhooks and tenant-scoped payment history.</p></div>
   <span class="wi-badge">{{ mode }}</span></div>
@@ -21,4 +32,5 @@
   <p class="wi-text-muted">No checkout is enabled simply by opening this page. Localhost cannot receive public provider webhooks. Real settlement is not configured here.</p>
   <a class="wi-btn wi-btn--ghost" href="{% url 'admin:payments_subscriptionpaymentregister_changelist' %}">Open payment register</a>
 </section>
+</details>
 {% endblock %}

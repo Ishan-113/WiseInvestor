@@ -104,10 +104,13 @@ def record_audit(actor, org, action, entity_id, **data):
                                  entity_type="manual_qr_payment", entity_id=str(entity_id), after_data=data)
 
 
-def configured(org):
+def configured(org, *, include_image=True):
     if settings.PAYMENT_CHECKOUT_MODE != MODE:
         return None
-    config = MerchantQRConfiguration.objects.select_related("approved_by").filter(organization=org, active=True).first()
+    qs = MerchantQRConfiguration.objects.select_related("approved_by").filter(organization=org, active=True)
+    if not include_image:
+        qs = qs.defer("qr_image")
+    config = qs.first()
     if config:
         try:
             require_admin(config.approved_by, org)

@@ -164,6 +164,59 @@ void main() {
     expect(find.text('Close unpaid request'), findsOneWidget);
     expect(find.textContaining('Do not pay again'), findsOneWidget);
   });
+  testWidgets('payment history reloads on returning from verified receipt', (
+    tester,
+  ) async {
+    var status = 'REVIEW_REQUIRED';
+    var historyLoads = 0;
+    final api = ApiClient(
+      config: config,
+      authService: auth,
+      client: MockClient((request) async {
+        expect(request.url.path, endsWith('proof/$reference/'));
+        return ok({
+          ...receipt,
+          'status': status,
+          'proof_submitted': true,
+          if (status == 'CAPTURED') ...{
+            'current_tier': 'GOLD',
+            'paid_at': '2026-12-28T10:34:00Z',
+          },
+        });
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PaymentHistoryScreen(
+          apiClient: api,
+          slug: slug,
+          organization: 'Fixture Alpha',
+          load: () async {
+            historyLoads++;
+            return [
+              {...receipt, 'status': status},
+            ];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('REVIEW_REQUIRED'), findsOneWidget);
+    expect(historyLoads, 1);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('Proof received'), findsOneWidget);
+    status = 'CAPTURED';
+    await tester.tap(find.text('Check payment status'));
+    await tester.pumpAndSettle();
+    expect(find.text('Payment verified'), findsOneWidget);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('CAPTURED'), findsOneWidget);
+    expect(find.textContaining('REVIEW_REQUIRED'), findsNothing);
+    expect(historyLoads, 2);
+  });
+
   testWidgets('desktop checkout stays within the viewport', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1366, 940));
     addTearDown(() => tester.binding.setSurfaceSize(null));

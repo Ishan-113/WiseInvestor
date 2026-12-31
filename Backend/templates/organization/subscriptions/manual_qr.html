@@ -16,6 +16,18 @@
     <h1 class="wi-section-title">{{ organization.name }} · QR payments</h1>
     <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:subscription_list' organization.slug %}">Subscriptions</a>
   </div>
+  <details>
+    <summary>Configure approved payment QR</summary>
+    {% if qr_configuration %}<p>Configured beneficiary: {{ qr_configuration.payee }}.</p>{% else %}<p>Payment setup pending. Investors cannot begin a paid checkout until this organization has an approved QR.</p>{% endif %}
+    <p class="wi-text-muted">Use only your organization's approved receiving-account QR. Changing it expires unpaid checkouts tied to the previous version; existing submitted proof remains available for reconciliation.</p>
+    <form method="post" enctype="multipart/form-data" class="qr-review" autocomplete="off" style="display:grid;gap:12px;max-width:680px">
+      {% csrf_token %}<input type="hidden" name="action" value="configure">
+      <label>Verified receiving beneficiary<input class="wi-input" name="payee" maxlength="120" required></label>
+      <label>Approved UPI QR image (PNG/JPEG, max 2 MiB)<input class="wi-input" type="file" name="qr" accept="image/png,image/jpeg" required></label>
+      <label><input type="checkbox" name="verified" required> I independently verified the QR and receiving beneficiary against this organization's approved banking records.</label>
+      <div><button class="wi-btn wi-btn--primary" type="submit">Save approved payment QR</button></div>
+    </form>
+  </details>
   <a class="wi-btn {% if not history %}wi-btn--primary{% endif %}" href="?history=0">Awaiting review</a>
   <a class="wi-btn {% if history %}wi-btn--primary{% endif %}" href="?history=1">Decision history</a>
   {% if not history %}<p>Check the receiving ledger independently. A screenshot alone cannot confirm credit. Leave unresolved cases pending for support.</p>{% endif %}

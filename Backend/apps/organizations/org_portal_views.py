@@ -1246,6 +1246,7 @@ class OrganizationQRView(OrganizationPortalMixin, View):
 
     def get(self, request, organization_slug, reference=None):
         from apps.payments.manual_qr_views import proof_image, review_rows
+        from apps.payments import manual_qr
         if not _can_review_qr(request.user, self.organization):
             return HttpResponseForbidden()
         if reference:
@@ -1259,6 +1260,7 @@ class OrganizationQRView(OrganizationPortalMixin, View):
         rows = review_rows(self.organization, history, request.GET.get("page", 1))
         response = render(request, "organization/subscriptions/manual_qr.html", {
             **self.get_context_data(), **rows, "history": history,
+            "qr_configuration": manual_qr.configured(self.organization, include_image=False),
             "active_nav": "org_subscriptions", "page_title": "QR reconciliation",
         })
         response["Cache-Control"] = "private, no-store"
@@ -1266,8 +1268,25 @@ class OrganizationQRView(OrganizationPortalMixin, View):
 
     def post(self, request, organization_slug, reference=None):
         from apps.payments.manual_qr_views import review_payment
-        if not reference or not _can_review_qr(request.user, self.organization):
+        if not _can_review_qr(request.user, self.organization):
             return HttpResponseForbidden()
+        if not reference:
+            from apps.payments import manual_qr
+            # Reuse the existing tenant-scoped configuration service, not a second payment flow.
+            if int(request.META.get("CONTENT_LENGTH") or 0) > manual_qr.MAX_IMAGE + 16384:
+                return HttpResponse("Upload a PNG or JPEG of at most 2 MiB.", status=400)
+            if request.POST.get("action") != "configure":
+                return HttpResponse(status=400)
+            try:
+                manual_qr.configure(request.user, self.organization, request.POST.get("payee"),
+                                    request.FILES.get("qr"), request.POST.get("verified") == "on")
+            except WiseInvestorError as error:
+                messages.error(request, error.message)
+                response = self.get(request, organization_slug)
+                response.status_code = error.status_code
+                return response
+            messages.success(request, "Approved payment QR configured for this organization.")
+            return redirect("org_portal:qr_review", organization_slug=organization_slug)
         data = request.POST.dict()
         data["verified"] = data.get("verified") == "on"
         if data.get("action") not in ("approve", "reject"):

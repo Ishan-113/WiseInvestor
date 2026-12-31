@@ -620,7 +620,7 @@ class _HostedPaymentScreenState extends State<HostedPaymentScreen> {
   }
 }
 
-class PaymentHistoryScreen extends StatelessWidget {
+class PaymentHistoryScreen extends StatefulWidget {
   const PaymentHistoryScreen({
     super.key,
     required this.load,
@@ -631,11 +631,28 @@ class PaymentHistoryScreen extends StatelessWidget {
   final ApiClient? apiClient;
   final String? slug, organization;
   final Future<List<dynamic>> Function() load;
+
+  @override
+  State<PaymentHistoryScreen> createState() => _PaymentHistoryScreenState();
+}
+
+class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
+  late Future<List<dynamic>> _history = widget.load();
+
+  @override
+  void didUpdateWidget(covariant PaymentHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.slug != widget.slug ||
+        oldWidget.apiClient != widget.apiClient) {
+      _history = widget.load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Payment history')),
     body: FutureBuilder<List<dynamic>>(
-      future: load(),
+      future: _history,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done)
           return const Center(child: CircularProgressIndicator());
@@ -653,19 +670,27 @@ class PaymentHistoryScreen extends StatelessWidget {
               child: ListTile(
                 onTap:
                     row['gateway'] == 'MANUAL_QR' &&
-                        apiClient != null &&
-                        slug != null
-                    ? () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ManualQrScreen(
-                            client: apiClient!,
-                            slug: slug!,
-                            organization: organization ?? slug!,
-                            tier: row['tier'],
-                            initial: Map<String, dynamic>.from(row),
+                        widget.apiClient != null &&
+                        widget.slug != null
+                    ? () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ManualQrScreen(
+                              client: widget.apiClient!,
+                              slug: widget.slug!,
+                              organization: widget.organization ?? widget.slug!,
+                              tier: row['tier'],
+                              initial: Map<String, dynamic>.from(row),
+                            ),
                           ),
-                        ),
-                      )
+                        );
+                        if (mounted) {
+                          final refreshed = widget.load();
+                          setState(() {
+                            _history = refreshed;
+                          });
+                        }
+                      }
                     : null,
                 trailing: row['gateway'] == 'MANUAL_QR'
                     ? const Icon(Icons.chevron_right)
