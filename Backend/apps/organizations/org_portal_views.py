@@ -6,7 +6,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import Permission
 from django.contrib.auth.tokens import default_token_generator
 from django.db.models import Count, Q
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.encoding import force_str
@@ -1353,9 +1353,15 @@ class OrganizationResearchListView(OrganizationPortalMixin, View):
             .select_related("author")
             .order_by("-created_at")
         )
+        recommendation_reports = Recommendation.objects.filter(
+            organization=self.organization, analysis_report__gt=""
+        ).select_related("created_by").order_by("-created_at")
         q = (request.GET.get("q") or "").strip()
         if q:
             qs = qs.filter(Q(title__icontains=q) | Q(summary__icontains=q))
+            recommendation_reports = recommendation_reports.filter(
+                Q(title__icontains=q) | Q(recommendation_code__icontains=q)
+            )
         page_obj, query_string = paginate_queryset(request, qs, per_page=15)
         return render(
             request,
@@ -1366,9 +1372,30 @@ class OrganizationResearchListView(OrganizationPortalMixin, View):
                 "page_title": f"Research — {self.organization.name}",
                 "search_query": q,
                 "page_obj": page_obj,
+                "recommendation_reports": recommendation_reports,
                 "query_string": query_string,
             },
         )
+
+
+class OrganizationRecommendationReportView(OrganizationPortalMixin, View):
+    require_auth = True
+    required_permissions = ("research.view_researcharticle",)
+
+    def get(self, request, organization_slug: str, rec_id: int):
+        rec = Recommendation.objects.filter(
+            id=rec_id, organization=self.organization
+        ).first()
+        if rec is None or not rec.analysis_report:
+            raise Http404
+        response = FileResponse(
+            rec.analysis_report.open("rb"),
+            as_attachment=True,
+            filename=rec.analysis_report.name.rsplit("/", 1)[-1],
+            content_type="application/pdf",
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class OrganizationAuditListView(OrganizationPortalMixin, View):

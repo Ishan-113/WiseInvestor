@@ -954,7 +954,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
         if "add_leg" in request.POST:
             post_data = _apply_add_leg_post(request, self.organization)
             form = RecommendationAuthoringForm(
-                post_data, organization=self.organization, is_edit=False
+                post_data, request.FILES, organization=self.organization, is_edit=False
             )
             leg_formset = RecommendationLegFormSet(
                 post_data,
@@ -968,7 +968,7 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             return self._render_form(request, form, leg_formset)
 
         form = RecommendationAuthoringForm(
-            request.POST, organization=self.organization, is_edit=False
+            request.POST, request.FILES, organization=self.organization, is_edit=False
         )
         leg_formset = RecommendationLegFormSet(
             request.POST,
@@ -994,6 +994,9 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                         legs_data=legs_data,
                         organization=self.organization,
                     )
+                    if form.cleaned_data.get("analysis_report"):
+                        rec.analysis_report = form.cleaned_data["analysis_report"]
+                        rec.save(update_fields=["analysis_report"])
                     if submit_action in ("review", "publish"):
                         rec = _portal_transition(
                             publish_requested=submit_action == "publish",
@@ -1213,7 +1216,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
         if "add_leg" in request.POST:
             post_data = _apply_add_leg_post(request, self.organization)
             form = RecommendationAuthoringForm(
-                post_data, organization=self.organization, is_edit=True
+                post_data, request.FILES, organization=self.organization, is_edit=True
             )
             leg_formset = RecommendationLegFormSet(
                 post_data,
@@ -1242,7 +1245,7 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
             )
 
         form = RecommendationAuthoringForm(
-            request.POST, organization=self.organization, is_edit=True
+            request.POST, request.FILES, organization=self.organization, is_edit=True
         )
         leg_formset = RecommendationLegFormSet(
             request.POST,
@@ -1270,6 +1273,9 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                         legs_data=legs_data,
                         change_reason=reason,
                     )
+                    if form.cleaned_data.get("analysis_report"):
+                        rec.analysis_report = form.cleaned_data["analysis_report"]
+                        rec.save(update_fields=["analysis_report"])
                     if (
                         submit_action in ("review", "publish")
                         and rec.status == Recommendation.Status.DRAFT

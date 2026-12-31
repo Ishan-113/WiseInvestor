@@ -1,9 +1,19 @@
 """Recommendation, RecommendationLeg, RecommendationHistory, and RecommendationOutcome models."""
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.db import models
 from django.db.models import F, Q
+from django.utils.deconstruct import deconstructible
 
 from apps.instruments.models import Instrument
+
+
+@deconstructible
+class RecommendationReportStorage(FileSystemStorage):
+    """Keep analyst reports outside MEDIA_ROOT so only the scoped view serves them."""
+
+    def __init__(self):
+        super().__init__(location=settings.BASE_DIR / "private_uploads")
 
 
 class Recommendation(models.Model):
@@ -58,6 +68,12 @@ class Recommendation(models.Model):
     recommendation_code = models.CharField(max_length=40, unique=True)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, default="")
+    analysis_report = models.FileField(
+        upload_to="recommendation_reports/%Y/%m/",
+        blank=True,
+        max_length=500,
+        storage=RecommendationReportStorage(),
+    )
     strategy_type = models.CharField(
         max_length=20, choices=StrategyType.choices, default=StrategyType.CUSTOM
     )

@@ -429,6 +429,11 @@ class RecommendationAuthoringForm(forms.Form):
             }
         ),
     )
+    analysis_report = forms.FileField(
+        required=False,
+        label="Recommendation Analysis Report (optional PDF)",
+        widget=forms.ClearableFileInput(attrs={"class": "wi-input", "accept": ".pdf,application/pdf"}),
+    )
     strategy_type = forms.ChoiceField(
         choices=Recommendation.StrategyType.choices,
         initial=Recommendation.StrategyType.CUSTOM,
@@ -717,6 +722,15 @@ class RecommendationAuthoringForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
+        report = cleaned.get("analysis_report")
+        if report:
+            if report.size > 20 * 1024 * 1024:
+                self.add_error("analysis_report", "PDF must be 20 MB or smaller.")
+            elif not report.name.lower().endswith(".pdf"):
+                self.add_error("analysis_report", "Upload a PDF file.")
+            elif report.read(5) != b"%PDF-":
+                self.add_error("analysis_report", "The uploaded file is not a valid PDF.")
+            report.seek(0)
         entry_start = self._resolve_ist_window_datetime("entry_start", "entry_start_time", cleaned)
         entry_end = self._resolve_ist_window_datetime("entry_end", "entry_end_time", cleaned)
         if entry_start is not None:

@@ -30,3 +30,6 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.db-journal
+
+# Generated local code graph
+/graphify-out/

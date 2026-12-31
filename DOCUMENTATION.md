@@ -343,3 +343,13 @@ The following changes were integrated in the local development checkout before m
 - GitHub contains source, not local broker sessions or data. Share a sanitized demonstration database and `.env.example` with secrets redacted rather than raw live SQLite or `.env`. Configure new authorized credentials locally through approved storage. Do not stage review outputs, diagnostic logs, generated graphs, personal data, or secrets as part of source commits.
 
 - Account-session regression: refreshing a deleted account returns HTTP 401 rather than a server error; the local targeted authentication suite passed 26 tests. The existing Dec 30 manual QR source and disabled-by-default payment configuration are retained. This source handoff does not activate payment, deploy, or replace the running workstation configuration.
+
+### 31 December 2026 (IST) - optional recommendation analysis report
+
+- Added an optional PDF upload to the final Risk & Capital tab of the organization recommendation form. The backend enforces a 20 MB limit and validates the PDF signature; uploaded reports appear in the same organization’s Research page and are downloaded through a tenant-permission-checked endpoint.
+- Reports are stored under `private_uploads/`, outside `MEDIA_ROOT`. No publication or investor-facing behavior was changed.
+- Verification: Django system check and migration drift check passed; optional upload, valid PDF, invalid PDF, and one existing focused workbench regression passed. Full backend/frontend release regressions were not run.
+
+- Ishan's local handoff also includes responsive landing feature-card layout, global information deep-link support, explicit hosted API metadata with localhost fallback, and the Hybrid card appearing for authorized RAs even if historical research is unavailable. Existing permission and execution gates remain unchanged.
+- Local-only organization landing settings and uploaded PDF files are not included in Git. Apply the two additive recommendation report migrations before restarting the backend; private uploads, database backups, environment files and generated graphs must remain excluded.
+- Pre-push local checks: Django system check clean, migration drift check clean, all four strategy-navigation tests passed.

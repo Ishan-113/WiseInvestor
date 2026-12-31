@@ -58,6 +58,7 @@
     <!-- Single Form Container preserving all field states across tabs -->
     <form
       method="post"
+      enctype="multipart/form-data"
       id="wi-rec-authoring-form"
       novalidate
       style="display:flex;flex-direction:column;gap:14px;"
@@ -553,6 +554,13 @@
               <label class="wi-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
               {{ form.description }}
               {% if form.description.errors %}<span class="wi-field-error">{{ form.description.errors|striptags }}</span>{% endif %}
+            </div>
+
+            <div class="wi-form-group wi-form-group--full">
+              <label class="wi-label" for="{{ form.analysis_report.id_for_label }}">{{ form.analysis_report.label }}</label>
+              {{ form.analysis_report }}
+              <small class="wi-text-muted">Optional. PDF only, up to 20 MB. The report will be available in this organization’s Research page.</small>
+              {% if form.analysis_report.errors %}<span class="wi-field-error">{{ form.analysis_report.errors|striptags }}</span>{% endif %}
             </div>
 
             {% if mode == 'edit' %}

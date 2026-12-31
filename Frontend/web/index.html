@@ -7,7 +7,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Intuvane - a data-dense investment workspace for portfolio, recommendations and research.">
   <meta name="theme-color" content="#172522">
-  <meta name="wiseinvestor-api-base" content="">
+  <meta name="wiseinvestor-api-base" content="https://api.intuvane.com/api/v1">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -161,8 +161,8 @@
           document.getElementById('splash-mark').hidden = true;
           const logo = document.getElementById('splash-logo');
           const configured = document.querySelector('meta[name="wiseinvestor-api-base"]').content.trim();
-          const apiBase = new URL(configured || (['localhost', '127.0.0.1'].includes(location.hostname)
-            ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'), location.origin);
+          const apiBase = new URL(['localhost', '127.0.0.1'].includes(location.hostname)
+            ? 'http://127.0.0.1:8000/api/v1' : (configured || '/api/v1'), location.origin);
           const endpoint = new URL(`${apiBase.href.replace(/\/$/, '')}/organizations/`);
           endpoint.searchParams.set('slug', slug);
           // Use the same uncached public tenant branding record as the landing page.

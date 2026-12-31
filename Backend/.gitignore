@@ -9,3 +9,6 @@ media/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Private analyst PDFs (never publish)
+private_uploads/

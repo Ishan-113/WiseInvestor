@@ -69,6 +69,60 @@ class UserLandingScreen extends StatelessWidget {
                             : constraints.maxWidth >= 550
                             ? 2
                             : 1;
+                        final features = [
+                          (
+                            Icons.account_balance_wallet_outlined,
+                            organization?.landingText(
+                                  'portfolio_title',
+                                  'Portfolio',
+                                ) ??
+                                'Portfolio',
+                            organization?.landingText(
+                                  'portfolio_text',
+                                  'See your holdings and positions from connected brokers.',
+                                ) ??
+                                'See your holdings and positions from connected brokers.',
+                          ),
+                          (
+                            Icons.article_outlined,
+                            organization?.landingText(
+                                  'research_title',
+                                  'Analyst research',
+                                ) ??
+                                'Analyst research',
+                            organization?.landingText(
+                                  'research_text',
+                                  'Read published recommendations in your organization.',
+                                ) ??
+                                'Read published recommendations in your organization.',
+                          ),
+                          (
+                            Icons.science_outlined,
+                            organization?.landingText(
+                                  'strategies_title',
+                                  'Strategy signals',
+                                ) ??
+                                'Strategy signals',
+                            organization?.landingText(
+                                  'strategies_text',
+                                  'Review available published signals and explore simulated strategies.',
+                                ) ??
+                                'Review available published signals and explore simulated strategies.',
+                          ),
+                          (
+                            Icons.rate_review_outlined,
+                            organization?.landingText(
+                                  'reviews_title',
+                                  'Customer reviews',
+                                ) ??
+                                'Customer reviews',
+                            organization?.landingText(
+                                  'reviews_text',
+                                  'Read published customer feedback.',
+                                ) ??
+                                'Read published customer feedback.',
+                          ),
+                        ];
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -186,85 +240,61 @@ class UserLandingScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 12,
+                            Column(
                               children: [
-                                for (final feature in [
-                                  (
-                                    Icons.account_balance_wallet_outlined,
-                                    organization?.landingText(
-                                          'portfolio_title',
-                                          'Portfolio',
-                                        ) ??
-                                        'Portfolio',
-                                    organization?.landingText(
-                                          'portfolio_text',
-                                          'See your holdings and positions from connected brokers.',
-                                        ) ??
-                                        'See your holdings and positions from connected brokers.',
-                                  ),
-                                  (
-                                    Icons.article_outlined,
-                                    organization?.landingText(
-                                          'research_title',
-                                          'Analyst research',
-                                        ) ??
-                                        'Analyst research',
-                                    organization?.landingText(
-                                          'research_text',
-                                          'Read published recommendations in your organization.',
-                                        ) ??
-                                        'Read published recommendations in your organization.',
-                                  ),
-                                  (
-                                    Icons.science_outlined,
-                                    organization?.landingText(
-                                          'strategies_title',
-                                          'Strategy signals',
-                                        ) ??
-                                        'Strategy signals',
-                                    organization?.landingText(
-                                          'strategies_text',
-                                          'Review available published signals and explore simulated strategies.',
-                                        ) ??
-                                        'Review available published signals and explore simulated strategies.',
-                                  ),
-                                  (
-                                    Icons.rate_review_outlined,
-                                    organization?.landingText(
-                                          'reviews_title',
-                                          'Customer reviews',
-                                        ) ??
-                                        'Customer reviews',
-                                    organization?.landingText(
-                                          'reviews_text',
-                                          'Read published customer feedback.',
-                                        ) ??
-                                        'Read published customer feedback.',
-                                  ),
-                                ])
-                                  SizedBox(
-                                    width:
-                                        (constraints.maxWidth -
-                                            12 * (cardColumns - 1)) /
-                                        cardColumns,
-                                    child: _Feature(
-                                      feature.$1,
-                                      feature.$2,
-                                      feature.$3,
-                                      skin,
-                                      onTap:
-                                          feature.$1 ==
-                                                  Icons.rate_review_outlined &&
-                                              organization != null
-                                          ? () => Navigator.of(context).pushNamed(
-                                              UserRoutes.tenant(
-                                                organization!.slug,
-                                                '${UserRoutes.informationPage}/customer-reviews',
+                                for (
+                                  var rowStart = 0;
+                                  rowStart < features.length;
+                                  rowStart += cardColumns
+                                )
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom:
+                                          rowStart + cardColumns <
+                                              features.length
+                                          ? 12
+                                          : 0,
+                                    ),
+                                    child: IntrinsicHeight(
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (
+                                            var index = rowStart;
+                                            index < rowStart + cardColumns &&
+                                                index < features.length;
+                                            index++
+                                          ) ...[
+                                            if (index > rowStart)
+                                              const SizedBox(width: 12),
+                                            Expanded(
+                                              child: _Feature(
+                                                features[index].$1,
+                                                features[index].$2,
+                                                features[index].$3,
+                                                skin,
+                                                onTap:
+                                                    features[index].$1 ==
+                                                            Icons
+                                                                .rate_review_outlined &&
+                                                        organization != null
+                                                    ? () =>
+                                                          Navigator.of(
+                                                            context,
+                                                          ).pushNamed(
+                                                            UserRoutes.tenant(
+                                                              organization!
+                                                                  .slug,
+                                                              '${UserRoutes.informationPage}/customer-reviews',
+                                                            ),
+                                                          )
+                                                    : null,
                                               ),
-                                            )
-                                          : null,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                               ],

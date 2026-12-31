@@ -51,8 +51,8 @@ class StrategyDesk(_ResearcherWorkspaceBaseView):
         latest=ordered_scans.first() if selected else None
         fresh_candidates=scan_query.filter(status="candidate",expires_at__gt=clock).count() if selected else 0
         fresh_published=scan_query.filter(status="published",expires_at__gt=clock).count() if selected else 0
-        show_hybrid_research=private_report_allowed(request) and HybridResearchRun.objects.filter(
-            organization=self.organization,published=True).exists()
+        show_hybrid_research=private_report_allowed(request) and (can_open_v55 or HybridResearchRun.objects.filter(
+            organization=self.organization,published=True).exists())
         response=render(request,"organization/recommendations/strategy_desk.html",{
             **self.get_context_data(),"active_nav":"org_strategy_desk","strategies":strategies,"scans":scans,"members":page,"rows":rows,
             "can_assign":self.is_org_admin and user_has_any_perm(request.user,("organizations.change_organizationmembership",),membership=self.membership),

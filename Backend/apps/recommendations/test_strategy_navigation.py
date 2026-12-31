@@ -65,6 +65,15 @@ class StrategyNavigationTests(TestCase):
         for name in ("v55", "hybrid_v55", "nifty_paper"):
             self.assertContains(response, f'href="{self.url(name)}"')
 
+    def test_hybrid_card_visible_without_published_research(self):
+        HybridResearchRun.objects.filter(organization=self.org).delete()
+        response = self.client.get(self.url("strategy_desk"))
+        self.assertContains(response, f'href="{self.url("hybrid_v55")}"', count=1)
+        self.assertContains(self.client.get(self.url("hybrid_v55")), "No published research replay")
+        self.assertEqual(HybridResearchRun.objects.filter(organization=self.org).count(), 0)
+        hostile = self.client.get(self.url("strategy_desk"), HTTP_X_FORWARDED_FOR="192.0.2.10")
+        self.assertNotContains(hostile, f'href="{self.url("hybrid_v55")}"')
+
     def test_hybrid_and_nifty_keep_strategies_highlighted(self):
         for name in ("hybrid_v55", "nifty_paper"):
             with self.subTest(name=name):

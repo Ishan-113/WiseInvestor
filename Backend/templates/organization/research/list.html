@@ -49,5 +49,23 @@
     {% else %}
       <div class="wi-empty">No research articles found for {{ organization.name }}.</div>
     {% endif %}
+    {% if recommendation_reports %}
+      <h3 class="wi-section-title" style="margin-top:24px;">Recommendation Analysis Reports</h3>
+      <div class="wi-table-scroll">
+        <table class="wi-table">
+          <thead><tr><th>Recommendation</th><th>Author</th><th>Created</th><th>Report</th></tr></thead>
+          <tbody>
+            {% for rec in recommendation_reports %}
+              <tr>
+                <td>{{ rec.title }} <span class="wi-text-muted">({{ rec.recommendation_code }})</span></td>
+                <td>{% privacy_field rec.created_by.email "email" %}</td>
+                <td>{{ rec.created_at|date:"M d, Y" }}</td>
+                <td><a href="{% url 'org_portal:recommendation_report' organization_slug=organization.slug rec_id=rec.id %}">Download PDF</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
   </section>
 {% endblock %}
