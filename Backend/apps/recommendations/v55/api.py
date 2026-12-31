@@ -17,7 +17,7 @@ from ..models import PaperCall, PaperFill
 from . import paper, review
 from .settlement import money
 from .wallets import SIZES, balances, size_for
-from .portal import journal, snapshot, fresh, signals
+from .portal import journal, snapshot, fresh, review_queue
 
 
 def feed(request):
@@ -49,7 +49,7 @@ def available(call):
     folder = journal(call.organization)
     state = snapshot(folder, call.day)
     return (folder / f"{call.day}.lock").exists() and fresh(state, clock) and any(
-        t["ticker"] == call.symbol and t["reason"] == "pending" and not t.get("duplicate") for t in signals(state))
+        t["ticker"] == call.symbol and t["previewable"] for t in review_queue(state, clock, True))
 
 
 class PaperFeed(APIView):

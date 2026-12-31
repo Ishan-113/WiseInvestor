@@ -420,7 +420,7 @@ class WatchPrefilterTests(SimpleTestCase):
                      HYBRID_KITE_PIPELINE_ENABLED=False,
                      HYBRID_TRADE_REVIEW_ENABLED=False,
                  ):
-                with self.assertRaisesRegex(TimeoutError, "Opening quote acquisition deadline expired"):
+                with self.assertRaisesRegex(forward.Blocked, "Missing or stale quotes"):
                     list(forward._opening_observations(
                     8,
                     start,
@@ -721,9 +721,17 @@ class WatchPrefilterTests(SimpleTestCase):
                 calls.append(len(i))
                 raise err
             with self.subTest(type=type(err).__name__,error=str(err)):
-                with patch.object(paper,"now",return_value=clock), self.assertRaises(type(err)):
-                    paper.collect_opening_quotes(read,symbols,start,lambda *a,**kw:None)
-                self.assertEqual(calls,[420])
+                with patch.object(paper,"now",return_value=clock):
+                    if isinstance(err, (requests.Timeout, RuntimeError)) and "403" not in str(err):
+                        valid, gaps, report = paper.collect_opening_quotes(read,symbols,start,lambda *a,**kw:None)
+                        self.assertEqual(valid, {})
+                        self.assertEqual(set(gaps), set(symbols))
+                        self.assertEqual(report["remaining_count"], len(symbols))
+                        self.assertTrue(all(size == 420 for size in calls))
+                    else:
+                        with self.assertRaises(type(err)):
+                            paper.collect_opening_quotes(read,symbols,start,lambda *a,**kw:None)
+                        self.assertEqual(calls,[420])
                 calls.clear()
                 r=bounded_post_opening_refresh(read, {}, {s:"missing" for s in symbols}, oe, deadline=oe+dt.timedelta(seconds=55),max_batches=1,now_fn=lambda:clock)
                 self.assertEqual(calls,[420])
@@ -739,8 +747,10 @@ class WatchPrefilterTests(SimpleTestCase):
             calls.append(kw["_retry_deadline"])
             clock[0]=start+dt.timedelta(minutes=16,seconds=1)
             return {"NSE:S":{"timestamp":clock[0].isoformat(),"last_price":106.,"volume":200000,"ohlc":{"close":100.,"high":107.,"low":100.}}}
-        with patch.object(paper,"now",side_effect=lambda:clock[0]), self.assertRaisesRegex(TimeoutError,"response arrived after deadline"):
-            paper.collect_opening_quotes(read,["S"],start,lambda *a,**kw:None)
+        with patch.object(paper,"now",side_effect=lambda:clock[0]):
+            valid, gaps, _ = paper.collect_opening_quotes(read,["S"],start,lambda *a,**kw:None)
+        self.assertEqual(valid, {})
+        self.assertEqual(gaps, {"S": "late_opening_response"})
         self.assertEqual(calls,[start+dt.timedelta(minutes=16)])
         with self.assertRaisesRegex(ValueError,"Single instrument"):
             iter_quote_batches(["x"*9000])
@@ -794,8 +804,9 @@ class WatchPrefilterTests(SimpleTestCase):
         with patch("apps.marketdata.local_kite_quotes.read_local_kite_session",return_value=("mock-key","mock-token")), patch.object(paper.requests,"get",side_effect=fetch), patch.object(paper,"now",return_value=clock), patch.object(paper.time,"sleep"):
             hub=MarketDataHub(rate_limiter=MockLimiter())
             read=paper.connect(8,hub=hub)
-            with self.assertRaisesRegex(RuntimeError,"Kite data HTTP 429"):
-                paper.collect_opening_quotes(read,names[:420],start,lambda *a,**kw:None)
+            failed_quotes, failed_gaps, _ = paper.collect_opening_quotes(read,names[:420],start,lambda *a,**kw:None)
+            self.assertEqual(failed_quotes, {})
+            self.assertEqual(set(failed_gaps), set(names[:420]))
             self.assertEqual([len(x) for x in requests_seen],[420,420,420])
             requests_seen.clear()
             status[0]=200

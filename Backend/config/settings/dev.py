@@ -12,6 +12,7 @@ V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
 # Explicit local-only Hybrid publication; production remains disabled by default.
 HYBRID_KITE_PIPELINE_ENABLED = env.bool("HYBRID_KITE_PIPELINE_ENABLED", default=False)
 HYBRID_AUTO_PUBLISH_ORGANIZATIONS = env.list("HYBRID_AUTO_PUBLISH_ORGANIZATIONS", default=[])
+V55_AUTO_REVIEW_ORGANIZATIONS = env.list("V55_AUTO_REVIEW_ORGANIZATIONS", default=[])
 V55_KITE_STREAM_ENABLED = env.bool("V55_KITE_STREAM_ENABLED", default=False)
 V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
 # 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.

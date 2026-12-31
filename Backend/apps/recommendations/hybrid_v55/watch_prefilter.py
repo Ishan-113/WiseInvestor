@@ -18,6 +18,7 @@ import copy
 import datetime as dt
 import math
 import re
+import requests
 import threading
 import time
 from typing import Callable
@@ -76,6 +77,19 @@ def quote_size_failure(exc: Exception) -> bool:
     return isinstance(exc, RuntimeError) and bool(re.fullmatch(
         r"(?:Kite data HTTP|HTTP) (?:413|414)(?: (?:Payload Too Large|URI Too Long|Request Entity Too Large))?", str(exc)
     ))
+
+
+def transient_quote_failure(exc: Exception) -> bool:
+    """Retryable transport/temporary provider failures only; auth and payload errors stay fatal."""
+    if isinstance(exc, (requests.Timeout, requests.ConnectionError, TimeoutError, ConnectionError)):
+        return True
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status is None and isinstance(exc, RuntimeError):
+        match = re.fullmatch(r"Kite data HTTP (429|502|503|504)", str(exc))
+        status = int(match.group(1)) if match else None
+    return status in (429, 502, 503, 504)
 
 
 # Exact V55 opening screen thresholds (read-only mirror; do not alter strategy rules)
@@ -414,6 +428,8 @@ def bounded_post_opening_refresh(
                     ok, stop = _run_refresh_batch(sub)
                     if stop or not ok:
                         return False, True
+                return True, False
+            if transient_quote_failure(exc):
                 return True, False
             return False, True
         received = clock_fn().astimezone(paper.IST)

@@ -113,7 +113,9 @@ def scan_candles(read, token, start, limit, step, stream):
 def restore_accepted_prefix(event, data, session_date, limit):
     """Reuse only this session's previously accepted OHLC when REST omits it."""
     session_key = (session_date - dt.date(1970, 1, 1)).days
-    if event.get("d") != session_key:
+    # screen() stores an ISO session date; legacy fixtures may use epoch days.
+    event_day = event.get("d")
+    if not (event_day == session_date.isoformat() or (type(event_day) is int and event_day == session_key)):
         raise ValueError("Accepted candle prefix belongs to another session")
     restored = dict(data)
     for minute, accepted in event["bars"].items():
@@ -271,6 +273,7 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
         conservative_quote_filter,
         iter_quote_batches,
         quote_size_failure,
+        transient_quote_failure,
     )
 
     opening_end = start + dt.timedelta(minutes=15)
@@ -300,7 +303,12 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
         batch = ["NSE:" + s for s in batch_syms]
         requested = now()
         if (initial_deadline - requested).total_seconds() < 1:
-            raise TimeoutError("Opening quote acquisition deadline expired")
+            for symbol in batch_syms:
+                failed[symbol] = "opening_deadline_expired"
+                first_issues[symbol] = "opening_deadline_expired"
+            batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=requested.isoformat(),
+                                requested=0, gaps=len(batch_syms), error="Deadline expired before request"))
+            return
         try:
             quotes = read("quote", i=batch, _retry_deadline=initial_deadline)
             if not isinstance(quotes, dict):
@@ -312,10 +320,23 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
                 for sub in iter_quote_batches(batch_syms, batch_size=QUOTE_FALLBACK_BATCH):
                     _fetch_initial_batch(sub)
                 return
+            if transient_quote_failure(exc):
+                for symbol in batch_syms:
+                    failed[symbol] = "transient_quote_failure"
+                    first_issues[symbol] = "transient_quote_failure"
+                batches.append(dict(phase="opening", requested_at=requested.isoformat(),
+                                    received_at=now().isoformat(), requested=len(batch),
+                                    error=type(exc).__name__))
+                return
             raise
         received = now()
         if received > initial_deadline:
-            raise TimeoutError("Opening quote response arrived after deadline")
+            for symbol in batch_syms:
+                failed[symbol] = "late_opening_response"
+                first_issues[symbol] = "late_opening_response"
+            batches.append(dict(phase="opening", requested_at=requested.isoformat(), received_at=received.isoformat(),
+                                requested=len(batch), gaps=len(batch_syms), error="Late response discarded"))
+            return
         batch_gaps = 0
         for key in batch:
             symbol = key[4:]
@@ -337,13 +358,13 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
         checked += len(batch_syms)
     # Completed-window post-09:30 refresh runs once in the shared opening pass,
     # before either Long or Hybrid evaluates quotes. Must finish by 09:31:00
-    # (max +12s, two URL-safe <=500-symbol batches) to preserve the 09:31:30 confirmation window.
+    # (max +12s, up to three URL-safe <=500-symbol batches) to preserve the 09:31:30 confirmation window.
     initial_pf = conservative_quote_filter(valid, failed, opening_end=opening_end)
     for sym, reason in initial_pf["missing_or_stale"].items():
         first_issues.setdefault(sym, reason)
     retry_deadline = min(start+dt.timedelta(minutes=16), now()+dt.timedelta(seconds=12))
     if initial_pf["missing_or_stale"] and (retry_deadline - now()).total_seconds() >= 1:
-        progress(f"Retrying quote gaps: {min(len(initial_pf['missing_or_stale']), 2 * KITE_QUOTE_MAX_BATCH)}/{len(initial_pf['missing_or_stale'])} checked",
+        progress(f"Retrying quote gaps: {min(len(initial_pf['missing_or_stale']), 3 * KITE_QUOTE_MAX_BATCH)}/{len(initial_pf['missing_or_stale'])} checked",
                  checked=len(symbols), universe=len(symbols))
     refresh = bounded_post_opening_refresh(
         read,
@@ -351,7 +372,7 @@ def _opening_pass(read, symbols, start, progress, hub, org_id, sess_fp):
         failed,
         opening_end,
         deadline=retry_deadline,
-        max_batches=2,
+        max_batches=3,
         batch_size=QUOTE_FALLBACK_BATCH if use_small_batches else KITE_QUOTE_MAX_BATCH,
     )
     failed = dict(refresh["prefilter"]["missing_or_stale"])

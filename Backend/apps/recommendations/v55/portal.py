@@ -124,6 +124,37 @@ def snapshot(folder, day):
     return {"trades": [], "complete": False, "invalid": True}
 
 
+
+def session_diagnostics(folder, day, state, running):
+    error_path = folder / f"{day}.error"
+    failed = not state.get("complete") and (state.get("invalid") or error_path.exists())
+    if not running and not failed:
+        return failed, None
+    try:
+        progress = json.loads((folder / f"{day}.progress").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        progress = None
+    if running:
+        return failed, progress
+
+    message = progress.get("message", "") if isinstance(progress, dict) else ""
+    stages = (
+        "Loading NSE universe", "Waiting for 09:25 prefetch", "Preloading candidate history",
+        "Waiting for the completed 09:15–09:30 candle", "Opening quote scan", "Retrying quote gaps",
+        "Opening quotes reconciled", "Checking opening candles", "Loading prior candles",
+        "Opening scan finished", "Blocked",
+    )
+    stage = next((label for label in stages if isinstance(message, str) and message.startswith(label)),
+                 "Progress unavailable")
+    try:
+        error_type = error_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        error_type = "WorkerError"
+    if (not error_type or len(error_type) > 64 or not error_type.isascii()
+            or not error_type[0].isalpha() or not error_type.isidentifier()):
+        error_type = "WorkerError"
+    return failed, {"stage": stage, "error_type": error_type}
+
 def _retry_preopening_worker(lock, observation_started, exc):
     """Claim a single transient retry without ever releasing this attempt's lock."""
     clock = paper.now()
@@ -350,7 +381,7 @@ def review_queue(state, clock, running):
                     and expected_close == closed
                     and closed <= _scanner_stamp(state.get("asof")) <= clock
                     and closed <= observed <= clock
-                    and (clock - closed).total_seconds() <= 90
+                    and (clock - closed).total_seconds() < 90
                 )
         except (ValueError, TypeError):
             pass
@@ -534,12 +565,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
                 messages.error(request, error)
             return redirect(request.path)
         running = lock.exists()
-        scan_progress = None
-        if running:
-            try:
-                scan_progress = json.loads(lock.with_suffix(".progress").read_text())
-            except (OSError, ValueError):
-                pass
+        failed, scan_progress = session_diagnostics(folder, today, state, running)
         queue = list(review_queue(state, clock, running and local))
         preview_key = request.GET.get("preview", "").strip().upper()
         preview = next((t for t in queue if t["ticker"] == preview_key and t["previewable"]), None)
@@ -569,7 +595,7 @@ class PaperDesk(_ResearcherWorkspaceBaseView):
         historical = comparison_context(request, org)
         return render(request, "organization/recommendations/v55.html", {
             **self.get_context_data(), **historical, "current_model": "original", "active_nav": "org_strategies", "state": state,
-            "ready": ready, "local": local, "running": running, "failed": state.get("invalid") or lock.with_suffix(".error").exists(),
+            "ready": ready, "local": local, "running": running, "failed": failed,
             "queue": queue, "preview": preview, "preview_requested": "preview" in request.GET,
             "kite_review_token": kite_review_token,
             "replay": replay, "replay_day": replay_day,

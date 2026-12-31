@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django.test import SimpleTestCase
+from django.template.loader import get_template
 
 from .v55 import paper, portal
 
@@ -41,6 +42,17 @@ class AnalystReviewQueueTests(SimpleTestCase):
         self.assertEqual(row["signal_time_ist"], "09:32")
         self.assertEqual(row["duplicate_count"], 0)
 
+        html = get_template("organization/recommendations/v55_panel.html").render({"queue": [row]})
+        self.assertIn("<dt>Signal time</dt><dd>09:32 IST</dd>", html)
+        self.assertIn("<dt>Model entry limit</dt><dd>₹500.00</dd>", html)
+        self.assertNotIn("<dt>Signal time</dt><dd>09:31", html)
+        preview_html = get_template("organization/recommendations/v55_panel.html").render({
+            "queue": [row], "preview_requested": True, "preview": row,
+        })
+        self.assertIn("HISTORICAL CANDLE · REVIEW ONLY", preview_html)
+        self.assertNotIn("LIVE · REVIEW ONLY", preview_html)
+        self.assertIn("not a confirmed fill", preview_html)
+
     def test_legacy_synthetic_and_invalid_observations_are_not_previewable(self):
         trade = self.state["trades"][0]
         evidence = trade["evidence"]
@@ -58,6 +70,49 @@ class AnalystReviewQueueTests(SimpleTestCase):
                 self.assertTrue(row["stale"])
         self.assertFalse(self.queue({**self.state, "sample": True})[0]["previewable"])
         self.assertFalse(self.queue(running=False)[0]["previewable"])
+
+    def test_historical_signal_expires_at_ninety_seconds(self):
+        signal_at = self.clock.replace(minute=31, second=0)
+        observed = signal_at + timedelta(seconds=89)
+        trade = {**self.state["trades"][0], "entry_time": "09:30", "evidence": {
+            "source": "kite_historical_candles",
+            "signal_at": signal_at.isoformat(),
+            "observed_at": observed.isoformat(),
+        }}
+        state = {"asof": observed.isoformat(), "trades": [trade]}
+        self.assertTrue(self.queue(state, clock=observed)[0]["previewable"])
+
+        expired = signal_at + timedelta(seconds=90)
+        state["asof"] = expired.isoformat()
+        trade["evidence"] = {**trade["evidence"], "observed_at": expired.isoformat()}
+        self.assertFalse(self.queue(state, clock=expired)[0]["previewable"])
+
+    def test_terminal_interruption_keeps_only_sanitized_progress_without_lock(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "2026-12-21.progress").write_text(json.dumps({
+                "message": "Checking opening candles: 7/19 (SYNTHETIC)",
+            }), encoding="utf-8")
+            (folder / "2026-12-21.error").write_text("TimeoutError", encoding="utf-8")
+            failed, progress = portal.session_diagnostics(folder, self.clock.date(), {"complete": False}, False)
+            self.assertTrue(failed)
+            self.assertEqual(progress, {"stage": "Checking opening candles", "error_type": "TimeoutError"})
+            html = get_template("organization/recommendations/v55_panel.html").render({
+                "failed": failed, "scan_progress": progress, "queue": [],
+            })
+            self.assertIn("Last stage: Checking opening candles. Error type: TimeoutError.", html)
+            self.assertNotIn("SYNTHETIC", html)
+
+            completed, completed_progress = portal.session_diagnostics(
+                folder, self.clock.date(), {"complete": True}, False,
+            )
+            self.assertFalse(completed)
+            self.assertIsNone(completed_progress)
+            completed_html = get_template("organization/recommendations/v55_panel.html").render({
+                "failed": completed, "state": {"complete": True}, "queue": [],
+            })
+            self.assertIn("Session complete", completed_html)
+            self.assertNotIn("Session interrupted", completed_html)
 
     def test_repeated_symbol_only_appears_once_and_blocks_preview(self):
         trade = self.state["trades"][0]

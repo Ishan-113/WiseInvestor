@@ -643,8 +643,13 @@ class PaperTests(TestCase):
             path = '/o/alpha-advisory/workspace/v55/'
             c,_ = self._login_web(self.org_alpha.slug, self.analyst_a.email, "AnalystAPassword!123")
             (Path(tmp)/"2026-12-21.lock").touch()
-            row = dict(ticker='DEMO',entry=200,target=213,stop=196,reason='pending')
-            (Path(tmp)/"2026-12-21.json").write_text(json.dumps(dict(trades=[row],asof=clock.isoformat())))
+            signal_at = clock.replace(second=0)
+            row = dict(ticker='DEMO',entry=200,target=213,stop=196,reason='pending',shares=9,
+                       entry_time='09:33',evidence=dict(source='kite_historical_candles',
+                       signal_at=signal_at.isoformat(),observed_at=clock.isoformat()))
+            state_path = Path(tmp)/"2026-12-21.json"
+            state = dict(trades=[row],asof=clock.isoformat())
+            state_path.write_text(json.dumps(state))
             self.assertContains(c.get(path+'?symbol=DEMO'), 'New Recommendation')
             data = dict(symbol='DEMO', entry_min=200, entry_max=202, target=213, stop=196, note='Test')
             self.assertEqual(portal.entry_ceiling(Decimal("1085.01")), Decimal("1095.86"))
@@ -656,6 +661,13 @@ class PaperTests(TestCase):
             c.post(path, data)
             c.post(path, data)
             call=PaperCall.objects.get()
+            self.assertTrue(api.available(call))
+            expired = {**row, 'entry_time': '09:31', 'evidence': {
+                **row['evidence'], 'signal_at': (clock - paper.dt.timedelta(minutes=2)).isoformat(),
+            }}
+            state_path.write_text(json.dumps({**state, 'trades': [expired]}))
+            self.assertFalse(api.available(call))
+            state_path.write_text(json.dumps(state))
             def request(user, method='post'):
                 r=getattr(APIRequestFactory(),method)('/api/v1/recommendations/paper/',{'id':call.pk},format='json')
                 force_authenticate(r,user)
