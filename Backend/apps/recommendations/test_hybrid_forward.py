@@ -413,6 +413,28 @@ class ForwardWorkflowTests(TestCase):
         from .models import Recommendation
         self.assertEqual(Recommendation.objects.count(), 0)
 
+    def test_late_missed_never_publishes_and_ontime_is_published_once(self):
+        row = dict(date=str(DAY), entry=110, stop=108, target=118, shares=10, arm="weighted")
+        late = dict(row, ticker="LATE", minute=25)
+        timely = dict(row, ticker="ONTIME", minute=35)
+
+        def source(*args):
+            yield self.observation(35)
+            yield self.observation(36)
+
+        with override_settings(HYBRID_LATE_ENTRY_RESEARCH_ENABLED=True, HYBRID_KITE_PIPELINE_ENABLED=True), patch.object(forward, "kite_observations", source), patch.object(forward, "inspect_prefix", return_value={"status": "theoretical_prefix", "entries": [late, timely]}), patch("apps.recommendations.hybrid_v55.review.prepare_hybrid_draft") as draft:
+            self.client.post(self.url, {"action": "run_paper"})
+
+        state = forward.read_state(self.org.pk, DAY)
+        self.assertEqual(state["status"], "complete")
+        self.assertEqual([e["ticker"] for e in state["entries"]], ["ONTIME"])
+        self.assertEqual([e["ticker"] for e in state["missed_entries"]], ["LATE"])
+        self.assertEqual(state["counts"]["missed_late"], 1)
+        self.assertEqual(state["counts"]["observations"], 2)
+        draft.assert_called_once()
+        self.assertEqual(draft.call_args.args[2]["ticker"], "ONTIME")
+
+
 @override_settings(HYBRID_OWNER_PREVIEW_ENABLED=False)
 class KiteReadinessTests(SimpleTestCase):
     def test_missing_watched_inputs_block_before_routing(self):

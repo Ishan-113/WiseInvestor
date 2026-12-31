@@ -24,7 +24,7 @@ This lane is separate from V55 Long and Hybrid. It uses six NIFTY option contrac
 3. Verify the frozen basket contains CE and PE ITM/ATM/OTM contracts at one selected expiry, with actual master tokens, lot size and tick size. Selection uses the first successful fresh NIFTY quote and the current NFO instrument master. If the master is incomplete, duplicate or stale, keep the basket blocked.
 4. Review each contract's finalized completed candles and exact rejection/confirmation reason. For each poll, the report records decision time, quote/trade timestamps and freshness, all returned bid/ask depth levels, spread, and the completed candle boundary. A stale or missing quote/candle remains an explicit rejection.
 5. Treat a trade as a simulated entry only when the report has its observed post-confirmation quote, paper fill, lots/units, stop, target and entry timestamps. Exits require a later observed bid and show exit time, reason, charges and simulated P&L. Missing post-trigger bids leave positions unresolved.
-6. Stop the scan after the regular paper session, export the PAPER JSON report, and review the six-contract record. Do not call the result a live trade or compare it with an equity fill ledger.
+6. Continue observation through 14:30 IST; if the time-exit bid is missing, label unresolved. Export the PAPER JSON report, and review the six-contract record. Do not call the result a live trade or compare it with an equity fill ledger.
 
 ## Paper-only boundary
 
@@ -33,5 +33,9 @@ The Nifty route accepts only Start, Observe and Stop. Existing focused coverage 
 ## Stop conditions and evidence gaps
 
 - Stop the run if the session is cross-organization, instrument tokens/expiry/lot/tick do not match the current master, the page reports stale observations, or the browser loses its authenticated session.
-- If the 09:15–09:30 selection window or 09:35–11:30 entry window is missed, record no backdated fill; wait for the next session.
+- If the 09:15–09:30 selection window or 09:35–14:25 entry window (mandatory 14:30 square-off) is missed, record no backdated fill; wait for the next session.
 - Synthetic fixture evidence is not genuine opening readiness. Genuine decision-time quotes, paper fills and exits remain unverified until this prospective capture is completed. Full backend/Flutter release checks are outside this Nifty-only workflow.
+
+## Dec 30 late-evening v2 verification
+
+25/25 current Nifty tests passed and synthetic capture completed. Actual scoped Kite after-close NFO master HTTP 200, 1,639 NIFTY option rows; weekly Jan 5 and monthly Jan 25 each permit a hypothetical six-contract basket; six option quotes returned positive prices. This is after-close transport evidence, not the Dec 31 basket or opening validity. Current local root Python executable is .venv\Scripts\python.exe (do not assume Backend/.venv exists). A fresh scoped Kite session and analyst PAPER Start between 09:15 and 09:30 IST remain required. Current strategy is options-v2; last entry boundary 14:25, square-off at 14:30. No real order or public deployment.

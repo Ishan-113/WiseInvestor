@@ -109,6 +109,23 @@ def scan_candles(read, token, start, limit, step, stream):
         current = {i // 5: bar([current[k] for k in range(i, i + 5)]) for i in range(0, limit, 5)}
     return {start.date(): current}
 
+
+def restore_accepted_prefix(event, data, session_date, limit):
+    """Reuse only this session's previously accepted OHLC when REST omits it."""
+    session_key = (session_date - dt.date(1970, 1, 1)).days
+    if event.get("d") != session_key:
+        raise ValueError("Accepted candle prefix belongs to another session")
+    restored = dict(data)
+    for minute, accepted in event["bars"].items():
+        if not 15 <= minute < limit:
+            continue
+        current = restored.get(minute)
+        if current is not None and current[:4] != accepted:
+            raise ValueError(f"Historical candle conflicts with accepted minute {minute}")
+        if current is None:
+            restored[minute] = accepted
+    return restored
+
 def candles(read,token,start,limit,step=1,*,retry_deadline=None):
     # Only the prior-history request needs 85 days; opening bars are today's only.
     begin=start-dt.timedelta(days=85) if step==5 and limit==0 else start
@@ -594,6 +611,8 @@ def _scan_market(read, start, stocks, symbols, balance, path, progress, on_snaps
             data = {}
             for attempt in range(4):
                 data = scan_candles(read, stocks[s], start, limit, 1, stream).get(date, {})
+                if stream is None:
+                    data = restore_accepted_prefix(event, data, date, limit)
                 missing_mins = [k for k in range(15, limit) if k not in data]
                 if not missing_mins:
                     break

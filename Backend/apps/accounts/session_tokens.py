@@ -1,4 +1,5 @@
 """Absolute authenticated investor session lifetime, independent of JWT rotation."""
+from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
@@ -50,3 +51,10 @@ class SessionRefreshToken(RefreshToken):
 
 class AbsoluteSessionRefreshSerializer(TokenRefreshSerializer):
     token_class = SessionRefreshToken
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except get_user_model().DoesNotExist as exc:
+            # A deleted account is an invalid session, not a server outage.
+            raise TokenError("Session expired. Sign in again.") from exc

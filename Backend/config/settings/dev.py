@@ -9,6 +9,9 @@ PUBLIC_FRONTEND_BASE_URL = PUBLIC_FRONTEND_BASE_URL or "http://127.0.0.1:5173"
 # The encrypted login is only shared between the local importer and local web app.
 KITE_LOCAL_QUOTE_SESSION_FILE = BASE_DIR / ".tmp" / "kite-instrument-session"
 V55_AUTO_SCAN_ENABLED = env.bool("V55_AUTO_SCAN_ENABLED", default=True)
+# Explicit local-only Hybrid publication; production remains disabled by default.
+HYBRID_KITE_PIPELINE_ENABLED = env.bool("HYBRID_KITE_PIPELINE_ENABLED", default=False)
+HYBRID_AUTO_PUBLISH_ORGANIZATIONS = env.list("HYBRID_AUTO_PUBLISH_ORGANIZATIONS", default=[])
 V55_KITE_STREAM_ENABLED = env.bool("V55_KITE_STREAM_ENABLED", default=False)
 V55_KITE_PUBLISHER_API_KEY = env.str("V55_KITE_PUBLISHER_API_KEY", default="")
 # 2026 is built in. Confirm each additional year's NSE CM calendar explicitly.

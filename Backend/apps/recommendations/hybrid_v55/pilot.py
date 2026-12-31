@@ -151,7 +151,7 @@ def run_full_universe_session(
 
     if day != paper.now().date() or not trading_day(day, automatic=True) or not 15 <= last_minute <= 360:
         raise ValueError("Invalid paper day or observation minute")
-    universe = features.reconcile_nse_eq_universe(read)
+    universe = features.reconcile_nse_eq_universe(read, as_of=day)
     stocks = universe["mapped"]
     symbols = sorted(stocks)
     listings = universe["listing_dates"]

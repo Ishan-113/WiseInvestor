@@ -124,16 +124,58 @@ def snapshot(folder, day):
     return {"trades": [], "complete": False, "invalid": True}
 
 
+def _retry_preopening_worker(lock, observation_started, exc):
+    """Claim a single transient retry without ever releasing this attempt's lock."""
+    clock = paper.now()
+    receipt = lock.with_suffix(".preopen-retry.json")
+    if (observation_started or lock.stem != str(clock.date()) or clock.hour < 6
+        or paper.offset(clock) >= 15 or not lock.exists()
+        or not lock.with_suffix(".started").exists()
+        or lock.with_suffix(".json").exists() or lock.with_suffix(".tmp").exists()
+        or lock.with_suffix(".error").exists()):
+        return False
+    stage = "before first progress"
+    try:
+        stage = json.loads(lock.with_suffix(".progress").read_text()).get("message", stage)
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        # Exclusive durable receipt: a second failure, or ambiguous/partial
+        # receipt, can never authorize another retry.
+        with receipt.open("x", encoding="utf-8") as handle:
+            json.dump({"at": clock.isoformat(), "error": type(exc).__name__, "stage": stage}, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        return False
+    time.sleep(2)
+    resumed_at = paper.now()
+    return (lock.stem == str(resumed_at.date()) and 6 <= resumed_at.hour
+            and paper.offset(resumed_at) < 15 and lock.exists()
+            and not lock.with_suffix(".json").exists() and not lock.with_suffix(".tmp").exists()
+            and not lock.with_suffix(".error").exists())
+
+
 def worker(folder, lock, org, analyst, *, require_scoped=False):
+    observation_started = False
     try:
         def update(state, pool, first_by_symbol):
+            nonlocal observation_started
+            # Publication/settlement can happen before the journal is written.
+            observation_started = True
             publish_pending(state, lock, org, analyst)
             return settlement.reconcile(org, paper.dt.date.fromisoformat(lock.stem), pool, first_by_symbol)
 
-        if require_scoped:
-            paper.main(folder, update, require_scoped=True)
-        else:
-            paper.main(folder, update)
+        while True:
+            try:
+                if require_scoped:
+                    paper.main(folder, update, require_scoped=True)
+                else:
+                    paper.main(folder, update)
+                break
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                if not _retry_preopening_worker(lock, observation_started, exc):
+                    raise
     except Exception as exc:
         stage = "before first progress"
         try:
@@ -145,7 +187,6 @@ def worker(folder, lock, org, analyst, *, require_scoped=False):
     finally:
         close_old_connections()
         lock.unlink(missing_ok=True)
-
 
 def start_scan(org, analyst, *, automatic=False):
     with _kite_transition:

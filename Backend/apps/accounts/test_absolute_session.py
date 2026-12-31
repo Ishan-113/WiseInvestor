@@ -57,3 +57,14 @@ class AbsoluteInvestorSessionTests(TestCase):
         self.assertEqual(response.status_code, 401)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {legacy.access_token}")
         self.assertEqual(self.client.get(reverse("accounts:me")).status_code, 401)
+
+    def test_deleted_account_refresh_returns_401(self):
+        pair = issue_tokens_for_user(self.user)
+        self.user.delete()
+        response = self.client.post(reverse("accounts:token-refresh"),
+                                    {"refresh": pair["refresh"]}, format="json")
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("access", response.data)
+        self.assertNotIn("refresh", response.data)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {pair['access']}")
+        self.assertEqual(self.client.get(reverse("accounts:me")).status_code, 401)

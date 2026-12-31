@@ -324,8 +324,10 @@ def _valid_history(token, day, daily, hist5m, expected_sessions, listing_date):
     return True
 
 
-def reconcile_nse_eq_universe(read) -> dict:
+def reconcile_nse_eq_universe(read, *, as_of: dt.date | None = None) -> dict:
     """Intersect Kite NSE EQ instruments with official NSE EQUITY_L.csv; fail closed if unavailable."""
+    if as_of is not None and type(as_of) is not dt.date:
+        raise ValueError("Universe as-of date must be a date")
     raw_kite = read("instruments/NSE")
     kite_eq = {}
     for row in csv.DictReader(io.StringIO(raw_kite)):
@@ -352,18 +354,26 @@ def reconcile_nse_eq_universe(read) -> dict:
             nse_eq[symbol] = (row.get("DATE OF LISTING") or "").strip()
     if len(nse_eq) < 1000 or len(kite_eq) < 1000:
         raise RuntimeError("Incomplete NSE or Kite equity master")
-    mapped = {sym: kite_eq[sym] for sym in sorted(kite_eq.keys() & nse_eq)}
+    required_nse = {
+        sym: listing for sym, listing in nse_eq.items()
+        if as_of is None or not listing or dt.datetime.strptime(listing, "%d-%b-%Y").date() <= as_of
+    }
+    if len(required_nse) < 1000:
+        raise RuntimeError("Incomplete NSE equity master for requested session")
+    mapped = {sym: kite_eq[sym] for sym in sorted(kite_eq.keys() & required_nse.keys())}
     if len(set(mapped.values())) != len(mapped):
         raise ValueError("Ambiguous NSE token mapping")
     return {
         "mapped": mapped,
         "listing_dates": {
-            sym: dt.datetime.strptime(nse_eq[sym], "%d-%b-%Y").date() for sym in mapped if nse_eq[sym]
+            sym: dt.datetime.strptime(required_nse[sym], "%d-%b-%Y").date() for sym in mapped if required_nse[sym]
         },
-        "nse_eq_count": len(nse_eq),
+        "official_nse_eq_count": len(nse_eq),
+        "future_listing_excluded_count": len(nse_eq) - len(required_nse),
+        "nse_eq_count": len(required_nse),
         "kite_eq_count": len(kite_eq),
         "mapped_count": len(mapped),
-        "missing_from_kite": sorted(nse_eq - kite_eq.keys()),
+        "missing_from_kite": sorted(required_nse.keys() - kite_eq.keys()),
         "excluded_non_equity_count": len(kite_eq.keys() - nse_eq),
     }
 

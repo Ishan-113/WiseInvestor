@@ -142,11 +142,13 @@ def kite_observations(org_id, start, progress, guard):
         data = read(path)
         provider_guard()
         return data
-    universe = features.reconcile_nse_eq_universe(guarded_read)
+    universe = features.reconcile_nse_eq_universe(guarded_read, as_of=start.date())
     provider_guard()
     stocks = universe["mapped"]
     symbols = sorted(stocks)
-    progress("Equity universe reconciled", universe=universe["nse_eq_count"], mapped=len(symbols),
+    progress("Equity universe reconciled", universe=universe["nse_eq_count"],
+             official_nse_eq_count=universe["official_nse_eq_count"],
+             future_listing_excluded_count=universe["future_listing_excluded_count"], mapped=len(symbols),
              unmapped=len(universe["missing_from_kite"]))
     if universe["missing_from_kite"]:
         raise Blocked("Incomplete NSE equity universe; original-signal priority cannot be established.")
@@ -195,6 +197,11 @@ def _opening_observations(org_id, start, progress, guard, provider_guard, broker
                 time.sleep(1)
                 provider_guard()
                 shared_snap = hub.get_opening_snapshot(org_id, sess_fp, start.date())
+    if paper_monitoring_active() and (
+        shared_snap is None
+        or set(shared_snap.get("quotes", {})) | set(shared_snap.get("gaps", {})) < set(symbols)
+    ):
+        raise Blocked("V55 Long opening snapshot is missing or incomplete; Hybrid deferred to preserve original priority.")
     if shared_snap is not None and set(shared_snap.get("quotes", {})) | set(shared_snap.get("gaps", {})) >= set(symbols):
         quotes = {s: shared_snap["quotes"][s] for s in symbols if s in shared_snap["quotes"]}
         gaps = {s: shared_snap["gaps"][s] for s in symbols if s in shared_snap["gaps"]}
@@ -327,7 +334,6 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
         else:
             missing_data_symbols.add(sym)
 
-    features.update_strict_eligible_manifest(day, len(symbols), validated_symbols)
     progress(
         "Loading incremental Hybrid history for shortlist",
         shortlist_count=len(watch),
@@ -340,6 +346,7 @@ def _kite_feature_observations(org_id, start, progress, guard, read, stocks, sym
     excluded = set(excluded_symbols or ())
     if missing_data_symbols.intersection(watch) and not preview_mode:
         raise Blocked("Missing watched history prevents Long priority verification.")
+    features.update_strict_eligible_manifest(day, len(symbols), validated_symbols)
     if preview_mode and (excluded or missing_data_symbols):
         all_missing = excluded | missing_data_symbols
         progress(
@@ -653,11 +660,23 @@ def start_scan(org,user,capital):
                     or old.get("day")!=str(day) or type(old.get("attempt")) is not int or old["attempt"]<1
                     or p.with_suffix(".stop").exists()):
                 raise Blocked("Today's existing journal is retained.")
-            with p.with_suffix(f".attempt-{old['attempt']}.json").open("x",encoding="utf8") as archived:
-                archived.write(old_text)
+            archive=p.with_suffix(f".attempt-{old['attempt']}.json")
+            try:
+                with archive.open("x",encoding="utf8") as archived:
+                    archived.write(old_text)
+            except FileExistsError:
+                if archive.read_text(encoding="utf8")!=old_text:
+                    raise Blocked("Prior attempt archive differs; today's journal is retained.")
             attempt=old["attempt"]+1
-        _save(p,dict(day=str(day),organization=org.pk,capital=capital,status="running",reason="Preparing private paper readiness",counts={},entries=[],shortlist=[],attempt=attempt,worker_pid=os.getpid(),updated_at=clock.isoformat()))
-        threading.Thread(target=worker,args=(org,user,p,capital),daemon=True,name="hybrid-paper-readiness").start()
+        state=dict(day=str(day),organization=org.pk,capital=capital,status="running",reason="Preparing private paper readiness",counts={},entries=[],shortlist=[],attempt=attempt,worker_pid=os.getpid(),updated_at=clock.isoformat())
+        _save(p,state)
+        try:
+            threading.Thread(target=worker,args=(org,user,p,capital),daemon=True,name="hybrid-paper-readiness").start()
+        except (RuntimeError,OSError):
+            state.update(status="blocked",reason="Hybrid worker did not start; no observations were collected.",updated_at=clock.isoformat())
+            _save(p,state)
+            p.with_suffix(".lock").unlink(missing_ok=True)
+            return "Hybrid paper worker could not start; the empty attempt is retryable."
     except (RuntimeError,OSError,Blocked,ValueError,TypeError,AttributeError):
         p.with_suffix(".lock").unlink(missing_ok=True)
         return "Hybrid paper worker could not start; journal retained for review."
