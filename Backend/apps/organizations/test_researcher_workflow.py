@@ -599,6 +599,20 @@ class ResearcherDirectoryAndWorkspaceTests(TestCase):
         self.assertContains(history_page, "Widened target based on IV expansion")
         self.assertContains(history_page, "v2")
 
+    def test_investor_quantity_new_ra_draft_without_fixed_quantity(self):
+        client_a, _ = self._login_web("alpha-advisory", "arjun.mehta@alpha.in", "AnalystAPassword!123")
+        url = "/o/alpha-advisory/recommendations/create/"
+        self.assertContains(client_a.get(url), 'name="investor_defined_quantity" value="1"')
+        payload = self._edit_payload("Investor-sized fixture", extra={"submit_action":"draft", "investor_defined_quantity":"1"})
+        payload.pop("legs-0-recommended_quantity")
+        result = client_a.post(url, payload)
+        self.assertEqual(result.status_code, 302)
+        rec = Recommendation.objects.get(title="Investor-sized fixture")
+        self.assertTrue(rec.investor_defined_quantity)
+        self.assertEqual(rec.legs.get().recommended_quantity, 1)
+        self.assertEqual(rec.status, Recommendation.Status.DRAFT)
+        self.assertFalse(self._create_draft_via_web(client_a, "alpha-advisory", "Legacy fixed fixture").investor_defined_quantity)
+
     def test_auto_publish_policy(self):
         from apps.configuration.models import SystemSetting
 

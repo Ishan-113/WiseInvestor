@@ -54,6 +54,47 @@
   const legQuotes = new WeakMap();
   const instrumentCache = new Map();
 
+  // Entry Min defaults only on an intentional selection in a new recommendation.
+  const entryDefaults = new WeakMap();
+  function prepareEntryDefault(row, instrumentId) {
+    if (form.dataset.mode !== "create") return;
+    const input = row.querySelector('input[name$="-entry_price_min"]');
+    if (!input) return;
+    const old = entryDefaults.get(row);
+    if (old && old.id === String(instrumentId || "")) return;
+    if (old && old.id !== String(instrumentId || "") && old.autoValue !== null &&
+        !old.manual && input.value === old.autoValue) {
+      input.value = "";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    entryDefaults.set(row, {
+      id: String(instrumentId || ""), autoValue: null,
+      manual: Boolean((old && old.manual) || input.value.trim() !== ""),
+    });
+  }
+
+  function noteManualEntry(row) {
+    if (!row || form.dataset.mode !== "create") return;
+    const old = entryDefaults.get(row);
+    if (old) old.manual = true;
+    else entryDefaults.set(row, { id: "", autoValue: null, manual: true });
+  }
+
+  function applyEntryDefault(row, instrumentId, quote, isCurrent) {
+    const state = entryDefaults.get(row);
+    const input = row.querySelector('input[name$="-entry_price_min"]');
+    if (!state || !input || !isCurrent() || state.id !== String(instrumentId) ||
+        state.manual || input.value.trim() !== "" || !quote || quote.stale !== false) return false;
+    const age = Date.now() - Date.parse(quote.timestamp);
+    const value = String(quote.last_price);
+    if (!Number.isFinite(age) || age < 0 || age > 120000 ||
+        !/^\d+(?:\.\d{1,4})?$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) return false;
+    input.value = value;
+    state.autoValue = input.value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
   // Hydrate initial instrument metadata from server JSON
   const metaScript = document.getElementById("wi-leg-instrument-meta");
   if (metaScript && metaScript.textContent) {
@@ -636,7 +677,9 @@
       const latest = quote ? Number(quote.last_price) : NaN;
       if (Number.isFinite(latest) && latest > 0) {
         state.price = latest;
-        state.stale = quote.stale !== false || !Number.isFinite(Date.parse(quote.timestamp));
+        const quoteAge = Date.now() - Date.parse(quote.timestamp);
+        state.stale = quote.stale !== false || !Number.isFinite(quoteAge) || quoteAge < 0 || quoteAge > 120000;
+        if (!state.stale) applyEntryDefault(targetRow, state.id, quote, isCurrent);
         if (!state.stale) {
           setTimeout(function () {
             if (!isCurrent()) return;
@@ -670,6 +713,7 @@
 
   function clearLegInstrument(row, warnMsg) {
     legQuotes.delete(row);
+    prepareEntryDefault(row, "");
     const company = row.querySelector("[data-leg-quote-company]");
     const price = row.querySelector("[data-leg-market-size]");
     const quoteMeta = row.querySelector("[data-leg-quote-meta]");
@@ -735,6 +779,7 @@
 
     function selectInstrument(inst) {
       instrumentCache.set(String(inst.id), inst);
+      prepareEntryDefault(row, inst.id);
       ensureLegOption(instSel, inst);
       searchInput.value = formatInstrumentInputLabel(inst);
       if (clearBtn) clearBtn.style.display = "";
@@ -1086,6 +1131,7 @@
 
   document.addEventListener("input", function (event) {
     if (!event.target || !event.target.name) return;
+    if (event.target.name.endsWith("-entry_price_min")) noteManualEntry(event.target.closest("[data-leg-row]"));
     if (
       event.target.name.endsWith("-recommended_quantity") ||
       event.target.name.endsWith("-entry_price_min") ||

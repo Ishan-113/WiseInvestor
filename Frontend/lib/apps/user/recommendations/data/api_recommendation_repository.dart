@@ -324,6 +324,7 @@ class ApiRecommendationRepository extends ChangeNotifier
                 riskNotes: summary.riskNotes ?? prev.riskNotes,
                 closedAt: summary.closedAt ?? prev.closedAt,
                 legCount: summary.legCount ?? prev.legs.length,
+                investorDefinedQuantity: summary.investorDefinedQuantity,
                 isHistorical: summary.isHistorical,
                 isLocked: summary.isLocked,
                 isSimulatedDemo: false,
@@ -408,6 +409,7 @@ class ApiRecommendationRepository extends ChangeNotifier
             riskNotes: existing.riskNotes,
             closedAt: existing.closedAt,
             legCount: existing.legCount,
+            investorDefinedQuantity: existing.investorDefinedQuantity,
             isHistorical: existing.isHistorical,
             isLocked: true,
             isSimulatedDemo: false,
@@ -539,6 +541,7 @@ class ApiRecommendationRepository extends ChangeNotifier
       riskNotes: riskNotes.isEmpty ? null : riskNotes,
       closedAt: ApiParsing.toDateTime(row['closed_at']),
       legCount: legCount,
+      investorDefinedQuantity: row['investor_defined_quantity'] == true,
       isHistorical:
           row['is_historical'] == true ||
           ApiParsing.nonEmptyString(row['recommendation_type']).toUpperCase() ==

@@ -148,6 +148,69 @@ class WiseInvestorPlatformTests(TestCase):
         self.assertNotIn("access_token_encrypted", cb_res.data["data"])
         return UserBrokerAccount.objects.get(id=acct_id)
 
+    def test_investor_quantity_equity_mock_shares_and_admin_ceiling(self):
+        from apps.recommendations.services import create_recommendation
+        from apps.executions.models import StrategyQuantityLimit
+        from apps.organizations.models import Organization
+        org = Organization.objects.create(name="Quantity fixture", slug="quantity-fixture", code="QFIX")
+        inst = Instrument.objects.create(exchange=self.nse, instrument_token="QFIXEQ",
+            trading_symbol="QFIXEQ", underlying_symbol="QFIXEQ", instrument_type="EQ",
+            segment="NSE-EQ",lot_size=1,tick_size=Decimal("0.05"))
+        rec = create_recommendation(created_by=self.analyst,
+            validated_data={"title":"Investor equity fixture", "category":"EQUITY",
+                "exchange":self.nse, "underlying_symbol":"QFIXEQ","status":"PUBLISHED",
+                "investor_defined_quantity":True},
+            legs_data=[{"instrument":inst,"transaction_type":"BUY","product_type":"CNC",
+                "quantity_type":"UNITS","recommended_quantity":1}])
+        account = self._connect_mock_broker(self.user_a)
+        # Use the actual public investor API with the mock adapter only.
+        self.client.force_authenticate(user=self.user_a)
+        url=reverse("recommendations:recommendation-execute",args=[rec.pk])
+        data={"execution_mode":"ASSISTED","user_broker_account_id":account.pk,
+              "lots":30,"investor_quantity_confirmed":True,"idempotency_key":"equity-qty-fixture"}
+        with self.captureOnCommitCallbacks(execute=True):
+            response=self.client.post(url,data,format="json")
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertEqual(TradeExecution.objects.get(recommendation=rec).legs.get().requested_quantity,30)
+        # Explicit administrator cap retains the right to bound new investor-sized entries.
+        from apps.executions.entry_limits import quantity_ceiling
+        self.assertGreater(quantity_ceiling(rec,rec.legs.get(),org.pk),30)
+        StrategyQuantityLimit.objects.create(organization=org,strategy_code="research-recommendation",max_quantity=20)
+        self.assertEqual(quantity_ceiling(rec,rec.legs.get(),org.pk),20)
+
+    def test_investor_quantity_explicit_confirm_mock_basket_and_idempotency(self):
+        from apps.recommendations.services import create_recommendation
+        rec = create_recommendation(created_by=self.analyst,
+            validated_data={"title":"Investor sized fixture", "category":"OPTIONS",
+                "exchange":self.nfo, "underlying_symbol":"NIFTY", "status":"PUBLISHED",
+                "investor_defined_quantity":True},
+            legs_data=[{"instrument":self.ce_buy,"transaction_type":"BUY","product_type":"NRML",
+                "quantity_type":"LOTS","recommended_quantity":1},
+                {"instrument":self.ce_sell,"transaction_type":"SELL","product_type":"NRML",
+                "quantity_type":"LOTS","recommended_quantity":2}])
+        account = self._connect_mock_broker(self.user_a)
+        self.client.force_authenticate(user=self.user_a)
+        url = reverse("recommendations:recommendation-execute", args=[rec.pk])
+        base = {"execution_mode":"ASSISTED", "user_broker_account_id":account.pk,
+                "lots":3,"idempotency_key":"investor-qty-fixture"}
+        self.assertEqual(self.client.post(url, base, format="json").status_code, 400)
+        missing = dict(base, investor_quantity_confirmed=True)
+        missing.pop("lots")
+        self.assertEqual(self.client.post(url, missing, format="json").status_code, 400)
+        body = dict(base, investor_quantity_confirmed=True)
+        illegal = dict(body, leg_overrides=[{"leg_number":1,"quantity":1}])
+        self.assertEqual(self.client.post(url, illegal, format="json").status_code, 400)
+        self.assertFalse(TradeExecution.objects.filter(recommendation=rec).exists())
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(url, body, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        execution = TradeExecution.objects.get(recommendation=rec)
+        self.assertEqual(list(execution.legs.order_by("leg_number").values_list("requested_quantity",flat=True)), [75,150])
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 200)
+        self.assertEqual(TradeExecution.objects.filter(recommendation=rec).count(),1)
+        self.assertNotEqual(self.client.post(url, dict(body,lots=4), format="json").status_code, 201)
+        self.assertEqual(TradeExecution.objects.filter(recommendation=rec).count(),1)
+
     def test_four_leg_recommendation_versioning_and_multi_user_execution(self):
         # Regular user cannot create recommendations (BR-010)
         self.client.force_authenticate(user=self.user_a)

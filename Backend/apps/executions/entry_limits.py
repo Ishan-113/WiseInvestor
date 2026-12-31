@@ -61,6 +61,10 @@ def quantity_ceiling(rec, leg, org_id, *, code=None):
     unit=1 if instrument.instrument_type=="EQ" else max(1,instrument.lot_size)
     published=leg.recommended_quantity * (unit if leg.quantity_type=="LOTS" and unit>1 else 1)
     configured=StrategyQuantityLimit.objects.filter(organization_id=org_id, strategy_code=key).values_list("max_quantity",flat=True).first() if org_id else None
+    if key == GENERAL and getattr(rec, "investor_defined_quantity", False):
+        # No analyst-set whole-order cap for investor-sized research. Keep the
+        # configured administrator limit and the independent cash/turnover bound.
+        return min(2147483647, configured*unit) if configured is not None else 2147483647
     return min(published, configured*unit) if configured is not None else published
 
 

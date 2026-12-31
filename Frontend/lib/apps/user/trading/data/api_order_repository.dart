@@ -296,6 +296,7 @@ class ApiOrderRepository extends OrderRepository {
     String? amoLimitPrice,
     Map<int, String>? limitPrices,
     String? v55SizeTicket,
+    bool investorQuantityConfirmed = false,
   }) async {
     final generation = _apiClient.authService.sessionGeneration;
     _checkSession(generation);
@@ -309,6 +310,7 @@ class ApiOrderRepository extends OrderRepository {
       final body = <String, dynamic>{
         'execution_mode': executionMode,
         'lots': lots,
+        if (investorQuantityConfirmed) 'investor_quantity_confirmed': true,
         'v55_size_ticket': ?v55SizeTicket,
         'recommendation_version': ?recommendationVersion,
       };

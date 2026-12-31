@@ -37,7 +37,8 @@ class ExecuteRecommendationSerializer(serializers.Serializer):
     user_broker_account_id = serializers.IntegerField(
         required=False, allow_null=True
     )
-    lots = serializers.IntegerField(min_value=1, default=1)
+    lots = serializers.IntegerField(min_value=1, max_value=2147483647, required=False)
+    investor_quantity_confirmed = serializers.BooleanField(required=False, default=False)
     v55_size_ticket = serializers.CharField(required=False, default="", allow_blank=True, max_length=2048)
     idempotency_key = serializers.CharField(
         max_length=128, required=False, allow_blank=True, default=""

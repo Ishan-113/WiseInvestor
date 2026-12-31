@@ -353,3 +353,16 @@ The following changes were integrated in the local development checkout before m
 - Ishan's local handoff also includes responsive landing feature-card layout, global information deep-link support, explicit hosted API metadata with localhost fallback, and the Hybrid card appearing for authorized RAs even if historical research is unavailable. Existing permission and execution gates remain unchanged.
 - Local-only organization landing settings and uploaded PDF files are not included in Git. Apply the two additive recommendation report migrations before restarting the backend; private uploads, database backups, environment files and generated graphs must remain excluded.
 - Pre-push local checks: Django system check clean, migration drift check clean, all four strategy-navigation tests passed.
+
+
+### 2026-12-31 - Recommendation Entry Min default
+
+On a new recommendation, deliberate instrument selection uses the existing authorized workbench quote response to populate blank Entry Min only when the quote is fresh (0-120 seconds), positive and valid. Saved/edit values and manual input are preserved; stale/missing/mismatched quotes are never defaulted. Changing or clearing a symbol removes only its untouched automatic default. No new quote requests, broker calls, or publication permissions. The organization admin Settings > Auto-publish recommendations switch remains explicit, tenant scoped and default-off.
+
+
+### Investor-defined recommendation quantity (Dec 31)
+
+New live recommendations authored by RA use an explicit investor-quantity mode. A single leg has ratio 1; multiple legs retain their ratios and instrument lot metadata. Investor enters a whole amount in Review & Place Trade and explicitly confirms; old clients without confirmation fail closed. The backend enforces positive quantities, lot multiples, configured administrator caps, idempotency, and existing bounded-entry/capital safeguards; no automatic risk sizing is added. Existing records and managed strategy sizing stay unchanged. Derivative live execution remains blocked when verified margin is unavailable; mocked derivative basket execution is test-only. Migration 0017 adds a default-false field.
+
+Verification: Entry Min regressions passed 3 Node tests and 17 Django tests. Investor-selected sizing passed 7 focused backend tests (30-share MOCK equity, 75/150-unit MOCK derivative basket, explicit confirmation, quantity limits and idempotency), and the Flutter release build succeeded. Local migration 0017 applied after a verified SQLite backup; full authenticated browser acceptance and real broker execution were not performed.
+Rollback: revert this source change only after reviewing any newly created investor-sized recommendations. Keep or migrate the added field until those records are reconciled; do not restore an old database over current activity. Legacy fixed records and managed strategy rules are preserved by the default-false field.

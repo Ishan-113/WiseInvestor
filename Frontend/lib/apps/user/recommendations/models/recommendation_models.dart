@@ -294,6 +294,7 @@ class WiseRecommendation {
     this.riskNotes,
     this.closedAt,
     this.legCount,
+    this.investorDefinedQuantity = false,
     this.isHistorical = false,
     this.isLocked = false,
     this.isSimulatedDemo = false,
@@ -329,6 +330,7 @@ class WiseRecommendation {
   final String? riskNotes;
   final DateTime? closedAt;
   final int? legCount;
+  final bool investorDefinedQuantity;
   final bool isHistorical;
   final bool isLocked;
   final bool isSimulatedDemo;

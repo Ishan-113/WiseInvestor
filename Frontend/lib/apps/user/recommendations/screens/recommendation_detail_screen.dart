@@ -337,6 +337,10 @@ class _RecommendationDetailScreenState
     final isShoonya = selectedAccount.brokerCode.toUpperCase() == 'SHOONYA';
     final limitFormKey = GlobalKey<FormState>();
     final limitPrices = <int, String>{};
+    final investorQuantity = reviewed.investorDefinedQuantity;
+    int? chosenLots;
+    int quantityFor(RecommendationLegModel leg) =>
+        ((chosenLots ?? 0) > 0 ? chosenLots! : 0) * leg.recommendedQuantity;
     final canReviewShoonya =
         reviewedLegs.isNotEmpty && reviewedLegs.length == reviewed.legs.length;
     final kiteEquity =
@@ -395,244 +399,301 @@ class _RecommendationDetailScreenState
       }
     }
     final v55Size = size;
+    if (investorQuantity &&
+        (!canReviewShoonya || orderRepo is! ApiOrderRepository)) {
+      setState(
+        () => _executionError = 'A complete current order review is required for investor-selected quantity.',
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: Text(
-          isShoonya
-              ? 'Review Shoonya Limit Orders'
-              : 'Place All Eligible Orders',
-        ),
-        content: Form(
-          key: limitFormKey,
-          child: SizedBox(
-            width: 500,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  reviewed.displayTitle,
-                  style: Theme.of(dialogContext).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.s8),
-                AppInfoRow(
-                  label: 'Selected broker account',
-                  value: reviewAccount,
-                ),
-                const AppDivider(),
-                AppInfoRow(label: 'Eligible legs', value: '$legCount'),
-                const AppDivider(),
-                if (v55Size != null) ...[
-                  const Text(
-                    'Sizing expires after 35 seconds or when the signal closes, whichever comes first. Review again if needed.',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setReviewState) => AlertDialog(
+          scrollable: true,
+          title: Text(
+            isShoonya
+                ? 'Review Shoonya Limit Orders'
+                : 'Place All Eligible Orders',
+          ),
+          content: Form(
+            key: limitFormKey,
+            child: SizedBox(
+              width: 500,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    reviewed.displayTitle,
+                    style: Theme.of(dialogContext).textTheme.titleMedium,
                   ),
-                  if (reviewed.isHybrid)
-                    const Text(
-                      'Kite will submit an immediate-or-cancel limit entry. Unfilled shares will be cancelled. The stop and target are reference prices.',
-                    ),
                   const SizedBox(height: AppSpacing.s8),
                   AppInfoRow(
-                    label: 'Kite cash used for sizing',
-                    value: InrFormatter.format(
-                      double.parse(v55Size['cash'].toString()),
-                    ),
-                  ),
-                  AppInfoRow(
-                    label: 'Risk budget (0.5%)',
-                    value: InrFormatter.format(
-                      double.parse(v55Size['risk_budget'].toString()),
-                    ),
-                  ),
-                  AppInfoRow(
-                    label: 'Modeled risk including buffer',
-                    value: InrFormatter.format(
-                      double.parse(v55Size['planned_risk'].toString()),
-                    ),
-                  ),
-                  const Text(
-                    'Risk is an estimate. A price gap can increase the loss.',
+                    label: 'Selected broker account',
+                    value: reviewAccount,
                   ),
                   const AppDivider(),
-                ],
-                if (v55Size == null)
-                  AppInfoRow(
-                    label: 'Strategy estimate',
-                    value: estimate == null
-                        ? 'Not available'
-                        : InrFormatter.format(estimate),
-                  ),
-                if (estimate != null && v55Size == null)
-                  Text(
-                    'Analyst estimate only. Broker margin may differ.',
-                    style: Theme.of(dialogContext).textTheme.bodySmall,
-                  ),
-                if (v55Size != null &&
-                    v55Size['daily_turnover_remaining'] != null)
-                  AppInfoRow(
-                    label: 'Remaining daily entry allowance',
-                    value: InrFormatter.format(
-                      double.parse(
-                        v55Size['daily_turnover_remaining'].toString(),
+                  AppInfoRow(label: 'Eligible legs', value: '$legCount'),
+                  const AppDivider(),
+                  if (v55Size != null) ...[
+                    const Text(
+                      'Sizing expires after 35 seconds or when the signal closes, whichever comes first. Review again if needed.',
+                    ),
+                    if (reviewed.isHybrid)
+                      const Text(
+                        'Kite will submit an immediate-or-cancel limit entry. Unfilled shares will be cancelled. The stop and target are reference prices.',
+                      ),
+                    const SizedBox(height: AppSpacing.s8),
+                    AppInfoRow(
+                      label: 'Kite cash used for sizing',
+                      value: InrFormatter.format(
+                        double.parse(v55Size['cash'].toString()),
                       ),
                     ),
-                  ),
-                const SizedBox(height: AppSpacing.s16),
-                if (isShoonya)
-                  Text(
-                    canReviewShoonya
-                        ? 'Shoonya accepts day limit orders here. Enter your own limit price for each order. Orders may remain unfilled.'
-                        : 'The complete set of recommendation legs is not available for Shoonya order review.',
-                    style: Theme.of(dialogContext).textTheme.bodySmall,
-                  ),
-                if (reviewedLegs.isNotEmpty) ...[
-                  Text(
-                    'Orders to review',
-                    style: Theme.of(dialogContext).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.s4),
-                  for (final leg in reviewedLegs) ...[
+                    AppInfoRow(
+                      label: 'Risk budget (0.5%)',
+                      value: InrFormatter.format(
+                        double.parse(v55Size['risk_budget'].toString()),
+                      ),
+                    ),
+                    AppInfoRow(
+                      label: 'Modeled risk including buffer',
+                      value: InrFormatter.format(
+                        double.parse(v55Size['planned_risk'].toString()),
+                      ),
+                    ),
+                    const Text(
+                      'Risk is an estimate. A price gap can increase the loss.',
+                    ),
                     const AppDivider(),
-                    AppInfoRow(
-                      label: '${leg.transactionType} ${leg.tradingSymbol}',
-                      value: reviewed.category == RecommendationCategory.equity
-                          ? '${v55Size?['quantity'] ?? leg.recommendedQuantity} shares · ${leg.productType}'
-                          : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
-                    ),
-                    AppInfoRow(
-                      label: 'Entry Range',
-                      value: _formatLegEntryRangeValue(leg),
-                    ),
-                    if (kiteEquity) ...[
-                      if (entryLimit(leg) case final double price) ...[
-                        AppInfoRow(
-                          label: leg.transactionType.toUpperCase() == 'BUY'
-                              ? 'Buy limit per share (maximum)'
-                              : 'Sell limit per share (minimum)',
-                          value: InrFormatter.format(price),
-                        ),
-                        AppInfoRow(
-                          label: 'Order value at limit before fees',
-                          value: InrFormatter.format(
-                            price *
-                                ((v55Size?['quantity'] as int?) ??
-                                    leg.recommendedQuantity),
-                          ),
-                        ),
-                      ] else
-                        const Text(
-                          'Entry price missing. Ask the analyst to update this leg.',
-                        ),
-                    ],
-                    AppInfoRow(
-                      label: 'Take Profit',
-                      value: _formatLegPointValue(leg.targetPrice),
-                    ),
-                    AppInfoRow(
-                      label: 'Stop Loss',
-                      value: _formatLegPointValue(leg.stopLossPrice),
-                    ),
-                    if (isShoonya && canReviewShoonya)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.s8),
-                        child: TextFormField(
-                          key: ValueKey('shoonya-limit-price-${leg.legNumber}'),
-                          decoration: InputDecoration(
-                            labelText: 'Limit price for ${leg.tradingSymbol}',
-                            prefixText: '₹ ',
-                          ),
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (value) =>
-                              limitPrices[leg.legNumber] = value.trim(),
-                          validator: (value) {
-                            final price = value?.trim() ?? '';
-                            if (!RegExp(r'^\d{1,10}(\.\d{1,4})?$')
-                                    .hasMatch(price) ||
-                                (double.tryParse(price) ?? 0) <= 0) {
-                              return 'Enter a positive limit price (up to 4 decimals).';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
                   ],
-                ],
-                if (kiteEquity)
-                  const Text(
-                    'Day limit orders can remain open or fill partially. Check Kite before retrying.',
-                  ),
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  'Entry orders only. Take Profit and Stop Loss are reference levels. '
-                  'You must set exits separately in your broker account.',
-                  style: Theme.of(dialogContext).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          AppButton(
-            text: 'Cancel',
-            variant: AppButtonVariant.outlined,
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-          ),
-          if (orderRepo is ApiOrderRepository &&
-              selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
-              reviewed.category == RecommendationCategory.equity)
-            AppButton(
-              text: 'Test exits (mock)',
-              variant: AppButtonVariant.outlined,
-              onPressed: () {
-                Navigator.of(dialogContext).pop(false);
-                final preview = orderRepo.previewKiteExits(reviewed.id);
-                showDialog<void>(
-                  context: context,
-                  builder: (previewContext) => AlertDialog(
-                    scrollable: true,
-                    title: const Text('Mock exits · No orders sent'),
-                    content: FutureBuilder<String>(
-                      future: preview,
-                      builder: (_, result) => Text(
-                        result.hasError
-                            ? 'Preview unavailable. No order was sent.'
-                            : result.hasData
-                            ? 'Two separate price scenarios per leg. '
-                                  'Each assumes a fill at the trigger price. '
-                                  'Real orders may fill differently or stay open.\n\n${result.data}'
-                            : 'Testing stop loss and take profit…',
+                  if (investorQuantity) ...[
+                    TextFormField(
+                      key: const ValueKey('investor-order-quantity'),
+                      decoration: InputDecoration(
+                        labelText: reviewedLegs.length > 1
+                            ? 'Number of baskets'
+                            : (reviewedLegs.first.quantityType.toUpperCase() ==
+                                      'LOTS'
+                                  ? 'Lots'
+                                  : 'Shares / units'),
+                        helperText: 'You choose the quantity; the strategy leg ratios stay unchanged.',
+                      ),
+                      keyboardType: TextInputType.number,
+                      onChanged: (value) => setReviewState(
+                        () => chosenLots = int.tryParse(value.trim()),
+                      ),
+                      validator: (value) {
+                        final n = int.tryParse(value?.trim() ?? '');
+                        if (n == null ||
+                            n < 1 ||
+                            n > 2147483647 ||
+                            reviewedLegs.any(
+                              (leg) =>
+                                  n *
+                                      leg.recommendedQuantity *
+                                      (leg.quantityType.toUpperCase() == 'LOTS'
+                                          ? leg.lotSize
+                                          : 1) >
+                                  2147483647,
+                            )) {
+                          return 'Enter a valid positive whole quantity.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const Text(
+                      'Broker margin is not verified here. Review order value and available funds before confirming.',
+                    ),
+                    const AppDivider(),
+                  ],
+                  if (v55Size == null && !investorQuantity)
+                    AppInfoRow(
+                      label: 'Strategy estimate',
+                      value: estimate == null
+                          ? 'Not available'
+                          : InrFormatter.format(estimate),
+                    ),
+                  if (estimate != null && v55Size == null && !investorQuantity)
+                    Text(
+                      'Analyst estimate only. Broker margin may differ.',
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                  if (v55Size != null &&
+                      v55Size['daily_turnover_remaining'] != null)
+                    AppInfoRow(
+                      label: 'Remaining daily entry allowance',
+                      value: InrFormatter.format(
+                        double.parse(
+                          v55Size['daily_turnover_remaining'].toString(),
+                        ),
                       ),
                     ),
-                    actions: [
-                      AppButton(
-                        text: 'Done',
-                        onPressed: () => Navigator.of(previewContext).pop(),
+                  const SizedBox(height: AppSpacing.s16),
+                  if (isShoonya)
+                    Text(
+                      canReviewShoonya
+                          ? 'Shoonya accepts day limit orders here. Enter your own limit price for each order. Orders may remain unfilled.'
+                          : 'The complete set of recommendation legs is not available for Shoonya order review.',
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                  if (reviewedLegs.isNotEmpty) ...[
+                    Text(
+                      'Orders to review',
+                      style: Theme.of(dialogContext).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                    for (final leg in reviewedLegs) ...[
+                      const AppDivider(),
+                      AppInfoRow(
+                        label: '${leg.transactionType} ${leg.tradingSymbol}',
+                        value: investorQuantity
+                            ? (chosenLots == null || chosenLots! < 1
+                                  ? 'Choose quantity above'
+                                  : '${quantityFor(leg)} ${leg.quantityType.toLowerCase()} (${quantityFor(leg) * (leg.quantityType.toUpperCase() == 'LOTS' ? leg.lotSize : 1)} units)')
+                            : reviewed.category == RecommendationCategory.equity
+                            ? '${v55Size?['quantity'] ?? leg.recommendedQuantity} shares · ${leg.productType}'
+                            : '${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} · ${leg.productType}',
                       ),
+                      AppInfoRow(
+                        label: 'Entry Range',
+                        value: _formatLegEntryRangeValue(leg),
+                      ),
+                      if (kiteEquity) ...[
+                        if (entryLimit(leg) case final double price) ...[
+                          AppInfoRow(
+                            label: leg.transactionType.toUpperCase() == 'BUY'
+                                ? 'Buy limit per share (maximum)'
+                                : 'Sell limit per share (minimum)',
+                            value: InrFormatter.format(price),
+                          ),
+                          AppInfoRow(
+                            label: 'Order value at limit before fees',
+                            value: InrFormatter.format(
+                              price *
+                                  ((v55Size?['quantity'] as int?) ??
+                                      (investorQuantity
+                                          ? quantityFor(leg)
+                                          : leg.recommendedQuantity)),
+                            ),
+                          ),
+                        ] else
+                          const Text(
+                            'Entry price missing. Ask the analyst to update this leg.',
+                          ),
+                      ],
+                      AppInfoRow(
+                        label: 'Take Profit',
+                        value: _formatLegPointValue(leg.targetPrice),
+                      ),
+                      AppInfoRow(
+                        label: 'Stop Loss',
+                        value: _formatLegPointValue(leg.stopLossPrice),
+                      ),
+                      if (isShoonya && canReviewShoonya)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.s8),
+                          child: TextFormField(
+                            key: ValueKey(
+                              'shoonya-limit-price-${leg.legNumber}',
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Limit price for ${leg.tradingSymbol}',
+                              prefixText: '₹ ',
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            onChanged: (value) =>
+                                limitPrices[leg.legNumber] = value.trim(),
+                            validator: (value) {
+                              final price = value?.trim() ?? '';
+                              if (!RegExp(r'^\d{1,10}(\.\d{1,4})?$')
+                                      .hasMatch(price) ||
+                                  (double.tryParse(price) ?? 0) <= 0) {
+                                return 'Enter a positive limit price (up to 4 decimals).';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
                     ],
+                  ],
+                  if (kiteEquity)
+                    const Text(
+                      'Day limit orders can remain open or fill partially. Check Kite before retrying.',
+                    ),
+                  const SizedBox(height: AppSpacing.s8),
+                  Text(
+                    'Entry orders only. Take Profit and Stop Loss are reference levels. '
+                    'You must set exits separately in your broker account.',
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
                   ),
-                );
-              },
+                ],
+              ),
             ),
-          AppButton(
-            text: isShoonya
-                ? 'Confirm & Place Limit Orders'
-                : reviewed.isHybrid
-                ? 'Confirm & Place Kite Entry'
-                : 'Confirm & Place All',
-            onPressed: missingLimit || (isShoonya && !canReviewShoonya)
-                ? null
-                : () {
-                    if (isShoonya &&
-                        !(limitFormKey.currentState?.validate() ?? false)) {
-                      return;
-                    }
-                    Navigator.of(dialogContext).pop(true);
-                  },
           ),
-        ],
+          actions: [
+            AppButton(
+              text: 'Cancel',
+              variant: AppButtonVariant.outlined,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+            if (orderRepo is ApiOrderRepository &&
+                selectedAccount.brokerCode.toUpperCase() == 'ZERODHA' &&
+                reviewed.category == RecommendationCategory.equity)
+              AppButton(
+                text: 'Test exits (mock)',
+                variant: AppButtonVariant.outlined,
+                onPressed: () {
+                  Navigator.of(dialogContext).pop(false);
+                  final preview = orderRepo.previewKiteExits(reviewed.id);
+                  showDialog<void>(
+                    context: context,
+                    builder: (previewContext) => AlertDialog(
+                      scrollable: true,
+                      title: const Text('Mock exits · No orders sent'),
+                      content: FutureBuilder<String>(
+                        future: preview,
+                        builder: (_, result) => Text(
+                          result.hasError
+                              ? 'Preview unavailable. No order was sent.'
+                              : result.hasData
+                              ? 'Two separate price scenarios per leg. '
+                                    'Each assumes a fill at the trigger price. '
+                                    'Real orders may fill differently or stay open.\n\n${result.data}'
+                              : 'Testing stop loss and take profit…',
+                        ),
+                      ),
+                      actions: [
+                        AppButton(
+                          text: 'Done',
+                          onPressed: () => Navigator.of(previewContext).pop(),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            AppButton(
+              text: isShoonya
+                  ? 'Confirm & Place Limit Orders'
+                  : reviewed.isHybrid
+                  ? 'Confirm & Place Kite Entry'
+                  : 'Confirm & Place All',
+              onPressed: missingLimit || (isShoonya && !canReviewShoonya)
+                  ? null
+                  : () {
+                      if ((isShoonya || investorQuantity) &&
+                          !(limitFormKey.currentState?.validate() ?? false)) {
+                        return;
+                      }
+                      Navigator.of(dialogContext).pop(true);
+                    },
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -678,6 +739,23 @@ class _RecommendationDetailScreenState
               idempotencyKey: reviewedIdempotencyKey,
               v55SizeTicket: v55Size['ticket'] as String,
             )
+          : investorQuantity && orderRepo is ApiOrderRepository
+          ? await orderRepo.executeRecommendation(
+              recommendationId: reviewed.id,
+              executionMode: 'ASSISTED',
+              brokerAccountId: selectedAccount.id,
+              brokerAccountLabel: selectedAccount.displayLabel,
+              brokerName: selectedAccount.brokerName,
+              recommendationCode: reviewed.recommendationCode,
+              recommendationVersion: reviewed.version,
+              strategyName: reviewed.title,
+              underlyingSymbol: reviewed.underlyingSymbol,
+              expiryDate: reviewed.expiryDate,
+              lots: chosenLots!,
+              investorQuantityConfirmed: true,
+              idempotencyKey: reviewedIdempotencyKey,
+              limitPrices: isShoonya ? limitPrices : null,
+            )
           : await orderRepo.executeRecommendation(
               recommendationId: reviewed.id,
               executionMode: 'ASSISTED',
@@ -714,7 +792,8 @@ class _RecommendationDetailScreenState
   // API response and explicit server account eligibility can open this path.
   bool _manualRecommendationEligible(WiseRecommendation rec, DateTime now) {
     final code = rec.recommendationCode.toUpperCase();
-    if (rec.isSimulatedDemo ||
+    if (rec.investorDefinedQuantity ||
+        rec.isSimulatedDemo ||
         rec.isLocked ||
         !rec.isActionableAt(now) ||
         rec.publishedAt.isAfter(now) ||
@@ -1479,8 +1558,10 @@ class _RecommendationDetailScreenState
                                       top: AppSpacing.s4,
                                     ),
                                     child: Text(
-                                      rec.category ==
-                                              RecommendationCategory.equity
+                                      rec.investorDefinedQuantity
+                                          ? '${leg.exchangeCode} / ${leg.productType} / Investor chooses quantity'
+                                          : rec.category ==
+                                                RecommendationCategory.equity
                                           ? '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity}'
                                           : '${leg.exchangeCode} • ${leg.productType} • Qty ${leg.recommendedQuantity} ${leg.quantityType.toLowerCase()} (Lot ${leg.lotSize})'
                                                 '${leg.optionType != null ? ' • ${leg.optionType} ${leg.strikePrice?.toStringAsFixed(0) ?? ''}' : ''}'

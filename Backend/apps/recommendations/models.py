@@ -98,6 +98,7 @@ class Recommendation(models.Model):
     risk_level = models.CharField(
         max_length=16, choices=RiskLevel.choices, default=RiskLevel.MEDIUM
     )
+    investor_defined_quantity = models.BooleanField(default=False)
     estimated_capital = models.DecimalField(
         max_digits=16, decimal_places=2, null=True, blank=True
     )

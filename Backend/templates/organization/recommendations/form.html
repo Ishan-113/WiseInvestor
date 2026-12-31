@@ -60,12 +60,16 @@
       method="post"
       enctype="multipart/form-data"
       id="wi-rec-authoring-form"
+      data-mode="{{ mode }}"
+      data-investor-quantity="{% if mode == 'create' or rec.investor_defined_quantity %}1{% else %}0{% endif %}"
       novalidate
       style="display:flex;flex-direction:column;gap:14px;"
       data-search-url="{% url 'org_portal:workbench_instrument_search' organization_slug=organization.slug %}"
       data-quote-url-tpl="{% url 'org_portal:workbench_instrument_quote' organization_slug=organization.slug instrument_id=0 %}"
     >
+      <style>#wi-rec-authoring-form [hidden] { display: none !important; }</style>
       {% csrf_token %}
+      {% if mode == 'create' %}<input type="hidden" name="investor_defined_quantity" value="1">{% endif %}
 
       <!-- Tab Navigation Bar -->
       <div class="wi-tabs-nav" role="tablist" aria-label="Recommendation Sections">
@@ -186,7 +190,7 @@
                 <span id="wi-active-leg-count" class="wi-badge wi-badge--info wi-font-mono">{{ leg_formset.forms|length }} leg{{ leg_formset.forms|length|pluralize }}</span>
               </div>
               <p class="wi-text-muted" style="margin:2px 0 0;font-size:12px;">
-                Configure each execution leg independently: side, product, quantity, entry range, and leg notes.
+                Configure side, product, entry range and notes. For new live recommendations, the investor chooses the quantity when reviewing; quantities below describe only leg ratios.
               </p>
             </div>
             <div class="wi-table-actions">
@@ -200,11 +204,11 @@
           <!-- Total Strategy Estimated Value Summary Bar in Leg Details -->
           <div id="wi-strategy-calc-bar" style="margin-bottom:14px;padding:12px 14px;border-radius:var(--wi-radius-md);background:var(--wi-surface-alt);border:1px solid var(--wi-border-subtle);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
             <div>
-              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Strategy Quantity &amp; Lot Breakdown</div>
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">{% if mode == 'create' or rec.investor_defined_quantity %}Per-basket leg ratios{% else %}Strategy Quantity &amp; Lot Breakdown{% endif %}</div>
               <div id="wi-strategy-qty-summary" class="wi-font-mono" style="font-size:13px;font-weight:600;color:var(--wi-text-main);">1 leg configured</div>
             </div>
             <div style="text-align:right;">
-              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Estimated Strategy Total Value</div>
+              <div class="wi-text-muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">{% if mode == 'create' or rec.investor_defined_quantity %}Reference basket value (not investor order total){% else %}Estimated Strategy Total Value{% endif %}</div>
               <strong aria-live="polite" id="wi-strategy-total-value" class="wi-font-mono" style="font-size:16px;color:var(--wi-primary);">—</strong>
             </div>
           </div>
@@ -295,7 +299,7 @@
                     </div>
 
                     <div class="wi-form-group">
-                      <label class="wi-label" for="{{ leg_form.recommended_quantity.id_for_label }}">{{ leg_form.recommended_quantity.label }}</label>
+                      <label class="wi-label" for="{{ leg_form.recommended_quantity.id_for_label }}">{% if mode == 'create' or rec.investor_defined_quantity %}Leg ratio (live){% else %}{{ leg_form.recommended_quantity.label }}{% endif %}</label>
                       {{ leg_form.recommended_quantity }}
                       <div class="wi-text-muted" data-qty-conversion style="font-size:11px;margin-top:4px;"></div>
                       {% if leg_form.recommended_quantity.errors %}<span class="wi-field-error">{{ leg_form.recommended_quantity.errors|striptags }}</span>{% endif %}
@@ -433,7 +437,7 @@
                   </div>
 
                   <div class="wi-form-group">
-                    <label class="wi-label" for="{{ leg_formset.empty_form.recommended_quantity.id_for_label }}">{{ leg_formset.empty_form.recommended_quantity.label }}</label>
+                    <label class="wi-label" for="{{ leg_formset.empty_form.recommended_quantity.id_for_label }}">{% if mode == 'create' or rec.investor_defined_quantity %}Leg ratio (live){% else %}{{ leg_formset.empty_form.recommended_quantity.label }}{% endif %}</label>
                     {{ leg_formset.empty_form.recommended_quantity }}
                     <div class="wi-text-muted" data-qty-conversion style="font-size:11px;margin-top:4px;"></div>
                   </div>
@@ -1158,6 +1162,26 @@
     const visible = Array.from(container.querySelectorAll("[data-leg-row]")).filter(function (r) {
       return r.style.display !== "none";
     }).length;
+    const authoring = document.getElementById("wi-rec-authoring-form");
+    const recType = document.getElementById("id_recommendation_type");
+    const investorMode = authoring && authoring.dataset.investorQuantity === "1" && recType && recType.value === "LIVE";
+    const calcBar = document.getElementById("wi-strategy-calc-bar");
+    if (calcBar) calcBar.style.display = investorMode ? "none" : "flex";
+    const copyTotal = document.getElementById("wi-copy-legs-total-btn");
+    if (copyTotal) copyTotal.hidden = investorMode;
+    const capital = document.getElementById("id_estimated_capital");
+    const capitalGroup = capital && capital.closest(".wi-form-group");
+    if (capitalGroup) capitalGroup.hidden = investorMode;
+    container.querySelectorAll("[data-leg-row]").forEach(function(row) {
+      const qty = row.querySelector('input[name$="-recommended_quantity"]');
+      const qtyType = row.querySelector("[data-qty-type-group]");
+      const group = qty && qty.closest(".wi-form-group");
+      if (group) group.hidden = investorMode && visible === 1;
+      if (qtyType) qtyType.hidden = investorMode && visible === 1;
+      if (qty && investorMode && visible === 1) qty.value = "1";
+      const label = group && group.querySelector("label");
+      if (label) label.textContent = investorMode ? "Leg ratio" : "Quantity";
+    });
     const txt = visible + (visible === 1 ? " leg" : " legs");
     if (activeCountBadge) activeCountBadge.textContent = txt;
     if (tabLegBadge) tabLegBadge.textContent = txt;
@@ -1308,6 +1332,7 @@
   }
 
   container.querySelectorAll("[data-leg-row]").forEach(initLegTicket);
+  document.getElementById("id_recommendation_type")?.addEventListener("change", updateActiveLegCount);
   updateActiveLegCount();
 
   addBtn.addEventListener("click", function () {
@@ -1346,5 +1371,5 @@
 })();
 </script>
 {{ leg_instrument_meta|json_script:"wi-leg-instrument-meta" }}
-<script src="{% static 'js/workbench.js' %}?v=14" defer></script>
+<script src="{% static 'js/workbench.js' %}?v=15" defer></script>
 {% endblock %}

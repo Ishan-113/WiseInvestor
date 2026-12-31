@@ -135,6 +135,7 @@ def initiate_execution(
     user_broker_account_id: int | None = None,
     order_session: str = "REGULAR",
     lots: int = 1,
+    investor_quantity_confirmed: bool = False,
     leg_overrides: list[dict] | None = None,
     manual_fills: list[dict] | None = None,
     organization=None,
@@ -147,6 +148,14 @@ def initiate_execution(
     atomic transaction, and dispatch assisted broker orders asynchronously.
     Returns `(execution, created)`.
     """
+    investor_defined = recommendation.investor_defined_quantity
+    if investor_defined and (
+        not investor_quantity_confirmed or not idempotency_key.strip()
+        or execution_mode != TradeExecution.ExecutionMode.ASSISTED or order_session != "REGULAR"
+        or any(item.get("quantity") is not None for item in (leg_overrides or []))
+        or manual_fills
+    ):
+        raise ValidationError(message="Review and explicitly confirm investor quantity for the complete basket.", code="INVESTOR_QUANTITY_REQUIRED")
     after_market = order_session == "AMO"
     if order_session not in {"REGULAR", "AMO"} or (
         after_market and execution_mode != TradeExecution.ExecutionMode.ASSISTED
@@ -455,7 +464,7 @@ def initiate_execution(
         else:
             requested_qty = lots * leg.recommended_quantity
 
-        if requested_qty < 1:
+        if requested_qty < 1 or requested_qty > 2147483647:
             raise ValidationError(
                 message=f"Leg {leg.leg_number}: quantity {requested_qty} must be >= 1.",
                 code="INVALID_QUANTITY",
@@ -484,6 +493,17 @@ def initiate_execution(
             }
         )
 
+    if investor_defined:
+        from .entry_limits import quantity_ceiling, strategy_key, GENERAL
+        from .models import StrategyQuantityLimit
+        org_id = getattr(organization, "pk", None) or recommendation.organization_id
+        if strategy_key(recommendation) != GENERAL:
+            raise ValidationError(message="Managed strategy sizing cannot be overridden.", code="STRATEGY_QUANTITY_LIMIT")
+        if any(item["requested_quantity"] > quantity_ceiling(recommendation, item["leg"], org_id) for item in prepared_legs):
+            raise ValidationError(message="Requested quantity exceeds the administrator limit.", code="STRATEGY_QUANTITY_LIMIT")
+        configured = StrategyQuantityLimit.objects.filter(organization_id=org_id, strategy_code=GENERAL).values_list("max_quantity", flat=True).first()
+        if configured is not None and all(item["instrument"].instrument_type == "EQ" for item in prepared_legs) and sum(item["requested_quantity"] for item in prepared_legs) > configured:
+            raise ValidationError(message="Total shares exceed the administrator limit.", code="STRATEGY_QUANTITY_LIMIT")
     from apps.executions.tasks import submit_execution_orders_task
 
     with transaction.atomic():

@@ -114,6 +114,7 @@ def serialize_recommendation_snapshot(rec: Recommendation) -> dict:
     ]
     return {
         "recommendation_code": rec.recommendation_code,
+        "investor_defined_quantity": rec.investor_defined_quantity,
         "title": rec.title,
         "description": rec.description,
         "strategy_type": rec.strategy_type,

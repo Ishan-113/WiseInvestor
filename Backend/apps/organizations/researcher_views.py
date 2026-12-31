@@ -967,13 +967,29 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
                 lf.errors.clear()
             return self._render_form(request, form, leg_formset)
 
+        post_data = request.POST.copy()
+        investor_defined = (post_data.get("investor_defined_quantity") == "1" and
+                            post_data.get("recommendation_type") == Recommendation.RecommendationType.LIVE)
+        if investor_defined:
+            try:
+                total_forms = min(60, max(0, int(post_data.get("legs-TOTAL_FORMS", 0))))
+            except (TypeError, ValueError):
+                total_forms = 0
+            active = [i for i in range(total_forms) if post_data.get(f"legs-{i}-instrument") and not post_data.get(f"legs-{i}-DELETE")]
+            for i in active:
+                key = f"legs-{i}-recommended_quantity"
+                if len(active) == 1:
+                    post_data[key] = "1"
+                    post_data[f"legs-{i}-quantity_type"] = "UNITS" if post_data.get("category") == "EQUITY" else "LOTS"
+                elif not post_data.get(key):
+                    post_data[key] = "1"
         form = RecommendationAuthoringForm(
-            request.POST, request.FILES, organization=self.organization, is_edit=False
+            post_data, request.FILES, organization=self.organization, is_edit=False
         )
         leg_formset = RecommendationLegFormSet(
-            request.POST,
+            post_data,
             organization=self.organization,
-            category=request.POST.get("category"),
+            category=post_data.get("category"),
             prefix="legs",
         )
 
@@ -984,6 +1000,8 @@ class OrganizationRecommendationCreateView(_ResearcherWorkspaceBaseView):
             try:
                 serializer.is_valid(raise_exception=True)
                 s_data = dict(serializer.validated_data)
+                # Existing/generated recommendations remain fixed; a new LIVE RA form is investor-sized.
+                s_data["investor_defined_quantity"] = investor_defined
                 legs_data = s_data.pop("legs", [])
                 s_data.pop("change_reason", None)
                 submit_action = (request.POST.get("submit_action") or "draft").strip().lower()
@@ -1244,13 +1262,27 @@ class OrganizationRecommendationEditView(_ResearcherWorkspaceBaseView):
                 },
             )
 
+        post_data = request.POST.copy()
+        if rec.investor_defined_quantity:
+            try:
+                total_forms = min(60, max(0, int(post_data.get("legs-TOTAL_FORMS", 0))))
+            except (TypeError, ValueError):
+                total_forms = 0
+            active = [i for i in range(total_forms) if post_data.get(f"legs-{i}-instrument") and not post_data.get(f"legs-{i}-DELETE")]
+            for i in active:
+                key = f"legs-{i}-recommended_quantity"
+                if len(active) == 1:
+                    post_data[key] = "1"
+                    post_data[f"legs-{i}-quantity_type"] = "UNITS" if post_data.get("category") == "EQUITY" else "LOTS"
+                elif not post_data.get(key):
+                    post_data[key] = "1"
         form = RecommendationAuthoringForm(
-            request.POST, request.FILES, organization=self.organization, is_edit=True
+            post_data, request.FILES, organization=self.organization, is_edit=True
         )
         leg_formset = RecommendationLegFormSet(
-            request.POST,
+            post_data,
             organization=self.organization,
-            category=request.POST.get("category"),
+            category=post_data.get("category"),
             prefix="legs",
         )
 

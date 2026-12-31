@@ -249,6 +249,7 @@ class RecommendationExecuteView(APIView):
             order_session=data["order_session"],
             user_broker_account_id=data.get("user_broker_account_id"),
             lots=data.get("lots", 1),
+            investor_quantity_confirmed=data.get("investor_quantity_confirmed", False) and "lots" in data,
             leg_overrides=data.get("leg_overrides", []),
             manual_fills=data.get("manual_fills", []),
             organization=org,
