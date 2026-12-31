@@ -5,8 +5,26 @@
 
 {% block content %}
   {% privacy_toggle %}
-  {% if can_review_qr %}<a class="wi-btn wi-btn--primary" href="{% url 'org_portal:qr_review' organization.slug %}">Review QR payments</a>{% endif %}
-  {% if is_org_admin %}<p><a class="wi-btn wi-btn--primary wi-btn--sm" href="#payment-register">Subscription Payment Register</a></p>{% endif %}
+  {% if is_org_admin %}
+  <section class="wi-glass-card">
+    <div class="wi-section-head">
+      <div><h2 class="wi-section-title">Subscription payments</h2>
+        <p class="wi-text-muted">Payment register and checkout readiness for this organization.</p></div>
+      <span class="wi-badge">{% if not qr_mode %}Manual QR disabled{% elif qr_ready %}Manual QR ready{% else %}Payment setup pending{% endif %}</span>
+    </div>
+    <p><a class="wi-btn wi-btn--primary wi-btn--sm" href="#payment-register">Subscription Payment Register</a></p>
+    {% if not qr_mode %}
+      <p>Manual QR checkout is disabled by platform mode. Contact the platform administrator to enable the approved manual QR mode and designate a verified organization billing administrator.</p>
+    {% elif can_review_qr %}
+      {% if not qr_ready %}<p>Payment setup pending. Configure your organization's independently verified receiving QR before paid checkout can begin.</p>{% else %}<p>An approved receiving QR is configured. Verify actual bank credit before approving subscription proof.</p>{% endif %}
+      <p><a class="wi-btn wi-btn--primary" href="{% url 'org_portal:qr_review' organization.slug %}">Review QR payments</a>
+      <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:qr_review' organization.slug %}?history=1">Decision history</a></p>
+    {% else %}
+      {% if not qr_ready %}<p>Payment setup pending. Ask the platform administrator to designate a verified billing administrator for this organization and have that administrator configure the approved receiving QR.</p>{% endif %}
+      <p>Only the designated billing administrator may configure QR checkout or approve payment proof. You can view the payment register below.</p>
+    {% endif %}
+  </section>
+  {% endif %}
   <section class="wi-glass-card">
     <div class="wi-section-head">
       <div>

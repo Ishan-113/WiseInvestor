@@ -15,6 +15,7 @@
   <div class="wi-section-head">
     <h1 class="wi-section-title">{{ organization.name }} · QR payments</h1>
     <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:subscription_list' organization.slug %}">Subscriptions</a>
+    <a class="wi-btn wi-btn--ghost" href="{% url 'org_portal:subscription_list' organization.slug %}#payment-register">Payment Register</a>
   </div>
   <details>
     <summary>Configure approved payment QR</summary>

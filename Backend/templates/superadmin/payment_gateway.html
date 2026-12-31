@@ -5,9 +5,10 @@
   <div class="wi-section-head"><div><h2 class="wi-section-title">Manual UPI QR subscriptions</h2>
     <p class="wi-text-muted">Platform-wide checkout with organization-specific approved QR and designated billing review.</p></div><span class="wi-badge">{{ mode }}</span></div>
   <p>Configured mode: <strong>{{ configured_mode }}</strong>. Effective mode: <strong>{{ mode }}</strong>{% if manual_mode %} (only approved organizations){% endif %}.</p>
+  <p>Setup: the platform administrator selects the approved checkout mode and designates a verified billing administrator for each organization. The designated administrator signs in to that organization, opens Subscriptions, and configures the receiving QR. The register link below requires existing organization access; it never grants reviewer access.</p>
   <p>Each organization must appoint a verified designated billing admin in private server configuration and provide its approved receiving QR. Proof never activates a plan until the authorized admin independently reconciles the payment.</p>
-  <div class="wi-table-scroll"><table class="wi-table"><thead><tr><th>Organization</th><th>Manual QR checkout readiness</th></tr></thead><tbody>
-  {% for row in org_rows %}<tr><td>{{ row.organization.name }}</td><td>{% if not manual_mode %}Disabled by platform mode{% elif row.configured %}Configured{% else %}Setup pending{% endif %}</td></tr>{% empty %}<tr><td colspan="2">No active organizations.</td></tr>{% endfor %}
+  <div class="wi-table-scroll"><table class="wi-table"><thead><tr><th>Organization</th><th>Manual QR checkout readiness</th><th>Organization payment register</th></tr></thead><tbody>
+  {% for row in org_rows %}<tr><td>{{ row.organization.name }}</td><td>{% if not manual_mode %}Disabled by platform mode{% elif row.configured %}Configured{% else %}Setup pending{% endif %}</td><td><a href="{% url 'org_portal:subscription_list' row.organization.slug %}#payment-register">Payment register (organization access required)</a></td></tr>{% empty %}<tr><td colspan="3">No active organizations.</td></tr>{% endfor %}
   </tbody></table></div>
   <p class="wi-text-muted">This page does not expose QR images, beneficiary details or credentials. Designated billing admins manage their own organization's QR in Subscriptions → Review QR payments.</p>
 </section>

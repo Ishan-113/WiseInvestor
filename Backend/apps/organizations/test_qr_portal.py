@@ -51,10 +51,13 @@ class QRPortalTests(TestCase):
         self.assertContains(self.client.get(self.url + "?history=1"), "Matched deposit")
 
     def test_denial(self):
-        for user in (self.other, self.investor.user):
-            self.client.force_login(user)
-            self.assertEqual(self.client.get(self.url).status_code, 403)
-            self.assertEqual(self.client.get(self.proof_url).status_code, 403)
+        self.client.force_login(self.other)
+        self.assertRedirects(self.client.get(self.url), "/o/alpha/subscriptions/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get(self.proof_url).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"action":"configure"}).status_code, 403)
+        self.client.force_login(self.investor.user)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.get(self.proof_url).status_code, 403)
 
 
 @override_settings(PAYMENT_CHECKOUT_MODE="MANUAL_QR")
@@ -108,6 +111,35 @@ class PlatformQRSetupTests(TestCase):
         self.assertNotContains(status, "Fixture Payee Alpha")
         self.assertNotContains(status, "Fixture Payee Beta")
         self.assertIn("no-store", status["Cache-Control"])
+
+    def test_subscription_payment_navigation_and_readiness(self):
+        subscription = "/o/fixture-alpha/subscriptions/"
+        self.client.force_login(self.nonowner)
+        with override_settings(PAYMENT_CHECKOUT_MODE="DISABLED", MANUAL_QR_OWNERS=[]):
+            page = self.client.get(subscription)
+            self.assertContains(page, "Manual QR disabled")
+            self.assertContains(page, 'href="#payment-register"')
+            self.assertNotContains(page, 'href="/o/fixture-alpha/subscriptions/qr/"')
+            self.assertRedirects(self.client.get(self.a), subscription, fetch_redirect_response=False)
+        with override_settings(MANUAL_QR_OWNERS=[]):
+            page = self.client.get(subscription)
+            self.assertContains(page, "Payment setup pending")
+            self.assertContains(page, "Only the designated billing administrator")
+            self.assertNotContains(page, "Review QR payments")
+            self.assertRedirects(self.client.get(self.a), subscription, fetch_redirect_response=False)
+        self.client.force_login(self.owner_a)
+        page = self.client.get(subscription)
+        self.assertContains(page, "Payment setup pending")
+        self.assertContains(page, 'href="/o/fixture-alpha/subscriptions/qr/"')
+        self.assertContains(page, 'href="/o/fixture-alpha/subscriptions/qr/?history=1"')
+        self.assertNotContains(page, "Fixture Beta")
+        self.assertContains(self.client.get(self.a), "Configure approved payment QR")
+        self.assertEqual(self.client.get(self.b).status_code, 403)
+        superadmin = get_user_model().objects.create_superuser(email="nav-admin@example.test", password="fixture-only", is_verified=True)
+        self.client.force_login(superadmin)
+        status = self.client.get("/superadmin/payment-gateway/")
+        self.assertContains(status, 'href="/o/fixture-alpha/subscriptions/#payment-register"')
+        self.assertNotContains(status, 'href="/o/fixture-alpha/subscriptions/qr/"')
 
     def test_unapproved_wrong_tenant_csrf_and_invalid_image_rejected(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

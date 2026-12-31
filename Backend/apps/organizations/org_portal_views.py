@@ -1248,6 +1248,8 @@ class OrganizationQRView(OrganizationPortalMixin, View):
         from apps.payments.manual_qr_views import proof_image, review_rows
         from apps.payments import manual_qr
         if not _can_review_qr(request.user, self.organization):
+            if reference is None and self.is_org_admin:
+                return redirect("org_portal:subscription_list", organization_slug=organization_slug)
             return HttpResponseForbidden()
         if reference:
             try:
@@ -1338,6 +1340,10 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
             payment_query = payment_params.urlencode()
         else:
             payment_query = ""
+        from django.conf import settings
+        from apps.payments import manual_qr
+        qr_mode = self.is_org_admin and settings.PAYMENT_CHECKOUT_MODE == manual_qr.MODE
+        qr_ready = bool(qr_mode and manual_qr.configured(self.organization, include_image=False))
         return render(
             request,
             self.template_name,
@@ -1350,6 +1356,8 @@ class OrganizationSubscriptionListView(OrganizationPortalMixin, View):
                 "page_obj": page_obj,
                 "query_string": query_string,
                 "can_review_qr": self.is_org_admin and _can_review_qr(request.user, self.organization),
+                "qr_mode": qr_mode,
+                "qr_ready": qr_ready,
                 "payment_page": payment_page,
                 "payment_query": payment_query,
             },
